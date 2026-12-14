@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light;
+
+  /* O Amanhecer do Corvo: frio, quase monocromático, sem cor decorativa. */
+  --bg-void: #07080A;
+  --bg-ice: #E4E8EB;
+  --bg-snow: #F2F5F7;
+  --ink-dark: #0F1113;
+  --ink-body: #2A2F34;
+  --ink-muted-light: #43494F;
+  --ink-on-dark: #F2F5F7;
+  --ink-muted-dark: #BFC6CC;
+  --border-light: rgba(15, 17, 19, 0.16);
+  --border-dark: rgba(242, 245, 247, 0.18);
+  --state-recording-light: #9E2F1B;
+  --state-recording-dark: #E86A54;
+
+  --f-logo: "Cinzel Decorative", Georgia, serif;
+  --f-display: "Cormorant Garamond", Georgia, serif;
+  --f-body: "Roboto Flex", system-ui, sans-serif;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --target-min: 44px;
+  --target-primary: 56px;
+  --content-max: 48rem;
+  --line-body: 1.55;
+  --line-display: 1.12;
+  --border-width: 1px;
+  --radius-control: 0.35rem;
+  --radius-surface: 0.5rem;
+}
