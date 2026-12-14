@@ -21,7 +21,7 @@ Precisamos de um stack que:
 ## Alternativas descartadas
 
 1. **Backend em C# / .NET:**
-   - *Motivo da rejeição:* a máquina possui apenas `.NET Runtime` (sem SDK para compilar), e a integração com `faster-whisper` (CTranslate2) e `PyAV` (FFmpeg embutido) é substancialmente mais madura e direta em Python com wheels Windows x64 pré-compilados.
+   - *Motivo da rejeição:* a máquina possui apenas `.NET Runtime` (sem SDK para compilar), e a integração com `faster-whisper` (CTranslate2), `sherpa-onnx` (ONNX Runtime) e `imageio-ffmpeg` (binário FFmpeg estático em wheel PyPI compatível com Smart App Control) é substancialmente mais madura e direta em Python com wheels Windows x64 pré-compilados.
 2. **Backend em Docker / WSL2:**
    - *Motivo da rejeição:* nem Docker nem WSL estão instalados no host local; exigir virtualização adicionaria atrito operacional alto, overhead de RAM e requisitos de privilégio de administrador no Windows.
 3. **Frontend em React / Vite / Next.js:**

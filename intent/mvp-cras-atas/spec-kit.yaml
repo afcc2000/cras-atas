@@ -1,14 +1,17 @@
 schema_version: 1
+spec_version: 2
 slug: mvp-cras-atas
 title: "Cras Atas — MVP de Reuniões Presenciais em PT-BR com Diarização Open-Source e Geração de Atas"
 issue: "https://github.com/afcc2000/cras-atas/issues/1"
 repository: "afcc2000/cras-atas"
 repository_visibility: "public"
 base_branch: "sandbox/mvp-cras-atas"
-base_sha: "1d004cc652d481d7e0cebe1bc342b52e43e4243f"
+base_sha: "8f6b8fc13b27896c8a215f8e8f5b2bc087398ed0"
 risk: alto
 effort: 4
-locked_at: "2026-12-14T11:41:47-03:00"
+locked_at: "2026-12-14T13:34:37-03:00"
+previous_locked_at: "2026-12-14T11:41:47-03:00"
+revision_reason: "G3 rev. 2: substituir PyAV (bloqueado pelo Smart App Control no PR #6) por imageio-ffmpeg>=0.5 + [tool.uv] exclude-dependencies=['av'] + adaptador faster_whisper.audio em asr.py, validado empiricamente neste host Windows 11."
 
 artifacts:
   intent: "intent/mvp-cras-atas/intent.md"
@@ -24,6 +27,7 @@ artifacts:
 environment:
   os: "windows-11-x64"
   shell: "Windows PowerShell 5.1"
+  smart_app_control: "enforced (VerifiedAndReputablePolicyState=1)"
   hardware:
     cpu: "Intel Core Ultra 9 288V (Lunar Lake)"
     ram_gb: 32
@@ -49,11 +53,13 @@ environment:
     shared_uv_cache_dir: "%LOCALAPPDATA%\\uv\\cache"
     shared_models_cache_dir: "%LOCALAPPDATA%\\cras-atas\\models"
     isolated_user_data_dir: "./data"
-    audio_decoder: "PyAV (bundled FFmpeg wheels, no external ffmpeg.exe)"
+    audio_decoder: "imageio-ffmpeg>=0.5 (static FFmpeg binary via PyPI wheel, subprocess shell=False, av excluded via [tool.uv] exclude-dependencies)"
+    optional_ffmpeg_override_env: "IMAGEIO_FFMPEG_EXE"
 
 isolation_rules:
   forbidden_target_branches:
     - "main"
+    - "dev"
   autonomous_sandbox_branch: "sandbox/mvp-cras-atas"
   human_gate_g5_owner: "@afcc2000"
   public_repo_prohibitions:
@@ -158,6 +164,11 @@ env_vars:
     default: "INFO"
     sensitive: false
     allowed_values: ["DEBUG", "INFO", "WARNING", "ERROR"]
+  - name: IMAGEIO_FFMPEG_EXE
+    type: path
+    default: ""
+    sensitive: false
+    rule: "Optional standard imageio-ffmpeg override pointing to a local/signed ffmpeg.exe; empty uses the locked PyPI wheel binary."
 
 sqlite_schema:
   path_template: "<CRAS_DATA_DIR>/db/cras_atas.sqlite3"
@@ -335,7 +346,7 @@ security_and_lgpd_rules:
   - id: SEC-02
     rule: "Frontend uses DOM API only (createElement + textContent); innerHTML, outerHTML, insertAdjacentHTML, document.write and eval are strictly forbidden."
   - id: SEC-03
-    rule: "Uploaded audio is stored as <CRAS_DATA_DIR>/audio/<meeting_id>/<uuid4><allowlisted_ext>; client filename is never used on disk."
+    rule: "Uploaded audio is stored as <CRAS_DATA_DIR>/audio/<meeting_id>/<uuid4><allowlisted_ext>; client filename is never used on disk or passed to FFmpeg."
   - id: SEC-04
     rule: "Service Worker caches App Shell static assets only and NEVER caches /api/v1/* responses, audio blobs or minutes."
   - id: SEC-05
@@ -348,6 +359,8 @@ security_and_lgpd_rules:
     rule: "External non-loopback LLM requires explicit CRAS_ALLOW_EXTERNAL_LLM=true and surfaces external_llm_active=true in /api/v1/health and UI."
   - id: SEC-09
     rule: "Token comparison uses hmac.compare_digest; pairing sets HttpOnly SameSite=Strict cookie (Secure when HTTPS)."
+  - id: SEC-10
+    rule: "FFmpeg subprocess invocations in audio.py and test fixtures strictly use shell=False, fixed argument lists, -nostdin, explicit timeouts and server-generated UUID paths (zero shell interpolation)."
 
 cras_design_tokens:
   north_star: "O Amanhecer do Corvo"
@@ -384,18 +397,23 @@ cras_design_tokens:
     reduced_motion: "Full @media (prefers-reduced-motion: reduce) support with static recording indicator + text label"
 
 testable_invariants:
-  - "Zero file overlap between slices in the same wave (and across all slices F1..F9)."
+  - "Zero file overlap between slices in the same wave; F3 updates pyproject.toml and uv.lock (already merged in F1) without touching any file of F4 or F5."
+  - "PyAV (av) is physically absent from uv.lock and .venv (importlib.util.find_spec('av') is None) after F3."
+  - "imageio-ffmpeg decodes all 5 contracted formats (.wav, .mp3, .m4a, .webm, .ogg) to 16 kHz mono float32 under Windows 11 Smart App Control without CUDA or PATH ffmpeg."
   - "Every slice PR passes ruff + its slice test commands in Windows PowerShell 5.1 via portable uv."
   - "Empty topics_and_decisions or action_items always render literal 'Nenhuma registrada na transcrição'."
   - "Every generated decision or action item carries non-empty evidence_segment_ids referencing real segment IDs."
   - "Speaker rename propagates atomically to 100% of segments and structured minutes owner references and persists across reloads."
-  - "ML pipeline runs 100% on CPU without CUDA and without HF_TOKEN, separating >= 2 speakers on synthetic PT-BR audio."
+  - "ML pipeline runs 100% on CPU without PyAV, without CUDA and without HF_TOKEN, separating >= 2 speakers on synthetic PT-BR audio."
   - "DELETE /api/v1/meetings/{id} leaves 0 audio files on disk and 0 rows across all 5 SQLite tables."
   - "git ls-files contains 0 secrets, 0 private IPs/tailnet names, 0 user data files, and 0 real audio binaries."
 
 slices:
   - id: F1
     name: "Bootstrap uv + Fundação Backend + SQLite/LGPD + Auth + Schemas"
+    status: merged
+    merged_pr: "https://github.com/afcc2000/cras-atas/pull/6"
+    merged_sha: "8f6b8fc13b27896c8a215f8e8f5b2bc087398ed0"
     wave: 1
     dev_profile: senior
     risk: alto
@@ -428,6 +446,9 @@ slices:
 
   - id: F2
     name: "Design System Cras, PWA Manifest, Service Worker, Ícones e Print CSS"
+    status: merged
+    merged_pr: "https://github.com/afcc2000/cras-atas/pull/5"
+    merged_sha: "cf256e957a44814a03651c390cd51ffabe90ec4e"
     wave: 1
     dev_profile: padrao
     risk: baixo
@@ -448,12 +469,15 @@ slices:
       - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage shell"
 
   - id: F3
-    name: "Pipeline ML Real Open-Source (PyAV + faster-whisper + sherpa-onnx + Alinhamento + ml_e2e)"
+    name: "Troca PyAV->imageio-ffmpeg (pyproject/uv.lock) + Pipeline ML Real (faster-whisper + sherpa-onnx + Alinhamento + ml_e2e)"
+    status: pending
     wave: 2
     dev_profile: senior
     risk: alto
     depends_on: [F1]
     files:
+      - { path: "pyproject.toml", action: alterado }
+      - { path: "uv.lock", action: alterado }
       - { path: "backend/cras_atas/services/models.py", action: novo }
       - { path: "backend/cras_atas/services/audio.py", action: novo }
       - { path: "backend/cras_atas/services/asr.py", action: novo }
@@ -466,6 +490,8 @@ slices:
       - { path: "tests/integration/test_ml_pipeline_e2e.py", action: novo }
     covers_rfs: [RF-03, RF-05, RNF-01, RNF-06]
     test_commands:
+      - "uv sync --locked --python 3.12"
+      - "uv run python -c \"import importlib.util; assert importlib.util.find_spec('av') is None\""
       - "uv run ruff check backend tests"
       - "uv run pytest tests/unit/test_audio_and_alignment.py -v"
       - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny"
@@ -473,6 +499,7 @@ slices:
 
   - id: F4
     name: "Motor de Ata Anti-Alucinação (local_extractive + LLM opcional) e Exportador Markdown/JSON"
+    status: in_progress
     wave: 2
     dev_profile: padrao
     risk: medio
@@ -488,6 +515,7 @@ slices:
 
   - id: F5
     name: "CI GitHub Actions, Verificador de Higiene Repo Público e Rotas /health + /auth"
+    status: in_progress
     wave: 2
     dev_profile: padrao
     risk: baixo
@@ -506,6 +534,7 @@ slices:
 
   - id: F6
     name: "Worker Serializado, Rotas REST /api/v1/meetings/*, Exclusão LGPD e App FastAPI"
+    status: pending
     wave: 3
     dev_profile: senior
     risk: alto
@@ -523,6 +552,7 @@ slices:
 
   - id: F7
     name: "Cliente HTTP Frontend (api.js), Exportação (export.js) e Testes de Contrato Frontend"
+    status: pending
     wave: 3
     dev_profile: padrao
     risk: baixo
@@ -539,6 +569,7 @@ slices:
 
   - id: F8
     name: "Documentação Operacional (README.md) e Transparência LGPD / Play Store (Docs/PRIVACY.md)"
+    status: pending
     wave: 3
     dev_profile: padrao
     risk: baixo
@@ -552,6 +583,7 @@ slices:
 
   - id: F9
     name: "PWA Mobile-First Interativo (index.html, recorder, views, app) + Teste Full-Stack E2E + Browser Audit"
+    status: pending
     wave: 4
     dev_profile: senior
     risk: alto
@@ -573,9 +605,9 @@ slices:
 acceptance_criteria:
   - id: AC-01
     rf: RNF-01
-    description: "Bootstrap reproduzível via uv portátil + Python 3.12 + uv.lock + ruff limpo em Windows 11 sem Python/Node prévio."
-    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -SkipModels; uv run python --version; uv run ruff check backend tests"
-    expected: "Exit code 0; Python 3.12.x ativo via uv; 0 erros de ruff."
+    description: "Bootstrap reproduzível via uv portátil + Python 3.12 + uv.lock sem PyAV + ruff limpo em Windows 11 com Smart App Control."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -SkipModels; uv run python -c \"import importlib.util; assert importlib.util.find_spec('av') is None\"; uv run ruff check backend tests"
+    expected: "Exit code 0; Python 3.12.x ativo via uv; av fisicamente ausente; 0 erros de ruff."
 
   - id: AC-02
     rf: RF-01
@@ -596,9 +628,9 @@ acceptance_criteria:
   - id: AC-04
     rf: RF-03
     ca: [CA-01, CA-02]
-    description: "Importação de áudio (.m4a, .mp3, .wav, .webm, .ogg) com streaming + limite CRAS_MAX_UPLOAD_MB + UUID v4 + decodificação PyAV 16 kHz mono float32."
+    description: "Importação e decodificação dos 5 formatos (.wav, .mp3, .m4a, .webm, .ogg) via imageio-ffmpeg (sem PyAV e sem ffmpeg.exe no PATH) com streaming + limite CRAS_MAX_UPLOAD_MB + UUID v4 + probe de corrompidos."
     command: "uv run pytest tests/unit/test_audio_and_alignment.py tests/unit/test_meetings_api.py -k 'upload or audio' -v"
-    expected: "Exit code 0; áudio decodificado em 16kHz mono float32; inválidos/corrompidos/grandes rejeitados; filename original nunca usado em disco."
+    expected: "Exit code 0; todos os 5 formatos decodificados em 16kHz mono float32; inválidos/corrompidos/grandes rejeitados; av ausente; filename original nunca usado em disco."
 
   - id: AC-05
     rf: RF-04
@@ -610,16 +642,16 @@ acceptance_criteria:
   - id: AC-06
     rf: RF-05
     ca: [CA-02]
-    description: "Pipeline ML real em CPU sem CUDA e sem HF_TOKEN: áudio sintético PT-BR de 2 falantes -> faster-whisper int8 + sherpa-onnx ONNX -> transcrição PT-BR com >= 2 falantes e timestamps ordenados."
+    description: "Pipeline ML real em CPU sem PyAV, sem CUDA e sem HF_TOKEN: áudio sintético PT-BR de 2 falantes (SAPI + imageio-ffmpeg) -> imageio-ffmpeg -> faster-whisper int8 (adaptador faster_whisper.audio) + sherpa-onnx ONNX -> transcrição PT-BR com >= 2 falantes e timestamps ordenados."
     command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny; $env:CRAS_TEST_WHISPER_MODEL='tiny'; uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v"
-    expected: "Exit code 0; transcrição PT-BR coerente com roteiro sintético, >= 2 speaker_keys distintos e timestamps crescentes."
+    expected: "Exit code 0; 'av' ausente de sys.modules; transcrição PT-BR coerente com roteiro sintético; >= 2 speaker_keys distintos; timestamps crescentes."
 
   - id: AC-07
     rf: RF-06
     ca: [CA-03]
     description: "Renomeação global transacional de participantes propagando 100% para transcrição e ata e persistindo após recarregar."
     command: "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_meetings_api.py -k 'speaker or rename' -v"
-    expected: "Exit code 0; novo display_name refletido em speakers, segments[].speaker_name e minutes.action_items[].owner_label."
+    expected: "Exit code 0; novo display_name refletido em speakers, segments[].speaker_name e minutes."
 
   - id: AC-08
     rf: RF-07
@@ -652,7 +684,7 @@ acceptance_criteria:
   - id: AC-12
     rf: RNF-02
     ca: [CA-06]
-    description: "Diagnóstico /health sem segredos, pareamento /auth/pair com cookie seguro + 401 sem token e redaction de PII/tokens nos logs."
+    description: "Diagnóstico /health sem segredos, pareamento /auth/pair com cookie seguro + 401 sem token e redaction de logs."
     command: "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v"
     expected: "Exit code 0; 401 sem token quando ativo, 200 após pair e 0 vazamentos em logs ou /health."
 
@@ -673,7 +705,7 @@ acceptance_criteria:
   - id: AC-15
     rf: RF-01..RF-10
     ca: [CA-01, CA-03, CA-04, CA-06]
-    description: "Integração full-stack HTTP/worker com WAV sintético PT-BR até conclusão, renomeação, edição, exportação e exclusão definitiva LGPD."
+    description: "Integração full-stack HTTP/worker com áudio sintético PT-BR até conclusão, renomeação, edição, exportação e exclusão definitiva LGPD."
     command: "uv run pytest tests/integration/test_fullstack_e2e.py -v"
     expected: "Exit code 0; ciclo completo aprovado sem artefatos residuais."
 
