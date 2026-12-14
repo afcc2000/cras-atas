@@ -1,0 +1,458 @@
+"""Settings, redaction de logs, schemas de borda e `LocalTokenAuthMiddleware`.
+
+Cobre RNF-02 (pareamento por token) e RNF-06 (sem segredos/PII em logs e no repositorio).
+Tokens usados aqui sao valores sinteticos gerados no proprio teste.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, Response
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from cras_atas import __version__
+from cras_atas import config as config_module
+from cras_atas.auth import (
+    PUBLIC_API_PATHS,
+    SESSION_COOKIE_NAME,
+    TOKEN_HEADER_NAME,
+    LocalTokenAuthMiddleware,
+    is_https_request,
+    normalize_path,
+    requires_auth,
+    session_cookie_params,
+    session_cookie_value,
+    verify_session_cookie,
+    verify_token,
+)
+from cras_atas.config import Settings, get_settings
+from cras_atas.logging_utils import (
+    LOG_FILE_NAME,
+    REDACTED,
+    log_event,
+    redact_text,
+    setup_logging,
+    shutdown_logging,
+)
+from cras_atas.schemas import (
+    EMPTY_SECTION_PLACEHOLDER,
+    HealthResponse,
+    SpeakersPatchRequest,
+    SpeakerUpdateItem,
+    error_payload,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+PLAN_DEFAULTS = {
+    "CRAS_BIND_HOST": "127.0.0.1",
+    "CRAS_PORT": "8420",
+    "CRAS_DATA_DIR": "./data",
+    "CRAS_MODELS_DIR": "",
+    "CRAS_ACCESS_TOKEN": "",
+    "CRAS_MAX_UPLOAD_MB": "250",
+    "CRAS_WHISPER_MODEL": "small",
+    "CRAS_WHISPER_COMPUTE_TYPE": "int8",
+    "CRAS_CPU_THREADS": "0",
+    "CRAS_DIARIZATION_THRESHOLD": "0.55",
+    "CRAS_DIARIZATION_MIN_ON": "0.3",
+    "CRAS_DIARIZATION_MIN_OFF": "0.5",
+    "CRAS_MINUTES_PROVIDER": "local_extractive",
+    "CRAS_LLM_BASE_URL": "http://127.0.0.1:11434/v1",
+    "CRAS_LLM_MODEL": "",
+    "CRAS_LLM_API_KEY": "",
+    "CRAS_ALLOW_EXTERNAL_LLM": "false",
+    "CRAS_LLM_TIMEOUT_SEC": "45",
+    "CRAS_ASSETLINKS_PATH": "",
+    "CRAS_LOG_LEVEL": "INFO",
+}
+
+
+def _read_env_example() -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw in (REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip()] = value.strip()
+    return values
+
+
+# --- Settings ---------------------------------------------------------------------------------
+
+
+def test_settings_defaults_match_plan() -> None:
+    s = Settings(_env_file=None)
+    for env_key, expected in PLAN_DEFAULTS.items():
+        field = env_key.removeprefix("CRAS_").lower()
+        value = getattr(s, field)
+        if isinstance(value, bool):
+            rendered = str(value).lower()
+        elif isinstance(value, Path):
+            rendered = "./" + value.as_posix()
+        else:
+            rendered = str(value)
+        assert rendered == expected, env_key
+    assert s.auth_required is False
+    assert s.is_loopback_bind is True
+    assert s.max_upload_bytes == 250 * 1024 * 1024
+
+
+def test_env_example_matches_settings_without_secrets() -> None:
+    example = _read_env_example()
+    assert example == PLAN_DEFAULTS
+    expected_keys = {f"CRAS_{name.upper()}" for name in Settings.model_fields}
+    assert set(example) == expected_keys
+    assert example["CRAS_ACCESS_TOKEN"] == ""
+    assert example["CRAS_LLM_API_KEY"] == ""
+
+
+def test_settings_reads_env_and_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("CRAS_WHISPER_MODEL=tiny\nCRAS_PORT=9001\n", encoding="utf-8")
+    monkeypatch.setenv("CRAS_PORT", "9100")
+    monkeypatch.setenv("CRAS_CPU_THREADS", "")
+    s = Settings()
+    assert s.whisper_model == "tiny"
+    assert s.port == 9100
+    assert s.cpu_threads == 0
+    assert get_settings() is get_settings()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("port", 80),
+        ("port", 70000),
+        ("max_upload_mb", 0),
+        ("max_upload_mb", 501),
+        ("whisper_model", "huge"),
+        ("minutes_provider", "cloud"),
+        ("diarization_threshold", 2.0),
+        ("log_level", "TRACE"),
+    ],
+)
+def test_settings_rejects_out_of_range_values(field: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{field: value})
+
+
+def test_settings_never_expose_secrets_in_repr() -> None:
+    token = secrets.token_hex(16)
+    api_key = "sk-" + secrets.token_hex(12)
+    s = Settings(_env_file=None, access_token=token, llm_api_key=api_key)
+    for text in (repr(s), str(s)):
+        assert token not in text
+        assert api_key not in text
+    assert s.auth_required is True
+    assert set(s.secret_values()) == {token, api_key}
+
+
+def test_settings_derived_paths_and_threads(tmp_path: Path) -> None:
+    s = Settings(_env_file=None, data_dir=tmp_path / "d", cpu_threads=3)
+    assert s.db_path == tmp_path / "d" / "db" / "cras_atas.sqlite3"
+    assert s.audio_root_dir == tmp_path / "d" / "audio"
+    assert s.logs_dir == tmp_path / "d" / "logs"
+    assert s.effective_cpu_threads == 3
+    auto = Settings(_env_file=None).effective_cpu_threads
+    assert 1 <= auto <= 8
+
+
+def test_models_dir_resolution_and_diarization_readiness(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    shared = tmp_path / "shared"
+    monkeypatch.setattr(config_module, "shared_models_root", lambda: shared)
+    data_dir = tmp_path / "data"
+
+    s = Settings(_env_file=None, data_dir=data_dir)
+    assert s.resolve_models_dir() == shared
+    assert s.whisper_cache_dir() == shared / "whisper"
+    assert s.segmentation_model_path() == (
+        shared / "sherpa-onnx-pyannote-segmentation-3-0" / "model.int8.onnx"
+    )
+    assert s.embedding_model_path() == shared / "nemo_en_titanet_small.onnx"
+    assert s.is_diarization_ready() is False
+
+    local = data_dir / "models"
+    seg = local / "sherpa-onnx-pyannote-segmentation-3-0" / "model.int8.onnx"
+    seg.parent.mkdir(parents=True)
+    seg.write_bytes(b"onnx")
+    (local / "nemo_en_titanet_small.onnx").write_bytes(b"")
+    assert s.resolve_models_dir() == shared
+    (local / "nemo_en_titanet_small.onnx").write_bytes(b"onnx")
+    assert s.resolve_models_dir() == local
+    assert s.is_diarization_ready() is True
+
+    explicit = Settings(_env_file=None, data_dir=data_dir, models_dir=str(tmp_path / "x"))
+    assert explicit.resolve_models_dir() == tmp_path / "x"
+    assert explicit.is_diarization_ready() is False
+
+
+@pytest.mark.parametrize(
+    ("provider", "url", "allow", "is_local", "external"),
+    [
+        ("openai_compatible", "http://127.0.0.1:11434/v1", False, True, False),
+        ("openai_compatible", "http://localhost:8080/v1", True, True, False),
+        ("openai_compatible", "http://[::1]:8080/v1", False, True, False),
+        ("openai_compatible", "https://api.example.com/v1", False, False, False),
+        ("openai_compatible", "https://api.example.com/v1", True, False, True),
+        ("local_extractive", "https://api.example.com/v1", True, False, False),
+    ],
+)
+def test_llm_external_guardrail(
+    provider: str, url: str, allow: bool, is_local: bool, external: bool
+) -> None:
+    s = Settings(
+        _env_file=None, minutes_provider=provider, llm_base_url=url, allow_external_llm=allow
+    )
+    assert s.is_llm_url_local() is is_local
+    assert s.is_external_llm_active() is external
+
+
+def test_gitignore_blocks_private_and_generated_paths() -> None:
+    lines = {
+        line.strip()
+        for line in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    required = {"data/", ".env", "!.env.example", ".venv/", ".tools/", "*.sqlite3", "*.onnx",
+                "*.wav", "*.webm", "*.m4a", "*.log"}
+    assert required <= lines
+
+
+# --- Logs (RNF-06) -----------------------------------------------------------------------------
+
+
+def _log_lines(settings: Settings) -> list[dict[str, object]]:
+    text = (settings.logs_dir / LOG_FILE_NAME).read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def test_logs_are_json_and_redact_secrets_and_pii(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = secrets.token_hex(16)
+    api_key = "sk-" + secrets.token_hex(12)
+    s = Settings(
+        _env_file=None, data_dir=tmp_path / "data", access_token=token, llm_api_key=api_key
+    )
+    logger = setup_logging(s)
+    try:
+        log_event(
+            logger,
+            "meeting_completed",
+            meeting_id="m-1",
+            stage="completed",
+            duration_ms=1500,
+            model="small",
+            transcript="frase falada sigilosa",
+            speaker_name="Maria Sigilosa",
+        )
+        logger.warning("falha ao parear token=%s chave %s", token, api_key)
+        logger.info("cabecalho X-Cras-Token: %s", "valor-arbitrario")
+        try:
+            raise RuntimeError("texto falado sigiloso")
+        except RuntimeError:
+            log_event(logger, "stage_failed", logging.ERROR, exc_info=True, error_code="x")
+    finally:
+        shutdown_logging(logger)
+
+    entries = _log_lines(s)
+    raw = (s.logs_dir / LOG_FILE_NAME).read_text(encoding="utf-8") + capsys.readouterr().out
+    for forbidden in (token, api_key, "frase falada", "Maria Sigilosa", "valor-arbitrario",
+                      "texto falado"):
+        assert forbidden not in raw
+    first = entries[0]
+    assert first["event"] == "meeting_completed"
+    assert first["meeting_id"] == "m-1"
+    assert first["duration_ms"] == 1500
+    assert first["transcript"] == REDACTED
+    assert first["speaker_name"] == REDACTED
+    assert entries[-1]["exc_type"] == "RuntimeError"
+    assert "Traceback" not in raw
+
+
+def test_redact_text_patterns() -> None:
+    hex_token = secrets.token_hex(16)
+    assert hex_token not in redact_text(f"pair {hex_token}")
+    assert "abc" not in redact_text("Authorization: Bearer abc.def")
+    assert "segredo" not in redact_text("api_key=segredo&x=1")
+    assert "fixo" not in redact_text("valor fixo", secrets=["fixo"])
+    assert redact_text("reuniao m-1 concluida") == "reuniao m-1 concluida"
+
+
+# --- Schemas de borda --------------------------------------------------------------------------
+
+
+def test_schema_contract_constants_and_validation() -> None:
+    assert EMPTY_SECTION_PLACEHOLDER == "Nenhuma registrada na transcrição"
+    assert set(HealthResponse.model_fields) == {
+        "status", "version", "auth_required", "asr_model", "diarization_ready",
+        "minutes_provider", "external_llm_active", "queue_depth", "disk_free_mb",
+    }
+    assert error_payload("not_found", "x") == {"error": {"code": "not_found", "message": "x"}}
+    assert SpeakerUpdateItem(speaker_key="SPEAKER_01", display_name="  Ana \t Lu ").display_name \
+        == "Ana Lu"
+    for bad in ({"speaker_key": "SPEAKER_1", "display_name": "A"},
+                {"speaker_key": "SPEAKER_01", "display_name": "   "},
+                {"speaker_key": "SPEAKER_01", "display_name": "x" * 81}):
+        with pytest.raises(ValidationError):
+            SpeakerUpdateItem(**bad)
+    with pytest.raises(ValidationError):
+        SpeakersPatchRequest(
+            speakers=[
+                SpeakerUpdateItem(speaker_key="SPEAKER_01", display_name="A"),
+                SpeakerUpdateItem(speaker_key="SPEAKER_01", display_name="B"),
+            ]
+        )
+    assert __version__
+
+
+# --- LocalTokenAuthMiddleware (RNF-02) -----------------------------------------------------
+
+
+def _build_app(token: str) -> Starlette:
+    async def ok(request: Request) -> Response:
+        return PlainTextResponse("ok")
+
+    async def pair(request: Request) -> Response:
+        response = JSONResponse({"paired": True})
+        response.set_cookie(
+            value=session_cookie_value(token),
+            **session_cookie_params(secure=is_https_request(request.scope)),
+        )
+        return response
+
+    app = Starlette(
+        routes=[
+            Route("/api/v1/health", ok),
+            Route("/api/v1/auth/pair", pair, methods=["POST"]),
+            Route("/api/v1/auth/logout", ok, methods=["POST"]),
+            Route("/api/v1/meetings", ok, methods=["GET", "POST"]),
+            Route("/index.html", ok),
+        ]
+    )
+    app.add_middleware(LocalTokenAuthMiddleware, access_token=token)
+    return app
+
+
+@pytest.fixture
+def token() -> str:
+    return secrets.token_hex(32)
+
+
+def test_auth_disabled_when_token_not_configured() -> None:
+    client = TestClient(_build_app(""))
+    assert client.get("/api/v1/meetings").status_code == 200
+
+
+def test_auth_rejects_api_without_credentials(token: str) -> None:
+    client = TestClient(_build_app(token))
+    response = client.get("/api/v1/meetings")
+    assert response.status_code == 401
+    assert response.json() == {
+        "error": {"code": "unauthorized", "message": response.json()["error"]["message"]}
+    }
+    assert response.headers["cache-control"] == "no-store"
+    assert token not in response.text
+    assert client.post("/api/v1/meetings").status_code == 401
+    wrong = client.get("/api/v1/meetings", headers={TOKEN_HEADER_NAME: token[:-1] + "x"})
+    assert wrong.status_code == 401
+
+
+def test_auth_public_paths_and_static_stay_open(token: str) -> None:
+    client = TestClient(_build_app(token))
+    assert client.get("/api/v1/health").status_code == 200
+    assert client.post("/api/v1/auth/logout").status_code == 200
+    assert client.get("/index.html").status_code == 200
+    expected_public = {"/api/v1/health", "/api/v1/auth/pair", "/api/v1/auth/logout"}
+    assert expected_public == PUBLIC_API_PATHS
+
+
+def test_auth_header_token_grants_access(token: str) -> None:
+    client = TestClient(_build_app(token))
+    assert client.get("/api/v1/meetings", headers={TOKEN_HEADER_NAME: token}).status_code == 200
+
+
+def test_auth_pair_cookie_is_httponly_strict_and_not_raw_token(token: str) -> None:
+    client = TestClient(_build_app(token), base_url="http://127.0.0.1")
+    response = client.post("/api/v1/auth/pair")
+    cookie_header = response.headers["set-cookie"]
+    assert f"{SESSION_COOKIE_NAME}=" in cookie_header
+    assert "HttpOnly" in cookie_header
+    assert "samesite=strict" in cookie_header.lower()
+    assert "secure" not in cookie_header.lower()
+    assert token not in cookie_header
+    assert client.get("/api/v1/meetings").status_code == 200
+
+    raw_cookie = TestClient(_build_app(token), cookies={SESSION_COOKIE_NAME: token})
+    assert raw_cookie.get("/api/v1/meetings").status_code == 401
+
+    https = TestClient(_build_app(token), base_url="http://127.0.0.1")
+    behind_proxy = https.post("/api/v1/auth/pair", headers={"X-Forwarded-Proto": "https"})
+    assert "secure" in behind_proxy.headers["set-cookie"].lower()
+
+
+def test_auth_rotated_token_invalidates_old_session(token: str) -> None:
+    old_cookie = session_cookie_value(token)
+    client = TestClient(
+        _build_app(secrets.token_hex(32)), cookies={SESSION_COOKIE_NAME: old_cookie}
+    )
+    assert client.get("/api/v1/meetings").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/meetings",
+        "//api/v1/meetings",
+        "/API/v1/Meetings",
+        "/api/v1/meetings/",
+        "/api/v1/health/../meetings",
+        "/api/v1/health/x",
+        "\\api\\v1\\meetings",
+        "/api",
+    ],
+)
+def test_auth_path_tricks_fail_closed(path: str) -> None:
+    assert requires_auth(path) is True
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/v1/health", "/api/v1/health/", "//api//v1//auth/pair", "/", "/index.html"]
+)
+def test_auth_public_or_static_paths(path: str) -> None:
+    assert requires_auth(path) is False
+
+
+def test_auth_uppercase_api_path_is_blocked_end_to_end(token: str) -> None:
+    client = TestClient(_build_app(token))
+    assert client.get("/API/v1/meetings").status_code == 401
+    assert normalize_path("//API//v1/") == "/api/v1"
+
+
+def test_auth_helpers_constant_time_and_https_detection(token: str) -> None:
+    assert verify_token(token, token) is True
+    assert verify_token("", token) is False
+    assert verify_token(token, "") is False
+    assert verify_session_cookie(session_cookie_value(token), token) is True
+    assert verify_session_cookie(token, token) is False
+    assert is_https_request({"type": "http", "scheme": "https", "headers": []}) is True
+    assert is_https_request(
+        {"type": "http", "scheme": "http", "headers": [(b"x-forwarded-proto", b"https, http")]}
+    ) is True
+    assert is_https_request({"type": "http", "scheme": "http", "headers": []}) is False
+    params = session_cookie_params(secure=True)
+    assert params["httponly"] is True
+    assert params["samesite"] == "strict"
+    assert params["secure"] is True
