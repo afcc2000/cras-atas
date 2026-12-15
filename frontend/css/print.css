@@ -1,0 +1,79 @@
+@media print {
+  :root,
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #0F1113 !important;
+    font-family: Georgia, serif !important;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  @page {
+    margin: 18mm 16mm;
+    size: auto;
+  }
+
+  .skip-link,
+  .site-header nav,
+  .capture-region,
+  .site-footer,
+  .screen-only,
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
+  .main-content,
+  .delivery-surface,
+  article,
+  section {
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #FFFFFF !important;
+    color: #0F1113 !important;
+    box-shadow: none !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    color: #0F1113 !important;
+    font-family: Georgia, serif !important;
+    font-style: normal;
+  }
+
+  p,
+  li,
+  blockquote,
+  time {
+    orphans: 3;
+    widows: 3;
+  }
+
+  a {
+    color: #0F1113 !important;
+    text-decoration: none;
+  }
+
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 9pt;
+  }
+
+  .transcript[hidden],
+  .transcript.is-hidden {
+    display: none !important;
+  }
+
+  .minutes,
+  .transcript {
+    break-inside: auto;
+  }
+}

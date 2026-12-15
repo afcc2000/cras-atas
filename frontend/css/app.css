@@ -1,0 +1,238 @@
+@import url("./tokens.css");
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  background: var(--bg-void);
+  color: var(--ink-body);
+  font-family: var(--f-body);
+  font-synthesis: none;
+  line-height: var(--line-body);
+  text-size-adjust: 100%;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--bg-ice);
+  color: var(--ink-body);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+summary {
+  min-height: var(--target-min);
+}
+
+button {
+  border: var(--border-width) solid currentColor;
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-4);
+  background: transparent;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.18em;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  transform: translateY(-160%);
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.site-header,
+.capture-region {
+  background: var(--bg-void);
+  color: var(--ink-on-dark);
+}
+
+.site-header {
+  display: flex;
+  min-height: 4rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) max(var(--space-4), calc((100vw - var(--content-max)) / 2));
+  border-bottom: var(--border-width) solid var(--border-dark);
+}
+
+.brand-logo {
+  margin: 0;
+  color: var(--ink-on-dark);
+  font-family: var(--f-logo);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.capture-region {
+  padding: var(--space-6) max(var(--space-4), calc((100vw - var(--content-max)) / 2));
+}
+
+.capture-tile {
+  border: var(--border-width) solid var(--border-dark);
+  border-radius: var(--radius-surface);
+  padding: var(--space-6);
+  background: var(--bg-void);
+  box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24);
+}
+
+.capture-tile button,
+.capture-action {
+  min-height: var(--target-primary);
+}
+
+.main-content {
+  width: min(100% - 2rem, var(--content-max));
+  min-height: 12rem;
+  margin-inline: auto;
+  padding-block: var(--space-8);
+}
+
+.delivery-surface,
+.site-footer {
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+.delivery-surface {
+  padding: var(--space-6) max(var(--space-4), calc((100vw - var(--content-max)) / 2));
+  border-top: var(--border-width) solid var(--border-light);
+}
+
+.site-footer {
+  padding: var(--space-4);
+  border-top: var(--border-width) solid var(--border-light);
+  text-align: center;
+}
+
+h1,
+h2 {
+  color: var(--ink-dark);
+  font-family: var(--f-display);
+  font-size: clamp(1.375rem, 5vw, 2rem);
+  font-style: italic;
+  font-weight: 500;
+  line-height: var(--line-display);
+}
+
+h3,
+p,
+label,
+input,
+textarea,
+button,
+nav,
+small,
+time {
+  font-family: var(--f-body);
+}
+
+.site-header h1,
+.capture-region h1,
+.capture-region h2 {
+  color: var(--ink-on-dark);
+}
+
+.recording-indicator {
+  display: inline-flex;
+  min-height: var(--target-min);
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-muted-dark);
+  font-weight: 500;
+}
+
+.recording-indicator::before {
+  width: 0.65rem;
+  height: 0.65rem;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.recording-indicator.is-active {
+  color: var(--state-recording-dark);
+}
+
+.recording-indicator.is-error {
+  color: var(--state-recording-dark);
+}
+
+.recording-indicator.is-active::before {
+  animation: recording-pulse 1.6s ease-in-out infinite;
+}
+
+.recording-indicator.is-active::after {
+  content: "Gravando";
+}
+
+@keyframes recording-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (min-width: 431px) {
+  .capture-region,
+  .delivery-surface {
+    padding-inline: max(var(--space-6), calc((100vw - var(--content-max)) / 2));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .recording-indicator.is-active::before {
+    animation: none !important;
+    opacity: 1;
+  }
+}

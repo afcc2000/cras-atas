@@ -1,0 +1,775 @@
+"""Persistencia SQLite local (`<data_dir>/db/cras_atas.sqlite3`) - contrato do plan.md, secao 2.
+
+Garantias:
+- Toda conexao aplica `foreign_keys=ON`, `journal_mode=WAL`, `secure_delete=ON` e
+  `busy_timeout=5000`.
+- Uma conexao curta por operacao (seguro para o worker em thread separada) e escrita com
+  `BEGIN IMMEDIATE` (transacao unica por operacao de negocio).
+- Exclusao definitiva LGPD: `DELETE` com cascata + `secure_delete` + `wal_checkpoint(TRUNCATE)`,
+  sem residuo do texto apagado no arquivo do banco nem no WAL.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import unicodedata
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from cras_atas.schemas import (
+    ACTIVE_STATUSES,
+    ActionItem,
+    AlignedSegmentData,
+    AlignedSpeakerData,
+    JobStatus,
+    MeetingDetailResponse,
+    MeetingListResponse,
+    MeetingSourceType,
+    MeetingStatus,
+    MeetingStatusOut,
+    MeetingSummaryOut,
+    MinutesOut,
+    MinutesPatchRequest,
+    MinutesPatchResponse,
+    SegmentOut,
+    SpeakerOut,
+    SpeakersPatchResponse,
+    SpeakerUpdateItem,
+    TopicDecisionItem,
+    stage_label,
+)
+
+PRAGMAS: tuple[str, ...] = (
+    "PRAGMA foreign_keys = ON",
+    "PRAGMA journal_mode = WAL",
+    "PRAGMA secure_delete = ON",
+    "PRAGMA busy_timeout = 5000",
+)
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS meetings (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    audio_path TEXT NOT NULL,
+    audio_mime TEXT NOT NULL,
+    audio_bytes INTEGER NOT NULL,
+    duration_sec REAL,
+    expected_speakers INTEGER,
+    consent_confirmed_at TEXT,
+    status TEXT NOT NULL,
+    progress_pct INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT,
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS speakers (
+    id TEXT PRIMARY KEY,
+    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    speaker_key TEXT NOT NULL,
+    default_label TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    segment_count INTEGER NOT NULL DEFAULT 0,
+    talk_time_sec REAL NOT NULL DEFAULT 0.0,
+    UNIQUE(meeting_id, speaker_key)
+);
+CREATE TABLE IF NOT EXISTS segments (
+    id TEXT PRIMARY KEY,
+    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    seq_index INTEGER NOT NULL,
+    start_sec REAL NOT NULL,
+    end_sec REAL NOT NULL,
+    speaker_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    confidence REAL,
+    UNIQUE(meeting_id, seq_index)
+);
+CREATE TABLE IF NOT EXISTS minutes (
+    meeting_id TEXT PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    topics_decisions_json TEXT NOT NULL,
+    action_items_json TEXT NOT NULL,
+    is_edited INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS processing_jobs (
+    id TEXT PRIMARY KEY,
+    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    asr_model TEXT NOT NULL,
+    diarization_model TEXT NOT NULL,
+    duration_ms INTEGER,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_meetings_created_at ON meetings(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_segments_meeting_seq ON segments(meeting_id, seq_index);
+CREATE INDEX IF NOT EXISTS idx_jobs_meeting_id ON processing_jobs(meeting_id);
+"""
+
+TABLES: tuple[str, ...] = ("meetings", "speakers", "segments", "minutes", "processing_jobs")
+
+SERVER_RESTARTED_MESSAGE = (
+    "O servidor foi reiniciado durante o processamento. Toque em reprocessar para continuar."
+)
+
+_BR_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")
+
+
+class DatabaseError(Exception):
+    """Erro de regra de negocio da camada de dados (mapeado para 4xx pelas rotas)."""
+
+    code = "validation_error"
+
+
+class UnknownSpeakerError(DatabaseError):
+    code = "unknown_speaker"
+
+
+class MinutesNotReadyError(DatabaseError):
+    code = "minutes_not_ready"
+
+
+def now_iso() -> str:
+    """Horario local com offset (ISO-8601) - a busca por data usa o dia local do usuario."""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def fold_text(value: str | None) -> str:
+    """Normaliza para busca: sem acentos e sem diferenca de caixa."""
+    if not value:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", value)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def _date_fragment(query: str) -> str | None:
+    """Converte `dd/mm` ou `dd/mm/aaaa` em fragmento ISO (`-mm-dd` / `aaaa-mm-dd`)."""
+    match = _BR_DATE.match(query.strip())
+    if not match:
+        return None
+    day, month, year = int(match.group(1)), int(match.group(2)), match.group(3)
+    if not (1 <= day <= 31 and 1 <= month <= 12):
+        return None
+    if year is None:
+        return f"-{month:02d}-{day:02d}"
+    full_year = int(year) + 2000 if len(year) == 2 else int(year)
+    return f"{full_year:04d}-{month:02d}-{day:02d}"
+
+
+def _replace_names(text: str, mapping: dict[str, str]) -> str:
+    """Troca nomes antigos por novos em fronteira de palavra, numa unica passada."""
+    if not text or not mapping:
+        return text
+    names = sorted(mapping, key=len, reverse=True)
+    pattern = re.compile(r"(?<!\w)(" + "|".join(re.escape(n) for n in names) + r")(?!\w)")
+    return pattern.sub(lambda m: mapping[m.group(1)], text)
+
+
+class Database:
+    """Acesso ao SQLite local. Thread-safe por usar uma conexao por operacao."""
+
+    def __init__(self, db_path: Path | str) -> None:
+        self.db_path = Path(db_path)
+
+    # --- Infra ---------------------------------------------------------------------------
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """Abre conexao com todos os pragmas obrigatorios e fecha ao sair."""
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
+        try:
+            conn.row_factory = sqlite3.Row
+            for pragma in PRAGMAS:
+                conn.execute(pragma).fetchall()
+            conn.create_function("cras_fold", 1, fold_text, deterministic=True)
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            else:
+                conn.execute("COMMIT")
+
+    def init_db(self) -> None:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as conn:
+            conn.executescript(SCHEMA_SQL)
+
+    # --- Conversores ---------------------------------------------------------------------
+
+    @staticmethod
+    def _meeting_out(row: sqlite3.Row) -> MeetingSummaryOut:
+        return MeetingSummaryOut(
+            id=row["id"],
+            title=row["title"],
+            source_type=MeetingSourceType(row["source_type"]),
+            audio_mime=row["audio_mime"],
+            audio_bytes=row["audio_bytes"],
+            duration_sec=row["duration_sec"],
+            expected_speakers=row["expected_speakers"],
+            consent_confirmed_at=row["consent_confirmed_at"],
+            status=MeetingStatus(row["status"]),
+            progress_pct=row["progress_pct"],
+            stage_label=stage_label(row["status"]),
+            error_code=row["error_code"],
+            error_message=row["error_message"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    @staticmethod
+    def _minutes_out(row: sqlite3.Row) -> MinutesOut:
+        return MinutesOut(
+            provider=row["provider"],
+            summary=row["summary"],
+            topics_and_decisions=[
+                TopicDecisionItem.model_validate(item)
+                for item in json.loads(row["topics_decisions_json"])
+            ],
+            action_items=[
+                ActionItem.model_validate(item) for item in json.loads(row["action_items_json"])
+            ],
+            is_edited=bool(row["is_edited"]),
+            updated_at=row["updated_at"],
+        )
+
+    @staticmethod
+    def _speaker_out(row: sqlite3.Row) -> SpeakerOut:
+        return SpeakerOut(
+            id=row["id"],
+            speaker_key=row["speaker_key"],
+            default_label=row["default_label"],
+            display_name=row["display_name"],
+            segment_count=row["segment_count"],
+            talk_time_sec=row["talk_time_sec"],
+        )
+
+    @staticmethod
+    def _dump_items(items: list[TopicDecisionItem] | list[ActionItem]) -> str:
+        return json.dumps([item.model_dump(mode="json") for item in items], ensure_ascii=False)
+
+    @staticmethod
+    def _meeting_row(conn: sqlite3.Connection, meeting_id: str) -> sqlite3.Row | None:
+        return conn.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+
+    @staticmethod
+    def _minutes_row(conn: sqlite3.Connection, meeting_id: str) -> sqlite3.Row | None:
+        return conn.execute("SELECT * FROM minutes WHERE meeting_id = ?", (meeting_id,)).fetchone()
+
+    def _speakers(self, conn: sqlite3.Connection, meeting_id: str) -> list[SpeakerOut]:
+        rows = conn.execute(
+            "SELECT * FROM speakers WHERE meeting_id = ? ORDER BY speaker_key", (meeting_id,)
+        ).fetchall()
+        return [self._speaker_out(r) for r in rows]
+
+    def _write_minutes(
+        self, conn: sqlite3.Connection, meeting_id: str, minutes: MinutesOut, *, is_edited: bool
+    ) -> None:
+        conn.execute(
+            """
+            INSERT INTO minutes (meeting_id, provider, summary, topics_decisions_json,
+                                 action_items_json, is_edited, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(meeting_id) DO UPDATE SET
+                provider = excluded.provider,
+                summary = excluded.summary,
+                topics_decisions_json = excluded.topics_decisions_json,
+                action_items_json = excluded.action_items_json,
+                is_edited = excluded.is_edited,
+                updated_at = excluded.updated_at
+            """,
+            (
+                meeting_id,
+                str(minutes.provider),
+                minutes.summary,
+                self._dump_items(minutes.topics_and_decisions),
+                self._dump_items(minutes.action_items),
+                int(is_edited),
+                now_iso(),
+            ),
+        )
+
+    # --- Reunioes --------------------------------------------------------------------------
+
+    def create_meeting(
+        self,
+        meeting_id: str,
+        title: str,
+        source_type: MeetingSourceType,
+        audio_path: str,
+        audio_mime: str,
+        audio_bytes: int,
+        consent_confirmed_at: str | None,
+        expected_speakers: int | None,
+    ) -> MeetingSummaryOut:
+        ts = now_iso()
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,
+                                      duration_sec, expected_speakers, consent_confirmed_at,
+                                      status, progress_pct, error_code, error_message,
+                                      created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, NULL, ?, ?)
+                """,
+                (
+                    meeting_id,
+                    title,
+                    str(MeetingSourceType(source_type)),
+                    audio_path,
+                    audio_mime,
+                    int(audio_bytes),
+                    expected_speakers,
+                    consent_confirmed_at,
+                    str(MeetingStatus.RECEIVED),
+                    ts,
+                    ts,
+                ),
+            )
+            row = self._meeting_row(conn, meeting_id)
+        assert row is not None  # noqa: S101 - acabou de ser inserida na mesma transacao
+        return self._meeting_out(row)
+
+    def get_meeting_record(self, meeting_id: str) -> dict[str, Any] | None:
+        """Linha completa (inclui `audio_path`) - uso interno do worker/delete, nunca na API."""
+        with self.connect() as conn:
+            row = self._meeting_row(conn, meeting_id)
+        return dict(row) if row is not None else None
+
+    def list_meetings(
+        self, q: str | None = None, limit: int = 50, offset: int = 0
+    ) -> MeetingListResponse:
+        limit = max(1, min(int(limit), 100))
+        offset = max(0, int(offset))
+        where = ""
+        params: list[Any] = []
+        query = (q or "").strip()
+        if query:
+            clauses = ["instr(cras_fold(title), ?) > 0", "instr(created_at, ?) > 0"]
+            params = [fold_text(query), query]
+            fragment = _date_fragment(query)
+            if fragment:
+                clauses.append("instr(created_at, ?) > 0")
+                params.append(fragment)
+            where = "WHERE " + " OR ".join(clauses)
+        with self.connect() as conn:
+            total = conn.execute(f"SELECT COUNT(*) FROM meetings {where}", params).fetchone()[0]  # noqa: S608
+            rows = conn.execute(
+                f"SELECT * FROM meetings {where} ORDER BY created_at DESC, id DESC "  # noqa: S608
+                "LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return MeetingListResponse(
+            items=[self._meeting_out(r) for r in rows], total=total, limit=limit, offset=offset
+        )
+
+    def get_meeting_detail(self, meeting_id: str) -> MeetingDetailResponse | None:
+        with self.connect() as conn:
+            row = self._meeting_row(conn, meeting_id)
+            if row is None:
+                return None
+            speakers = self._speakers(conn, meeting_id)
+            seg_rows = conn.execute(
+                """
+                SELECT s.*, COALESCE(sp.display_name, s.speaker_key) AS speaker_name
+                FROM segments s
+                LEFT JOIN speakers sp
+                       ON sp.meeting_id = s.meeting_id AND sp.speaker_key = s.speaker_key
+                WHERE s.meeting_id = ?
+                ORDER BY s.seq_index
+                """,
+                (meeting_id,),
+            ).fetchall()
+            minutes_row = self._minutes_row(conn, meeting_id)
+        segments = [
+            SegmentOut(
+                id=r["id"],
+                seq_index=r["seq_index"],
+                start_sec=r["start_sec"],
+                end_sec=r["end_sec"],
+                speaker_key=r["speaker_key"],
+                speaker_name=r["speaker_name"],
+                text=r["text"],
+                confidence=r["confidence"],
+            )
+            for r in seg_rows
+        ]
+        return MeetingDetailResponse(
+            meeting=self._meeting_out(row),
+            speakers=speakers,
+            segments=segments,
+            minutes=self._minutes_out(minutes_row) if minutes_row is not None else None,
+        )
+
+    def get_meeting_status(self, meeting_id: str) -> MeetingStatusOut | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id, status, progress_pct, error_code, error_message, updated_at "
+                "FROM meetings WHERE id = ?",
+                (meeting_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return MeetingStatusOut(
+            id=row["id"],
+            status=MeetingStatus(row["status"]),
+            progress_pct=row["progress_pct"],
+            stage_label=stage_label(row["status"]),
+            error_code=row["error_code"],
+            error_message=row["error_message"],
+            updated_at=row["updated_at"],
+        )
+
+    def update_meeting_status(
+        self,
+        meeting_id: str,
+        status: MeetingStatus,
+        progress_pct: int,
+        error_code: str | None = None,
+        error_message: str | None = None,
+        duration_sec: float | None = None,
+    ) -> bool:
+        """Retorna `False` se a reuniao foi excluida durante o processamento."""
+        status = MeetingStatus(status)
+        progress = max(0, min(int(progress_pct), 100))
+        with self._transaction() as conn:
+            cur = conn.execute(
+                """
+                UPDATE meetings
+                   SET status = ?, progress_pct = ?, error_code = ?, error_message = ?,
+                       duration_sec = COALESCE(?, duration_sec), updated_at = ?
+                 WHERE id = ?
+                """,
+                (
+                    str(status),
+                    progress,
+                    error_code,
+                    error_message,
+                    duration_sec,
+                    now_iso(),
+                    meeting_id,
+                ),
+            )
+            return cur.rowcount > 0
+
+    def prepare_reprocess(
+        self, meeting_id: str, expected_speakers: int | None = None
+    ) -> MeetingSummaryOut | None:
+        """Volta para `received` (0%), limpa erro e grava o novo `expected_speakers`
+        (`None` = deteccao automatica). O audio bruto e preservado."""
+        with self._transaction() as conn:
+            cur = conn.execute(
+                """
+                UPDATE meetings
+                   SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
+                       expected_speakers = ?, updated_at = ?
+                 WHERE id = ?
+                """,
+                (str(MeetingStatus.RECEIVED), expected_speakers, now_iso(), meeting_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = self._meeting_row(conn, meeting_id)
+        return self._meeting_out(row) if row is not None else None
+
+    # --- Resultado do pipeline -----------------------------------------------------------
+
+    def save_pipeline_result(
+        self,
+        meeting_id: str,
+        speakers: list[AlignedSpeakerData],
+        segments: list[AlignedSegmentData],
+        minutes: MinutesOut,
+    ) -> bool:
+        """Transacao unica que substitui falantes, segmentos e ata anteriores."""
+        with self._transaction() as conn:
+            if self._meeting_row(conn, meeting_id) is None:
+                return False
+            for table in ("speakers", "segments", "minutes"):
+                conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
+            conn.executemany(
+                """
+                INSERT INTO speakers (id, meeting_id, speaker_key, default_label, display_name,
+                                      segment_count, talk_time_sec)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        str(uuid.uuid4()),
+                        meeting_id,
+                        sp.speaker_key,
+                        sp.default_label,
+                        sp.default_label,
+                        sp.segment_count,
+                        sp.talk_time_sec,
+                    )
+                    for sp in speakers
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO segments (id, meeting_id, seq_index, start_sec, end_sec, speaker_key,
+                                      text, confidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        seg.id,
+                        meeting_id,
+                        seg.seq_index,
+                        seg.start_sec,
+                        seg.end_sec,
+                        seg.speaker_key,
+                        seg.text,
+                        seg.confidence,
+                    )
+                    for seg in segments
+                ],
+            )
+            self._write_minutes(conn, meeting_id, minutes, is_edited=False)
+            return True
+
+    # --- Renomeacao global (RF-06) ----------------------------------------------------------
+
+    def update_speakers_and_propagate(
+        self, meeting_id: str, updates: list[SpeakerUpdateItem]
+    ) -> SpeakersPatchResponse | None:
+        """Renomeia falantes e ressincroniza a ata na mesma transacao.
+
+        - `segments` resolvem o nome via `speaker_key` (join), sem duplicar texto.
+        - `action_items[].owner_label` segue `owner_speaker_key`.
+        - Mencoes do nome antigo em resumo, topicos/decisoes e texto das acoes sao trocadas em
+          fronteira de palavra, numa unica passada (troca A<->B nao encadeia). Nomes antigos
+          ambiguos (compartilhados com falante nao renomeado para o mesmo nome) nao sao trocados.
+        """
+        with self._transaction() as conn:
+            if self._meeting_row(conn, meeting_id) is None:
+                return None
+            current = {
+                r["speaker_key"]: r["display_name"]
+                for r in conn.execute(
+                    "SELECT speaker_key, display_name FROM speakers WHERE meeting_id = ?",
+                    (meeting_id,),
+                ).fetchall()
+            }
+            unknown = [u.speaker_key for u in updates if u.speaker_key not in current]
+            if unknown:
+                raise UnknownSpeakerError("speaker_key inexistente nesta reuniao")
+
+            new_names = {u.speaker_key: u.display_name for u in updates}
+            final_names = {**current, **new_names}
+            mapping: dict[str, str] = {}
+            for key, new_name in new_names.items():
+                old_name = current[key]
+                if old_name == new_name:
+                    continue
+                owners = {k for k, name in current.items() if name == old_name}
+                targets = {final_names[k] for k in owners}
+                if len(targets) == 1:
+                    mapping[old_name] = new_name
+
+            ts = now_iso()
+            conn.executemany(
+                "UPDATE speakers SET display_name = ? WHERE meeting_id = ? AND speaker_key = ?",
+                [(name, meeting_id, key) for key, name in new_names.items()],
+            )
+
+            minutes_row = self._minutes_row(conn, meeting_id)
+            minutes: MinutesOut | None = None
+            if minutes_row is not None:
+                old = self._minutes_out(minutes_row)
+                topics = [
+                    item.model_copy(update={"text": _replace_names(item.text, mapping)})
+                    for item in old.topics_and_decisions
+                ]
+                actions = []
+                for item in old.action_items:
+                    changes: dict[str, Any] = {"action": _replace_names(item.action, mapping)}
+                    if item.owner_speaker_key and item.owner_speaker_key in final_names:
+                        changes["owner_label"] = final_names[item.owner_speaker_key]
+                    actions.append(item.model_copy(update=changes))
+                conn.execute(
+                    """
+                    UPDATE minutes
+                       SET summary = ?, topics_decisions_json = ?, action_items_json = ?,
+                           updated_at = ?
+                     WHERE meeting_id = ?
+                    """,
+                    (
+                        _replace_names(old.summary, mapping),
+                        self._dump_items(topics),
+                        self._dump_items(actions),
+                        ts,
+                        meeting_id,
+                    ),
+                )
+                refreshed = self._minutes_row(conn, meeting_id)
+                minutes = self._minutes_out(refreshed) if refreshed is not None else None
+
+            conn.execute("UPDATE meetings SET updated_at = ? WHERE id = ?", (ts, meeting_id))
+            speakers = self._speakers(conn, meeting_id)
+        return SpeakersPatchResponse(speakers=speakers, minutes=minutes)
+
+    # --- Ata (RF-07 / RF-08) -----------------------------------------------------------
+
+    def update_minutes(
+        self, meeting_id: str, patch: MinutesPatchRequest
+    ) -> MinutesPatchResponse | None:
+        """Edicao manual: `is_edited = 1`; atualiza `meetings.title` quando informado."""
+        with self._transaction() as conn:
+            if self._meeting_row(conn, meeting_id) is None:
+                return None
+            ts = now_iso()
+            if patch.title is not None:
+                conn.execute(
+                    "UPDATE meetings SET title = ?, updated_at = ? WHERE id = ?",
+                    (patch.title, ts, meeting_id),
+                )
+            minutes_row = self._minutes_row(conn, meeting_id)
+            minutes: MinutesOut | None = None
+            if patch.touches_minutes:
+                if minutes_row is None:
+                    raise MinutesNotReadyError("a ata ainda nao foi gerada")
+                current = self._minutes_out(minutes_row)
+                names = {
+                    r["speaker_key"]: r["display_name"]
+                    for r in conn.execute(
+                        "SELECT speaker_key, display_name FROM speakers WHERE meeting_id = ?",
+                        (meeting_id,),
+                    ).fetchall()
+                }
+                actions = current.action_items
+                if patch.action_items is not None:
+                    actions = []
+                    for item in patch.action_items:
+                        owner_key = item.owner_speaker_key
+                        if owner_key is None:
+                            actions.append(item)
+                            continue
+                        if owner_key not in names:
+                            raise UnknownSpeakerError("owner_speaker_key inexistente")
+                        actions.append(item.model_copy(update={"owner_label": names[owner_key]}))
+                edited = current.model_copy(
+                    update={
+                        "summary": patch.summary
+                        if patch.summary is not None
+                        else current.summary,
+                        "topics_and_decisions": patch.topics_and_decisions
+                        if patch.topics_and_decisions is not None
+                        else current.topics_and_decisions,
+                        "action_items": actions,
+                    }
+                )
+                self._write_minutes(conn, meeting_id, edited, is_edited=True)
+                conn.execute("UPDATE meetings SET updated_at = ? WHERE id = ?", (ts, meeting_id))
+                minutes_row = self._minutes_row(conn, meeting_id)
+            if minutes_row is not None:
+                minutes = self._minutes_out(minutes_row)
+            row = self._meeting_row(conn, meeting_id)
+        assert row is not None  # noqa: S101 - mesma transacao
+        return MinutesPatchResponse(meeting=self._meeting_out(row), minutes=minutes)
+
+    def replace_minutes(self, meeting_id: str, minutes: MinutesOut) -> MinutesOut | None:
+        """Regeneracao (`/minutes/regenerate`): substitui a ata e zera `is_edited`."""
+        with self._transaction() as conn:
+            if self._meeting_row(conn, meeting_id) is None:
+                return None
+            self._write_minutes(conn, meeting_id, minutes, is_edited=False)
+            row = self._minutes_row(conn, meeting_id)
+        return self._minutes_out(row) if row is not None else None
+
+    # --- Jobs e recovery (RF-04) ----------------------------------------------------------
+
+    def create_job(self, meeting_id: str, asr_model: str, diarization_model: str) -> str:
+        job_id = str(uuid.uuid4())
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO processing_jobs (id, meeting_id, status, asr_model, diarization_model,
+                                             duration_ms, started_at, finished_at)
+                VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)
+                """,
+                (job_id, meeting_id, str(JobStatus.RUNNING), asr_model, diarization_model,
+                 now_iso()),
+            )
+        return job_id
+
+    def finish_job(self, job_id: str, status: str, duration_ms: int) -> None:
+        job_status = JobStatus(status)
+        with self._transaction() as conn:
+            conn.execute(
+                "UPDATE processing_jobs SET status = ?, duration_ms = ?, finished_at = ? "
+                "WHERE id = ?",
+                (str(job_status), max(0, int(duration_ms)), now_iso(), job_id),
+            )
+
+    def recover_interrupted_jobs(self) -> int:
+        """No startup: reunioes em estado ativo viram `failed` (`server_restarted`)."""
+        active = sorted(str(s) for s in ACTIVE_STATUSES)
+        marks = ", ".join("?" for _ in active)
+        ts = now_iso()
+        with self._transaction() as conn:
+            cur = conn.execute(
+                f"UPDATE meetings SET status = ?, error_code = ?, error_message = ?, "  # noqa: S608
+                f"updated_at = ? WHERE status IN ({marks})",
+                [str(MeetingStatus.FAILED), "server_restarted", SERVER_RESTARTED_MESSAGE, ts,
+                 *active],
+            )
+            recovered = cur.rowcount
+            conn.execute(
+                "UPDATE processing_jobs SET status = ?, finished_at = ? "
+                "WHERE status IN (?, ?)",
+                (str(JobStatus.FAILED), ts, str(JobStatus.QUEUED), str(JobStatus.RUNNING)),
+            )
+        return recovered
+
+    # --- Exclusao definitiva (RF-10 / LGPD) ---------------------------------------------
+
+    def delete_meeting_hard(self, meeting_id: str) -> tuple[bool, str | None]:
+        """Apaga a reuniao e tudo em cascata. Retorna `(deleted, audio_path)`.
+
+        O caller (rota DELETE) remove a pasta de audio. Apos o commit, um checkpoint
+        `TRUNCATE` descarrega o WAL, que ja contem as paginas zeradas pelo `secure_delete`.
+        """
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT audio_path FROM meetings WHERE id = ?", (meeting_id,)
+            ).fetchone()
+            if row is None:
+                return False, None
+            audio_path = row["audio_path"]
+            for table in ("processing_jobs", "minutes", "segments", "speakers"):
+                conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
+            conn.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
+        with self.connect() as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        return True, audio_path
+
+    def count_rows(self, meeting_id: str) -> dict[str, int]:
+        """Contagem por tabela (diagnostico/testes de orfaos)."""
+        counts: dict[str, int] = {}
+        with self.connect() as conn:
+            for table in TABLES:
+                column = "id" if table == "meetings" else "meeting_id"
+                counts[table] = conn.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE {column} = ?",  # noqa: S608
+                    (meeting_id,),
+                ).fetchone()[0]
+        return counts

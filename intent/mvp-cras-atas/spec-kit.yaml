@@ -1,0 +1,718 @@
+schema_version: 1
+spec_version: 2
+slug: mvp-cras-atas
+title: "Cras Atas — MVP de Reuniões Presenciais em PT-BR com Diarização Open-Source e Geração de Atas"
+issue: "https://github.com/afcc2000/cras-atas/issues/1"
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/mvp-cras-atas"
+base_sha: "8f6b8fc13b27896c8a215f8e8f5b2bc087398ed0"
+risk: alto
+effort: 4
+locked_at: "2026-12-14T13:34:37-03:00"
+previous_locked_at: "2026-12-14T11:41:47-03:00"
+revision_reason: "G3 rev. 2: substituir PyAV (bloqueado pelo Smart App Control no PR #6) por imageio-ffmpeg>=0.5 + [tool.uv] exclude-dependencies=['av'] + adaptador faster_whisper.audio em asr.py, validado empiricamente neste host Windows 11."
+
+artifacts:
+  intent: "intent/mvp-cras-atas/intent.md"
+  spec: "intent/mvp-cras-atas/spec.md"
+  plan: "intent/mvp-cras-atas/plan.md"
+  adrs:
+    - "Docs/adr/0001-stack-backend-python-uv-e-pwa-sem-node.md"
+    - "Docs/adr/0002-pipeline-asr-faster-whisper-e-diarizacao-sherpa-onnx.md"
+    - "Docs/adr/0003-motor-ata-extrativo-local-e-adaptador-llm-opcional.md"
+    - "Docs/adr/0004-conectividade-tailscale-serve-e-pareamento-local.md"
+    - "Docs/adr/0005-persistencia-local-sqlite-exclusao-lgpd-e-prontidao-play-store.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  smart_app_control: "enforced (VerifiedAndReputablePolicyState=1)"
+  hardware:
+    cpu: "Intel Core Ultra 9 288V (Lunar Lake)"
+    ram_gb: 32
+    gpu: "Intel Arc 140V integrated (no NVIDIA / no CUDA)"
+  preinstalled_tools:
+    - "powershell-5.1"
+    - "git"
+    - "gh"
+    - "winget"
+    - "tailscale"
+    - "openbot_browser"
+  unavailable_preinstalled_runtimes:
+    - "python"
+    - "node"
+    - "npm"
+    - "docker"
+    - "wsl"
+    - "ffmpeg"
+    - "ollama"
+  bootstrap_strategy:
+    package_manager: "uv (portable via winget astral-sh.uv or official Windows x64 zip)"
+    python_version: "3.12"
+    shared_uv_cache_dir: "%LOCALAPPDATA%\\uv\\cache"
+    shared_models_cache_dir: "%LOCALAPPDATA%\\cras-atas\\models"
+    isolated_user_data_dir: "./data"
+    audio_decoder: "imageio-ffmpeg>=0.5 (static FFmpeg binary via PyPI wheel, subprocess shell=False, av excluded via [tool.uv] exclude-dependencies)"
+    optional_ffmpeg_override_env: "IMAGEIO_FFMPEG_EXE"
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+  autonomous_sandbox_branch: "sandbox/mvp-cras-atas"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero secrets, API keys, tokens or passwords in code, commits, PRs or fixtures"
+    - "Zero private IPs (192.168.*, 10.*, 100.64.*-100.127.*) or tailnet hostnames (*.ts.net)"
+    - "Zero real human audio recordings, transcripts, minutes or SQLite databases"
+    - "Zero private files or proprietary assets copied from afcc2000/KrasAI"
+
+env_vars:
+  - name: CRAS_BIND_HOST
+    type: string
+    default: "127.0.0.1"
+    sensitive: false
+    rule: "Loopback by default; non-loopback requires pairing token."
+  - name: CRAS_PORT
+    type: int
+    default: 8420
+    sensitive: false
+    rule: "1024..65535"
+  - name: CRAS_DATA_DIR
+    type: path
+    default: "./data"
+    sensitive: false
+    rule: "Must remain gitignored; stores db/, audio/, logs/."
+  - name: CRAS_MODELS_DIR
+    type: path
+    default: ""
+    sensitive: false
+    rule: "Empty resolves to ./data/models if populated, else %LOCALAPPDATA%\\cras-atas\\models (Windows) or ~/.cache/cras-atas/models (Linux)."
+  - name: CRAS_ACCESS_TOKEN
+    type: string
+    default: ""
+    sensitive: true
+    rule: "32-byte hex local token when exposed beyond loopback; never logged or returned in /health."
+  - name: CRAS_MAX_UPLOAD_MB
+    type: int
+    default: 250
+    sensitive: false
+    rule: "1..500; enforced during streaming upload."
+  - name: CRAS_WHISPER_MODEL
+    type: string
+    default: "small"
+    sensitive: false
+    allowed_values: ["tiny", "base", "small", "medium", "large-v3-turbo"]
+  - name: CRAS_WHISPER_COMPUTE_TYPE
+    type: string
+    default: "int8"
+    sensitive: false
+    allowed_values: ["int8", "float32"]
+  - name: CRAS_CPU_THREADS
+    type: int
+    default: 0
+    sensitive: false
+    rule: "0 resolves to min(8, os.cpu_count() or 4)."
+  - name: CRAS_DIARIZATION_THRESHOLD
+    type: float
+    default: 0.55
+    sensitive: false
+    rule: "0.1..1.5 for sherpa-onnx FastClusteringConfig."
+  - name: CRAS_DIARIZATION_MIN_ON
+    type: float
+    default: 0.3
+    sensitive: false
+  - name: CRAS_DIARIZATION_MIN_OFF
+    type: float
+    default: 0.5
+    sensitive: false
+  - name: CRAS_MINUTES_PROVIDER
+    type: string
+    default: "local_extractive"
+    sensitive: false
+    allowed_values: ["local_extractive", "openai_compatible"]
+  - name: CRAS_LLM_BASE_URL
+    type: string
+    default: "http://127.0.0.1:11434/v1"
+    sensitive: false
+  - name: CRAS_LLM_MODEL
+    type: string
+    default: ""
+    sensitive: false
+  - name: CRAS_LLM_API_KEY
+    type: string
+    default: ""
+    sensitive: true
+    rule: "Never logged, never versioned, never returned by /health."
+  - name: CRAS_ALLOW_EXTERNAL_LLM
+    type: bool
+    default: false
+    sensitive: false
+    rule: "Must be true to allow non-loopback CRAS_LLM_BASE_URL; otherwise fallback to local_extractive."
+  - name: CRAS_LLM_TIMEOUT_SEC
+    type: int
+    default: 45
+    sensitive: false
+  - name: CRAS_ASSETLINKS_PATH
+    type: path
+    default: ""
+    sensitive: false
+    rule: "Optional local file outside Git served at /.well-known/assetlinks.json for future TWA."
+  - name: CRAS_LOG_LEVEL
+    type: string
+    default: "INFO"
+    sensitive: false
+    allowed_values: ["DEBUG", "INFO", "WARNING", "ERROR"]
+  - name: IMAGEIO_FFMPEG_EXE
+    type: path
+    default: ""
+    sensitive: false
+    rule: "Optional standard imageio-ffmpeg override pointing to a local/signed ffmpeg.exe; empty uses the locked PyPI wheel binary."
+
+sqlite_schema:
+  path_template: "<CRAS_DATA_DIR>/db/cras_atas.sqlite3"
+  required_pragmas:
+    - "PRAGMA foreign_keys = ON"
+    - "PRAGMA journal_mode = WAL"
+    - "PRAGMA secure_delete = ON"
+    - "PRAGMA busy_timeout = 5000"
+  tables:
+    meetings:
+      primary_key: "id"
+      columns:
+        - "id TEXT PRIMARY KEY"
+        - "title TEXT NOT NULL"
+        - "source_type TEXT NOT NULL"
+        - "audio_path TEXT NOT NULL"
+        - "audio_mime TEXT NOT NULL"
+        - "audio_bytes INTEGER NOT NULL"
+        - "duration_sec REAL"
+        - "expected_speakers INTEGER"
+        - "consent_confirmed_at TEXT"
+        - "status TEXT NOT NULL"
+        - "progress_pct INTEGER NOT NULL DEFAULT 0"
+        - "error_code TEXT"
+        - "error_message TEXT"
+        - "created_at TEXT NOT NULL"
+        - "updated_at TEXT NOT NULL"
+      indexes:
+        - "idx_meetings_created_at ON meetings(created_at DESC)"
+    speakers:
+      primary_key: "id"
+      foreign_keys:
+        - "meeting_id REFERENCES meetings(id) ON DELETE CASCADE"
+      unique_constraints:
+        - "(meeting_id, speaker_key)"
+      columns:
+        - "id TEXT PRIMARY KEY"
+        - "meeting_id TEXT NOT NULL"
+        - "speaker_key TEXT NOT NULL"
+        - "default_label TEXT NOT NULL"
+        - "display_name TEXT NOT NULL"
+        - "segment_count INTEGER NOT NULL DEFAULT 0"
+        - "talk_time_sec REAL NOT NULL DEFAULT 0.0"
+    segments:
+      primary_key: "id"
+      foreign_keys:
+        - "meeting_id REFERENCES meetings(id) ON DELETE CASCADE"
+      unique_constraints:
+        - "(meeting_id, seq_index)"
+      columns:
+        - "id TEXT PRIMARY KEY"
+        - "meeting_id TEXT NOT NULL"
+        - "seq_index INTEGER NOT NULL"
+        - "start_sec REAL NOT NULL"
+        - "end_sec REAL NOT NULL"
+        - "speaker_key TEXT NOT NULL"
+        - "text TEXT NOT NULL"
+        - "confidence REAL"
+      indexes:
+        - "idx_segments_meeting_seq ON segments(meeting_id, seq_index)"
+    minutes:
+      primary_key: "meeting_id"
+      foreign_keys:
+        - "meeting_id REFERENCES meetings(id) ON DELETE CASCADE"
+      columns:
+        - "meeting_id TEXT PRIMARY KEY"
+        - "provider TEXT NOT NULL"
+        - "summary TEXT NOT NULL"
+        - "topics_decisions_json TEXT NOT NULL"
+        - "action_items_json TEXT NOT NULL"
+        - "is_edited INTEGER NOT NULL DEFAULT 0"
+        - "updated_at TEXT NOT NULL"
+    processing_jobs:
+      primary_key: "id"
+      foreign_keys:
+        - "meeting_id REFERENCES meetings(id) ON DELETE CASCADE"
+      columns:
+        - "id TEXT PRIMARY KEY"
+        - "meeting_id TEXT NOT NULL"
+        - "status TEXT NOT NULL"
+        - "asr_model TEXT NOT NULL"
+        - "diarization_model TEXT NOT NULL"
+        - "duration_ms INTEGER"
+        - "started_at TEXT NOT NULL"
+        - "finished_at TEXT"
+      indexes:
+        - "idx_jobs_meeting_id ON processing_jobs(meeting_id)"
+
+api_contracts:
+  base_prefix: "/api/v1"
+  error_envelope: '{"error": {"code": "<string>", "message": "<string>"}}'
+  endpoints:
+    - method: GET
+      path: "/api/v1/health"
+      auth: public
+      success_status: 200
+      response_fields: ["status", "version", "auth_required", "asr_model", "diarization_ready", "minutes_provider", "external_llm_active", "queue_depth", "disk_free_mb"]
+    - method: POST
+      path: "/api/v1/auth/pair"
+      auth: public
+      request_body: '{"token": "<string>"}'
+      success_status: 200
+      error_statuses: [401]
+      cookie: "cras_session (HttpOnly; SameSite=Strict; Secure on HTTPS)"
+    - method: POST
+      path: "/api/v1/auth/logout"
+      auth: public
+      success_status: 204
+    - method: POST
+      path: "/api/v1/meetings"
+      auth: token_if_configured
+      request_content_type: "multipart/form-data"
+      request_fields: ["audio", "title?", "source_type", "consent_confirmed?", "expected_speakers?"]
+      success_status: 201
+      error_statuses: [400, 401, 413]
+    - method: GET
+      path: "/api/v1/meetings"
+      auth: token_if_configured
+      query_params: ["q?", "limit?", "offset?"]
+      success_status: 200
+    - method: GET
+      path: "/api/v1/meetings/{id}"
+      auth: token_if_configured
+      success_status: 200
+      error_statuses: [401, 404]
+    - method: GET
+      path: "/api/v1/meetings/{id}/status"
+      auth: token_if_configured
+      success_status: 200
+      error_statuses: [401, 404]
+    - method: POST
+      path: "/api/v1/meetings/{id}/reprocess"
+      auth: token_if_configured
+      request_body: '{"expected_speakers": null}'
+      success_status: 202
+      error_statuses: [401, 404, 409]
+    - method: PATCH
+      path: "/api/v1/meetings/{id}/speakers"
+      auth: token_if_configured
+      request_body: '{"speakers": [{"speaker_key": "SPEAKER_01", "display_name": "Nome"}]}'
+      success_status: 200
+      error_statuses: [400, 401, 404]
+    - method: PATCH
+      path: "/api/v1/meetings/{id}/minutes"
+      auth: token_if_configured
+      request_body: '{"title?": "...", "summary?": "...", "topics_and_decisions?": [], "action_items?": []}'
+      success_status: 200
+      error_statuses: [400, 401, 404]
+    - method: POST
+      path: "/api/v1/meetings/{id}/minutes/regenerate"
+      auth: token_if_configured
+      request_body: '{"force": false}'
+      success_status: 200
+      error_statuses: [401, 404, 409]
+    - method: GET
+      path: "/api/v1/meetings/{id}/export"
+      auth: token_if_configured
+      query_params: ["format=markdown|json", "include_transcript=true|false"]
+      success_status: 200
+      error_statuses: [401, 404]
+    - method: DELETE
+      path: "/api/v1/meetings/{id}"
+      auth: token_if_configured
+      success_status: 204
+      error_statuses: [401, 404]
+    - method: GET
+      path: "/.well-known/assetlinks.json"
+      auth: public
+      success_status: 200
+      error_statuses: [404]
+
+security_and_lgpd_rules:
+  - id: SEC-01
+    rule: "Strict .gitignore blocks data/, .env, .env.* (except .env.example), *.sqlite*, *.db, *.wav, *.mp3, *.m4a, *.webm, *.ogg, *.onnx, .venv/, .tools/, logs/."
+  - id: SEC-02
+    rule: "Frontend uses DOM API only (createElement + textContent); innerHTML, outerHTML, insertAdjacentHTML, document.write and eval are strictly forbidden."
+  - id: SEC-03
+    rule: "Uploaded audio is stored as <CRAS_DATA_DIR>/audio/<meeting_id>/<uuid4><allowlisted_ext>; client filename is never used on disk or passed to FFmpeg."
+  - id: SEC-04
+    rule: "Service Worker caches App Shell static assets only and NEVER caches /api/v1/* responses, audio blobs or minutes."
+  - id: SEC-05
+    rule: "DELETE /api/v1/meetings/{id} cancels active job, removes physical audio directory recursively, deletes SQLite rows with ON DELETE CASCADE + PRAGMA secure_delete = ON, and emits only non-PII audit event."
+  - id: SEC-06
+    rule: "Structured JSON logs redact and never print transcripts, minutes, speaker display names, CRAS_ACCESS_TOKEN or CRAS_LLM_API_KEY."
+  - id: SEC-07
+    rule: "POST /api/v1/meetings with source_type='recording' rejects requests without consent_confirmed=true and records consent_confirmed_at ISO-8601."
+  - id: SEC-08
+    rule: "External non-loopback LLM requires explicit CRAS_ALLOW_EXTERNAL_LLM=true and surfaces external_llm_active=true in /api/v1/health and UI."
+  - id: SEC-09
+    rule: "Token comparison uses hmac.compare_digest; pairing sets HttpOnly SameSite=Strict cookie (Secure when HTTPS)."
+  - id: SEC-10
+    rule: "FFmpeg subprocess invocations in audio.py and test fixtures strictly use shell=False, fixed argument lists, -nostdin, explicit timeouts and server-generated UUID paths (zero shell interpolation)."
+
+cras_design_tokens:
+  north_star: "O Amanhecer do Corvo"
+  palette:
+    bg_void: "#07080A"
+    bg_ice: "#E4E8EB"
+    bg_snow: "#F2F5F7"
+    ink_dark: "#0F1113"
+    ink_body: "#2A2F34"
+    ink_muted_light: "#43494F"
+    ink_on_dark: "#F2F5F7"
+    ink_muted_dark: "#BFC6CC"
+    border_light: "rgba(15, 17, 19, 0.16)"
+    border_dark: "rgba(242, 245, 247, 0.18)"
+    state_recording_light: "#9E2F1B"
+    state_recording_dark: "#E86A54"
+  typography:
+    logo: "Cinzel Decorative 400 (brand only)"
+    display: "Cormorant Garamond 500 with real italic (H1/H2 >= 20px only)"
+    body_ui: "Roboto Flex 300-500 (body, transcript, minutes, buttons, forms, H3)"
+  named_rules:
+    - "Dawn Rule: #07080A top/capture -> #E4E8EB main/transcript -> #F2F5F7 delivery/footer"
+    - "Monochrome Rule: chroma strictly functional (recording active / error)"
+    - "Cold Neutral Rule: zero warm neutrals (#EDE8DD, #F3EEE4, beige, cream, sand)"
+    - "Flat-By-Default Rule: resting elevation ONLY on .capture-tile"
+    - "No-Eyebrow Rule: zero uppercase small kickers above sections"
+    - "No AI clichés: zero purple/blue gradients, zero glassmorphism, zero robot icons"
+  accessibility:
+    standard: "WCAG 2.2 AA"
+    min_contrast_ratio: 4.5
+    min_touch_target_px: 44
+    primary_capture_target_px: 56
+    focus_visible: "outline: 2px solid currentColor; outline-offset: 4px"
+    reduced_motion: "Full @media (prefers-reduced-motion: reduce) support with static recording indicator + text label"
+
+testable_invariants:
+  - "Zero file overlap between slices in the same wave; F3 updates pyproject.toml and uv.lock (already merged in F1) without touching any file of F4 or F5."
+  - "PyAV (av) is physically absent from uv.lock and .venv (importlib.util.find_spec('av') is None) after F3."
+  - "imageio-ffmpeg decodes all 5 contracted formats (.wav, .mp3, .m4a, .webm, .ogg) to 16 kHz mono float32 under Windows 11 Smart App Control without CUDA or PATH ffmpeg."
+  - "Every slice PR passes ruff + its slice test commands in Windows PowerShell 5.1 via portable uv."
+  - "Empty topics_and_decisions or action_items always render literal 'Nenhuma registrada na transcrição'."
+  - "Every generated decision or action item carries non-empty evidence_segment_ids referencing real segment IDs."
+  - "Speaker rename propagates atomically to 100% of segments and structured minutes owner references and persists across reloads."
+  - "ML pipeline runs 100% on CPU without PyAV, without CUDA and without HF_TOKEN, separating >= 2 speakers on synthetic PT-BR audio."
+  - "DELETE /api/v1/meetings/{id} leaves 0 audio files on disk and 0 rows across all 5 SQLite tables."
+  - "git ls-files contains 0 secrets, 0 private IPs/tailnet names, 0 user data files, and 0 real audio binaries."
+
+slices:
+  - id: F1
+    name: "Bootstrap uv + Fundação Backend + SQLite/LGPD + Auth + Schemas"
+    status: merged
+    merged_pr: "https://github.com/afcc2000/cras-atas/pull/6"
+    merged_sha: "8f6b8fc13b27896c8a215f8e8f5b2bc087398ed0"
+    wave: 1
+    dev_profile: senior
+    risk: alto
+    depends_on: []
+    files:
+      - { path: ".gitignore", action: novo }
+      - { path: ".env.example", action: novo }
+      - { path: "pyproject.toml", action: novo }
+      - { path: "uv.lock", action: novo }
+      - { path: "scripts/bootstrap.ps1", action: novo }
+      - { path: "scripts/download-models.ps1", action: novo }
+      - { path: "scripts/start-local.ps1", action: novo }
+      - { path: "backend/cras_atas/__init__.py", action: novo }
+      - { path: "backend/cras_atas/config.py", action: novo }
+      - { path: "backend/cras_atas/logging_utils.py", action: novo }
+      - { path: "backend/cras_atas/schemas.py", action: novo }
+      - { path: "backend/cras_atas/db.py", action: novo }
+      - { path: "backend/cras_atas/auth.py", action: novo }
+      - { path: "backend/cras_atas/services/__init__.py", action: novo }
+      - { path: "backend/cras_atas/routes/__init__.py", action: novo }
+      - { path: "tests/conftest.py", action: novo }
+      - { path: "tests/unit/__init__.py", action: novo }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: novo }
+      - { path: "tests/unit/test_auth_and_config.py", action: novo }
+    covers_rfs: [RF-01, RF-04, RF-06, RF-08, RF-10, RNF-01, RNF-02, RNF-06]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -SkipModels"
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_auth_and_config.py -v"
+
+  - id: F2
+    name: "Design System Cras, PWA Manifest, Service Worker, Ícones e Print CSS"
+    status: merged
+    merged_pr: "https://github.com/afcc2000/cras-atas/pull/5"
+    merged_sha: "cf256e957a44814a03651c390cd51ffabe90ec4e"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "frontend/manifest.webmanifest", action: novo }
+      - { path: "frontend/sw.js", action: novo }
+      - { path: "frontend/icons/favicon.svg", action: novo }
+      - { path: "frontend/icons/icon-192.png", action: novo }
+      - { path: "frontend/icons/icon-512.png", action: novo }
+      - { path: "frontend/icons/icon-maskable-512.png", action: novo }
+      - { path: "frontend/css/tokens.css", action: novo }
+      - { path: "frontend/css/app.css", action: novo }
+      - { path: "frontend/css/print.css", action: novo }
+      - { path: "scripts/verify-frontend-static.ps1", action: novo }
+    covers_rfs: [RF-09, RNF-03, RNF-04, RNF-05, RNF-06]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage shell"
+
+  - id: F3
+    name: "Troca PyAV->imageio-ffmpeg (pyproject/uv.lock) + Pipeline ML Real (faster-whisper + sherpa-onnx + Alinhamento + ml_e2e)"
+    status: pending
+    wave: 2
+    dev_profile: senior
+    risk: alto
+    depends_on: [F1]
+    files:
+      - { path: "pyproject.toml", action: alterado }
+      - { path: "uv.lock", action: alterado }
+      - { path: "backend/cras_atas/services/models.py", action: novo }
+      - { path: "backend/cras_atas/services/audio.py", action: novo }
+      - { path: "backend/cras_atas/services/asr.py", action: novo }
+      - { path: "backend/cras_atas/services/diarization.py", action: novo }
+      - { path: "backend/cras_atas/services/alignment.py", action: novo }
+      - { path: "tests/fixtures/__init__.py", action: novo }
+      - { path: "tests/fixtures/generate_synthetic_meeting.py", action: novo }
+      - { path: "tests/unit/test_audio_and_alignment.py", action: novo }
+      - { path: "tests/integration/__init__.py", action: novo }
+      - { path: "tests/integration/test_ml_pipeline_e2e.py", action: novo }
+    covers_rfs: [RF-03, RF-05, RNF-01, RNF-06]
+    test_commands:
+      - "uv sync --locked --python 3.12"
+      - "uv run python -c \"import importlib.util; assert importlib.util.find_spec('av') is None\""
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_audio_and_alignment.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny"
+      - "$env:CRAS_TEST_WHISPER_MODEL='tiny'; uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v"
+
+  - id: F4
+    name: "Motor de Ata Anti-Alucinação (local_extractive + LLM opcional) e Exportador Markdown/JSON"
+    status: in_progress
+    wave: 2
+    dev_profile: padrao
+    risk: medio
+    depends_on: [F1]
+    files:
+      - { path: "backend/cras_atas/services/minutes.py", action: novo }
+      - { path: "backend/cras_atas/services/export.py", action: novo }
+      - { path: "tests/unit/test_minutes_and_export.py", action: novo }
+    covers_rfs: [RF-07, RF-09, RNF-06, RNF-07]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_minutes_and_export.py -v"
+
+  - id: F5
+    name: "CI GitHub Actions, Verificador de Higiene Repo Público e Rotas /health + /auth"
+    status: in_progress
+    wave: 2
+    dev_profile: padrao
+    risk: baixo
+    depends_on: [F1]
+    files:
+      - { path: ".github/workflows/ci.yml", action: novo }
+      - { path: "scripts/verify-hygiene.ps1", action: novo }
+      - { path: "backend/cras_atas/routes/health.py", action: novo }
+      - { path: "backend/cras_atas/routes/auth.py", action: novo }
+      - { path: "tests/unit/test_health_and_auth_routes.py", action: novo }
+    covers_rfs: [RNF-02, RNF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_health_and_auth_routes.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: F6
+    name: "Worker Serializado, Rotas REST /api/v1/meetings/*, Exclusão LGPD e App FastAPI"
+    status: pending
+    wave: 3
+    dev_profile: senior
+    risk: alto
+    depends_on: [F1, F2, F3, F4, F5]
+    files:
+      - { path: "backend/cras_atas/services/worker.py", action: novo }
+      - { path: "backend/cras_atas/routes/meetings.py", action: novo }
+      - { path: "backend/cras_atas/main.py", action: novo }
+      - { path: "tests/unit/test_meetings_api.py", action: novo }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-04, RF-05, RF-06, RF-07, RF-08, RF-09, RF-10, RNF-02, RNF-03, RNF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_meetings_api.py -v"
+      - "uv run pytest tests/unit -v"
+
+  - id: F7
+    name: "Cliente HTTP Frontend (api.js), Exportação (export.js) e Testes de Contrato Frontend"
+    status: pending
+    wave: 3
+    dev_profile: padrao
+    risk: baixo
+    depends_on: [F1, F2]
+    files:
+      - { path: "frontend/js/api.js", action: novo }
+      - { path: "frontend/js/export.js", action: novo }
+      - { path: "tests/unit/test_frontend_static_and_contracts.py", action: novo }
+    covers_rfs: [RF-02, RF-04, RF-06, RF-08, RF-09, RF-10, RNF-03, RNF-04, RNF-06]
+    test_commands:
+      - "uv run ruff check tests"
+      - "uv run pytest tests/unit/test_frontend_static_and_contracts.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: F8
+    name: "Documentação Operacional (README.md) e Transparência LGPD / Play Store (Docs/PRIVACY.md)"
+    status: pending
+    wave: 3
+    dev_profile: padrao
+    risk: baixo
+    depends_on: [F1, F2, F5]
+    files:
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: novo }
+    covers_rfs: [RNF-01, RNF-02, RNF-03, RNF-06]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: F9
+    name: "PWA Mobile-First Interativo (index.html, recorder, views, app) + Teste Full-Stack E2E + Browser Audit"
+    status: pending
+    wave: 4
+    dev_profile: senior
+    risk: alto
+    depends_on: [F2, F6, F7]
+    files:
+      - { path: "frontend/index.html", action: novo }
+      - { path: "frontend/js/recorder.js", action: novo }
+      - { path: "frontend/js/views.js", action: novo }
+      - { path: "frontend/js/app.js", action: novo }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: novo }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-04, RF-06, RF-08, RF-09, RF-10, RNF-02, RNF-03, RNF-04, RNF-05, RNF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit -v"
+      - "uv run pytest tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+acceptance_criteria:
+  - id: AC-01
+    rf: RNF-01
+    description: "Bootstrap reproduzível via uv portátil + Python 3.12 + uv.lock sem PyAV + ruff limpo em Windows 11 com Smart App Control."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -SkipModels; uv run python -c \"import importlib.util; assert importlib.util.find_spec('av') is None\"; uv run ruff check backend tests"
+    expected: "Exit code 0; Python 3.12.x ativo via uv; av fisicamente ausente; 0 erros de ruff."
+
+  - id: AC-02
+    rf: RF-01
+    ca: [CA-01, CA-06]
+    description: "Consentimento presencial obrigatório antes da gravação (backend rejeita recording sem aceite e UI bloqueia getUserMedia até confirmação)."
+    command: "uv run pytest tests/unit/test_meetings_api.py -k 'consent' -v"
+    browser_check: "Abrir http://127.0.0.1:8420 em 390x844, acionar Nova gravação e confirmar que Iniciar gravação só habilita após marcar o checkbox."
+    expected: "Exit code 0; HTTP 400 sem aceite, HTTP 201 com consent_confirmed_at ISO-8601."
+
+  - id: AC-03
+    rf: RF-02
+    ca: [CA-01, CA-05]
+    description: "Gravação presencial mobile com MediaRecorder (webm/opus -> mp4 fallback), Pausar/Retomar/Encerrar, cronômetro, Wake Lock, beforeunload e retry de envio."
+    command: "uv run pytest tests/unit/test_frontend_static_and_contracts.py -v"
+    browser_check: "Verificar controles de gravação >= 56px, indicador carmim funcional + aria-live e ausência de erros no console em 390x844."
+    expected: "Exit code 0; contratos JS e controles mobile validados."
+
+  - id: AC-04
+    rf: RF-03
+    ca: [CA-01, CA-02]
+    description: "Importação e decodificação dos 5 formatos (.wav, .mp3, .m4a, .webm, .ogg) via imageio-ffmpeg (sem PyAV e sem ffmpeg.exe no PATH) com streaming + limite CRAS_MAX_UPLOAD_MB + UUID v4 + probe de corrompidos."
+    command: "uv run pytest tests/unit/test_audio_and_alignment.py tests/unit/test_meetings_api.py -k 'upload or audio' -v"
+    expected: "Exit code 0; todos os 5 formatos decodificados em 16kHz mono float32; inválidos/corrompidos/grandes rejeitados; av ausente; filename original nunca usado em disco."
+
+  - id: AC-05
+    rf: RF-04
+    ca: [CA-01]
+    description: "Acompanhamento de estados, recovery pós-restart (server_restarted) e reprocessamento sem perda do áudio."
+    command: "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_meetings_api.py -k 'status or reprocess or restart' -v"
+    expected: "Exit code 0; job interrompido vira failed (server_restarted) e POST /reprocess retorna 202 preservando o áudio."
+
+  - id: AC-06
+    rf: RF-05
+    ca: [CA-02]
+    description: "Pipeline ML real em CPU sem PyAV, sem CUDA e sem HF_TOKEN: áudio sintético PT-BR de 2 falantes (SAPI + imageio-ffmpeg) -> imageio-ffmpeg -> faster-whisper int8 (adaptador faster_whisper.audio) + sherpa-onnx ONNX -> transcrição PT-BR com >= 2 falantes e timestamps ordenados."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny; $env:CRAS_TEST_WHISPER_MODEL='tiny'; uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v"
+    expected: "Exit code 0; 'av' ausente de sys.modules; transcrição PT-BR coerente com roteiro sintético; >= 2 speaker_keys distintos; timestamps crescentes."
+
+  - id: AC-07
+    rf: RF-06
+    ca: [CA-03]
+    description: "Renomeação global transacional de participantes propagando 100% para transcrição e ata e persistindo após recarregar."
+    command: "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_meetings_api.py -k 'speaker or rename' -v"
+    expected: "Exit code 0; novo display_name refletido em speakers, segments[].speaker_name e minutes."
+
+  - id: AC-08
+    rf: RF-07
+    ca: [CA-04]
+    description: "Geração de ata estruturada PT-BR (5 seções), ancoragem em evidence_segment_ids, 'Nenhuma registrada na transcrição' quando ausente e guardrails anti-alucinação / opt-in LLM externo."
+    command: "uv run pytest tests/unit/test_minutes_and_export.py -v"
+    expected: "Exit code 0; 0 fatos inventados; evidência inválida de LLM mockado rejeitada com fallback; host externo bloqueado sem CRAS_ALLOW_EXTERNAL_LLM=true."
+
+  - id: AC-09
+    rf: RF-08
+    ca: [CA-04]
+    description: "Revisão/edição da ata (is_edited=true) e regeneração com proteção 409 quando editada sem force=true."
+    command: "uv run pytest tests/unit/test_meetings_api.py -k 'minutes' -v"
+    expected: "Exit code 0; edições persistidas em SQLite e regeneração segura."
+
+  - id: AC-10
+    rf: RF-09
+    ca: [CA-04]
+    description: "Exportação Markdown limpo (com/sem transcrição), cópia, Web Share API e @media print PDF."
+    command: "uv run pytest tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_frontend_static_and_contracts.py -k 'export or print' -v"
+    expected: "Exit code 0; 5 seções presentes, toggle de transcrição funcional e Content-Disposition sanitizado."
+
+  - id: AC-11
+    rf: RF-10
+    ca: [CA-06]
+    description: "Histórico local com busca e exclusão definitiva LGPD (cancela job, remove diretório físico de áudio e apaga cascata SQLite com secure_delete=ON)."
+    command: "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_meetings_api.py -k 'delete or history' -v"
+    expected: "Exit code 0; PRAGMA secure_delete=1, 0 arquivos restantes em data/audio/<id>/ e 0 linhas nas 5 tabelas."
+
+  - id: AC-12
+    rf: RNF-02
+    ca: [CA-06]
+    description: "Diagnóstico /health sem segredos, pareamento /auth/pair com cookie seguro + 401 sem token e redaction de logs."
+    command: "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v"
+    expected: "Exit code 0; 401 sem token quando ativo, 200 após pair e 0 vazamentos em logs ou /health."
+
+  - id: AC-13
+    rf: RNF-04
+    ca: [CA-05]
+    description: "Auditoria estática PWA + Design System Cras + WCAG + anti-XSS (manifesto, ícones PNG, SW sem cache API, tokens frios, zero innerHTML)."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+    expected: "Exit code 0; 0 violações de manifesto, SW, paleta Cras ou segurança DOM."
+
+  - id: AC-14
+    rf: RNF-06
+    ca: [CA-06]
+    description: "Higiene de repositório público em git ls-files (zero .env, data/, bancos, áudios, modelos, IPs privados ou segredos)."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    expected: "Exit code 0; 0 itens proibidos versionados."
+
+  - id: AC-15
+    rf: RF-01..RF-10
+    ca: [CA-01, CA-03, CA-04, CA-06]
+    description: "Integração full-stack HTTP/worker com áudio sintético PT-BR até conclusão, renomeação, edição, exportação e exclusão definitiva LGPD."
+    command: "uv run pytest tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit code 0; ciclo completo aprovado sem artefatos residuais."
+
+  - id: AC-16
+    rf: RNF-03..RNF-05
+    ca: [CA-01, CA-05]
+    description: "Validação visual, PWA e acessibilidade WCAG 2.2 AA no openbot_browser contra http://127.0.0.1:8420 em 390x844 e 1280x800."
+    command: "uv run uvicorn cras_atas.main:app --host 127.0.0.1 --port 8420"
+    browser_check: "Validar no openbot_browser: 0 erros console/rede, 0 overflow horizontal em 390x844, Dawn Rule (#07080A -> #E4E8EB -> #F2F5F7), fontes Cras, fluxo RF-01/upload/rename/edit/delete/Privacidade, teclado (Tab/Escape) e prefers-reduced-motion: reduce."
+    expected: "100% conformidade visual Cras, PWA instalável e WCAG 2.2 AA."
