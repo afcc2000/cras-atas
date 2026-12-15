@@ -30,6 +30,14 @@ Quando o usuário grava ou importa uma reunião, o aplicativo pode tratar:
 
 O backend roda no computador do usuário. Banco SQLite, gravações, logs e outros arquivos da aplicação ficam na pasta de dados local `.\data\`, excluída do Git. Modelos de reconhecimento de fala podem ser baixados de fontes públicas para o cache local `%LOCALAPPDATA%\cras-atas\models`; esses downloads não incluem o áudio da reunião.
 
+### Modelo Cohere Transcribe 2 Nano opcional
+
+O Cohere Transcribe 2 Nano é uma opção local de reconhecimento de fala, não uma chamada à API Cohere. O bundle ONNX Apache 2.0 (aproximadamente 340 MB para baixar e cerca de 546 MB restaurado) é obtido sob demanda do repositório comunitário `whisperian/cohere-transcribe-2.0-nano-onnx`, fixado no commit imutável `0f160e8363f4febc59b4d8524a12239995f25b5f`. O provisionador valida SHA-256 dos ativos baixados e dos arquivos restaurados e grava o modelo no cache compartilhado fora do repositório. A licença e os avisos de atribuição acompanham os arquivos locais do modelo.
+
+O download inicial requer conexão HTTPS para obter pesos e arquivos públicos do modelo; essa requisição não inclui áudio, transcrição, ata, token privado ou `HF_TOKEN`. Como em qualquer acesso HTTPS, o serviço de hospedagem pode observar metadados comuns da conexão, como o endereço de rede de origem. Depois que o cache estiver completo, o motor executa em CPU e não precisa fazer requisições de rede. A telemetria do ONNX Runtime é desativada explicitamente (`ort.disable_telemetry_events()`).
+
+Usar somente `faster-whisper` não baixa o bundle Cohere. O operador pode deixar o download automático desabilitado e preparar os pesos manualmente. A inferência dos dois motores é local; nenhum áudio ou texto de reunião é enviado à Cohere ou ao Hugging Face pelo fluxo ASR.
+
 O servidor escuta em `127.0.0.1` por padrão. O acesso pelo celular pode usar Tailscale Serve, com HTTPS e acesso limitado à tailnet privada, além do pareamento por token. A alternativa HTTP na rede local não oferece criptografia de transporte e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis.
 
 No modo local padrão, a equipe mantenedora não recebe os dados tratados. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria. O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
@@ -61,6 +69,7 @@ Este quadro é uma **base de avaliação**, não uma declaração submetida ao G
 | --- | --- |
 | O app coleta ou compartilha dados com o desenvolvedor ou um servidor operado pelo projeto? | Não, por desenho do modo local. Áudio e reuniões são processados no computador do usuário. |
 | O app transmite dados para analytics, publicidade ou rastreamento? | Não há telemetria nem integração de analytics ou publicidade prevista por padrão. |
+| O download opcional do modelo Cohere envia dados da reunião? | Não. Ele baixa apenas pesos e arquivos públicos fixados e verificados por SHA-256; o servidor de hospedagem pode receber metadados normais da conexão HTTPS. A inferência usa os arquivos em cache e não envia áudio ou texto ao Cohere ou Hugging Face. |
 | O microfone é usado? | Sim, quando o usuário inicia uma gravação após o aviso e confirmação explícitos de `RF-01`; a transcrição é processada depois da confirmação. O áudio é enviado ao computador que hospeda a instalação local para processamento. A importação de arquivo é uma alternativa iniciada pelo usuário. |
 | Que tipos de dados podem ser tratados localmente? | Áudio e voz, conteúdo de reunião, transcrição, rótulos de falantes, título, data/duração, ata e metadados de processamento. |
 | Os dados são criptografados em trânsito? | No acesso remoto recomendado, Tailscale Serve fornece HTTPS entre celular e computador. O modo HTTP em LAN não cifra o transporte. O acesso local por loopback permanece no próprio computador. |
