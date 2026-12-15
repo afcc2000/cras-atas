@@ -178,10 +178,17 @@ export function getMeetingStatus(meetingId, { signal } = {}) {
   return request(meetingPath(meetingId, "/status"), { signal });
 }
 
-export function reprocessMeeting(meetingId, { expectedSpeakers = null, signal } = {}) {
+export function reprocessMeeting(
+  meetingId,
+  { expectedSpeakers = null, asrProvider = null, signal } = {},
+) {
+  const body = { expected_speakers: expectedSpeakers };
+  if (asrProvider !== null && asrProvider !== undefined && String(asrProvider).trim()) {
+    body.asr_provider = asrProvider;
+  }
   return request(meetingPath(meetingId, "/reprocess"), {
     method: "POST",
-    body: { expected_speakers: expectedSpeakers },
+    body,
     signal,
   });
 }
