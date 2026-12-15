@@ -8,14 +8,15 @@
 
 | Slug | Título | Issue | Estágio / Gate atual | Branch base | Branch ativa | Responsável atual | Próximo passo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cohere-transcribe-asr` | Motor ASR alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) selecionável em PT-BR | [#17](https://github.com/afcc2000/cras-atas/issues/17) | Plan — **G1** (intent aberto) | `sandbox/cohere-transcribe-asr` | `intent/cohere-transcribe-asr` | Produto → Maestro | Validação G1 pelo Maestro na `sandbox/cohere-transcribe-asr` e avanço ao G2 (Arquiteto: viabilidade de checkpoint CPU/ONNX sob Windows Smart App Control, contrato ASR plugável mantendo `faster-whisper` padrão e recalibragem WSJF) |
+| `cohere-transcribe-asr` | Motor ASR alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) selecionável em PT-BR | [#17](https://github.com/afcc2000/cras-atas/issues/17) | Design — **G2** (`spec.md` + `ADR-0006` abertos, `risk:high`) | `sandbox/cohere-transcribe-asr` | `spec/cohere-transcribe-asr` | Arquiteto → Maestro | Validação G2 pelo Maestro na `sandbox/cohere-transcribe-asr` e avanço ao G3 (`plan.md` + `spec-kit.yaml`) |
 | `mvp-cras-atas` | Cras Atas — MVP de reuniões presenciais em PT-BR com diarização open-source e geração de atas (`v0.1.0-mvp`) | [#1](https://github.com/afcc2000/cras-atas/issues/1) | Release — **Pronto para G5** (`G4` 100% concluído em `85cbcdaa`; PR #16 aguardando aprovação humana) | `sandbox/mvp-cras-atas` | `sandbox/mvp-cras-atas` | `@afcc2000` (**G5**) | Aprovação humana explícita de `@afcc2000` (**G5**) no PR #16 (`sandbox/mvp-cras-atas` → `main`) |
 
 ## Rastreabilidade — `cohere-transcribe-asr` (`sandbox/cohere-transcribe-asr`)
 
 | Gate / Fatia | Escopo resumido | PR | SHA na `sandbox/cohere-transcribe-asr` | Status |
 | --- | --- | --- | --- | --- |
-| **G1 — Intent** | `intent/cohere-transcribe-asr/intent.md`, atualização de `intent/BACKLOG.md` (`WSJF = 3.33`) e `Docs/STATE.md`, abertura da issue [#17](https://github.com/afcc2000/cras-atas/issues/17) | Em revisão (G1) | — | Aberto |
+| **G1 — Intent** | `intent/cohere-transcribe-asr/intent.md`, atualização de `intent/BACKLOG.md` (`WSJF = 3.33`) e `Docs/STATE.md`, abertura da issue [#17](https://github.com/afcc2000/cras-atas/issues/17) | [#18](https://github.com/afcc2000/cras-atas/pull/18) | `c1f0efbd` | Concluído |
+| **G2 — Design** | `intent/cohere-transcribe-asr/spec.md`, `Docs/adr/0006-asr-alternativo-cohere-transcribe.md` (probe real `whisperian/cohere-transcribe-2.0-nano-onnx` em ORT CPU + NumPy puro sob Smart App Control, zero novas deps, `risk:high`, esforço `3`, `WSJF = 3.33`), `Docs/STATE.md` e `intent/BACKLOG.md` | Em revisão (G2) | — | Aberto |
 
 ## Stack consolidado de base (`v0.1.0-mvp` · `85cbcdaa`)
 
@@ -46,6 +47,7 @@
 
 ## Histórico recente
 
+- **2026-12-15 (`cohere-transcribe-asr` — Design / G2):** Concluída investigação empírica sob Windows 11 Smart App Control (`VerifiedAndReputablePolicyState = 1`) validando `whisperian/cohere-transcribe-2.0-nano-onnx` (`0f160e83...`, Apache 2.0, `gated=False`, SHA-256) sobre `onnxruntime==1.32.0` + `tokenizers==0.23.3` + `numpy==2.5.5` (STFT em NumPy puro, zero `torch`, zero `av`, zero novas dependências, `6,69×`–`10,02×` tempo real em CPU e `4/4` turnos diarizados corretamente); especificação (`spec.md`) e `ADR-0006` abertos para o Gate G2 (`risk:high`, esforço `3`, `WSJF = 3.33`).
 - **2026-12-15 (`cohere-transcribe-asr` — Plan / G1):** Aberta a iniciativa `cohere-transcribe-asr` ([Issue #17](https://github.com/afcc2000/cras-atas/issues/17)) sobre a branch isolada `sandbox/cohere-transcribe-asr` (`85cbcdaa`) para adicionar o **Cohere Transcribe 2 Nano (450M)** (Apache 2.0) como motor ASR alternativo selecionável em PT-BR, mantendo `faster-whisper` como padrão seguro e preservando diarização (`sherpa-onnx`), alinhamento (`alignment.py`), motor de atas, cache `%LOCALAPPDATA%\cras-atas\models` e compatibilidade com Windows 11 Smart App Control.
 - **2026-12-15 (`mvp-cras-atas` — Release / Preparação G5 — `v0.1.0-mvp`):** Fechamento consolidado sobre `sandbox/mvp-cras-atas` (`85cbcdaa`, [PR #15](https://github.com/afcc2000/cras-atas/pull/15)) e submissão ao Gate humano **G5** (`@afcc2000`, [PR #16](https://github.com/afcc2000/cras-atas/pull/16)), mantendo `main` intacta em `e43f12bd`.
 - **2026-12-15 (`mvp-cras-atas` — Build / G4 Leva 4 — 100% do G4 concluído):** Fatia `F9` ([PR #14](https://github.com/afcc2000/cras-atas/pull/14), `2563efd3`) aprovada por QA e Revisor (`qa:pass`, `0 Important`) e mergeada na `sandbox/mvp-cras-atas`, completando as 9/9 fatias do MVP.
