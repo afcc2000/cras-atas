@@ -27,9 +27,15 @@ class MeetingSourceType(StrEnum):
     UPLOAD = "upload"
 
 
+class ASRProvider(StrEnum):
+    FASTER_WHISPER = "faster_whisper"
+    COHERE_TRANSCRIBE = "cohere_transcribe"
+
+
 class MeetingStatus(StrEnum):
     RECEIVED = "received"
     DECODING = "decoding"
+    PREPARING_MODEL = "preparing_model"
     TRANSCRIBING = "transcribing"
     DIARIZING = "diarizing"
     GENERATING_MINUTES = "generating_minutes"
@@ -71,12 +77,15 @@ class ErrorCode(StrEnum):
     SERVER_RESTARTED = "server_restarted"
     PROCESSING_FAILED = "processing_failed"
     INTERNAL_ERROR = "internal_error"
+    ASR_MODEL_UNAVAILABLE = "asr_model_unavailable"
+    ASR_FAILED = "asr_failed"
 
 
 ACTIVE_STATUSES: frozenset[MeetingStatus] = frozenset(
     {
         MeetingStatus.RECEIVED,
         MeetingStatus.DECODING,
+        MeetingStatus.PREPARING_MODEL,
         MeetingStatus.TRANSCRIBING,
         MeetingStatus.DIARIZING,
         MeetingStatus.GENERATING_MINUTES,
@@ -86,6 +95,7 @@ ACTIVE_STATUSES: frozenset[MeetingStatus] = frozenset(
 STAGE_LABELS: dict[MeetingStatus, str] = {
     MeetingStatus.RECEIVED: "Áudio recebido",
     MeetingStatus.DECODING: "Preparando o áudio",
+    MeetingStatus.PREPARING_MODEL: "Preparando modelo de transcrição",
     MeetingStatus.TRANSCRIBING: "Transcrevendo a fala",
     MeetingStatus.DIARIZING: "Identificando os falantes",
     MeetingStatus.GENERATING_MINUTES: "Gerando a ata",
@@ -96,6 +106,7 @@ STAGE_LABELS: dict[MeetingStatus, str] = {
 STAGE_PROGRESS: dict[MeetingStatus, int] = {
     MeetingStatus.RECEIVED: 5,
     MeetingStatus.DECODING: 15,
+    MeetingStatus.PREPARING_MODEL: 25,
     MeetingStatus.TRANSCRIBING: 45,
     MeetingStatus.DIARIZING: 75,
     MeetingStatus.GENERATING_MINUTES: 90,
@@ -245,6 +256,7 @@ class MeetingSummaryOut(_Model):
     error_message: str | None = None
     created_at: str
     updated_at: str
+    asr_provider: ASRProvider = ASRProvider.FASTER_WHISPER
 
 
 class MeetingListResponse(_Model):
@@ -278,6 +290,7 @@ ExpectedSpeakers = Annotated[int, Field(ge=1, le=20)]
 
 class ReprocessRequest(_Model):
     expected_speakers: ExpectedSpeakers | None = None
+    asr_provider: ASRProvider | None = None
 
 
 class ReprocessResponse(_Model):
@@ -359,6 +372,15 @@ class PairResponse(_Model):
     paired: bool = True
 
 
+class ASRProviderStatusOut(_Model):
+    id: ASRProvider
+    label: str
+    model: str
+    ready: bool
+    is_default: bool
+    download_size_mb: int | None = None
+
+
 class HealthResponse(_Model):
     status: Literal["ok", "degraded"]
     version: str
@@ -369,6 +391,8 @@ class HealthResponse(_Model):
     external_llm_active: bool
     queue_depth: int = Field(ge=0)
     disk_free_mb: int = Field(ge=0)
+    asr_provider: ASRProvider
+    asr_providers: list[ASRProviderStatusOut]
 
 
 class ErrorDetail(_Model):

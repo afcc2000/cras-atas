@@ -21,6 +21,7 @@ from cras_atas.schemas import (
     ActionItem,
     AlignedSegmentData,
     AlignedSpeakerData,
+    ASRProvider,
     MeetingSourceType,
     MeetingSummaryOut,
     MinutesOut,
@@ -67,6 +68,7 @@ def make_meeting(db: Database, settings: Settings) -> Callable[..., MeetingSumma
         source_type: MeetingSourceType = MeetingSourceType.UPLOAD,
         expected_speakers: int | None = None,
         consent: bool = False,
+        asr_provider: ASRProvider | str = ASRProvider.FASTER_WHISPER,
     ) -> MeetingSummaryOut:
         meeting_id = str(uuid.uuid4())
         audio_dir = settings.audio_root_dir / meeting_id
@@ -82,6 +84,7 @@ def make_meeting(db: Database, settings: Settings) -> Callable[..., MeetingSumma
             audio_bytes=audio_path.stat().st_size,
             consent_confirmed_at="2026-01-01T10:00:00-03:00" if consent else None,
             expected_speakers=expected_speakers,
+            asr_provider=asr_provider,
         )
 
     return _make

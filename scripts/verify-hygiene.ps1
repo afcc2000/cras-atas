@@ -52,7 +52,7 @@ $forbiddenPaths = @(
     @{ Name = "environment file"; Pattern = "(?i)(^|/)\.env(?:\..*)?$"; Allow = "(?i)(^|/)\.env\.example$" },
     @{ Name = "user data directory"; Pattern = "(?i)(^|/)data(?:/|$)"; Allow = "" },
     @{ Name = "database file"; Pattern = "(?i)(^|/)[^/]*\.(?:sqlite|sqlite3|db)[^/]*(?:$|/)"; Allow = "" },
-    @{ Name = "recording or model binary"; Pattern = "(?i)\.(?:wav|mp3|m4a|webm|ogg|oga|opus|flac|aac|3gp|mp4|onnx|tar\.bz2|part)$"; Allow = "" },
+    @{ Name = "recording or model binary"; Pattern = "(?i)\.(?:wav|mp3|m4a|webm|ogg|oga|opus|flac|aac|3gp|mp4|onnx|onnx\.data|bsgz|f32|safetensors|tar\.bz2|part)$"; Allow = "" },
     @{ Name = "private key or certificate"; Pattern = "(?i)\.(?:pem|key|p12|pfx)$"; Allow = "" },
     @{ Name = "local environment or logs"; Pattern = "(?i)(^|/)(?:\.venv|\.tools|logs|__pycache__)(?:/|$)"; Allow = "" }
 )
@@ -93,6 +93,9 @@ if (Test-Path -LiteralPath $gitignorePath -PathType Leaf) {
         "*.webm",
         "*.ogg",
         "*.onnx",
+        "*.onnx.data",
+        "*.bsgz",
+        "*.f32",
         ".venv/",
         ".tools/",
         "logs/"

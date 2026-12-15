@@ -6,9 +6,11 @@ Tokens usados aqui sao valores sinteticos gerados no proprio teste.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import secrets
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -38,14 +40,24 @@ from cras_atas.config import Settings, get_settings
 from cras_atas.logging_utils import (
     LOG_FILE_NAME,
     REDACTED,
+    SAFE_FIELDS,
     log_event,
     redact_text,
     setup_logging,
     shutdown_logging,
 )
 from cras_atas.schemas import (
+    ACTIVE_STATUSES,
     EMPTY_SECTION_PLACEHOLDER,
+    STAGE_LABELS,
+    STAGE_PROGRESS,
+    ASRProvider,
+    ASRProviderStatusOut,
+    ErrorCode,
     HealthResponse,
+    MeetingStatus,
+    MeetingSummaryOut,
+    ReprocessRequest,
     SpeakersPatchRequest,
     SpeakerUpdateItem,
     error_payload,
@@ -60,6 +72,9 @@ PLAN_DEFAULTS = {
     "CRAS_MODELS_DIR": "",
     "CRAS_ACCESS_TOKEN": "",
     "CRAS_MAX_UPLOAD_MB": "250",
+    "CRAS_ASR_PROVIDER": "faster_whisper",
+    "CRAS_COHERE_TRANSCRIPT_MODE": "verbatim",
+    "CRAS_COHERE_AUTO_DOWNLOAD": "true",
     "CRAS_WHISPER_MODEL": "small",
     "CRAS_WHISPER_COMPUTE_TYPE": "int8",
     "CRAS_CPU_THREADS": "0",
@@ -139,6 +154,8 @@ def test_settings_reads_env_and_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path
         ("minutes_provider", "cloud"),
         ("diarization_threshold", 2.0),
         ("log_level", "TRACE"),
+        ("asr_provider", "invalido"),
+        ("cohere_transcript_mode", "outro"),
     ],
 )
 def test_settings_rejects_out_of_range_values(field: str, value: object) -> None:
@@ -226,8 +243,97 @@ def test_gitignore_blocks_private_and_generated_paths() -> None:
         if line.strip() and not line.startswith("#")
     }
     required = {"data/", ".env", "!.env.example", ".venv/", ".tools/", "*.sqlite3", "*.onnx",
-                "*.wav", "*.webm", "*.m4a", "*.log"}
+                "*.wav", "*.webm", "*.m4a", "*.log", "*.onnx.data", "*.bsgz", "*.f32"}
     assert required <= lines
+
+
+# --- Motor ASR alternativo Cohere (ADR-0006) ------------------------------------------------
+
+
+def _write_cohere_bundle(root: Path, *, skip: str | None = None, empty: str | None = None) -> None:
+    for rel_path in config_module.COHERE_REQUIRED_FILES:
+        if rel_path == skip:
+            continue
+        target = root / config_module.COHERE_MODEL_DIRNAME / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"" if rel_path == empty else b"synthetic marker")
+
+
+def test_cohere_settings_defaults_and_overrides() -> None:
+    s = Settings(_env_file=None)
+    assert s.asr_provider == "faster_whisper"
+    assert s.cohere_transcript_mode == "verbatim"
+    assert s.cohere_auto_download is True
+
+    custom = Settings(
+        _env_file=None,
+        asr_provider="cohere_transcribe",
+        cohere_transcript_mode="clean",
+        cohere_auto_download=False,
+    )
+    assert custom.asr_provider == "cohere_transcribe"
+    assert custom.cohere_transcript_mode == "clean"
+    assert custom.cohere_auto_download is False
+
+
+def test_cohere_settings_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CRAS_ASR_PROVIDER", "cohere_transcribe")
+    monkeypatch.setenv("CRAS_COHERE_TRANSCRIPT_MODE", "clean")
+    monkeypatch.setenv("CRAS_COHERE_AUTO_DOWNLOAD", "false")
+    s = Settings(_env_file=None)
+    assert (s.asr_provider, s.cohere_transcript_mode, s.cohere_auto_download) == (
+        "cohere_transcribe", "clean", False,
+    )
+
+
+def test_cohere_constants_match_plan() -> None:
+    assert config_module.COHERE_MODEL_DIRNAME == "cohere-transcribe-2.0-nano"
+    assert config_module.COHERE_MODEL_NAME == "cohere-transcribe-2.0-nano"
+    assert config_module.COHERE_DOWNLOAD_SIZE_MB == 340
+    files = config_module.COHERE_REQUIRED_FILES
+    assert len(files) == 13
+    assert len(set(files)) == 13
+    assert {"LICENSE", "NOTICE.md"}.isdisjoint(files)
+    for rel_path in files:
+        assert not Path(rel_path).is_absolute()
+        assert ".." not in Path(rel_path).parts
+
+
+def test_cohere_model_dir_and_readiness(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    s = Settings(_env_file=None, data_dir=tmp_path / "data", models_dir=str(models))
+    assert s.cohere_model_dir() == models / "cohere-transcribe-2.0-nano"
+    assert s.is_cohere_ready() is False
+    assert config_module.has_cohere_model(models) is False
+
+    _write_cohere_bundle(models, skip="decoder/model.onnx.data")
+    assert s.is_cohere_ready() is False
+
+    _write_cohere_bundle(models, empty="frontend.f32")
+    assert s.is_cohere_ready() is False
+
+    _write_cohere_bundle(models)
+    assert s.is_cohere_ready() is True
+    assert config_module.has_cohere_model(models) is True
+
+
+def test_effective_asr_model_follows_provider() -> None:
+    default = Settings(_env_file=None, whisper_model="tiny")
+    assert default.effective_asr_model() == "tiny"
+    assert default.effective_asr_model("faster_whisper") == "tiny"
+    assert default.effective_asr_model("cohere_transcribe") == "cohere-transcribe-2.0-nano"
+
+    cohere = Settings(_env_file=None, asr_provider="cohere_transcribe", whisper_model="base")
+    assert cohere.effective_asr_model() == "cohere-transcribe-2.0-nano"
+    assert cohere.effective_asr_model(None) == "cohere-transcribe-2.0-nano"
+    assert cohere.effective_asr_model("faster_whisper") == "base"
+
+
+def test_runtime_has_no_pyav_or_torch_and_onnxruntime_is_recent() -> None:
+    assert importlib.util.find_spec("av") is None
+    assert importlib.util.find_spec("torch") is None
+    major, minor = (int(part) for part in version("onnxruntime").split(".")[:2])
+    assert (major, minor) >= (1, 28)
 
 
 # --- Logs (RNF-06) -----------------------------------------------------------------------------
@@ -282,6 +388,37 @@ def test_logs_are_json_and_redact_secrets_and_pii(
     assert "Traceback" not in raw
 
 
+def test_safe_fields_allow_asr_metadata_but_still_redact_pii(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert {"asr_provider", "asr_model"} <= SAFE_FIELDS
+    for pii_field in ("transcript", "text", "speaker_name", "display_name", "title", "summary"):
+        assert pii_field not in SAFE_FIELDS
+    s = Settings(_env_file=None, data_dir=tmp_path / "data")
+    logger = setup_logging(s)
+    try:
+        log_event(
+            logger,
+            "asr_started",
+            meeting_id="m-2",
+            asr_provider="cohere_transcribe",
+            asr_model="cohere-transcribe-2.0-nano",
+            transcript="frase falada sigilosa",
+            speaker_name="Maria Sigilosa",
+        )
+    finally:
+        shutdown_logging(logger)
+
+    entry = _log_lines(s)[0]
+    raw = (s.logs_dir / LOG_FILE_NAME).read_text(encoding="utf-8") + capsys.readouterr().out
+    assert entry["asr_provider"] == "cohere_transcribe"
+    assert entry["asr_model"] == "cohere-transcribe-2.0-nano"
+    assert entry["transcript"] == REDACTED
+    assert entry["speaker_name"] == REDACTED
+    assert "frase falada" not in raw
+    assert "Maria Sigilosa" not in raw
+
+
 def test_redact_text_patterns() -> None:
     hex_token = secrets.token_hex(16)
     assert hex_token not in redact_text(f"pair {hex_token}")
@@ -299,7 +436,32 @@ def test_schema_contract_constants_and_validation() -> None:
     assert set(HealthResponse.model_fields) == {
         "status", "version", "auth_required", "asr_model", "diarization_ready",
         "minutes_provider", "external_llm_active", "queue_depth", "disk_free_mb",
+        "asr_provider", "asr_providers",
     }
+    assert set(ASRProviderStatusOut.model_fields) == {
+        "id", "label", "model", "ready", "is_default", "download_size_mb",
+    }
+    assert [p.value for p in ASRProvider] == ["faster_whisper", "cohere_transcribe"]
+    assert MeetingStatus.PREPARING_MODEL.value == "preparing_model"
+    assert MeetingStatus.PREPARING_MODEL in ACTIVE_STATUSES
+    assert STAGE_LABELS[MeetingStatus.PREPARING_MODEL] == "Preparando modelo de transcrição"
+    assert STAGE_PROGRESS[MeetingStatus.PREPARING_MODEL] == 25
+    statuses = list(MeetingStatus)
+    assert statuses.index(MeetingStatus.DECODING) + 1 == statuses.index(
+        MeetingStatus.PREPARING_MODEL
+    )
+    assert statuses.index(MeetingStatus.PREPARING_MODEL) + 1 == statuses.index(
+        MeetingStatus.TRANSCRIBING
+    )
+    assert ErrorCode.ASR_MODEL_UNAVAILABLE.value == "asr_model_unavailable"
+    assert ErrorCode.ASR_FAILED.value == "asr_failed"
+    assert ReprocessRequest().asr_provider is None
+    assert ReprocessRequest(asr_provider="cohere_transcribe").asr_provider is (
+        ASRProvider.COHERE_TRANSCRIBE
+    )
+    with pytest.raises(ValidationError):
+        ReprocessRequest(asr_provider="invalido")
+    assert MeetingSummaryOut.model_fields["asr_provider"].default is ASRProvider.FASTER_WHISPER
     assert error_payload("not_found", "x") == {"error": {"code": "not_found", "message": "x"}}
     assert SpeakerUpdateItem(speaker_key="SPEAKER_01", display_name="  Ana \t Lu ").display_name \
         == "Ana Lu"
