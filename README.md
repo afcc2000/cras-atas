@@ -38,6 +38,44 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1
 
 Os modelos são guardados no cache compartilhado `%LOCALAPPDATA%\cras-atas\models`; os arquivos de reunião ficam separados em `.\data\` dentro da pasta do projeto. Para escolher um modelo menor para testes, use `-WhisperModel tiny`.
 
+## Motor ASR alternativo: Cohere Transcribe 2 Nano (450M)
+
+O motor padrão continua sendo `faster-whisper` em CPU. Ele não baixa o modelo Cohere. Como alternativa local, o projeto oferece o Cohere Transcribe 2 Nano (450M), distribuído sob Apache 2.0 e executado por ONNX Runtime com CPU e NumPy. Não requer GPU NVIDIA, CUDA, `PyAV`, `torch` ou `HF_TOKEN`. O export ONNX usado pelo projeto vem do repositório comunitário `whisperian/cohere-transcribe-2.0-nano-onnx`, fixado no commit imutável `0f160e8363f4febc59b4d8524a12239995f25b5f` e verificado por SHA-256; não é um pacote publicado pela organização Cohere.
+
+> **Disponibilidade por fatia:** este suporte é entregue em etapas. A configuração e os comandos abaixo ficam disponíveis depois que as fatias que implementam o downloader e o motor forem integradas. Até lá, mantenha `faster-whisper` como motor.
+
+Para selecionar Cohere como padrão do servidor, configure estas opções no arquivo `.env` local:
+
+```dotenv
+CRAS_ASR_PROVIDER=cohere_transcribe
+CRAS_COHERE_TRANSCRIPT_MODE=verbatim
+CRAS_COHERE_AUTO_DOWNLOAD=true
+```
+
+`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; o restante do processamento permanece local. Quando a seleção por reunião estiver disponível na PWA, ela poderá substituir o padrão do servidor para aquela reunião.
+
+### Baixar o modelo antecipadamente
+
+O download é opcional para quem usa apenas `faster-whisper`. Para preparar Cohere manualmente:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -IncludeCohere
+```
+
+São aproximadamente 340 MB transferidos (cerca de 546 MB após restauração), guardados em `%LOCALAPPDATA%\cras-atas\models\cohere-transcribe-2.0-nano`, fora do repositório. O script valida SHA-256 dos arquivos e dos pesos restaurados. Após o cache estar completo, a inferência Cohere roda em CPU sem acesso à rede.
+
+### Teste `ml_e2e` dos dois motores
+
+O teste de integração usa áudio sintético PT-BR e valida tanto o motor Cohere em cache/offline quanto o `faster-whisper`. A preparação pode baixar modelos e o teste consome CPU:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny -IncludeCohere
+$env:CRAS_TEST_WHISPER_MODEL = "tiny"
+uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v
+```
+
+Se o download, a verificação de integridade ou a inferência Cohere falhar, o áudio original é preservado. Reprocesse a reunião com `faster-whisper`, o motor padrão, sem precisar importar o arquivo novamente.
+
 ### Windows Smart App Control e FFmpeg
 
 O decoder de áudio usa `imageio-ffmpeg`, incluído como dependência do projeto. Ele fornece o binário FFmpeg do pacote Python; não instale `PyAV` nem é necessário adicionar `ffmpeg.exe` ao `PATH`. Essa escolha evita o problema conhecido de carregamento do `PyAV` em hosts com Windows Smart App Control ativo.
