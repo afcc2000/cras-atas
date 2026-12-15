@@ -1,2 +1,148 @@
-# cras-atas
-Cras Atas - aplicativo de transcrição de reuniões presenciais em PT-BR com diarização open-source e geração de atas (padrão visual Cras)
+# Cras Atas
+
+Aplicativo local para transcrever reuniões presenciais em português brasileiro, separar falantes e preparar atas editáveis. O padrão é processar os dados no próprio computador, sem GPU NVIDIA, CUDA, conta de nuvem ou telemetria.
+
+> **Estado do projeto:** MVP em desenvolvimento. Alguns fluxos de interface e publicação como aplicativo ainda dependem de etapas posteriores. Não use gravações reais até revisar a tela de consentimento, os controles de acesso e a política de privacidade da versão que pretende executar.
+
+## Requisitos
+
+- Windows 11 de 64 bits e Windows PowerShell 5.1.
+- Git para obter o código.
+- Conexão com a internet durante a primeira instalação, para baixar `uv`, dependências Python e modelos públicos.
+- Espaço livre em disco para dependências, modelos e dados locais. O uso de RAM e o tempo de processamento dependem do modelo e da duração do áudio.
+- Microfone para gravar pelo navegador, ou um arquivo de áudio compatível para importar.
+- **Não é necessário** instalar Python, Node.js, Docker, FFmpeg ou CUDA manualmente. Não é necessária GPU NVIDIA; o pipeline de transcrição usa CPU.
+- Para abrir no celular com gravação pelo navegador, use o modo HTTPS via Tailscale descrito abaixo. O app Tailscale precisa estar conectado no computador e no celular.
+
+## Instalação no Windows 11
+
+Abra PowerShell na pasta do repositório e execute:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
+```
+
+O bootstrap instala ou localiza `uv` no escopo do usuário, prepara Python 3.12 e sincroniza as dependências travadas em `uv.lock`. Por padrão, também baixa os modelos de diarização e o modelo de transcrição `small`. O `uv` e o cache de pacotes ficam compartilhados entre worktrees; não é necessário instalar Python globalmente.
+
+Para configurar apenas o ambiente, sem baixar os modelos ainda:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -SkipModels
+```
+
+Baixe os modelos depois, quando houver conexão e espaço disponíveis:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1
+```
+
+Os modelos são guardados no cache compartilhado `%LOCALAPPDATA%\cras-atas\models`; os arquivos de reunião ficam separados em `.\data\` dentro da pasta do projeto. Para escolher um modelo menor para testes, use `-WhisperModel tiny`.
+
+### Windows Smart App Control e FFmpeg
+
+O decoder de áudio usa `imageio-ffmpeg`, incluído como dependência do projeto. Ele fornece o binário FFmpeg do pacote Python; não instale `PyAV` nem é necessário adicionar `ffmpeg.exe` ao `PATH`. Essa escolha evita o problema conhecido de carregamento do `PyAV` em hosts com Windows Smart App Control ativo.
+
+Se a política do computador bloquear o binário empacotado, o operador pode apontar para uma instalação local de FFmpeg confiável, sem alterar o código:
+
+```powershell
+$env:IMAGEIO_FFMPEG_EXE = "C:\caminho\aprovado\ffmpeg.exe"
+```
+
+O override vale para a sessão atual do PowerShell. Use somente um executável obtido de uma fonte confiável e conforme as políticas da máquina.
+
+## Iniciar e acessar
+
+### No próprio computador
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1
+```
+
+Mantenha essa janela aberta enquanto usar o app. No mesmo computador, abra `http://127.0.0.1:8420/`. O backend escuta em loopback por padrão e não fica acessível aos demais dispositivos da rede.
+
+### Celular com HTTPS via Tailscale Serve
+
+Para usar gravação pelo navegador móvel, inicie o app com:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale
+```
+
+O script mantém o backend em loopback e configura Tailscale Serve para oferecer HTTPS somente aos dispositivos conectados à sua tailnet privada. O computador e o celular precisam estar conectados ao Tailscale; a opção de certificados HTTPS da tailnet também precisa estar habilitada. Abra no celular a URL HTTPS exibida pelo script.
+
+O modo de exposição exige pareamento. O script cria ou reutiliza `CRAS_ACCESS_TOKEN` em `.env` local, arquivo ignorado pelo Git, e mostra o código no terminal para parear o celular. Trate-o como senha: não o publique, não o inclua em capturas de tela e não o envie a terceiros. As rotas da API exigem autenticação quando o token está configurado.
+
+Para encerrar o encaminhamento HTTPS, pare o servidor com `Ctrl+C` e, se desejar remover o Serve, execute:
+
+```powershell
+tailscale serve reset
+```
+
+### Alternativa: importar arquivo pela rede local
+
+Se Tailscale não estiver disponível, é possível iniciar explicitamente na interface de rede local:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -BindHost 0.0.0.0
+```
+
+Esse modo usa HTTP na LAN e requer token de pareamento. **HTTP em LAN não é seguro para transmitir áudio confidencial e não habilita gravação pelo microfone do navegador móvel**; navegadores exigem contexto seguro para essa função. Use-o somente em uma rede confiável e prefira importar um arquivo de áudio já gravado (`RF-03`). Volte ao modo padrão de loopback quando terminar. Não encaminhe a porta no roteador nem exponha o serviço à internet pública.
+
+## Testes e verificações
+
+Execute os comandos na raiz do repositório. O bootstrap deve ter sido concluído primeiro.
+
+```powershell
+uv run ruff check backend tests
+uv run pytest tests/unit -v
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
+```
+
+O teste real do pipeline de reconhecimento e diarização baixa os modelos necessários e usa áudio sintético:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny
+$env:CRAS_TEST_WHISPER_MODEL = "tiny"
+uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v
+```
+
+O teste `ml_e2e` pode demorar e consome CPU. As verificações não devem ser executadas com gravações reais nos fixtures. `verify-hygiene.ps1` audita arquivos versionados e padrões de segredos, dados privados e rede interna.
+
+## Dados, privacidade e exclusão
+
+Áudios, banco SQLite, transcrições, atas e logs de execução pertencem à instância local e ficam em `.\data\`, ignorada pelo Git. Não adicione esses arquivos a commits. O Service Worker deve armazenar somente os arquivos estáticos do app, nunca respostas da API ou reuniões.
+
+Antes de iniciar uma gravação, informe os participantes e obtenha confirmação explícita conforme `RF-01`. O padrão do gerador de atas é local (`local_extractive`). Um provedor LLM externo só pode ser habilitado por configuração explícita, incluindo `CRAS_ALLOW_EXTERNAL_LLM=true`; nesse caso, conteúdo textual necessário à geração da ata pode sair do computador para o provedor configurado. Consulte [`Docs/PRIVACY.md`](Docs/PRIVACY.md) antes de usar dados pessoais.
+
+Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10`). Ela remove o áudio gerenciado e registros relacionados do SQLite, que é configurado com `secure_delete=ON`. Isso não substitui a exclusão de cópias que o usuário tenha exportado, backups do Windows ou arquivos fora da pasta de dados do aplicativo.
+
+## Rollback e remoção local
+
+1. Pare o servidor com `Ctrl+C`.
+2. Se Tailscale Serve foi habilitado, remova o encaminhamento:
+
+   ```powershell
+   tailscale serve reset
+   ```
+
+3. Para remover os dados, ambiente virtual, ferramentas locais e configuração do projeto (operação irreversível para os dados em `.\data\`), execute na raiz:
+
+   ```powershell
+   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue .\data, .\.venv, .\.tools, .\.env
+   ```
+
+4. Opcionalmente, remova também o cache compartilhado de modelos e a cópia portátil de `uv`:
+
+   ```powershell
+   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\cras-atas"
+   ```
+
+O passo 4 afeta outras cópias locais do Cras Atas que compartilham esse cache. Não o execute se quiser preservar os modelos ou o `uv` portátil.
+
+## Próximas referências
+
+- [Plano da feature](intent/mvp-cras-atas/plan.md)
+- [Especificação](intent/mvp-cras-atas/spec.md)
+- [Política de privacidade e resumo Data Safety](Docs/PRIVACY.md)
+- [Decisões de arquitetura](Docs/adr/)
