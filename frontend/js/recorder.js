@@ -431,6 +431,7 @@ export function buildMeetingFormData({
   consentConfirmed = false,
   title = "",
   expectedSpeakers = null,
+  asrProvider = null,
 }) {
   const form = new FormData();
   form.append("audio", blob, filename);
@@ -443,6 +444,9 @@ export function buildMeetingFormData({
   const speakers = Number.parseInt(String(expectedSpeakers ?? ""), 10);
   if (Number.isInteger(speakers) && speakers >= 1 && speakers <= 20) {
     form.append("expected_speakers", String(speakers));
+  }
+  if (asrProvider !== null && asrProvider !== undefined && String(asrProvider).trim()) {
+    form.append("asr_provider", asrProvider);
   }
   return form;
 }

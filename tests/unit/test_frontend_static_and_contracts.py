@@ -117,6 +117,17 @@ def test_api_module_exports_the_complete_rest_client_and_error_type():
     assert 'method: "DELETE"' in API_SOURCE
     assert "include_transcript" in API_SOURCE
     assert "expected_speakers" in API_SOURCE
+    assert "asrProvider = null" in API_SOURCE
+    assert "body.asr_provider = asrProvider" in API_SOURCE
+    assert "String(asrProvider).trim()" in API_SOURCE
+
+
+def test_recorder_form_data_includes_asr_provider_only_when_non_empty():
+    recorder_source = (FRONTEND / "js" / "recorder.js").read_text(encoding="utf-8")
+
+    assert "asrProvider = null" in recorder_source
+    assert 'form.append("asr_provider", asrProvider)' in recorder_source
+    assert "String(asrProvider).trim()" in recorder_source
 
 
 def test_export_module_has_clipboard_share_download_and_print_helpers():
