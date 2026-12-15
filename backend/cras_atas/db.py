@@ -27,6 +27,7 @@ from cras_atas.schemas import (
     ActionItem,
     AlignedSegmentData,
     AlignedSpeakerData,
+    ASRProvider,
     JobStatus,
     MeetingDetailResponse,
     MeetingListResponse,
@@ -68,7 +69,8 @@ CREATE TABLE IF NOT EXISTS meetings (
     error_code TEXT,
     error_message TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    asr_provider TEXT NOT NULL DEFAULT 'faster_whisper'
 );
 CREATE TABLE IF NOT EXISTS speakers (
     id TEXT PRIMARY KEY,
@@ -211,6 +213,17 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Migracao aditiva e idempotente de bancos `v0.1.0-mvp` (ADR-0006): a coluna entra
+            # no fim de `meetings`, mesma ordem de um banco novo; reunioes legadas ficam com o
+            # motor padrao `faster_whisper`.
+            columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(meetings)").fetchall()
+            }
+            if "asr_provider" not in columns:
+                conn.execute(
+                    "ALTER TABLE meetings ADD COLUMN asr_provider TEXT NOT NULL "
+                    "DEFAULT 'faster_whisper'"
+                )
 
     # --- Conversores ---------------------------------------------------------------------
 
@@ -232,6 +245,7 @@ class Database:
             error_message=row["error_message"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            asr_provider=ASRProvider(row["asr_provider"]),
         )
 
     @staticmethod
@@ -318,16 +332,18 @@ class Database:
         audio_bytes: int,
         consent_confirmed_at: str | None,
         expected_speakers: int | None,
+        asr_provider: ASRProvider | str = ASRProvider.FASTER_WHISPER,
     ) -> MeetingSummaryOut:
         ts = now_iso()
+        provider = str(ASRProvider(asr_provider))
         with self._transaction() as conn:
             conn.execute(
                 """
                 INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,
                                       duration_sec, expected_speakers, consent_confirmed_at,
                                       status, progress_pct, error_code, error_message,
-                                      created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, NULL, ?, ?)
+                                      created_at, updated_at, asr_provider)
+                VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, NULL, ?, ?, ?)
                 """,
                 (
                     meeting_id,
@@ -341,6 +357,7 @@ class Database:
                     str(MeetingStatus.RECEIVED),
                     ts,
                     ts,
+                    provider,
                 ),
             )
             row = self._meeting_row(conn, meeting_id)
@@ -470,19 +487,26 @@ class Database:
             return cur.rowcount > 0
 
     def prepare_reprocess(
-        self, meeting_id: str, expected_speakers: int | None = None
+        self,
+        meeting_id: str,
+        expected_speakers: int | None = None,
+        asr_provider: ASRProvider | str | None = None,
     ) -> MeetingSummaryOut | None:
         """Volta para `received` (0%), limpa erro e grava o novo `expected_speakers`
-        (`None` = deteccao automatica). O audio bruto e preservado."""
+        (`None` = deteccao automatica). O audio bruto e preservado.
+
+        `asr_provider=None` preserva o motor atual da reuniao; um valor troca o motor."""
+        provider = str(ASRProvider(asr_provider)) if asr_provider is not None else None
         with self._transaction() as conn:
             cur = conn.execute(
                 """
                 UPDATE meetings
                    SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
-                       expected_speakers = ?, updated_at = ?
+                       expected_speakers = ?, asr_provider = COALESCE(?, asr_provider),
+                       updated_at = ?
                  WHERE id = ?
                 """,
-                (str(MeetingStatus.RECEIVED), expected_speakers, now_iso(), meeting_id),
+                (str(MeetingStatus.RECEIVED), expected_speakers, provider, now_iso(), meeting_id),
             )
             if cur.rowcount == 0:
                 return None

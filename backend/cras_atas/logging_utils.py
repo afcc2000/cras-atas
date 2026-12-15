@@ -54,6 +54,8 @@ SAFE_FIELDS = frozenset(
         "external_llm_active",
         "auth_required",
         "version",
+        "asr_provider",
+        "asr_model",
     }
 )
 

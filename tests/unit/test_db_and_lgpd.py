@@ -26,6 +26,7 @@ from cras_atas.schemas import (
     STAGE_LABELS,
     STAGE_PROGRESS,
     ActionItem,
+    ASRProvider,
     MeetingStatus,
     MeetingSummaryOut,
     MinutesOut,
@@ -41,7 +42,7 @@ EXPECTED_COLUMNS = {
     "meetings": [
         "id", "title", "source_type", "audio_path", "audio_mime", "audio_bytes", "duration_sec",
         "expected_speakers", "consent_confirmed_at", "status", "progress_pct", "error_code",
-        "error_message", "created_at", "updated_at",
+        "error_message", "created_at", "updated_at", "asr_provider",
     ],
     "speakers": [
         "id", "meeting_id", "speaker_key", "default_label", "display_name", "segment_count",
@@ -96,6 +97,51 @@ def test_init_db_is_idempotent(db: Database) -> None:
     db.init_db()
     with db.connect() as conn:
         conn.executescript(SCHEMA_SQL)
+
+
+def _legacy_mvp_schema() -> str:
+    """Esquema `v0.1.0-mvp`: o atual sem a coluna `meetings.asr_provider` (ADR-0006)."""
+    lines = SCHEMA_SQL.splitlines()
+    kept = [line for line in lines if "asr_provider" not in line]
+    assert len(kept) == len(lines) - 1
+    legacy = "\n".join(kept)
+    # A coluna removida era a ultima de `meetings`: a anterior perde a virgula final.
+    marker = "    updated_at TEXT NOT NULL,\n);"
+    assert marker in legacy
+    return legacy.replace(marker, "    updated_at TEXT NOT NULL\n);", 1)
+
+
+def test_init_db_migrates_legacy_mvp_database(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy" / "cras_atas.sqlite3"
+    db_path.parent.mkdir(parents=True)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(_legacy_mvp_schema())
+        legacy_columns = [r[1] for r in conn.execute("PRAGMA table_info(meetings)").fetchall()]
+        assert legacy_columns == EXPECTED_COLUMNS["meetings"][:-1]
+        conn.execute(
+            "INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,"
+            " status, progress_pct, created_at, updated_at) VALUES ('legado', 'Reuniao legada',"
+            " 'upload', 'x.webm', 'audio/webm', 10, 'completed', 100,"
+            " '2026-01-02T10:00:00+00:00', '2026-01-02T10:00:00+00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    database = Database(db_path)
+    database.init_db()
+    database.init_db()
+
+    with database.connect() as conn:
+        for table, columns in EXPECTED_COLUMNS.items():
+            found = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+            assert found == columns, table
+    detail = database.get_meeting_detail("legado")
+    assert detail is not None
+    assert detail.meeting.asr_provider is ASRProvider.FASTER_WHISPER
+    listed = database.list_meetings()
+    assert [m.asr_provider for m in listed.items] == [ASRProvider.FASTER_WHISPER]
 
 
 def test_foreign_keys_reject_orphan_rows(db: Database) -> None:
@@ -209,6 +255,68 @@ def test_reprocess_resets_status_and_preserves_audio(
     assert after["audio_path"] == record["audio_path"]
     assert Path(after["audio_path"]).is_file()
     assert db.prepare_reprocess("nao-existe") is None
+
+
+def test_create_meeting_persists_asr_provider(db: Database, make_meeting: MakeMeeting) -> None:
+    default = make_meeting(title="padrao")
+    cohere = make_meeting(title="cohere", asr_provider=ASRProvider.COHERE_TRANSCRIBE)
+    as_text = make_meeting(title="texto", asr_provider="cohere_transcribe")
+
+    assert default.asr_provider is ASRProvider.FASTER_WHISPER
+    assert cohere.asr_provider is ASRProvider.COHERE_TRANSCRIBE
+    assert as_text.asr_provider is ASRProvider.COHERE_TRANSCRIBE
+    record = db.get_meeting_record(cohere.id)
+    assert record is not None
+    assert record["asr_provider"] == "cohere_transcribe"
+    detail = db.get_meeting_detail(cohere.id)
+    assert detail is not None
+    assert detail.meeting.asr_provider is ASRProvider.COHERE_TRANSCRIBE
+    with pytest.raises(ValueError):
+        make_meeting(title="invalido", asr_provider="whisper_cpp")
+
+
+def test_reprocess_preserves_or_switches_asr_provider(
+    db: Database, make_meeting: MakeMeeting
+) -> None:
+    meeting = make_meeting(asr_provider=ASRProvider.COHERE_TRANSCRIBE)
+    db.update_meeting_status(meeting.id, MeetingStatus.FAILED, 30, error_code="asr_failed")
+
+    kept = db.prepare_reprocess(meeting.id, asr_provider=None)
+    assert kept is not None
+    assert kept.asr_provider is ASRProvider.COHERE_TRANSCRIBE
+
+    switched = db.prepare_reprocess(meeting.id, asr_provider=ASRProvider.FASTER_WHISPER)
+    assert switched is not None
+    assert switched.asr_provider is ASRProvider.FASTER_WHISPER
+    assert switched.status is MeetingStatus.RECEIVED
+
+    back = db.prepare_reprocess(meeting.id, asr_provider="cohere_transcribe")
+    assert back is not None
+    assert back.asr_provider is ASRProvider.COHERE_TRANSCRIBE
+    with pytest.raises(ValueError):
+        db.prepare_reprocess(meeting.id, asr_provider="invalido")
+    record = db.get_meeting_record(meeting.id)
+    assert record is not None
+    assert record["asr_provider"] == "cohere_transcribe"
+
+
+def test_preparing_model_is_active_and_recovered_after_restart(
+    db: Database, make_meeting: MakeMeeting
+) -> None:
+    assert MeetingStatus.PREPARING_MODEL in ACTIVE_STATUSES
+    assert STAGE_PROGRESS[MeetingStatus.PREPARING_MODEL] == 25
+    meeting = make_meeting(asr_provider=ASRProvider.COHERE_TRANSCRIBE)
+    assert db.update_meeting_status(meeting.id, MeetingStatus.PREPARING_MODEL, 25)
+    status = db.get_meeting_status(meeting.id)
+    assert status is not None
+    assert status.stage_label == "Preparando modelo de transcrição"
+
+    assert db.recover_interrupted_jobs() == 1
+
+    status = db.get_meeting_status(meeting.id)
+    assert status is not None
+    assert status.status is MeetingStatus.FAILED
+    assert status.error_code == "server_restarted"
 
 
 def test_reprocess_save_pipeline_result_replaces_previous_results(

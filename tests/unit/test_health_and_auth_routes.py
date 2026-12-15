@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cras_atas import __version__
+from cras_atas import config as config_module
 from cras_atas.auth import SESSION_COOKIE_NAME, session_cookie_value
 from cras_atas.config import Settings
 from cras_atas.routes.auth import router as auth_router
@@ -58,6 +59,25 @@ def test_health_reports_public_status_without_secrets_or_paths(tmp_path: Path) -
         "external_llm_active": False,
         "queue_depth": 3,
         "disk_free_mb": payload["disk_free_mb"],
+        "asr_provider": "faster_whisper",
+        "asr_providers": [
+            {
+                "id": "faster_whisper",
+                "label": f"faster-whisper ({settings.whisper_model})",
+                "model": settings.whisper_model,
+                "ready": True,
+                "is_default": True,
+                "download_size_mb": None,
+            },
+            {
+                "id": "cohere_transcribe",
+                "label": "Cohere Transcribe 2 Nano (450M)",
+                "model": "cohere-transcribe-2.0-nano",
+                "ready": False,
+                "is_default": False,
+                "download_size_mb": 340,
+            },
+        ],
     }
     assert payload["disk_free_mb"] >= 0
     assert access_token not in response.text
@@ -89,6 +109,111 @@ def test_health_reports_ready_models_and_sanitized_queue_depth(
     assert response.json()["status"] == "ok"
     assert response.json()["diarization_ready"] is True
     assert response.json()["queue_depth"] == 0
+
+
+def _write_diarization_models(models_dir: Path) -> None:
+    segmentation_model = models_dir / "sherpa-onnx-pyannote-segmentation-3-0" / "model.int8.onnx"
+    segmentation_model.parent.mkdir(parents=True, exist_ok=True)
+    segmentation_model.write_bytes(b"synthetic model marker")
+    (models_dir / "nemo_en_titanet_small.onnx").write_bytes(b"synthetic model marker")
+
+
+def _write_cohere_bundle(models_dir: Path) -> None:
+    for rel_path in config_module.COHERE_REQUIRED_FILES:
+        target = models_dir / config_module.COHERE_MODEL_DIRNAME / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"synthetic model marker")
+
+
+def _provider(payload: dict[str, object], provider_id: str) -> dict[str, object]:
+    providers = payload["asr_providers"]
+    assert isinstance(providers, list)
+    matches = [item for item in providers if item["id"] == provider_id]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def test_health_faster_whisper_default_is_ok_without_cohere_weights(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    _write_diarization_models(Path(settings.models_dir))
+
+    payload = _client(settings).get("/api/v1/health").json()
+
+    assert payload["status"] == "ok"
+    assert payload["asr_provider"] == "faster_whisper"
+    assert payload["asr_model"] == settings.whisper_model
+    assert [item["id"] for item in payload["asr_providers"]] == [
+        "faster_whisper", "cohere_transcribe",
+    ]
+    assert _provider(payload, "faster_whisper")["is_default"] is True
+    cohere = _provider(payload, "cohere_transcribe")
+    assert cohere["ready"] is False
+    assert cohere["is_default"] is False
+
+
+def test_health_cohere_default_requires_weights_when_auto_download_is_off(
+    tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    settings.asr_provider = "cohere_transcribe"
+    settings.cohere_auto_download = False
+    models_dir = Path(settings.models_dir)
+    _write_diarization_models(models_dir)
+    client = _client(settings)
+
+    degraded = client.get("/api/v1/health").json()
+    assert degraded["status"] == "degraded"
+    assert degraded["asr_provider"] == "cohere_transcribe"
+    assert degraded["asr_model"] == "cohere-transcribe-2.0-nano"
+    assert _provider(degraded, "cohere_transcribe")["ready"] is False
+    assert _provider(degraded, "cohere_transcribe")["is_default"] is True
+    assert _provider(degraded, "faster_whisper")["is_default"] is False
+
+    _write_cohere_bundle(models_dir)
+    ready = client.get("/api/v1/health").json()
+    assert ready["status"] == "ok"
+    cohere = _provider(ready, "cohere_transcribe")
+    assert cohere["ready"] is True
+    assert cohere["is_default"] is True
+    assert cohere["model"] == "cohere-transcribe-2.0-nano"
+    assert cohere["download_size_mb"] == 340
+
+
+def test_health_cohere_default_with_auto_download_is_ok_before_weights(
+    tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    settings.asr_provider = "cohere_transcribe"
+    settings.cohere_auto_download = True
+    _write_diarization_models(Path(settings.models_dir))
+
+    payload = _client(settings).get("/api/v1/health").json()
+
+    assert payload["status"] == "ok"
+    assert _provider(payload, "cohere_transcribe")["ready"] is False
+    assert _provider(payload, "cohere_transcribe")["is_default"] is True
+
+
+def test_health_asr_providers_never_expose_disk_paths(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.asr_provider = "cohere_transcribe"
+    models_dir = Path(settings.models_dir)
+    _write_diarization_models(models_dir)
+    _write_cohere_bundle(models_dir)
+
+    response = _client(settings).get("/api/v1/health")
+
+    assert response.status_code == 200
+    for private in (
+        str(tmp_path),
+        str(settings.data_dir),
+        str(settings.models_dir),
+        str(settings.cohere_model_dir()),
+        str(settings.cohere_model_dir()).replace("\\", "\\\\"),
+        config_module.COHERE_MODEL_DIRNAME + "/",
+        "onnx",
+    ):
+        assert private not in response.text
 
 
 def test_pair_rejects_invalid_token_without_echoing_it(tmp_path: Path) -> None:

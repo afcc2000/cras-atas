@@ -9,8 +9,13 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from cras_atas import __version__
-from cras_atas.config import Settings, get_settings
-from cras_atas.schemas import HealthResponse
+from cras_atas.config import (
+    COHERE_DOWNLOAD_SIZE_MB,
+    COHERE_MODEL_NAME,
+    Settings,
+    get_settings,
+)
+from cras_atas.schemas import ASRProvider, ASRProviderStatusOut, HealthResponse
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
 
@@ -46,15 +51,45 @@ def get_health(request: Request) -> HealthResponse:
     except OSError:
         diarization_ready = False
 
+    try:
+        cohere_ready = settings.is_cohere_ready()
+    except OSError:
+        cohere_ready = False
+
+    default_provider = ASRProvider(settings.asr_provider)
+    # `faster_whisper` baixa sob demanda e nunca degrada por falta do Cohere; com Cohere como
+    # padrao, so degrada se os pesos faltam e o download automatico esta desligado.
+    asr_ready = default_provider == ASRProvider.FASTER_WHISPER or (
+        cohere_ready or settings.cohere_auto_download
+    )
     disk_free_mb = _free_disk_mb(settings.data_dir)
     return HealthResponse(
-        status="ok" if diarization_ready and disk_free_mb > 0 else "degraded",
+        status="ok" if diarization_ready and asr_ready and disk_free_mb > 0 else "degraded",
         version=__version__,
         auth_required=settings.auth_required,
-        asr_model=settings.whisper_model,
+        asr_model=settings.effective_asr_model(),
         diarization_ready=diarization_ready,
         minutes_provider=settings.minutes_provider,
         external_llm_active=settings.is_external_llm_active(),
         queue_depth=_queue_depth(request),
         disk_free_mb=disk_free_mb,
+        asr_provider=default_provider,
+        asr_providers=[
+            ASRProviderStatusOut(
+                id=ASRProvider.FASTER_WHISPER,
+                label=f"faster-whisper ({settings.whisper_model})",
+                model=settings.whisper_model,
+                ready=True,
+                is_default=default_provider == ASRProvider.FASTER_WHISPER,
+                download_size_mb=None,
+            ),
+            ASRProviderStatusOut(
+                id=ASRProvider.COHERE_TRANSCRIBE,
+                label="Cohere Transcribe 2 Nano (450M)",
+                model=COHERE_MODEL_NAME,
+                ready=cohere_ready,
+                is_default=default_provider == ASRProvider.COHERE_TRANSCRIBE,
+                download_size_mb=COHERE_DOWNLOAD_SIZE_MB,
+            ),
+        ],
     )
