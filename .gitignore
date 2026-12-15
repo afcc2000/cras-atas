@@ -40,6 +40,9 @@ logs/
 
 # --- Pesos de modelos e downloads parciais ---
 *.onnx
+*.onnx.data
+*.bsgz
+*.f32
 *.tar.bz2
 *.part
 *.bin
