@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#07080A">
+  <meta name="description" content="Grave ou importe reuniões presenciais e gere atas em português, com processamento no seu PC local.">
+  <meta name="referrer" content="no-referrer">
+  <title>cras.atas</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/print.css">
+  <style>
+    /* Layout dos componentes da F9 sobre os tokens Cras de tokens.css/app.css. */
+    [hidden] { display: none !important; }
+
+    .visually-hidden {
+      position: absolute !important;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    body { overflow-x: hidden; }
+    /* Rodapé (faixa #F2F5F7) sempre no fim da tela, mesmo com pouco conteúdo. */
+    @media screen { body { display: flex; flex-direction: column; } .main-content { flex: 1 0 auto; } }
+    h1, h2, h3, p, li, label, a, dd, dt { overflow-wrap: anywhere; }
+    h1, h2 { margin: 0 0 var(--space-3); }
+    h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-size: 1.0625rem; font-weight: 500; }
+    p { margin: 0 0 var(--space-3); }
+
+    button, .button-link {
+      display: inline-flex;
+      min-height: var(--target-primary);
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      font-weight: 500;
+      text-align: center;
+      text-decoration: none;
+    }
+    .button-link {
+      border: var(--border-width) solid currentColor;
+      border-radius: var(--radius-control);
+      padding: var(--space-2) var(--space-4);
+    }
+    .btn-primary { border-color: var(--ink-dark); background: var(--ink-dark); color: var(--bg-snow); }
+    .capture-tile .btn-primary,
+    .tab-bar .btn-primary { border-color: var(--ink-on-dark); background: var(--ink-on-dark); color: var(--bg-void); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
+    .btn-row > button, .btn-row > .button-link { flex: 1 1 10rem; }
+
+    input[type="text"], input[type="search"], input[type="password"], input[type="number"], select, textarea {
+      display: block;
+      width: 100%;
+      min-height: var(--target-primary);
+      border: var(--border-width) solid var(--ink-muted-light);
+      border-radius: var(--radius-control);
+      padding: var(--space-2) var(--space-3);
+      background: var(--bg-snow);
+      color: var(--ink-dark);
+    }
+    textarea { min-height: 7rem; resize: vertical; line-height: var(--line-body); }
+    input[type="file"] { display: block; width: 100%; max-width: 100%; min-height: var(--target-primary); padding: var(--space-3) 0; }
+    input[type="file"]::file-selector-button { min-height: var(--target-min); margin-right: var(--space-3); border: var(--border-width) solid currentColor; border-radius: var(--radius-control); padding: var(--space-2) var(--space-4); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    label { display: block; margin: var(--space-4) 0 var(--space-1); color: var(--ink-dark); font-weight: 500; }
+    .field-hint { margin: var(--space-1) 0 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
+    fieldset { min-width: 0; margin: var(--space-6) 0 0; border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-4); }
+    legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
+
+    .check-row {
+      display: flex;
+      min-height: var(--target-primary);
+      align-items: flex-start;
+      gap: var(--space-3);
+      margin: var(--space-4) 0;
+      cursor: pointer;
+    }
+    .check-row input[type="checkbox"] { width: 1.5rem; height: 1.5rem; min-height: 0; flex: none; margin: 0.15rem 0 0; accent-color: var(--ink-dark); }
+
+    /* Topo escuro: marca, conexão e abas (Dawn Rule, faixa #07080A). */
+    .site-header { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+    .site-header .brand-logo { font-size: 1.25rem; }
+    .health-status { margin: 0; color: var(--ink-muted-dark); font-size: 0.9375rem; }
+    .health-status::before { display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: var(--space-2); border: 1px solid currentColor; border-radius: 50%; content: ""; }
+    .health-status.is-ok::before { background: currentColor; }
+    .health-status.is-error { color: var(--state-recording-dark); }
+
+    .tab-bar {
+      display: flex;
+      gap: var(--space-2);
+      padding: 0 max(var(--space-4), calc((100vw - var(--content-max)) / 2)) var(--space-3);
+      background: var(--bg-void);
+      color: var(--ink-on-dark);
+    }
+    .tab-bar a {
+      display: flex;
+      min-height: var(--target-primary);
+      flex: 1 1 0;
+      align-items: center;
+      justify-content: center;
+      border: var(--border-width) solid var(--border-dark);
+      border-radius: var(--radius-control);
+      color: var(--ink-muted-dark);
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .tab-bar a[aria-current="page"] { border-color: var(--ink-on-dark); color: var(--ink-on-dark); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.4em; }
+
+    /* Captação (#07080A) com a única elevação permitida (.capture-tile). */
+    .capture-tile h1 { margin-bottom: var(--space-2); }
+    .capture-hint { color: var(--ink-muted-dark); }
+    .rec-status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 var(--space-2); }
+    .rec-timer { margin: 0; color: var(--ink-on-dark); font-size: clamp(2.25rem, 11vw, 3rem); font-variant-numeric: tabular-nums; font-weight: 300; letter-spacing: 0.02em; }
+    .recording-indicator.is-paused, .recording-indicator.is-uploading { color: var(--ink-on-dark); }
+    .wake-lock-note { margin: var(--space-2) 0 0; color: var(--ink-muted-dark); font-size: 0.9375rem; }
+    .capture-tile .notice { border-color: var(--border-dark); background: transparent; color: var(--ink-on-dark); }
+
+    .notice {
+      margin: 0 0 var(--space-4);
+      border: var(--border-width) solid var(--border-light);
+      border-left-width: 4px;
+      border-radius: var(--radius-control);
+      padding: var(--space-3) var(--space-4);
+      background: var(--bg-snow);
+      color: var(--ink-dark);
+    }
+    .notice.is-error { border-color: var(--state-recording-light); color: var(--state-recording-light); }
+    .notice p:last-child { margin-bottom: 0; }
+
+    .card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-6) var(--space-4); background: var(--bg-ice); }
+    .card.is-highlighted { border: 2px solid var(--ink-dark); }
+
+    progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 0; accent-color: var(--ink-dark); }
+    .meta-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); }
+    .meta-list dt { color: var(--ink-muted-light); }
+    .meta-list dd { margin: 0; color: var(--ink-dark); }
+
+    .history-list, .segment-list, .plain-list { margin: 0; padding: 0; list-style: none; }
+    .history-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--border-light); padding: var(--space-3) 0; }
+    .history-item:first-child { border-top: var(--border-width) solid var(--border-light); }
+    .history-link { display: flex; min-height: var(--target-primary); flex: 1 1 14rem; flex-direction: column; justify-content: center; color: var(--ink-dark); text-decoration: none; }
+    .history-link strong { font-weight: 500; text-decoration: underline; text-underline-offset: 0.18em; }
+    .history-meta { color: var(--ink-muted-light); font-size: 0.9375rem; }
+    .history-item button { flex: 0 0 auto; }
+
+    .segment { border-bottom: var(--border-width) solid var(--border-light); padding: var(--space-3) 0; }
+    .segment-head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--ink-muted-light); font-size: 0.9375rem; }
+    .segment-head strong { color: var(--ink-dark); font-weight: 500; }
+    .segment p { margin: var(--space-1) 0 0; color: var(--ink-body); }
+    .segment:focus { outline: 2px solid currentColor; outline-offset: 4px; }
+
+    .minutes h2 { margin-bottom: var(--space-2); }
+    .minutes ul, .minutes ol { margin: 0 0 var(--space-3); padding-left: 1.25rem; }
+    .minutes li { margin-bottom: var(--space-2); }
+    .evidence { color: var(--ink-muted-light); font-size: 0.875rem; }
+    .edited-flag { color: var(--ink-muted-light); font-size: 0.9375rem; }
+    .editor-row { margin-top: var(--space-4); border-top: var(--border-width) solid var(--border-light); padding-top: var(--space-3); }
+    .editor-row:first-of-type { margin-top: 0; border-top: 0; padding-top: 0; }
+
+    .privacy-content ul { padding-left: 1.25rem; }
+    .privacy-content li { margin-bottom: var(--space-2); }
+
+    dialog {
+      width: min(34rem, calc(100vw - 2rem));
+      max-height: calc(100dvh - 2rem);
+      overflow: auto;
+      border: var(--border-width) solid var(--border-light);
+      border-radius: var(--radius-surface);
+      padding: var(--space-6) var(--space-4);
+      background: var(--bg-snow);
+      color: var(--ink-dark);
+    }
+    dialog::backdrop { background: rgba(7, 8, 10, 0.78); }
+    dialog h2 { font-size: 1.5rem; }
+
+    .site-footer p { margin: 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
+
+    @media (min-width: 720px) {
+      .card { padding: var(--space-6); }
+    }
+
+    @media print {
+      body { display: flex; flex-direction: column; }
+      #entrega { order: 1; }
+      #conteudo { order: 2; }
+      .tab-bar, .notice, .health-status, #processamento { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="site-header">
+    <p class="brand-logo" translate="no">cras.atas</p>
+    <p id="health-status" class="health-status" role="status" aria-live="polite">Verificando conexão com o PC local…</p>
+  </header>
+
+  <nav class="tab-bar" aria-label="Seções do aplicativo">
+    <a href="#/gravar" data-tab="gravar">Gravar</a>
+    <a href="#/historico" data-tab="historico">Histórico</a>
+    <a href="#/privacidade" data-tab="privacidade">Privacidade</a>
+  </nav>
+
+  <section id="captacao" class="capture-region" aria-labelledby="capture-title">
+    <div class="capture-tile">
+      <h1 id="capture-title" tabindex="-1">Nova reunião presencial</h1>
+      <p class="capture-hint">Mantenha esta tela aberta sobre a mesa durante a gravação. Para reuniões longas com a tela bloqueada, use o gravador do celular e importe o arquivo.</p>
+      <div id="secure-context-alert" class="notice" role="alert" hidden>
+        <p><strong>O microfone direto exige conexão segura (HTTPS).</strong> Abra o app pelo endereço HTTPS do Tailscale Serve ou use <a href="#importar">Importar arquivo de áudio</a>, que funciona normalmente.</p>
+      </div>
+      <div class="rec-status-row">
+        <p id="rec-indicator" class="recording-indicator"><span id="rec-state-text">Pronto para gravar</span></p>
+        <p class="rec-timer"><time id="rec-timer" datetime="PT0S">00:00:00</time></p>
+      </div>
+      <p id="rec-live" class="visually-hidden" aria-live="assertive"></p>
+      <div class="btn-row">
+        <button type="button" id="btn-record" class="capture-action btn-primary">Nova gravação</button>
+        <button type="button" id="btn-pause" class="capture-action" hidden>Pausar</button>
+        <button type="button" id="btn-stop" class="capture-action btn-primary" hidden>Encerrar e enviar</button>
+        <button type="button" id="btn-discard" class="capture-action" hidden>Descartar</button>
+      </div>
+      <p id="wake-lock-note" class="wake-lock-note" hidden></p>
+      <div id="upload-retry" class="notice" role="alert" hidden>
+        <p id="upload-retry-message">Não foi possível enviar a gravação. O áudio continua guardado neste aparelho até você enviar ou descartar.</p>
+        <div class="btn-row">
+          <button type="button" id="btn-retry-upload" class="capture-action btn-primary">Tentar enviar novamente</button>
+          <button type="button" id="btn-save-recording" class="capture-action">Salvar áudio no aparelho</button>
+          <button type="button" id="btn-drop-recording" class="capture-action">Descartar gravação</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main id="conteudo" class="main-content" tabindex="-1">
+    <div id="app-alert" class="notice is-error" role="alert" hidden></div>
+    <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+    <section id="view-gravar" data-view="gravar" aria-labelledby="import-title-heading">
+      <div id="importar" class="card" tabindex="-1">
+        <h2 id="import-title-heading">Importar arquivo de áudio</h2>
+        <p>Envie uma gravação feita no celular ou no computador. Formatos: .m4a, .mp3, .wav, .webm e .ogg.</p>
+        <form id="import-form" novalidate>
+          <label for="import-file">Arquivo de áudio</label>
+          <input id="import-file" name="audio" type="file" accept=".m4a,.mp3,.wav,.webm,.ogg,audio/*" required>
+          <label for="import-title">Título da reunião (opcional)</label>
+          <input id="import-title" name="title" type="text" maxlength="200" autocomplete="off">
+          <label for="import-speakers">Número de participantes (opcional)</label>
+          <input id="import-speakers" name="expected_speakers" type="number" inputmode="numeric" min="1" max="20" aria-describedby="import-speakers-hint">
+          <p id="import-speakers-hint" class="field-hint">Ajuda a separar as vozes. Deixe em branco se não souber.</p>
+          <div class="btn-row">
+            <button type="submit" id="btn-import" class="btn-primary">Enviar arquivo</button>
+          </div>
+          <p id="import-status" class="field-hint" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="view-historico" data-view="historico" aria-labelledby="history-heading" hidden>
+      <h2 id="history-heading" tabindex="-1">Histórico de reuniões</h2>
+      <form id="history-search" role="search">
+        <label for="history-q">Buscar por título ou data</label>
+        <input id="history-q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Ex.: orçamento ou 15/12/2026">
+        <div class="btn-row">
+          <button type="submit" class="btn-primary">Buscar</button>
+        </div>
+      </form>
+      <p id="history-status" role="status" aria-live="polite"></p>
+      <ul id="history-list" class="history-list"></ul>
+      <div class="btn-row">
+        <button type="button" id="history-more" hidden>Carregar mais reuniões</button>
+      </div>
+    </section>
+
+    <section id="view-reuniao" data-view="reuniao" aria-label="Reunião" hidden></section>
+
+    <section id="view-privacidade" data-view="privacidade" class="privacy-content" aria-labelledby="privacy-heading" hidden>
+      <h2 id="privacy-heading" tabindex="-1">Privacidade e dados locais</h2>
+      <p>O cras.atas processa as reuniões no seu PC. Por padrão, nenhum áudio, transcrição ou ata é enviado para a internet.</p>
+      <h3>O que é guardado</h3>
+      <ul>
+        <li>O áudio da reunião, a transcrição, os nomes dos participantes e a ata ficam no banco local e na pasta de dados do PC onde o servidor roda.</li>
+        <li>Este aparelho guarda apenas os arquivos do aplicativo. Áudios, transcrições e atas nunca vão para o cache do navegador.</li>
+        <li>O momento em que você confirmou o aviso de gravação fica registrado junto da reunião.</li>
+      </ul>
+      <h3>Microfone</h3>
+      <ul>
+        <li>O microfone só é solicitado depois que você confirma que todas as pessoas presentes foram avisadas da gravação.</li>
+        <li>A gravação acontece apenas enquanto o indicador “Gravando” estiver visível.</li>
+      </ul>
+      <h3>Exclusão definitiva</h3>
+      <ul>
+        <li>No Histórico ou na tela da reunião, “Excluir definitivamente” apaga o áudio, a transcrição e a ata do PC, sem lixeira e sem cópia.</li>
+        <li>Se a reunião ainda estiver em processamento, o processamento é cancelado antes da exclusão.</li>
+      </ul>
+      <h3>Situação deste servidor</h3>
+      <dl id="privacy-runtime" class="meta-list" aria-live="polite"></dl>
+      <div class="btn-row">
+        <button type="button" id="btn-logout" hidden>Desconectar este aparelho</button>
+      </div>
+    </section>
+  </main>
+
+  <section id="entrega" class="delivery-surface" aria-label="Ata da reunião" hidden></section>
+
+  <footer class="site-footer">
+    <p>Processamento local no seu PC · Exclusão definitiva disponível no Histórico</p>
+  </footer>
+
+  <dialog id="consent-dialog" aria-labelledby="consent-heading" aria-describedby="consent-text">
+    <form id="consent-form" novalidate>
+      <h2 id="consent-heading">Aviso de gravação</h2>
+      <p id="consent-text">Antes de gravar, avise todas as pessoas presentes que a reunião será gravada para gerar a ata. O microfone só será ativado depois da sua confirmação.</p>
+      <label for="consent-title">Título da reunião (opcional)</label>
+      <input id="consent-title" type="text" maxlength="200" autocomplete="off">
+      <label for="consent-speakers">Número de participantes (opcional)</label>
+      <input id="consent-speakers" type="number" inputmode="numeric" min="1" max="20">
+      <label class="check-row" for="consent-check">
+        <input id="consent-check" type="checkbox" required>
+        <span>Confirmo que todas as pessoas presentes foram avisadas sobre a gravação desta reunião.</span>
+      </label>
+      <div class="btn-row">
+        <button type="button" id="consent-cancel">Cancelar</button>
+        <button type="submit" id="consent-start" class="btn-primary" disabled>Iniciar gravação</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-heading" aria-describedby="confirm-message">
+    <h2 id="confirm-heading" data-confirm-title>Confirmar</h2>
+    <p id="confirm-message" data-confirm-message></p>
+    <div class="btn-row">
+      <button type="button" data-confirm-cancel>Cancelar</button>
+      <button type="button" class="btn-primary" data-confirm-ok>Confirmar</button>
+    </div>
+  </dialog>
+
+  <dialog id="pair-dialog" aria-labelledby="pair-heading" aria-describedby="pair-text">
+    <form id="pair-form" novalidate>
+      <h2 id="pair-heading">Parear este aparelho</h2>
+      <p id="pair-text">Este servidor exige o código de pareamento exibido no terminal do PC ao iniciar o cras.atas.</p>
+      <label for="pair-token">Código de pareamento</label>
+      <input id="pair-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="pair-error">
+      <p id="pair-error" class="field-hint" role="alert"></p>
+      <div class="btn-row">
+        <button type="button" id="pair-cancel">Cancelar</button>
+        <button type="submit" id="pair-submit" class="btn-primary">Parear</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript>
+    <p class="notice">O cras.atas precisa de JavaScript ativado para gravar e gerar atas.</p>
+  </noscript>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
