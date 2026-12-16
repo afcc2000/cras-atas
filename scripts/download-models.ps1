@@ -9,18 +9,26 @@
       Cada arquivo e baixado como `.part`, verificado por SHA-256 fixado neste script e so entao
       renomeado atomicamente (seguro com varios worktrees consultando o mesmo cache).
     - faster-whisper: pre-aquecimento do modelo escolhido em <models>\whisper (via `uv run`).
+    - Cohere Transcribe 2.0 nano (opcional, -IncludeCohere, ~340 MB, Apache 2.0): delegado ao
+      CLI `python -m cras_atas.services.models` (manifesto de 15 arquivos com SHA-256 duplo e
+      restauracao `.bsgz` fixados em `backend/cras_atas/services/models.py`; nada duplicado aqui).
 
     Diretorio de destino: -ModelsDir > $env:CRAS_MODELS_DIR > %LOCALAPPDATA%\cras-atas\models.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny -IncludeCohere
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('tiny', 'base', 'small', 'medium', 'large-v3-turbo')]
     [string]$WhisperModel = 'small',
     [string]$ModelsDir = '',
-    [switch]$SkipWhisper
+    [switch]$SkipWhisper,
+    [switch]$SkipDiarization,
+    [switch]$IncludeCohere
 )
 
 Set-StrictMode -Version Latest
@@ -158,13 +166,33 @@ function Install-WhisperModel([string]$Root) {
     }
 }
 
+function Install-CohereModel([string]$Root) {
+    $uv = Find-Uv
+    if (-not $uv) { throw 'uv nao encontrado. Rode scripts/bootstrap.ps1 primeiro.' }
+    Write-Step 'Cohere Transcribe 2.0 nano (~340 MB): download + SHA-256 duplo via cras_atas.services.models'
+    Push-Location $RepoRoot
+    try {
+        & $uv run --locked python -m cras_atas.services.models download --models-dir $Root --skip-diarization --skip-whisper --include-cohere
+        if ($LASTEXITCODE -ne 0) { throw 'Falha ao baixar/validar o modelo Cohere Transcribe 2.0 nano.' }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 $root = Resolve-ModelsDir
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 Write-Step "Cache de modelos: $root"
 
-Install-SegmentationModel $root
-Install-EmbeddingModel $root
+if ($SkipDiarization) {
+    Write-Step 'Diarizacao pulada (-SkipDiarization).'
+}
+else {
+    Install-SegmentationModel $root
+    Install-EmbeddingModel $root
+}
 if ($SkipWhisper) { Write-Step 'faster-whisper pulado (-SkipWhisper).' } else { Install-WhisperModel $root }
+if ($IncludeCohere) { Install-CohereModel $root }
 
 Write-Step 'Modelos prontos.'
 exit 0

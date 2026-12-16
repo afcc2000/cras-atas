@@ -6,6 +6,10 @@ modulo. PyAV e bloqueado pelo Smart App Control e foi excluido do `uv.lock`; por
 um modulo minimo em `sys.modules["faster_whisper.audio"]` com o mesmo contrato publico
 (`decode_audio` via `imageio-ffmpeg` e `pad_or_trim` em NumPy puro). O pipeline sempre entrega
 `np.ndarray` `float32` 16 kHz mono, entao `decode_audio` nem e chamado no caminho principal.
+
+Multi-provider (ADR-0006): `create_asr(provider, settings)` devolve `FasterWhisperASR` (padrao)
+ou `CohereTranscribeASR` (`asr_cohere.py`, importado sob demanda). Falhas de ASR usam
+`ASRError`/`ASRModelUnavailableError`, com `code` de `ErrorCode` e mensagens sem caminhos locais.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 import numpy as np
 
-from cras_atas.schemas import RawASRSegment, WordTimestamp
+from cras_atas.schemas import ASRProvider, ErrorCode, RawASRSegment, WordTimestamp
 from cras_atas.services.audio import (
     TARGET_SAMPLE_RATE,
     AudioDecodeError,
@@ -40,6 +44,18 @@ ADAPTER_MODULE_NAME = "faster_whisper.audio"
 ADAPTER_MARKER = "__cras_atas_adapter__"
 ASR_LANGUAGE = "pt"
 _ADAPTER_LOCK = threading.Lock()
+
+
+class ASRError(RuntimeError):
+    """Falha de transcricao (mensagem estatica em portugues, sem caminhos locais)."""
+
+    code: str = ErrorCode.ASR_FAILED
+
+
+class ASRModelUnavailableError(ASRError):
+    """Pesos do motor ASR ausentes/invalidos e download desabilitado ou falho."""
+
+    code: str = ErrorCode.ASR_MODEL_UNAVAILABLE
 
 
 def pad_or_trim(array: np.ndarray, length: int = 3000, *, axis: int = -1) -> np.ndarray:
@@ -249,3 +265,20 @@ class FasterWhisperASR:
             word_timestamps=True,
         )
         return convert_whisper_segments(segments)
+
+    def close(self) -> None:
+        """Libera o modelo CTranslate2 (recarregado sob demanda no proximo `transcribe`)."""
+        with self._lock:
+            self._model = None
+
+
+def create_asr(provider: ASRProvider | str, settings: Settings) -> ASRProtocol:
+    """Factory multi-provider. `ValueError` para provedor desconhecido."""
+    resolved = ASRProvider(provider)
+    if resolved == ASRProvider.FASTER_WHISPER:
+        return FasterWhisperASR.from_settings(settings)
+    if resolved == ASRProvider.COHERE_TRANSCRIBE:
+        from cras_atas.services.asr_cohere import CohereTranscribeASR
+
+        return CohereTranscribeASR.from_settings(settings)
+    raise ValueError(f"Provedor ASR nao suportado: {provider}")
