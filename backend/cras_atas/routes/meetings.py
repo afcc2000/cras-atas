@@ -22,6 +22,7 @@ from cras_atas.db import Database, DatabaseError, MinutesNotReadyError, UnknownS
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.schemas import (
     ACTIVE_STATUSES,
+    ASRProvider,
     ErrorCode,
     ExportFormat,
     MeetingDetailResponse,
@@ -131,9 +132,15 @@ async def create_meeting(
     title: Annotated[str | None, Form(max_length=TITLE_FORM_MAX_LENGTH)] = None,
     consent_confirmed: Annotated[bool, Form()] = False,
     expected_speakers: Annotated[int | None, Form(ge=1, le=20)] = None,
+    asr_provider: Annotated[ASRProvider | None, Form()] = None,
 ) -> MeetingSummaryOut:
-    """RF-01/RF-02/RF-03: recebe o audio, registra a reuniao e enfileira o processamento."""
+    """RF-01/RF-02/RF-03: recebe o audio, registra a reuniao e enfileira o processamento.
+
+    `asr_provider` e opcional (default `CRAS_ASR_PROVIDER`); valor invalido vira `400
+    validation_error` antes de qualquer escrita em disco.
+    """
     settings = _settings(request)
+    resolved_provider = asr_provider or ASRProvider(settings.asr_provider)
     db = _db(request)
     worker = _worker(request)
 
@@ -168,6 +175,7 @@ async def create_meeting(
             audio_bytes=audio_bytes,
             consent_confirmed_at=consent_confirmed_at,
             expected_speakers=expected_speakers,
+            asr_provider=resolved_provider,
         )
     except Exception:
         worker.remove_audio_dir(meeting_id)
@@ -175,7 +183,8 @@ async def create_meeting(
 
     worker.submit(meeting_id)
     log_event(logger, "meeting_created", meeting_id=meeting_id, audio_bytes=audio_bytes,
-              audio_mime=audio_mime, status=str(meeting.status))
+              audio_mime=audio_mime, status=str(meeting.status),
+              asr_provider=str(resolved_provider))
     _no_store(response)
     return meeting
 
@@ -222,22 +231,26 @@ def reprocess_meeting(
     response: Response,
     payload: Annotated[ReprocessRequest | None, Body()] = None,
 ) -> ReprocessResponse:
-    """RF-04: reprocessa a partir do audio bruto preservado (`409` se ja em processamento)."""
+    """RF-04: reprocessa a partir do audio bruto preservado (`409` se ja em processamento).
+
+    `asr_provider` ausente/`null` preserva o motor atual da reuniao; um valor troca o motor.
+    """
     db = _db(request)
     worker = _worker(request)
     expected_speakers = payload.expected_speakers if payload is not None else None
+    asr_provider = payload.asr_provider if payload is not None else None
     with worker.submission_lock:
         current = db.get_meeting_status(meeting_id)
         if current is None:
             raise _not_found()
         if current.status in ACTIVE_STATUSES or worker.is_active(meeting_id):
             raise ApiError(409, ErrorCode.ALREADY_PROCESSING, ALREADY_PROCESSING_MESSAGE)
-        meeting = db.prepare_reprocess(meeting_id, expected_speakers)
+        meeting = db.prepare_reprocess(meeting_id, expected_speakers, asr_provider=asr_provider)
         if meeting is None:
             raise _not_found()
         worker.submit(meeting_id)
     log_event(logger, "meeting_reprocess_requested", meeting_id=meeting_id,
-              status=str(meeting.status))
+              status=str(meeting.status), asr_provider=str(meeting.asr_provider))
     _no_store(response)
     return ReprocessResponse(id=meeting.id, status=MeetingStatus.RECEIVED)
 

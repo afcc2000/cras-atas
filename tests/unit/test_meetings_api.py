@@ -2,6 +2,8 @@
 
 Somente dados sinteticos: tons gerados via `imageio-ffmpeg` em `tmp_path` e fakes de ML
 (`FakeASR`, `FakeDiarizer`, `FakeMinutesGenerator`). Nenhum audio ou transcricao real.
+AC-06 (C5): selecao/troca de `asr_provider`, 1 motor residente com `close()`, estagio
+`preparing_model` e falhas de ASR preservando audio, via `asr_factory` fake (sem pesos reais).
 """
 
 from __future__ import annotations
@@ -25,16 +27,28 @@ from tests.conftest import FakeASR, FakeDiarizer, FakeMinutesGenerator
 from tests.fixtures.generate_synthetic_meeting import generate_tone_wav
 
 import cras_atas.main as main_module
-from cras_atas.config import Settings
+import cras_atas.services.worker as worker_module
+from cras_atas.config import (
+    COHERE_MODEL_DIRNAME,
+    COHERE_MODEL_NAME,
+    COHERE_REQUIRED_FILES,
+    Settings,
+)
 from cras_atas.db import Database
 from cras_atas.main import create_app
 from cras_atas.schemas import (
+    ASRProvider,
     MeetingStatus,
     MeetingSummaryOut,
     RawASRSegment,
     RawDiarizationTurn,
 )
-from cras_atas.services.worker import MeetingWorker
+from cras_atas.services.asr import ASRError, ASRModelUnavailableError
+from cras_atas.services.worker import (
+    ASR_FAILED_MESSAGE,
+    ASR_MODEL_UNAVAILABLE_MESSAGE,
+    MeetingWorker,
+)
 
 API = "/api/v1/meetings"
 TERMINAL = frozenset({"completed", "failed"})
@@ -127,6 +141,7 @@ def upload(
     expected_speakers: str | None = None,
     filename: str | None = None,
     headers: dict[str, str] | None = None,
+    asr_provider: str | None = None,
 ) -> Any:
     data: dict[str, str] = {"source_type": source_type}
     if consent is not None:
@@ -135,6 +150,8 @@ def upload(
         data["title"] = title
     if expected_speakers is not None:
         data["expected_speakers"] = expected_speakers
+    if asr_provider is not None:
+        data["asr_provider"] = asr_provider
     with audio_path.open("rb") as fh:
         files = {"audio": (filename or audio_path.name, fh, "application/octet-stream")}
         return client.post(API, data=data, files=files, headers=headers or {})
@@ -796,3 +813,425 @@ def test_main_module_app_is_lazy_singleton(monkeypatch: pytest.MonkeyPatch) -> N
     assert not first.state.worker.is_running  # worker so inicia no lifespan
     with pytest.raises(AttributeError):
         _ = main_module.nao_existe
+
+
+# --- AC-06: ASR multi-provider (C5) -------------------------------------------------------------
+
+
+class ProviderEngine(FakeASR):
+    """Motor ASR fake criado pela `asr_factory`: registra `prepare()`/`close()` e o status
+    das reunioes no momento do `prepare()`."""
+
+    def __init__(self, provider: ASRProvider, factory: RecordingASRFactory) -> None:
+        super().__init__()
+        self.provider = provider
+        self._factory = factory
+        self.prepared = 0
+        self.closed = 0
+        self.close_error: Exception | None = None
+        self.statuses_on_prepare: list[str] = []
+
+    def prepare(self) -> None:
+        self.prepared += 1
+        if self._factory.db is not None:
+            items = self._factory.db.list_meetings().items
+            self.statuses_on_prepare.extend(str(item.status) for item in items)
+        error = self._factory.prepare_errors.get(self.provider)
+        if error is not None:
+            raise error
+
+    def transcribe(self, samples: np.ndarray, sample_rate: int = 16000) -> list[RawASRSegment]:
+        error = self._factory.transcribe_errors.get(self.provider)
+        if error is not None:
+            raise error
+        return super().transcribe(samples, sample_rate)
+
+    def close(self) -> None:
+        self.closed += 1
+        if self.close_error is not None:
+            raise self.close_error
+
+
+class RecordingASRFactory:
+    """`asr_factory(provider, settings)` fake: um `ProviderEngine` novo por chamada."""
+
+    def __init__(self) -> None:
+        self.engines: list[ProviderEngine] = []
+        self.prepare_errors: dict[ASRProvider, Exception] = {}
+        self.transcribe_errors: dict[ASRProvider, Exception] = {}
+        self.db: Database | None = None
+
+    @property
+    def providers(self) -> list[ASRProvider]:
+        return [engine.provider for engine in self.engines]
+
+    def __call__(self, provider: ASRProvider, settings: Settings) -> ProviderEngine:
+        assert isinstance(provider, ASRProvider)
+        assert isinstance(settings, Settings)
+        engine = ProviderEngine(provider, self)
+        self.engines.append(engine)
+        return engine
+
+
+@pytest.fixture
+def asr_factory() -> RecordingASRFactory:
+    return RecordingASRFactory()
+
+
+def _settings_variant(
+    tmp_path: Path, name: str, *, cohere_ready: bool = False, **overrides: Any
+) -> Settings:
+    models = tmp_path / f"models-{name}"
+    if cohere_ready:
+        for rel_path in COHERE_REQUIRED_FILES:
+            target = models / COHERE_MODEL_DIRNAME / rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"x")
+    return Settings(
+        _env_file=None, data_dir=tmp_path / f"data-{name}", models_dir=str(models), **overrides
+    )
+
+
+def _jobs(db: Database, meeting_id: str) -> list[tuple[str, str]]:
+    """Jobs da reuniao. Chamar APOS sair do `TestClient`: o worker grava o status terminal
+    antes de `finish_job` (`_release`), e so o `shutdown(wait=True)` garante o job fechado."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT status, asr_model FROM processing_jobs WHERE meeting_id = ? ORDER BY rowid",
+            (meeting_id,),
+        ).fetchall()
+    return [(row["status"], row["asr_model"]) for row in rows]
+
+
+def _log_events(settings: Settings) -> tuple[str, list[dict[str, Any]]]:
+    log_text = (settings.logs_dir / "app.log").read_text(encoding="utf-8")
+    return log_text, [json.loads(line) for line in log_text.splitlines() if line.strip()]
+
+
+def _stages(events: list[dict[str, Any]], meeting_id: str) -> list[str]:
+    return [
+        e["stage"]
+        for e in events
+        if e["event"] == "meeting_stage" and e.get("meeting_id") == meeting_id
+    ]
+
+
+def _only_event(events: list[dict[str, Any]], name: str, meeting_id: str) -> dict[str, Any]:
+    matches = [e for e in events if e["event"] == name and e.get("meeting_id") == meeting_id]
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
+FULL_STAGES = ["decoding", "transcribing", "diarizing", "generating_minutes", "completed"]
+
+
+def test_upload_defaults_to_faster_whisper_and_accepts_cohere_transcribe(
+    make_app: Callable[..., FastAPI],
+    settings: Settings,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+) -> None:
+    with TestClient(make_app(asr=None, asr_factory=asr_factory)) as client:
+        default = upload(client, tone_wav)
+        assert default.status_code == 201, default.text
+        default_id = default.json()["id"]
+        assert default.json()["asr_provider"] == "faster_whisper"
+        assert wait_for_status(client, default_id)["status"] == "completed"
+
+        cohere = upload(client, tone_wav, asr_provider="cohere_transcribe")
+        assert cohere.status_code == 201, cohere.text
+        cohere_id = cohere.json()["id"]
+        assert cohere.json()["asr_provider"] == "cohere_transcribe"
+        assert wait_for_status(client, cohere_id)["status"] == "completed"
+
+        detail = client.get(f"{API}/{cohere_id}").json()
+        listed = {item["id"]: item["asr_provider"] for item in client.get(API).json()["items"]}
+
+    default_jobs = _jobs(_db(client), default_id)
+    cohere_jobs = _jobs(_db(client), cohere_id)
+    assert detail["meeting"]["asr_provider"] == "cohere_transcribe"
+    assert detail["segments"]
+    assert listed == {default_id: "faster_whisper", cohere_id: "cohere_transcribe"}
+    assert asr_factory.providers == [ASRProvider.FASTER_WHISPER, ASRProvider.COHERE_TRANSCRIBE]
+    # Job registra o modelo efetivo de cada provider (`effective_asr_model`).
+    assert default_jobs == [("completed", settings.effective_asr_model("faster_whisper"))]
+    assert cohere_jobs == [("completed", COHERE_MODEL_NAME)]
+
+
+def test_upload_without_asr_provider_uses_configured_default(
+    make_app: Callable[..., FastAPI],
+    tmp_path: Path,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+) -> None:
+    configured = _settings_variant(tmp_path, "padrao-cohere", asr_provider="cohere_transcribe")
+    with TestClient(make_app(configured, asr=None, asr_factory=asr_factory)) as client:
+        response = upload(client, tone_wav)
+        assert response.status_code == 201, response.text
+        assert response.json()["asr_provider"] == "cohere_transcribe"
+        assert wait_for_status(client, response.json()["id"])["status"] == "completed"
+    assert asr_factory.providers == [ASRProvider.COHERE_TRANSCRIBE]
+
+
+@pytest.mark.parametrize("value", ["whisper_gigante_xyz", "COHERE_TRANSCRIBE"])
+def test_upload_invalid_asr_provider_returns_400_without_echo_or_files(
+    make_app: Callable[..., FastAPI],
+    settings: Settings,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+    value: str,
+) -> None:
+    with TestClient(make_app(asr=None, asr_factory=asr_factory)) as client:
+        response = upload(client, tone_wav, asr_provider=value)
+        _assert_error(response, 400, "validation_error")
+        assert value not in response.text
+        assert "asr_provider" in response.json()["error"]["message"]
+        assert client.get(API).json()["total"] == 0
+    assert asr_factory.engines == []
+    assert not settings.audio_root_dir.exists() or not any(settings.audio_root_dir.iterdir())
+
+
+def test_reprocess_switches_or_preserves_asr_provider_reusing_single_engine(
+    make_app: Callable[..., FastAPI],
+    settings: Settings,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+) -> None:
+    with TestClient(make_app(asr=None, asr_factory=asr_factory)) as client:
+        meeting_id = upload(client, tone_wav, asr_provider="cohere_transcribe").json()["id"]
+        assert wait_for_status(client, meeting_id)["status"] == "completed"
+
+        invalid = client.post(f"{API}/{meeting_id}/reprocess", json={"asr_provider": "outro"})
+        _assert_error(invalid, 400, "validation_error")
+        assert "outro" not in invalid.text
+
+        providers_seen: list[str] = []
+        for body in (
+            {"asr_provider": "faster_whisper"},  # troca o motor
+            None,  # sem corpo: preserva
+            {"asr_provider": None, "expected_speakers": 2},  # null: preserva
+        ):
+            kwargs: dict[str, Any] = {} if body is None else {"json": body}
+            response = client.post(f"{API}/{meeting_id}/reprocess", **kwargs)
+            assert response.status_code == 202, response.text
+            assert wait_for_status(client, meeting_id)["status"] == "completed"
+            detail = client.get(f"{API}/{meeting_id}").json()
+            providers_seen.append(detail["meeting"]["asr_provider"])
+
+        cohere_engine, whisper_engine = asr_factory.engines
+        closed_before_shutdown = (cohere_engine.closed, whisper_engine.closed)
+
+    jobs = _jobs(_db(client), meeting_id)
+    assert providers_seen == ["faster_whisper", "faster_whisper", "faster_whisper"]
+    # 1 motor residente: Cohere fechado na troca; faster-whisper reutilizado e fechado no
+    # shutdown do app.
+    assert asr_factory.providers == [ASRProvider.COHERE_TRANSCRIBE, ASRProvider.FASTER_WHISPER]
+    assert closed_before_shutdown == (1, 0)
+    assert whisper_engine.closed == 1
+    assert [model for _status, model in jobs] == [COHERE_MODEL_NAME] + [settings.whisper_model] * 3
+
+
+def test_worker_keeps_one_engine_and_tolerates_close_failure(
+    settings: Settings, db: Database, asr_factory: RecordingASRFactory
+) -> None:
+    worker = MeetingWorker(settings, db, asr_factory=asr_factory)
+    whisper = worker._get_asr(ASRProvider.FASTER_WHISPER)
+    assert worker._get_asr(ASRProvider.FASTER_WHISPER) is whisper
+    whisper.close_error = RuntimeError("falha ao liberar memoria")  # type: ignore[attr-defined]
+
+    cohere = worker._get_asr(ASRProvider.COHERE_TRANSCRIBE)
+    assert cohere is not whisper
+    assert whisper.closed == 1  # type: ignore[attr-defined]
+    assert worker._get_asr(ASRProvider.COHERE_TRANSCRIBE) is cohere
+
+    worker.shutdown()
+    worker.shutdown()  # idempotente: nao fecha duas vezes
+    assert cohere.closed == 1  # type: ignore[attr-defined]
+    assert asr_factory.providers == [ASRProvider.FASTER_WHISPER, ASRProvider.COHERE_TRANSCRIBE]
+
+
+def test_injected_asr_serves_every_provider_without_factory_or_preparing_model(
+    make_app: Callable[..., FastAPI],
+    settings: Settings,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+) -> None:
+    assert not settings.is_cohere_ready()
+    asr = FakeASR()
+    with TestClient(make_app(asr=asr, asr_factory=asr_factory)) as client:
+        meeting_id = upload(client, tone_wav, asr_provider="cohere_transcribe").json()["id"]
+        assert wait_for_status(client, meeting_id)["status"] == "completed"
+
+    jobs = _jobs(_db(client), meeting_id)
+    assert asr.calls == 1
+    assert asr_factory.engines == []
+    assert jobs == [("completed", COHERE_MODEL_NAME)]
+    _log_text, events = _log_events(settings)
+    assert _stages(events, meeting_id) == FULL_STAGES
+
+
+@pytest.mark.parametrize(
+    ("provider", "cohere_ready", "auto_download", "expect_preparing"),
+    [
+        ("cohere_transcribe", False, True, True),
+        ("cohere_transcribe", True, True, False),
+        ("cohere_transcribe", False, False, False),
+        ("faster_whisper", False, True, False),
+    ],
+)
+def test_preparing_model_only_when_cohere_downloads_weights(
+    make_app: Callable[..., FastAPI],
+    tmp_path: Path,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+    provider: str,
+    cohere_ready: bool,
+    auto_download: bool,
+    expect_preparing: bool,
+) -> None:
+    configured = _settings_variant(
+        tmp_path, "preparo", cohere_ready=cohere_ready, cohere_auto_download=auto_download
+    )
+    assert configured.is_cohere_ready() is cohere_ready
+    with TestClient(make_app(configured, asr=None, asr_factory=asr_factory)) as client:
+        asr_factory.db = _db(client)
+        meeting_id = upload(client, tone_wav, asr_provider=provider).json()["id"]
+        final = wait_for_status(client, meeting_id)
+
+    assert final["status"] == "completed"
+    assert final["progress_pct"] == 100
+    _log_text, events = _log_events(configured)
+    expected = list(FULL_STAGES)
+    if expect_preparing:
+        expected.insert(1, "preparing_model")
+    assert _stages(events, meeting_id) == expected
+    (engine,) = asr_factory.engines
+    assert engine.provider == provider
+    assert engine.calls == 1
+    assert engine.prepared == (1 if expect_preparing else 0)
+    # `prepare()` (download) roda com a reuniao visivel em `preparing_model`.
+    assert engine.statuses_on_prepare == (["preparing_model"] if expect_preparing else [])
+
+
+@pytest.mark.parametrize("auto_download", [True, False])
+def test_asr_model_unavailable_preserves_audio_and_reprocess_with_faster_whisper_completes(
+    make_app: Callable[..., FastAPI],
+    tmp_path: Path,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+    auto_download: bool,
+) -> None:
+    configured = _settings_variant(tmp_path, "indisponivel", cohere_auto_download=auto_download)
+    error = ASRModelUnavailableError(f"pesos ausentes em {tmp_path}\\segredo")
+    if auto_download:
+        asr_factory.prepare_errors[ASRProvider.COHERE_TRANSCRIBE] = error  # download falhou
+    else:
+        asr_factory.transcribe_errors[ASRProvider.COHERE_TRANSCRIBE] = error  # sem cache
+    secret_title = "Atendimento sigiloso da familia Souza"
+
+    with TestClient(make_app(configured, asr=None, asr_factory=asr_factory)) as client:
+        db = _db(client)
+        created = upload(client, tone_wav, title=secret_title, asr_provider="cohere_transcribe")
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+        failed = wait_for_status(client, meeting_id)
+        record = db.get_meeting_record(meeting_id)
+        assert record is not None
+        audio = Path(record["audio_path"])
+        audio_after_failure = audio.read_bytes()
+
+        response = client.post(
+            f"{API}/{meeting_id}/reprocess", json={"asr_provider": "faster_whisper"}
+        )
+        assert response.status_code == 202, response.text
+        final = wait_for_status(client, meeting_id)
+        detail = client.get(f"{API}/{meeting_id}").json()
+        audio_after_recovery = audio.read_bytes()
+
+    jobs = _jobs(db, meeting_id)
+    assert failed["status"] == "failed"
+    assert failed["error_code"] == "asr_model_unavailable"
+    assert failed["error_message"] == ASR_MODEL_UNAVAILABLE_MESSAGE
+    assert "segredo" not in failed["error_message"]
+    assert str(tmp_path) not in failed["error_message"]
+    assert audio_after_failure == tone_wav.read_bytes()  # audio original preservado
+    assert audio_after_recovery == audio_after_failure
+
+    assert final["status"] == "completed"
+    assert final["error_code"] is None
+    assert detail["meeting"]["asr_provider"] == "faster_whisper"
+    assert detail["segments"]
+    assert jobs == [("failed", COHERE_MODEL_NAME), ("completed", configured.whisper_model)]
+    cohere_engine, whisper_engine = asr_factory.engines
+    assert cohere_engine.provider == ASRProvider.COHERE_TRANSCRIBE
+    assert cohere_engine.closed == 1  # liberado ao trocar para faster-whisper
+    assert whisper_engine.calls == 1
+
+    log_text, events = _log_events(configured)
+    first_run = _stages(events, meeting_id)[:2]
+    assert first_run == ["decoding", "preparing_model" if auto_download else "transcribing"]
+    created_event = _only_event(events, "meeting_created", meeting_id)
+    assert created_event["asr_provider"] == "cohere_transcribe"
+    failed_event = _only_event(events, "meeting_failed", meeting_id)
+    assert failed_event["error_code"] == "asr_model_unavailable"
+    assert failed_event["asr_provider"] == "cohere_transcribe"
+    assert failed_event["asr_model"] == COHERE_MODEL_NAME
+    reprocess_event = _only_event(events, "meeting_reprocess_requested", meeting_id)
+    assert reprocess_event["asr_provider"] == "faster_whisper"
+    processed_event = _only_event(events, "meeting_processed", meeting_id)
+    assert processed_event["asr_provider"] == "faster_whisper"
+    assert processed_event["asr_model"] == configured.whisper_model
+    # Logs sem PII: nem titulo, nem transcricao, nem caminhos da excecao.
+    assert "Souza" not in log_text
+    assert "Decidimos adiar" not in log_text
+    assert "segredo" not in log_text
+
+
+def test_asr_error_marks_failed_with_asr_failed_and_preserves_audio(
+    make_app: Callable[..., FastAPI],
+    settings: Settings,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+) -> None:
+    asr_factory.transcribe_errors[ASRProvider.FASTER_WHISPER] = ASRError(
+        "falha interna C:\\segredo\\caminho"
+    )
+    with TestClient(make_app(asr=None, asr_factory=asr_factory)) as client:
+        meeting_id = upload(client, tone_wav).json()["id"]
+        final = wait_for_status(client, meeting_id)
+        record = _db(client).get_meeting_record(meeting_id)
+
+    jobs = _jobs(_db(client), meeting_id)
+    assert final["status"] == "failed"
+    assert final["error_code"] == "asr_failed"
+    assert final["error_message"] == ASR_FAILED_MESSAGE
+    assert "segredo" not in final["error_message"]
+    assert record is not None
+    assert Path(record["audio_path"]).read_bytes() == tone_wav.read_bytes()
+    assert jobs == [("failed", settings.whisper_model)]
+    log_text, events = _log_events(settings)
+    failed_event = _only_event(events, "meeting_failed", meeting_id)
+    assert failed_event["error_code"] == "asr_failed"
+    assert failed_event["asr_provider"] == "faster_whisper"
+    assert failed_event["asr_model"] == settings.whisper_model
+    assert "segredo" not in log_text
+
+
+def test_create_app_without_asr_factory_uses_create_asr_lazily(
+    make_app: Callable[..., FastAPI],
+    settings: Settings,
+    tone_wav: Path,
+    asr_factory: RecordingASRFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(worker_module, "create_asr", asr_factory)
+    app = make_app(asr=None)
+    worker: MeetingWorker = app.state.worker
+    assert worker._asr_factory is None
+    assert worker._active_asr is None  # nada carregado antes do primeiro job
+    with TestClient(app) as client:
+        meeting_id = upload(client, tone_wav).json()["id"]
+        assert wait_for_status(client, meeting_id)["status"] == "completed"
+    assert asr_factory.providers == [ASRProvider.FASTER_WHISPER]
+    assert asr_factory.engines[0].closed == 1
+    assert worker._active_asr is None

@@ -1,8 +1,9 @@
 """Fila serializada de processamento (RF-04, RNF-01): um job por vez, sem GPU e sem PyAV.
 
 Maquina de estados persistida no SQLite:
-`received` -> `decoding` -> `transcribing` -> `diarizing` -> `generating_minutes` -> `completed`
-(ou `failed` com `error_code`/`error_message` legiveis).
+`received` -> `decoding` -> [`preparing_model`] -> `transcribing` -> `diarizing` ->
+`generating_minutes` -> `completed` (ou `failed` com `error_code`/`error_message` legiveis).
+`preparing_model` so aparece quando o motor `cohere_transcribe` precisa baixar os pesos.
 
 Garantias (plan.md R4 / SEC-05):
 - `ThreadPoolExecutor(max_workers=1)`: os modelos de ML nunca rodam em paralelo.
@@ -12,7 +13,13 @@ Garantias (plan.md R4 / SEC-05):
 - Decodificacao via `audio.decode_to_pcm16k_mono` (`imageio-ffmpeg`); `AudioDecodeError` vira
   `status="failed"` com `error_code="audio_decode_failed"`.
 - ASR/diarizacao/ata sao criados sob demanda (lazy) na thread do worker; importar este modulo
-  nao carrega `faster_whisper`, `sherpa_onnx` nem `av`.
+  nao carrega `faster_whisper`, `sherpa_onnx`, `onnxruntime` nem `av`.
+- Multi-provider (ADR-0006): o motor ASR de cada job vem de `meetings.asr_provider`. Fica no
+  maximo 1 motor residente; ao alternar de provider o anterior recebe `close()` antes de o novo
+  ser criado (RNF-01), e `shutdown()` fecha o motor ativo.
+- Falhas de ASR (`ASRModelUnavailableError`/`ASRError`) viram `asr_model_unavailable`/
+  `asr_failed` com mensagem estatica; o audio original e preservado para reprocessar com outro
+  motor.
 - Logs (SEC-06): somente ids, estagios, contagens e latencias; nunca texto, nomes ou tokens.
 """
 
@@ -38,6 +45,7 @@ from cras_atas.schemas import (
     STAGE_PROGRESS,
     AlignedSegmentData,
     AlignedSpeakerData,
+    ASRProvider,
     ErrorCode,
     JobStatus,
     MeetingStatus,
@@ -45,17 +53,18 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 from cras_atas.services.alignment import align_transcript_and_diarization
+from cras_atas.services.asr import ASRError, ASRModelUnavailableError, ASRProtocol, create_asr
 from cras_atas.services.audio import TARGET_SAMPLE_RATE, AudioDecodeError, decode_to_pcm16k_mono
 from cras_atas.services.diarization import DiarizationError
 
 if TYPE_CHECKING:
     from cras_atas.config import Settings
     from cras_atas.db import Database
-    from cras_atas.services.asr import ASRProtocol
     from cras_atas.services.diarization import DiarizerProtocol
     from cras_atas.services.minutes import MinutesGeneratorProtocol
 
 AudioDecoder = Callable[[Path], tuple[np.ndarray, float]]
+ASRFactory = Callable[[ASRProvider, "Settings"], ASRProtocol]
 
 AUDIO_DECODE_FAILED = AudioDecodeError.code
 AUDIO_DECODE_FAILED_MESSAGE = (
@@ -66,6 +75,13 @@ DIARIZATION_FAILED_MESSAGE = (
     "e tente reprocessar."
 )
 PROCESSING_FAILED_MESSAGE = "Falha inesperada no processamento. Tente reprocessar."
+ASR_MODEL_UNAVAILABLE_MESSAGE = (
+    "Modelo de transcricao indisponivel. Baixe os modelos (scripts/download-models.ps1 "
+    "-IncludeCohere) ou reprocesse com o motor padrao."
+)
+ASR_FAILED_MESSAGE = (
+    "Falha na transcricao do audio. Tente reprocessar ou escolha outro motor de transcricao."
+)
 
 logger = logging.getLogger(f"{LOGGER_NAME}.worker")
 
@@ -128,10 +144,15 @@ class MeetingWorker:
         diarizer: DiarizerProtocol | None = None,
         minutes_generator: MinutesGeneratorProtocol | None = None,
         decoder: AudioDecoder | None = None,
+        asr_factory: ASRFactory | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
-        self._asr = asr
+        # ASR injetado (testes/fakes) atende todos os jobs, qualquer que seja o provider.
+        self._injected_asr = asr
+        self._asr_factory = asr_factory
+        self._active_asr_provider: ASRProvider | None = None
+        self._active_asr: ASRProtocol | None = None
         self._diarizer = diarizer
         self._minutes_generator = minutes_generator
         self._decoder: AudioDecoder = decoder or decode_to_pcm16k_mono
@@ -171,6 +192,11 @@ class MeetingWorker:
         with self._lock:
             self._futures.clear()
             self._cancelled.clear()
+        with self._ml_lock:
+            engine = self._active_asr
+            self._active_asr = None
+            self._active_asr_provider = None
+            self._close_engine(engine)
 
     @property
     def is_running(self) -> bool:
@@ -250,13 +276,30 @@ class MeetingWorker:
 
     # --- Dependencias de ML (lazy, na thread do worker) ------------------------------------
 
-    def _get_asr(self) -> ASRProtocol:
+    def _get_asr(self, provider: ASRProvider) -> ASRProtocol:
+        """Motor do `provider`, mantendo no maximo 1 residente (`close()` no anterior)."""
         with self._ml_lock:
-            if self._asr is None:
-                from cras_atas.services.asr import FasterWhisperASR
+            if self._injected_asr is not None:
+                return self._injected_asr
+            if self._active_asr is not None and self._active_asr_provider == provider:
+                return self._active_asr
+            previous = self._active_asr
+            self._active_asr = None
+            self._active_asr_provider = None
+            self._close_engine(previous)
+            factory = self._asr_factory or create_asr
+            engine = factory(provider, self.settings)
+            self._active_asr = engine
+            self._active_asr_provider = provider
+            return engine
 
-                self._asr = FasterWhisperASR.from_settings(self.settings)
-            return self._asr
+    @staticmethod
+    def _close_engine(engine: ASRProtocol | None) -> None:
+        """Libera a memoria do motor ASR; falha ao fechar nunca derruba o worker."""
+        close = getattr(engine, "close", None)
+        if callable(close):
+            with contextlib.suppress(Exception):
+                close()
 
     def _get_diarizer(self) -> DiarizerProtocol:
         with self._ml_lock:
@@ -307,21 +350,32 @@ class MeetingWorker:
     def _process(self, meeting_id: str) -> None:
         started = time.perf_counter()
         job_id: str | None = None
+        asr_fields: dict[str, str | None] = {"asr_provider": None, "asr_model": None}
         try:
             self._checkpoint(meeting_id)
             record = self.db.get_meeting_record(meeting_id)
             if record is None:
                 raise _StopProcessing
+            provider = ASRProvider(record.get("asr_provider") or self.settings.asr_provider)
+            asr_model = self.settings.effective_asr_model(provider)
+            asr_fields = {"asr_provider": str(provider), "asr_model": asr_model}
             job_id = self.db.create_job(
-                meeting_id, asr_model=self.settings.whisper_model,
-                diarization_model=DIARIZATION_MODEL_NAME,
+                meeting_id, asr_model=asr_model, diarization_model=DIARIZATION_MODEL_NAME
             )
-            self._run_pipeline(meeting_id, record, job_id, started)
+            self._run_pipeline(meeting_id, record, job_id, started, provider)
         except _StopProcessing:
             self._handle_stop(meeting_id, job_id, started)
         except AudioDecodeError:
             self._fail(meeting_id, job_id, started, AUDIO_DECODE_FAILED,
-                       AUDIO_DECODE_FAILED_MESSAGE, exc_info=False)
+                       AUDIO_DECODE_FAILED_MESSAGE, exc_info=False, **asr_fields)
+        except ASRModelUnavailableError:
+            # Pesos ausentes/invalidos: falha esperada, sem traceback; audio preservado.
+            self._fail(meeting_id, job_id, started, ErrorCode.ASR_MODEL_UNAVAILABLE,
+                       ASR_MODEL_UNAVAILABLE_MESSAGE, exc_info=False, **asr_fields)
+        except ASRError:
+            # Antes do `except Exception`: `ASRError` herda de `RuntimeError`.
+            self._fail(meeting_id, job_id, started, ErrorCode.ASR_FAILED, ASR_FAILED_MESSAGE,
+                       exc_info=True, **asr_fields)
         except Exception as exc:
             # Inclui `sqlite3.IntegrityError` (FK) quando a reuniao some entre a checagem e a
             # escrita: `_fail` reconfere a existencia e descarta o job sem gravar nada.
@@ -329,19 +383,43 @@ class MeetingWorker:
             if isinstance(exc, DiarizationError):
                 message = DIARIZATION_FAILED_MESSAGE
             self._fail(meeting_id, job_id, started, ErrorCode.PROCESSING_FAILED, message,
-                       exc_info=True)
+                       exc_info=True, **asr_fields)
         finally:
             with self._lock:
                 self._cancelled.discard(meeting_id)
 
+    def _needs_model_preparation(self, provider: ASRProvider) -> bool:
+        """`preparing_model` so quando o Cohere vai baixar pesos (spec-kit `emitted_when`)."""
+        return (
+            self._injected_asr is None
+            and provider == ASRProvider.COHERE_TRANSCRIBE
+            and not self.settings.is_cohere_ready()
+            and self.settings.cohere_auto_download
+        )
+
     def _run_pipeline(
-        self, meeting_id: str, record: dict[str, Any], job_id: str, started: float
+        self,
+        meeting_id: str,
+        record: dict[str, Any],
+        job_id: str,
+        started: float,
+        provider: ASRProvider,
     ) -> None:
         self._advance(meeting_id, MeetingStatus.DECODING)
         samples, duration_sec = self._decoder(Path(record["audio_path"]))
+        asr_model = self.settings.effective_asr_model(provider)
+
+        if self._needs_model_preparation(provider):
+            self._advance(
+                meeting_id, MeetingStatus.PREPARING_MODEL, duration_sec=round(duration_sec, 3)
+            )
+            engine = self._get_asr(provider)
+            prepare = getattr(engine, "prepare", None)
+            if callable(prepare):
+                prepare()
 
         self._advance(meeting_id, MeetingStatus.TRANSCRIBING, duration_sec=round(duration_sec, 3))
-        asr_segments = self._get_asr().transcribe(samples, TARGET_SAMPLE_RATE)
+        asr_segments = self._get_asr(provider).transcribe(samples, TARGET_SAMPLE_RATE)
 
         self._advance(meeting_id, MeetingStatus.DIARIZING)
         turns = self._get_diarizer().diarize(
@@ -377,6 +455,8 @@ class MeetingWorker:
             segment_count=len(segments),
             speaker_count=len(speakers),
             provider=str(minutes.provider),
+            asr_provider=str(provider),
+            asr_model=asr_model,
         )
 
     def _handle_stop(self, meeting_id: str, job_id: str | None, started: float) -> None:
@@ -406,6 +486,8 @@ class MeetingWorker:
         message: str,
         *,
         exc_info: bool,
+        asr_provider: str | None = None,
+        asr_model: str | None = None,
     ) -> None:
         duration_ms = int((time.perf_counter() - started) * 1000)
         if self._should_stop(meeting_id):
@@ -436,6 +518,8 @@ class MeetingWorker:
             status=str(MeetingStatus.FAILED),
             error_code=str(error_code),
             duration_ms=duration_ms,
+            asr_provider=asr_provider,
+            asr_model=asr_model,
         )
 
     # --- Limpeza LGPD ------------------------------------------------------------------------
