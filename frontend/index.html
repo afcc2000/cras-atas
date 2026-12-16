@@ -136,11 +136,15 @@
 
     .card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-6) var(--space-4); background: var(--bg-ice); }
     .card.is-highlighted { border: 2px solid var(--ink-dark); }
+    /* Reprocessar com outro motor: <details> discreto, alvo de toque de 44px. */
+    details.card summary { display: flex; min-height: var(--target-min); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }
+    details.card[open] summary { margin-bottom: var(--space-2); }
 
     progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 0; accent-color: var(--ink-dark); }
-    .meta-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); }
+    .meta-list { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); }
     .meta-list dt { color: var(--ink-muted-light); }
     .meta-list dd { margin: 0; color: var(--ink-dark); }
+    .meta-list dt, .meta-list dd { min-width: 0; overflow-wrap: anywhere; }
 
     .history-list, .segment-list, .plain-list { margin: 0; padding: 0; list-style: none; }
     .history-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--border-light); padding: var(--space-3) 0; }
@@ -254,6 +258,12 @@
           <label for="import-speakers">Número de participantes (opcional)</label>
           <input id="import-speakers" name="expected_speakers" type="number" inputmode="numeric" min="1" max="20" aria-describedby="import-speakers-hint">
           <p id="import-speakers-hint" class="field-hint">Ajuda a separar as vozes. Deixe em branco se não souber.</p>
+          <label for="import-asr-provider">Motor de transcrição</label>
+          <select id="import-asr-provider" name="asr_provider" aria-describedby="import-asr-hint">
+            <option value="faster_whisper" selected>faster-whisper (padrão local)</option>
+            <option value="cohere_transcribe">Cohere Transcribe 2 Nano (450M · PT-BR)</option>
+          </select>
+          <p id="import-asr-hint" class="field-hint">Pronto no PC · 100% local. Motor padrão, recomendado para a maioria das reuniões.</p>
           <div class="btn-row">
             <button type="submit" id="btn-import" class="btn-primary">Enviar arquivo</button>
           </div>
@@ -321,6 +331,12 @@
       <input id="consent-title" type="text" maxlength="200" autocomplete="off">
       <label for="consent-speakers">Número de participantes (opcional)</label>
       <input id="consent-speakers" type="number" inputmode="numeric" min="1" max="20">
+      <label for="consent-asr-provider">Motor de transcrição</label>
+      <select id="consent-asr-provider" name="asr_provider" aria-describedby="consent-asr-hint">
+        <option value="faster_whisper" selected>faster-whisper (padrão local)</option>
+        <option value="cohere_transcribe">Cohere Transcribe 2 Nano (450M · PT-BR)</option>
+      </select>
+      <p id="consent-asr-hint" class="field-hint">Pronto no PC · 100% local. Motor padrão, recomendado para a maioria das reuniões.</p>
       <label class="check-row" for="consent-check">
         <input id="consent-check" type="checkbox" required>
         <span>Confirmo que todas as pessoas presentes foram avisadas sobre a gravação desta reunião.</span>
