@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from cras_atas.services.asr import ASRProtocol
     from cras_atas.services.diarization import DiarizerProtocol
     from cras_atas.services.minutes import MinutesGeneratorProtocol
+    from cras_atas.services.worker import ASRFactory
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -147,12 +148,22 @@ def create_app(
     minutes_generator: MinutesGeneratorProtocol | None = None,
     configure_logging: bool = True,
     frontend_dir: Path | None = FRONTEND_DIR,
+    asr_factory: ASRFactory | None = None,
 ) -> FastAPI:
-    """Monta a aplicacao. `asr`/`diarizer`/`minutes_generator` permitem fakes nos testes."""
+    """Monta a aplicacao. `asr`/`diarizer`/`minutes_generator` permitem fakes nos testes.
+
+    `asr_factory(provider, settings)` substitui `create_asr` no worker (multi-provider); `asr`
+    injetado tem precedencia e atende qualquer provider.
+    """
     settings = settings or get_settings()
     db = Database(settings.db_path)
     worker = MeetingWorker(
-        settings, db, asr=asr, diarizer=diarizer, minutes_generator=minutes_generator
+        settings,
+        db,
+        asr=asr,
+        diarizer=diarizer,
+        minutes_generator=minutes_generator,
+        asr_factory=asr_factory,
     )
 
     @asynccontextmanager
