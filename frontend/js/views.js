@@ -7,10 +7,21 @@ export const DEFAULT_OWNER_LABEL = "A definir";
 export const ACTIVE_STATUSES = new Set([
   "received",
   "decoding",
+  "preparing_model",
   "transcribing",
   "diarizing",
   "generating_minutes",
 ]);
+
+// Motores de transcrição locais (RF-01/RF-04). Ordem igual a `health.asr_providers`.
+export const ASR_PROVIDERS = ["faster_whisper", "cohere_transcribe"];
+export const DEFAULT_ASR_PROVIDER = "faster_whisper";
+const ASR_PROVIDER_LABELS = {
+  faster_whisper: "faster-whisper (padrão local)",
+  cohere_transcribe: "Cohere Transcribe 2 Nano (450M · PT-BR)",
+};
+const COHERE_DOWNLOAD_SIZE_MB = 340;
+const PREPARING_MODEL_HINT = "Primeiro uso do Cohere: baixando o modelo (~340 MB) para o PC. Acontece uma única vez; depois tudo roda 100% local.";
 
 const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -110,6 +121,42 @@ export function speakerName(speaker) {
   return (speaker && (speaker.display_name || speaker.default_label)) || "Falante";
 }
 
+export function isAsrProvider(value) {
+  return ASR_PROVIDERS.includes(value);
+}
+
+export function defaultAsrProvider(health) {
+  return health && isAsrProvider(health.asr_provider) ? health.asr_provider : DEFAULT_ASR_PROVIDER;
+}
+
+export function asrProviderLabel(provider) {
+  if (!provider) {
+    return ASR_PROVIDER_LABELS[DEFAULT_ASR_PROVIDER];
+  }
+  return ASR_PROVIDER_LABELS[provider] || String(provider);
+}
+
+function asrProviderStatus(provider, health) {
+  const list = health && Array.isArray(health.asr_providers) ? health.asr_providers : [];
+  return list.find((item) => item && item.id === provider) || null;
+}
+
+// Dica curta exibida sob cada seletor de motor, com o estado real informado por /health.
+export function asrProviderHint(provider, health) {
+  const status = asrProviderStatus(provider, health);
+  if (provider === "cohere_transcribe") {
+    const size = Number((status && status.download_size_mb) || COHERE_DOWNLOAD_SIZE_MB);
+    if (status && status.ready) {
+      return "Pronto no PC · 100% local, sem internet. Otimizado para português.";
+    }
+    return `Baixa ~${size} MB no primeiro uso — 100% local após o download. A primeira reunião passa pela etapa “Preparando modelo de transcrição”.`;
+  }
+  if (status && !status.ready) {
+    return "Indisponível neste PC no momento.";
+  }
+  return "Pronto no PC · 100% local. Motor padrão, recomendado para a maioria das reuniões.";
+}
+
 function statusLabel(meeting) {
   if (meeting.status === "completed") {
     return "Ata pronta";
@@ -155,6 +202,21 @@ export function renderHealth(node, health, error = null) {
   node.textContent = parts.join(" · ");
 }
 
+// Disponibilidade de cada motor local (sem caminhos do PC: só rótulo, modelo e estado).
+function asrAvailabilityRows(health) {
+  const list = Array.isArray(health.asr_providers) ? health.asr_providers : [];
+  return list.filter((item) => item && isAsrProvider(item.id)).map((item) => {
+    const size = Number(item.download_size_mb || COHERE_DOWNLOAD_SIZE_MB);
+    const availability = item.ready
+      ? "Pronto no PC, 100% local"
+      : `Sob demanda: baixa ~${size} MB no primeiro uso, depois 100% local`;
+    return [
+      `Motor: ${asrProviderLabel(item.id)}`,
+      `${availability}${item.is_default ? " · padrão do servidor" : ""}`,
+    ];
+  });
+}
+
 export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
   if (!dl) {
     return;
@@ -171,7 +233,8 @@ export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
     ["Gerador da ata", health.minutes_provider === "local_extractive"
       ? "Local extrativo (sem internet)"
       : "Serviço compatível com OpenAI configurado no PC"],
-    ["Transcrição", `Modelo local ${health.asr_model}`],
+    ["Motor de transcrição padrão", `${asrProviderLabel(defaultAsrProvider(health))} · modelo ${health.asr_model}`],
+    ...asrAvailabilityRows(health),
     ["Separação de vozes", health.diarization_ready ? "Disponível" : "Indisponível neste PC"],
     ["Acesso", health.auth_required
       ? (paired ? "Protegido por código de pareamento (aparelho pareado)" : "Protegido por código de pareamento")
@@ -220,8 +283,13 @@ export function renderHistory(listNode, items, { append = false, onDelete }) {
 
 // --- Reunião: processamento -----------------------------------------------------------------
 
+function stageHintText(status) {
+  return status === "preparing_model" ? PREPARING_MODEL_HINT : "";
+}
+
 export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
   const failed = meeting.status === "failed";
+  const cohereFailed = failed && meeting.asr_provider === "cohere_transcribe";
   const pct = Math.max(0, Math.min(100, Number(meeting.progress_pct || 0)));
   const card = el("div", { className: "card", attrs: { id: "processamento" } }, [
     el("h2", { text: failed ? "O processamento falhou" : "Processando a reunião" }),
@@ -229,9 +297,14 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
   if (failed) {
     card.append(
       el("p", { className: "notice is-error", attrs: { role: "alert" }, text: meeting.error_message || "Não foi possível processar este áudio." }),
-      el("p", { text: "O áudio original continua guardado no PC. Você pode tentar processar de novo." }),
+      el("p", {
+        text: cohereFailed
+          ? "O áudio original continua guardado no PC. Processe agora com o faster-whisper, que já está pronto no PC, ou tente o Cohere de novo."
+          : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
+      }),
     );
   } else {
+    const hint = stageHintText(meeting.status);
     card.append(
       el("p", {
         attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
@@ -243,12 +316,33 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       }),
       el("p", {
         className: "field-hint",
+        dataset: { stageHint: "" },
+        attrs: { hidden: !hint },
+        text: hint,
+      }),
+      el("p", {
+        className: "field-hint",
         text: "Você pode fechar esta tela; o processamento continua no PC e a ata aparece no Histórico.",
       }),
     );
   }
   const actions = el("div", { className: "btn-row" });
-  if (failed) {
+  if (cohereFailed) {
+    // Fallback 1-clique (RF-05): o motor padrão já está no PC e reaproveita o áudio preservado.
+    actions.append(
+      el("button", {
+        className: "btn-primary",
+        text: "Processar com faster-whisper (padrão)",
+        attrs: { type: "button" },
+        on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "faster_whisper" }) },
+      }),
+      el("button", {
+        text: "Tentar novamente com Cohere",
+        attrs: { type: "button" },
+        on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "cohere_transcribe" }) },
+      }),
+    );
+  } else if (failed) {
     actions.append(el("button", {
       className: "btn-primary",
       text: "Processar novamente",
@@ -278,6 +372,12 @@ export function updateProcessingCard(card, status) {
   if (bar) {
     bar.value = pct;
   }
+  const hintNode = card.querySelector("[data-stage-hint]");
+  if (hintNode) {
+    const hint = stageHintText(status.status);
+    hintNode.textContent = hint;
+    hintNode.hidden = !hint;
+  }
 }
 
 // --- Reunião: cabeçalho, falantes e transcrição -----------------------------------------------
@@ -295,7 +395,41 @@ function meetingHeader(meeting) {
       el("dd", { text: formatDuration(meeting.duration_sec) }),
       el("dt", { text: "Origem" }),
       el("dd", { text: consent }),
+      el("dt", { text: "Motor de transcrição" }),
+      el("dd", { text: asrProviderLabel(meeting.asr_provider) }),
     ]),
+  ]);
+}
+
+// Reunião concluída: reprocessar o áudio preservado com o outro motor local (RF-05).
+function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
+  const current = isAsrProvider(meeting.asr_provider) ? meeting.asr_provider : DEFAULT_ASR_PROVIDER;
+  const alternative = ASR_PROVIDERS.find((provider) => provider !== current) || DEFAULT_ASR_PROVIDER;
+  const hint = el("p", {
+    className: "field-hint",
+    attrs: { id: "reprocess-asr-hint", "aria-live": "polite" },
+    text: asrProviderHint(alternative, health),
+  });
+  const select = el("select", {
+    attrs: { id: "reprocess-asr-provider", "aria-describedby": "reprocess-asr-hint" },
+    on: { change: (event) => { hint.textContent = asrProviderHint(event.currentTarget.value, health); } },
+  }, ASR_PROVIDERS.map((provider) => el("option", {
+    text: provider === current ? `${asrProviderLabel(provider)} · usado nesta ata` : asrProviderLabel(provider),
+    props: { value: provider },
+  })));
+  select.value = alternative;
+  return el("details", { className: "card screen-only", attrs: { id: "reprocessar-motor" } }, [
+    el("summary", { text: "Reprocessar com outro motor de transcrição" }),
+    el("p", { text: "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída." }),
+    el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Motor de transcrição" }),
+    select,
+    hint,
+    el("div", { className: "btn-row" }, el("button", {
+      className: "btn-primary",
+      text: "Reprocessar com este motor",
+      attrs: { type: "button" },
+      on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: select.value, confirmIfEdited: true }) },
+    })),
   ]);
 }
 
@@ -383,7 +517,7 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
   return section;
 }
 
-export function renderMeetingMain(container, detail, handlers, { includeTranscript = false } = {}) {
+export function renderMeetingMain(container, detail, handlers, { includeTranscript = false, health = null } = {}) {
   clear(container);
   const { meeting } = detail;
   container.append(meetingHeader(meeting));
@@ -393,6 +527,7 @@ export function renderMeetingMain(container, detail, handlers, { includeTranscri
   }
   container.append(
     speakersForm(detail.speakers, handlers),
+    reprocessWithEngine(meeting, handlers, { health }),
     transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
   );
 }

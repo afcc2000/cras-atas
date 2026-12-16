@@ -16,6 +16,7 @@ determinístico com os mesmos tempos do roteiro. Nada é versionado: tudo fica e
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -43,9 +44,16 @@ from tests.fixtures.generate_synthetic_meeting import (
     synthesize_meeting,
 )
 
-from cras_atas.config import Settings, shared_models_root
+from cras_atas.config import (
+    COHERE_DOWNLOAD_SIZE_MB,
+    COHERE_MODEL_NAME,
+    Settings,
+    shared_models_root,
+)
 from cras_atas.main import create_app
-from cras_atas.schemas import RawASRSegment, RawDiarizationTurn
+from cras_atas.schemas import ASRProvider, RawASRSegment, RawDiarizationTurn
+from cras_atas.services.asr import ASRModelUnavailableError
+from cras_atas.services.worker import ASR_MODEL_UNAVAILABLE_MESSAGE
 
 API = "/api/v1"
 POLL_INTERVAL_SEC = 0.25
@@ -459,6 +467,267 @@ def test_fullstack_pairing_contract_used_by_pwa(
     _stop_server(live)
     log_text = (protected.logs_dir / "app.log").read_text(encoding="utf-8")
     assert token not in log_text
+
+
+# --- Motor Cohere: seleção, falha isolada e fallback 1-clique (C6) --------------------------
+
+
+class ProviderScriptedASR(ScriptedASR):
+    """Motor roteirizado de um provider; `prepare()` simula o download dos pesos do Cohere."""
+
+    def __init__(self, factory: ScriptedASRFactory, provider: ASRProvider) -> None:
+        super().__init__(factory.turns)
+        self.factory = factory
+        self.provider = provider
+
+    def prepare(self) -> None:
+        self.factory.prepared.append(self.provider)
+        error = self.factory.prepare_errors.get(self.provider)
+        if error is not None:
+            raise error
+
+    def transcribe(self, samples: np.ndarray, sample_rate: int = 16000) -> list[RawASRSegment]:
+        self.factory.transcribed.append(self.provider)
+        return super().transcribe(samples, sample_rate)
+
+    def close(self) -> None:
+        self.factory.closed.append(self.provider)
+
+
+class ScriptedASRFactory:
+    """`asr_factory` injetada em `create_app`: registra criação, preparo, uso e `close()`."""
+
+    def __init__(
+        self,
+        turns: tuple[TurnTiming, ...],
+        *,
+        prepare_errors: dict[ASRProvider, Exception] | None = None,
+    ) -> None:
+        self.turns = turns
+        self.prepare_errors = dict(prepare_errors or {})
+        self.created: list[ASRProvider] = []
+        self.prepared: list[ASRProvider] = []
+        self.transcribed: list[ASRProvider] = []
+        self.closed: list[ASRProvider] = []
+
+    def __call__(self, provider: ASRProvider, settings: Settings) -> ProviderScriptedASR:
+        engine_provider = ASRProvider(provider)
+        self.created.append(engine_provider)
+        return ProviderScriptedASR(self, engine_provider)
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _stored_audio_hashes(settings: Settings, meeting_id: str) -> set[str]:
+    folder = settings.audio_root_dir / meeting_id
+    return {_sha256(path.read_bytes()) for path in folder.rglob("*") if path.is_file()}
+
+
+def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
+    """A PWA servida já traz seletores, fallback 1-clique, `preparing_model` e o SW v2."""
+    shell = client.get("/").text
+    for marker in ('id="import-asr-provider"', 'id="import-asr-hint"',
+                   'id="consent-asr-provider"', 'id="consent-asr-hint"',
+                   'value="faster_whisper" selected', 'value="cohere_transcribe"'):
+        assert marker in shell, marker
+    assert 'const CACHE_NAME = "cras-atas-shell-v2"' in client.get("/sw.js").text
+    views_js = client.get("/js/views.js").text
+    for marker in ('"preparing_model"', "Processar com faster-whisper (padrão)",
+                   "Tentar novamente com Cohere", "Reprocessar com outro motor de transcrição",
+                   "Reprocessar com este motor", "export function asrProviderHint"):
+        assert marker in views_js, marker
+    app_js = client.get("/js/app.js").text
+    for marker in ("asrProvider: readAsrProvider(dom.importAsr)",
+                   "asrProvider: readAsrProvider(dom.consentAsr)",
+                   "confirmIfEdited && hasManualChanges(meeting.id)"):
+        assert marker in app_js, marker
+
+
+def _assert_health_lists_engines(client: httpx.Client, settings: Settings) -> None:
+    response = client.get(f"{API}/health")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["asr_provider"] == "faster_whisper"
+    providers = payload["asr_providers"]
+    assert [item["id"] for item in providers] == ["faster_whisper", "cohere_transcribe"]
+    assert providers[0]["ready"] is True
+    assert providers[0]["is_default"] is True
+    assert providers[1]["ready"] is False  # pesos ainda não baixados neste `tmp_path`
+    assert providers[1]["model"] == COHERE_MODEL_NAME
+    assert providers[1]["download_size_mb"] == COHERE_DOWNLOAD_SIZE_MB
+    for path in (settings.data_dir, settings.resolve_models_dir()):
+        assert str(path) not in response.text
+        assert json.dumps(str(path))[1:-1] not in response.text
+
+
+def _rename_export_and_delete(
+    client: httpx.Client, live: LiveServer, meeting_id: str, marker: str
+) -> list[str]:
+    """Pós-conclusão: renomeação global, export Markdown e exclusão LGPD sem linhas."""
+    detail = client.get(f"{API}/meetings/{meeting_id}").json()
+    assert detail["segments"], "transcrição vazia"
+    assert detail["minutes"] is not None
+    names = {speaker["speaker_key"]: f"Participante {index + 1} {marker}"
+             for index, speaker in enumerate(detail["speakers"])}
+    renamed = client.patch(f"{API}/meetings/{meeting_id}/speakers", json={
+        "speakers": [{"speaker_key": key, "display_name": name} for key, name in names.items()],
+    })
+    assert renamed.status_code == 200, renamed.text
+    for segment in client.get(f"{API}/meetings/{meeting_id}").json()["segments"]:
+        assert segment["speaker_name"] == names[segment["speaker_key"]]
+
+    exported = client.get(f"{API}/meetings/{meeting_id}/export",
+                          params={"format": "markdown", "include_transcript": "true"})
+    assert exported.status_code == 200, exported.text
+    for section in (*MARKDOWN_SECTIONS, "## Transcrição diarizada"):
+        assert section in exported.text
+    for name in names.values():
+        assert f"- {name}" in exported.text
+    assert "Falante 1" not in exported.text
+
+    deleted = client.delete(f"{API}/meetings/{meeting_id}")
+    assert deleted.status_code == 204
+    _error(client.get(f"{API}/meetings/{meeting_id}"), 404, "not_found")
+    _error(client.get(f"{API}/meetings/{meeting_id}/status"), 404, "not_found")
+    assert client.get(f"{API}/meetings").json()["total"] == 0
+    assert set(live.app.state.db.count_rows(meeting_id).values()) == {0}
+    return list(names.values())
+
+
+def _assert_no_residue(settings: Settings, meeting_id: str, needles: list[str]) -> list[dict]:
+    """Após parar o servidor: sem pasta de áudio, sem bytes no SQLite/WAL e log sem PII."""
+    assert not (settings.audio_root_dir / meeting_id).exists()
+    assert not any(settings.audio_root_dir.iterdir())
+    residue = _residue_bytes(settings)
+    log_text = (settings.logs_dir / "app.log").read_text(encoding="utf-8")
+    for needle in (*needles, MEETING_SCRIPT[0].text[:40]):
+        assert needle.encode("utf-8") not in residue, f"resíduo no banco: {needle!r}"
+        assert needle not in log_text, f"PII no log: {needle!r}"
+    events = [json.loads(line) for line in log_text.splitlines() if line.strip()]
+    assert [e["meeting_id"] for e in events if e["event"] == "meeting_deleted"] == [meeting_id]
+    return events
+
+
+def test_fullstack_cohere_selection_failure_fallback_and_lgpd_delete(
+    settings: Settings, tmp_path: Path, live_server_factory: Any
+) -> None:
+    """Cohere sem pesos falha isolado (áudio intacto) e o fallback para faster-whisper conclui."""
+    upload = _synthetic_upload(tmp_path)
+    audio_hash = _sha256(upload.path.read_bytes())
+    factory = ScriptedASRFactory(upload.turns, prepare_errors={
+        ASRProvider.COHERE_TRANSCRIBE: ASRModelUnavailableError("pesos indisponíveis (simulado)"),
+    })
+    diarizer = ScriptedDiarizer(upload.turns)
+    live = live_server_factory(create_app(settings, diarizer=diarizer, asr_factory=factory))
+    marker = uuid.uuid4().hex[:10]
+    title = f"Reunião Cohere com fallback {marker}"
+
+    with httpx.Client(base_url=live.base_url, timeout=60.0) as client:
+        _assert_pwa_ships_engine_ui(client)
+        _assert_health_lists_engines(client, settings)
+
+        _error(_upload(client, upload.path, source_type="upload", title=title,
+                       asr_provider="motor_inexistente"), 400, "validation_error")
+        assert client.get(f"{API}/meetings").json()["total"] == 0
+
+        created = _upload(client, upload.path, source_type="upload", title=title,
+                          expected_speakers="2", asr_provider="cohere_transcribe")
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+        assert created.json()["asr_provider"] == "cohere_transcribe"
+
+        # Falha isolada do Cohere: erro claro, nenhum resultado parcial, áudio 100% preservado.
+        failed_states = _poll_until_terminal(client, meeting_id, SCRIPTED_TIMEOUT_SEC)
+        assert failed_states[-1] == "failed", failed_states
+        status = client.get(f"{API}/meetings/{meeting_id}/status").json()
+        assert status["error_code"] == "asr_model_unavailable"
+        assert status["error_message"] == ASR_MODEL_UNAVAILABLE_MESSAGE
+        failed = client.get(f"{API}/meetings/{meeting_id}").json()
+        assert failed["meeting"]["status"] == "failed"
+        assert failed["meeting"]["error_code"] == "asr_model_unavailable"
+        assert failed["meeting"]["asr_provider"] == "cohere_transcribe"
+        assert failed["segments"] == []
+        assert failed["minutes"] is None
+        assert _stored_audio_hashes(settings, meeting_id) == {audio_hash}
+        assert factory.prepared == [ASRProvider.COHERE_TRANSCRIBE]
+        assert factory.transcribed == []
+
+        # Fallback 1-clique da PWA (mesmo corpo de `handleReprocess`): mesmo áudio, motor
+        # padrão, sem novo upload; `expected_speakers` reenviado como a PWA faz.
+        reprocess = client.post(f"{API}/meetings/{meeting_id}/reprocess",
+                                json={"asr_provider": "faster_whisper", "expected_speakers": 2})
+        assert reprocess.status_code == 202, reprocess.text
+        assert reprocess.json()["status"] == "received"
+        recovered_states = _poll_until_terminal(client, meeting_id, SCRIPTED_TIMEOUT_SEC)
+        assert recovered_states[-1] == "completed", recovered_states
+        assert "preparing_model" not in recovered_states
+        recovered = client.get(f"{API}/meetings/{meeting_id}").json()
+        assert recovered["meeting"]["asr_provider"] == "faster_whisper"
+        assert recovered["meeting"]["error_code"] is None
+        assert len(recovered["segments"]) == len(upload.turns)
+        assert _stored_audio_hashes(settings, meeting_id) == {audio_hash}
+        assert factory.created == [ASRProvider.COHERE_TRANSCRIBE, ASRProvider.FASTER_WHISPER]
+        assert factory.closed == [ASRProvider.COHERE_TRANSCRIBE]  # 1 motor residente
+        assert factory.transcribed == [ASRProvider.FASTER_WHISPER]
+        assert diarizer.expected == [2]
+
+        names = _rename_export_and_delete(client, live, meeting_id, marker)
+
+    _stop_server(live)
+    events = _assert_no_residue(settings, meeting_id, [marker, title, *names])
+    failures = [e for e in events if e["event"] == "meeting_failed"]
+    assert [(e["error_code"], e["asr_provider"]) for e in failures] == [
+        ("asr_model_unavailable", "cohere_transcribe"),
+    ]
+    processed = [e for e in events if e["event"] == "meeting_processed"]
+    assert [(e["asr_provider"], e["asr_model"]) for e in processed] == [
+        ("faster_whisper", settings.whisper_model),
+    ]
+
+
+def test_fullstack_cohere_happy_path_completes_end_to_end(
+    settings: Settings, tmp_path: Path, live_server_factory: Any
+) -> None:
+    """Cohere escolhido no upload: prepara o modelo no primeiro uso e conclui a ata."""
+    upload = _synthetic_upload(tmp_path)
+    factory = ScriptedASRFactory(upload.turns)
+    diarizer = ScriptedDiarizer(upload.turns)
+    live = live_server_factory(create_app(settings, diarizer=diarizer, asr_factory=factory))
+    marker = uuid.uuid4().hex[:10]
+    title = f"Reunião transcrita com Cohere {marker}"
+
+    with httpx.Client(base_url=live.base_url, timeout=60.0) as client:
+        created = _upload(client, upload.path, source_type="recording", title=title,
+                          consent_confirmed="true", expected_speakers="2",
+                          asr_provider="cohere_transcribe")
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+
+        states = _poll_until_terminal(client, meeting_id, SCRIPTED_TIMEOUT_SEC)
+        assert states[-1] == "completed", states
+        detail = client.get(f"{API}/meetings/{meeting_id}").json()
+        assert detail["meeting"]["asr_provider"] == "cohere_transcribe"
+        assert detail["meeting"]["consent_confirmed_at"]
+        assert len(detail["segments"]) == len(upload.turns)
+        assert factory.created == [ASRProvider.COHERE_TRANSCRIBE]
+        assert factory.prepared == [ASRProvider.COHERE_TRANSCRIBE]  # `preparing_model`
+        assert factory.transcribed == [ASRProvider.COHERE_TRANSCRIBE]
+
+        names = _rename_export_and_delete(client, live, meeting_id, marker)
+
+    _stop_server(live)
+    assert factory.closed == [ASRProvider.COHERE_TRANSCRIBE]  # `shutdown()` libera o motor
+    events = _assert_no_residue(settings, meeting_id, [marker, title, *names])
+    stages = [e["stage"] for e in events
+              if e["event"] == "meeting_stage" and e["meeting_id"] == meeting_id]
+    assert stages.index("decoding") < stages.index("preparing_model") < stages.index(
+        "transcribing")
+    processed = [e for e in events if e["event"] == "meeting_processed"]
+    assert [(e["asr_provider"], e["asr_model"]) for e in processed] == [
+        ("cohere_transcribe", COHERE_MODEL_NAME),
+    ]
 
 
 @pytest.mark.ml_e2e

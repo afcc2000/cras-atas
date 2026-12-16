@@ -61,6 +61,8 @@ const dom = {
   importFile: $("import-file"),
   importTitle: $("import-title"),
   importSpeakers: $("import-speakers"),
+  importAsr: $("import-asr-provider"),
+  importAsrHint: $("import-asr-hint"),
   importButton: $("btn-import"),
   importStatus: $("import-status"),
   historyHeading: $("history-heading"),
@@ -78,6 +80,8 @@ const dom = {
   consentForm: $("consent-form"),
   consentTitle: $("consent-title"),
   consentSpeakers: $("consent-speakers"),
+  consentAsr: $("consent-asr-provider"),
+  consentAsrHint: $("consent-asr-hint"),
   consentCheck: $("consent-check"),
   consentStart: $("consent-start"),
   consentCancel: $("consent-cancel"),
@@ -256,6 +260,45 @@ async function refreshHealth() {
     views.renderHealth(dom.health, null, error);
   }
   refreshAuthUi();
+  syncAsrControls();
+}
+
+// --- Motor de transcrição (RF-01/RF-04) ------------------------------------------------------
+
+// Mantém o seletor no padrão do servidor até a pessoa escolher outro motor (`reset` volta
+// ao padrão) e atualiza a dica com o estado real dos motores informado por /health.
+function syncAsrSelect(select, hint, { reset = false } = {}) {
+  if (!select) {
+    return;
+  }
+  if (reset) {
+    delete select.dataset.userChoice;
+  }
+  if (!select.dataset.userChoice || !views.isAsrProvider(select.value)) {
+    select.value = views.defaultAsrProvider(state.health);
+  }
+  if (hint) {
+    hint.textContent = views.asrProviderHint(select.value, state.health);
+  }
+}
+
+function syncAsrControls({ resetImport = false, resetConsent = false } = {}) {
+  syncAsrSelect(dom.importAsr, dom.importAsrHint, { reset: resetImport });
+  syncAsrSelect(dom.consentAsr, dom.consentAsrHint, { reset: resetConsent });
+}
+
+function readAsrProvider(select) {
+  return select && views.isAsrProvider(select.value) ? select.value : null;
+}
+
+function bindAsrSelect(select, hint) {
+  if (!select) {
+    return;
+  }
+  select.addEventListener("change", () => {
+    select.dataset.userChoice = "1";
+    syncAsrSelect(select, hint);
+  });
 }
 
 async function ensurePaired() {
@@ -497,7 +540,10 @@ function renderCurrentMeeting() {
   if (!detail) {
     return;
   }
-  views.renderMeetingMain(dom.meetingView, detail, meetingHandlers, { includeTranscript: state.includeTranscript });
+  views.renderMeetingMain(dom.meetingView, detail, meetingHandlers, {
+    includeTranscript: state.includeTranscript,
+    health: state.health,
+  });
   views.renderDelivery(dom.delivery, detail, meetingHandlers, {
     editing: state.editing,
     includeTranscript: state.includeTranscript,
@@ -617,11 +663,42 @@ async function handleRename(updates, { form, status }) {
   }
 }
 
-async function handleReprocess(meeting, button) {
+function hasManualChanges(meetingId) {
+  const detail = state.detail;
+  if (!detail || detail.meeting.id !== meetingId) {
+    return false;
+  }
+  const edited = Boolean(detail.minutes && detail.minutes.is_edited);
+  const renamed = (detail.speakers || []).some(
+    (speaker) => speaker.display_name && speaker.display_name !== speaker.default_label,
+  );
+  return edited || renamed;
+}
+
+async function handleReprocess(meeting, button, { asrProvider = null, confirmIfEdited = false } = {}) {
+  const provider = views.isAsrProvider(asrProvider) ? asrProvider : null;
+  // Reprocessar substitui falantes, transcrição e ata: confirma antes de descartar edições.
+  // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar.
+  if (confirmIfEdited && hasManualChanges(meeting.id)) {
+    const engine = views.asrProviderLabel(provider || meeting.asr_provider);
+    const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
+      title: "Descartar as edições e reprocessar?",
+      message: `Reprocessar com ${engine} refaz a transcrição a partir do áudio guardado no PC e cria uma nova ata. As edições manuais da ata e os nomes dados aos participantes serão descartados.`,
+      confirmLabel: "Reprocessar e descartar edições",
+    });
+    if (!confirmed) {
+      return;
+    }
+  }
   button.disabled = true;
   try {
-    await callApi(() => api.reprocessMeeting(meeting.id, { expectedSpeakers: meeting.expected_speakers ?? null }));
-    announce("Processamento reiniciado.");
+    await callApi(() => api.reprocessMeeting(meeting.id, {
+      expectedSpeakers: meeting.expected_speakers ?? null,
+      asrProvider: provider,
+    }));
+    announce(provider
+      ? `Processamento reiniciado com ${views.asrProviderLabel(provider)}.`
+      : "Processamento reiniciado.");
     state.detail = null;
     await loadMeeting(meeting.id, { focus: true });
   } catch (error) {
@@ -825,6 +902,7 @@ function askConsent() {
   dom.consentStart.disabled = true;
   dom.consentTitle.value = "";
   dom.consentSpeakers.value = "";
+  syncAsrControls({ resetConsent: true });
   return new Promise((resolve) => {
     const finish = (value) => {
       dom.consentForm.removeEventListener("submit", onSubmit);
@@ -846,6 +924,7 @@ function askConsent() {
         consentConfirmedAt: new Date().toISOString(),
         title: dom.consentTitle.value.trim(),
         expectedSpeakers: readSpeakers(dom.consentSpeakers),
+        asrProvider: readAsrProvider(dom.consentAsr),
       });
     };
     const onCancel = () => finish(null);
@@ -922,6 +1001,7 @@ async function stopRecording({ reason = "user" } = {}) {
     filename: recordingFilename(result.extension),
     title: meta.title || "",
     expectedSpeakers: meta.expectedSpeakers ?? null,
+    asrProvider: meta.asrProvider ?? null,
     durationSec: result.durationSec,
   };
   announceRecording(reason === "user"
@@ -945,6 +1025,7 @@ async function submitPendingUpload() {
     consentConfirmed: true,
     title: pending.title,
     expectedSpeakers: pending.expectedSpeakers,
+    asrProvider: pending.asrProvider ?? null,
   });
   try {
     const meeting = await callApi(() => api.createMeeting(form));
@@ -1088,6 +1169,8 @@ function bindRecorder() {
 // --- Importação (RF-03) ----------------------------------------------------------------------
 
 function bindImport() {
+  bindAsrSelect(dom.importAsr, dom.importAsrHint);
+  bindAsrSelect(dom.consentAsr, dom.consentAsrHint);
   dom.importForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = dom.importFile.files && dom.importFile.files[0];
@@ -1112,12 +1195,14 @@ function bindImport() {
       consentConfirmed: false,
       title: dom.importTitle.value,
       expectedSpeakers: readSpeakers(dom.importSpeakers),
+      asrProvider: readAsrProvider(dom.importAsr),
     });
     dom.importButton.disabled = true;
     dom.importStatus.textContent = "Enviando arquivo…";
     try {
       const meeting = await callApi(() => api.createMeeting(form));
       dom.importForm.reset();
+      syncAsrControls({ resetImport: true });
       dom.importStatus.textContent = "";
       dom.importCard.classList.remove("is-highlighted");
       announce("Arquivo enviado. A ata está sendo gerada no PC.");
@@ -1221,6 +1306,7 @@ async function init() {
   bindPrivacy();
   updateRecorderUi();
   renderTimer(0);
+  syncAsrControls({ resetImport: true, resetConsent: true });
   applyRoute();
   registerServiceWorker();
   await refreshHealth();
