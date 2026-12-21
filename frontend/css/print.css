@@ -19,6 +19,13 @@
   .capture-region,
   .site-footer,
   .screen-only,
+  .delivery-actions-bar,
+  .editor-sticky-bar,
+  .offline-banner,
+  .health-trigger,
+  .qr-panel,
+  dialog,
+  [role="dialog"],
   button,
   input,
   select,
@@ -75,5 +82,20 @@
   .minutes,
   .transcript {
     break-inside: auto;
+  }
+
+  .meeting-meta-compact {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+    margin-block: 0 1rem;
+    color: #0F1113 !important;
+  }
+
+  .meeting-meta-compact dt,
+  .meeting-meta-compact dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 }
