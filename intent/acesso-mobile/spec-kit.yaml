@@ -1,5 +1,5 @@
 schema_version: 1
-spec_version: 1
+spec_version: 2
 slug: acesso-mobile
 title: "Prontidão para Uso Mobile — UI Responsiva, Conexões Celular <-> PC e Guia de Acesso pelo Celular"
 issue: "https://github.com/afcc2000/cras-atas/issues/51"
@@ -7,12 +7,14 @@ related_issues: [38, 39, 40, 41, 42, 43, 44, 45, 47]
 repository: "afcc2000/cras-atas"
 repository_visibility: "public"
 base_branch: "sandbox/acesso-mobile"
-base_sha: "1d1f0a91e06dcedc4f0eea745ff3105cb28fe967"
+base_sha: "c12a9dfed3ae585c5d8b977de68f7418801af88c"
+spec_base_sha: "1d1f0a91e06dcedc4f0eea745ff3105cb28fe967"
 v020_baseline_sha: "a3c1fb6120aefdc8997104e76b19ce79b3877891"
 risk: alto
 effort: 4
 wsjf: 3.25
-locked_at: "2026-12-21T19:59:00-03:00"
+locked_at: "2026-12-21T20:25:00-03:00"
+revision_note: "G3 rev. 2: reconciliação spec.md <-> plan.md adicionando fatia M1b (rate limiting defensivo em /api/v1/auth/pair e /api/v1/auth/pair-ticket, dependente de M1)."
 
 artifacts:
   intent: "intent/acesso-mobile/intent.md"
@@ -81,12 +83,14 @@ api_contract:
       request_contract: "JSON with exactly one of 'token' (CRAS_ACCESS_TOKEN) or 'ticket' (v1.<exp>.<nonce>.<sig>)."
       response_200: '{"paired": true} + Set-Cookie cras_session (HttpOnly; SameSite=Strict by default, or SameSite=None; Secure exclusively on authorized cross-origin HTTPS) + Cache-Control: no-store'
       response_401: "Envelope error_payload('unauthorized', ...) for bad token, expired ticket, reused ticket or pairing disabled."
+      response_429: "Envelope error_payload('rate_limited', ...) + Retry-After + Cache-Control: no-store after 10 failures/60s per client.host or 30 failures/60s globally (M1b)."
     - method: POST
       path: "/api/v1/auth/pair-ticket"
       auth: "direct loopback (127.0.0.1/::1 with NO X-Forwarded-*/Forwarded headers) OR valid existing session/token"
       response_200: '{"ticket": "v1.<exp>.<nonce>.<sig>", "expires_in_sec": 300, "qr_size": <int>=21, "qr_svg_path": "<svg path d>"} + Cache-Control: no-store'
       response_400: "validation_error when CRAS_ACCESS_TOKEN is not configured"
       response_401: "unauthorized when called remotely or behind proxy without authentication"
+      response_429: "Envelope error_payload('rate_limited', ...) + Retry-After + Cache-Control: no-store after 10 issuances/60s per client.host (M1b)."
 
 pairing_ticket_contract:
   format: "v1.<exp_unix>.<nonce_16hex>.<sig_32hex>"
@@ -128,9 +132,11 @@ security_and_lgpd_rules:
     rule: "localStorage stores only optional cras_api_base URL (validated http/https); never tokens or meeting data."
   - id: MOB-SEC-06
     rule: "Service Worker v3 caches only explicit App Shell files and never caches /api/ or cross-origin requests."
+  - id: MOB-SEC-07
+    rule: "POST /api/v1/auth/pair (failures: 10/60s per client.host, 30/60s global) and POST /api/v1/auth/pair-ticket (10/60s per client.host) enforce bounded in-memory rate limiting returning 429 + Retry-After + Cache-Control: no-store without trusting X-Forwarded-For."
 
 testable_invariants:
-  - "Zero file overlap between any two slices across M1..M6 (empty pairwise intersection)."
+  - "Zero file overlap between any two parallel slices in the same wave; M1b depends on M1 merged and has empty file intersection with M2..M6."
   - "pyproject.toml and uv.lock have zero diff relative to base SHA 1d1f0a91e06dcedc4f0eea745ff3105cb28fe967."
   - "HealthResponse fields and SQLite EXPECTED_COLUMNS remain 100% unchanged."
   - "All interactive targets >= 44px and focus ring visible on both dark (#07080A) and light (#E4E8EB/#F2F5F7) surfaces."
@@ -161,6 +167,26 @@ slices:
     test_commands:
       - "uv run ruff check backend tests"
       - "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py tests/unit/test_pairing_qr.py -v"
+      - "uv run pytest tests/unit -v"
+
+  - id: M1b
+    name: "Rate Limiting Defensivo em /api/v1/auth/pair e /api/v1/auth/pair-ticket"
+    wave: 2
+    dev_profile: senior
+    suggested_dev: "Dev-1"
+    risk: medio
+    depends_on: [M1]
+    files:
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/auth.py", action: alterado }
+      - { path: "backend/cras_atas/routes/auth.py", action: alterado }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "tests/unit/test_health_and_auth_routes.py", action: alterado }
+    covers_rfs: [RF-M03]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v"
       - "uv run pytest tests/unit -v"
 
   - id: M2
@@ -230,7 +256,7 @@ slices:
     wave: 3
     dev_profile: padrao
     risk: baixo
-    depends_on: [M4, M5]
+    depends_on: [M1b, M4, M5]
     files:
       - { path: "Docs/ACESSO-MOBILE.md", action: novo }
       - { path: "README.md", action: alterado }
@@ -276,3 +302,10 @@ acceptance_criteria:
     description: "Guia Docs/ACESSO-MOBILE.md, README.md e Docs/PRIVACY.md alinhados aos comandos/rotulos reais, higiene de repositorio publico e zero diff em pyproject.toml/uv.lock."
     command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1; git diff --check; git diff 1d1f0a91e06dcedc4f0eea745ff3105cb28fe967 -- pyproject.toml uv.lock"
     expected: "Exit 0; verify-hygiene PASS; zero IPs privados reais ou hostnames .ts.net reais; pyproject.toml e uv.lock inalterados."
+
+  - id: AC-M06
+    rf: [RF-M03]
+    ca: [CA-M01]
+    description: "Rate limiting defensivo leve em memoria para /api/v1/auth/pair (falhas: 10/60s por client.host, 30/60s global, sem confiar em X-Forwarded-For) e /api/v1/auth/pair-ticket (10/60s por client.host), com 429 + Retry-After + Cache-Control: no-store e log pair_rate_limited sem credenciais."
+    command: "uv run ruff check backend tests; uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v"
+    expected: "Exit 0; rajada de falhas retorna 429 com error.code='rate_limited', Retry-After>=1 e Cache-Control: no-store; janela expira apos 60s; uso legitimo abaixo do limite nao e bloqueado; zero leak de token/ticket nos logs."

@@ -3,9 +3,10 @@
 - **Slug:** `acesso-mobile`
 - **Issue:** [#51](https://github.com/afcc2000/cras-atas/issues/51) (`Refs #38, #39, #40, #41, #42, #43, #44, #45, #47`)
 - **Base aprovada (G2):** `sandbox/acesso-mobile` · SHA `1d1f0a91e06dcedc4f0eea745ff3105cb28fe967` (PR #54 mergeado)
+- **Revisão G3 rev. 2 (`M1b`):** reconciliação `spec.md` ↔ `plan.md` sobre `sandbox/acesso-mobile` · SHA `c12a9dfed3ae585c5d8b977de68f7418801af88c` (inclui fatia `M1b` de rate limiting defensivo em `/api/v1/auth/pair*`, dependente de `M1`, sem bloquear PR #63)
 - **Artefatos vinculantes:** [`intent.md`](intent.md), [`spec.md`](spec.md), [`spec-kit.yaml`](spec-kit.yaml), [ADR-0007](../../Docs/adr/0007-acesso-mobile-cors-api-base-e-pareamento-rapido.md), [ADR-0008](../../Docs/adr/0008-arquitetura-ui-mobile-entregavel-primeiro.md)
 - **Risco:** `alto` (`risk:high`) · **Esforço:** `4` · **WSJF:** `3.25` · **Zero novas dependências Python/Node** (`pyproject.toml` e `uv.lock` permanecem **inalterados**)
-- **Data:** 2026-12-21 · **Autor:** Arquiteto (Gate G3)
+- **Data:** 2026-12-21 · **Autor:** Arquiteto (Gate G3 rev. 2)
 
 ---
 
@@ -16,13 +17,13 @@
 | `.env.example` | alterado | `M1` | Adiciona `CRAS_CORS_ORIGINS=` (vazio por padrão) sem segredos |
 | `backend/cras_atas/config.py` | alterado | `M1` | Campo `cors_origins`, validador estrito anti-`*` e propriedade `cors_origins_list` |
 | `backend/cras_atas/logging_utils.py` | alterado | `M1` | Redaction para `ticket`, `pair_ticket` e formato `v1.<exp>.<nonce>.<sig>` |
-| `backend/cras_atas/schemas.py` | alterado | `M1` | `PairRequest` (`token` ou `ticket`, mutuamente exclusivos) e `PairTicketResponse` |
-| `backend/cras_atas/auth.py` | alterado | `M1` | Ticket HMAC-SHA256 TTL 300s, `PairingTicketStore` single-use, `is_direct_loopback_request`, política `SameSite` cross-origin HTTPS, bypass `OPTIONS` com CORS ativo |
+| `backend/cras_atas/schemas.py` | alterado | `M1`, depois `M1b` | `M1`: `PairRequest` (`token` ou `ticket`, mutuamente exclusivos) e `PairTicketResponse`; `M1b`: `ErrorCode.RATE_LIMITED = "rate_limited"` |
+| `backend/cras_atas/auth.py` | alterado | `M1`, depois `M1b` | `M1`: Ticket HMAC-SHA256 TTL 300s, `PairingTicketStore` single-use, `is_direct_loopback_request`, política `SameSite` cross-origin HTTPS, bypass `OPTIONS`; `M1b`: `PairingRateLimiter` in-memory thread-safe + `rate_limited_response` (`429` + `Retry-After`) |
 | `backend/cras_atas/pairing.py` | novo | `M1` | Encoder QR pure-Python (Byte mode ECC-L/M, v1..v10, zero DLLs), render Unicode terminal, `<path d="...">` SVG e CLI `python -m cras_atas.pairing` |
-| `backend/cras_atas/routes/auth.py` | alterado | `M1` | `POST /api/v1/auth/pair` (aceita `token` ou `ticket`) + `POST /api/v1/auth/pair-ticket` (loopback-only ou autenticado) |
-| `backend/cras_atas/main.py` | alterado | `M1` | `CORSMiddleware` opt-in como camada mais externa + `app.state.pairing_store` |
-| `tests/unit/test_auth_and_config.py` | alterado | `M1` | Atualiza `PLAN_DEFAULTS` (`CRAS_CORS_ORIGINS`), testa validação anti-`*`, ticket HMAC/TTL/reuso e redaction |
-| `tests/unit/test_health_and_auth_routes.py` | alterado | `M1` | Testa `/auth/pair` com ticket, `/auth/pair-ticket` loopback vs. `X-Forwarded-*`, preflight `OPTIONS` e headers CORS |
+| `backend/cras_atas/routes/auth.py` | alterado | `M1`, depois `M1b` | `M1`: `POST /api/v1/auth/pair` + `POST /api/v1/auth/pair-ticket`; `M1b`: aplica `PairingRateLimiter` em ambos os endpoints com `429`, `Retry-After`, `Cache-Control: no-store` e evento `pair_rate_limited` |
+| `backend/cras_atas/main.py` | alterado | `M1`, depois `M1b` | `M1`: `CORSMiddleware` opt-in mais externo + `app.state.pairing_store`; `M1b`: inicializa `app.state.pairing_rate_limiter` |
+| `tests/unit/test_auth_and_config.py` | alterado | `M1`, depois `M1b` | `M1`: `PLAN_DEFAULTS` (`CRAS_CORS_ORIGINS`), anti-`*`, ticket HMAC/TTL/reuso e redaction; `M1b`: testes unitários de `PairingRateLimiter` (janela deslizante, teto por IP/global, `max_keys`, reset determinístico) |
+| `tests/unit/test_health_and_auth_routes.py` | alterado | `M1`, depois `M1b` | `M1`: `/auth/pair` com ticket, `/auth/pair-ticket` loopback vs. `X-Forwarded-*`, preflight `OPTIONS` e CORS; `M1b`: rajada de falhas `429` + `Retry-After` em `/auth/pair`, limite em `/auth/pair-ticket`, fluxo válido liberado e zero leak em log `pair_rate_limited` |
 | `tests/unit/test_pairing_qr.py` | novo | `M1` | Testa encoder QR pure-Python, renderização Unicode, SVG path e CLI `--url` |
 | `frontend/js/api.js` | alterado | `M2` | `getApiBase()`, `setApiBase()`, `resetApiBase()`, `normalizeApiBase()`, `isCrossOrigin()`, `credentials` condicional, `pairTicket()`, `requestPairTicket()`, `checkHealthAt()` |
 | `frontend/js/recorder.js` | alterado | `M2` | Medidor Web Audio API (`AnalyserNode`, RMS ~120 ms, evento `level` com detecção de silêncio `>= 4 s`, degradação graciosa, `AudioContext.close()` no teardown) |
@@ -39,7 +40,7 @@
 | `README.md` | alterado | `M6` | Destaque/link para `Docs/ACESSO-MOBILE.md`, documentação de `-ExposeLan` e `CRAS_CORS_ORIGINS` |
 | `Docs/PRIVACY.md` | alterado | `M6` | Documentação de ticket efêmero de pareamento, CORS opt-in e `localStorage["cras_api_base"]` sem dados pessoais/tokens |
 
-> **Invariante de isolamento:** nenhum arquivo aparece em mais de uma fatia (`M1`..`M6`). Em especial, todas as mudanças que tocam `frontend/index.html`, `frontend/js/views.js` e `frontend/js/app.js` (`#38`, `#39`, `#40`, `#41`, `#42`, `#43`, `#44`, `#45`, `#47`, consumo `#pair=`, modal de conexão) foram deliberadamente consolidadas na fatia **`M4` (Dev-1 sênior)** para eliminar qualquer conflito de merge paralelo em `views.js`/`app.js`/`index.html` e garantir ordem de foco WCAG 2.4.3 coerente.
+> **Invariante de isolamento:** nenhum arquivo aparece em mais de uma fatia **paralela na mesma leva**. A fatia `M1b` modifica um subconjunto dos arquivos backend de `M1`, mas depende explicitamente de `M1` já mergeado na `sandbox/acesso-mobile` e possui **interseção vazia** com `M2`, `M3`, `M4`, `M5` e `M6`, podendo rodar em paralelo com `M4` e `M5` na Leva 2 (ou antes do G5) sem conflito. Todas as mudanças que tocam `frontend/index.html`, `frontend/js/views.js` e `frontend/js/app.js` (`#38`, `#39`, `#40`, `#41`, `#42`, `#43`, `#44`, `#45`, `#47`, consumo `#pair=`, modal de conexão) permanecem consolidadas em **`M4` (Dev-1 sênior)**.
 
 ---
 
@@ -52,7 +53,8 @@ flowchart LR
         M2["M2 · Padrao (Dev-2)<br/>api.js + recorder.js + contratos"]
         M3["M3 · Padrao (Dev-3)<br/>app.css + print.css"]
     end
-    subgraph L2["Leva 2 (2 fatias em paralelo · 0 conflitos)"]
+    subgraph L2["Leva 2 (ate 3 fatias em paralelo · 0 conflitos)"]
+        M1b["M1b · Senior (Dev-1 sugerido)<br/>Rate limiting /auth/pair*"]
         M4["M4 · Senior (Dev-1)<br/>PWA Integrada + Full-Stack E2E"]
         M5["M5 · Padrao (Dev-2)<br/>scripts/start-local.ps1"]
     end
@@ -60,10 +62,12 @@ flowchart LR
         M6["M6 · Padrao (Dev-3)<br/>Docs/ACESSO-MOBILE.md + README + PRIVACY"]
     end
 
+    M1 --> M1b
     M1 --> M4
     M2 --> M4
     M3 --> M4
     M1 --> M5
+    M1b --> M6
     M4 --> M6
     M5 --> M6
 ```
@@ -75,11 +79,12 @@ flowchart LR
 | Fatia | Leva | Perfil do Dev | Depende de | Risco | Arquivos (exatos) | Escopo objetivo | Testes que provam |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **M1** | 1 | `sênior` (Dev-1) | — | alto | `.env.example`, `backend/cras_atas/config.py`, `backend/cras_atas/logging_utils.py`, `backend/cras_atas/schemas.py`, `backend/cras_atas/auth.py`, `backend/cras_atas/pairing.py` (novo), `backend/cras_atas/routes/auth.py`, `backend/cras_atas/main.py`, `tests/unit/test_auth_and_config.py`, `tests/unit/test_health_and_auth_routes.py`, `tests/unit/test_pairing_qr.py` (novo) | `CRAS_CORS_ORIGINS` (validação estrita anti-`*` + `CORSMiddleware` opt-in mais externo), ticket efêmero HMAC-SHA256 (TTL 300s, uso único em `PairingTicketStore`), `/api/v1/auth/pair` aceitando `token` ou `ticket`, `/api/v1/auth/pair-ticket` loopback-only/autenticado, `SameSite=None; Secure` exclusivo para cross-origin HTTPS autorizado, redaction de ticket nos logs, encoder QR pure-Python + CLI `python -m cras_atas.pairing`. | `uv run ruff check backend tests`; `uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py tests/unit/test_pairing_qr.py -v`; `uv run pytest tests/unit -v` |
+| **M1b** | 2 | `sênior` (Dev-1 sugerido; alternativo Dev-2 após `M5`) | `M1` | médio | `backend/cras_atas/schemas.py`, `backend/cras_atas/auth.py`, `backend/cras_atas/routes/auth.py`, `backend/cras_atas/main.py`, `tests/unit/test_auth_and_config.py`, `tests/unit/test_health_and_auth_routes.py` | Rate limiting defensivo leve em memória (`PairingRateLimiter`, 100% stdlib com `threading.Lock`, clock injetável e `max_keys` limitado): `/api/v1/auth/pair` contabiliza falhas (`10/60s` por `client.host` e `30/60s` global, sem confiar em `X-Forwarded-For`) e `/api/v1/auth/pair-ticket` limita emissões (`10/60s` por `client.host`); retorna `429 Too Many Requests` com envelope `ErrorCode.RATE_LIMITED` (`"rate_limited"`), `Retry-After`, `Cache-Control: no-store` e evento `pair_rate_limited` sem credenciais. Zero novas dependências, zero migração SQLite. | `uv run ruff check backend tests`; `uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v`; `uv run pytest tests/unit -v` |
 | **M2** | 1 | `padrão` (Dev-2) | — | baixo | `frontend/js/api.js`, `frontend/js/recorder.js`, `tests/unit/test_frontend_static_and_contracts.py` | `API_BASE` dinâmico (`localStorage["cras_api_base"]` > `globalThis.CRAS_API_BASE` > `""`) com `getApiBase`, `setApiBase`, `resetApiBase`, `normalizeApiBase`, `isCrossOrigin`, `credentials` condicional (`"same-origin"` vs `"include"`), `pairTicket`, `requestPairTicket`, `checkHealthAt`; medidor Web Audio API em `MeetingRecorder` (`AnalyserNode`, RMS ~120 ms, evento `level` com detecção de silêncio `>= 4s`, degradação graciosa e `AudioContext.close()`). | `uv run ruff check tests`; `uv run pytest tests/unit/test_frontend_static_and_contracts.py -v`; `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all` |
 | **M3** | 1 | `padrão` (Dev-3) | — | baixo | `frontend/css/app.css`, `frontend/css/print.css` | CSS responsivo `360px`–`430px` (zero overflow horizontal, safe areas, `100dvh`), foco contrastante por superfície (`#40`, mantendo regra base `:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }`), `.check-row` `>= 44px`, `.audio-meter` e `.audio-silence-alert` (`#39`), `.file-picker` (`#41`), `.delivery-actions-bar` sticky (`#38`), `.editor-sticky-bar` sticky (`#47`), `.btn-subtle-danger` e `.btn-tertiary-danger` (`#44`), `.offline-banner` (`#43`), `.qr-panel`, e ajustes `@media print`. | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all`; `uv run pytest tests/unit/test_frontend_static_and_contracts.py -v` |
 | **M4** | 2 | `sênior` (Dev-1) | `M1`, `M2`, `M3` | alto | `frontend/index.html`, `frontend/js/views.js`, `frontend/js/app.js`, `frontend/sw.js`, `tests/integration/test_fullstack_e2e.py` | Integração completa da PWA mobile (consolidando `index.html`/`views.js`/`app.js` sem conflito): consumo automático `#pair=` com `history.replaceState`, estado offline com bloqueio preventivo + `"Tentar de novo"` sem reload (`#43`), modal `"Conexão com o PC"`, QR sob demanda na aba Privacidade, entregável da ata primeiro na ordem real do DOM com selo `"Ata pronta"` e barra sticky (`#38`), `"Compartilhar"` primário no mobile + `"Baixar arquivo de texto"` (`#45`), medidor ao vivo + `"Descartar"` discreto (`#39`), upload PT-BR `"Escolher arquivo de áudio"` (`#41`), reprocessamento com padrão seguro (`#42`), rebaixamento de `"Excluir"` no Histórico/Processamento (`#44`), barra sticky de edição (`#47`), `sw.js` v3, full-stack E2E + auditoria visual `openbot_browser` (`360×800` e `390×844`). | `uv run ruff check backend tests`; `uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v`; `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all`; auditoria visual `openbot_browser` em `360×800` e `390×844` |
 | **M5** | 2 | `padrão` (Dev-2) | `M1` | baixo | `scripts/start-local.ps1` | Parâmetro `-ExposeLan` (equivalente a `-BindHost 0.0.0.0`, preservando retrocompatibilidade), descoberta real de IPv4 ativos (Wi-Fi/Ethernet, filtrando `127.*`, `169.254.*` e interfaces desconectadas — nunca exibindo apenas `0.0.0.0`), chamada a `uv run --locked python -m cras_atas.pairing --url <url>` para gerar ticket efêmero + imprimir QR Unicode no terminal em `-ExposeTailscale` e `-ExposeLan`, aviso de HTTP/microfone e orientação curta de Firewall do Windows 11. | Execução de smoke PowerShell validando sintaxe AST, descoberta LAN e geração de QR com token sintético em variável de ambiente; `scripts/verify-hygiene.ps1` |
-| **M6** | 3 | `padrão` (Dev-3) | `M4`, `M5` | baixo | `Docs/ACESSO-MOBILE.md` (novo), `README.md`, `Docs/PRIVACY.md` | Guia passo a passo `"Como rodar e acessar do celular"` validado contra os comandos reais de `M5` e rótulos reais da UI de `M4` (Tailscale HTTPS, LAN Wi-Fi + explicação HTTP/microfone, pareamento QR/manual, instalação PWA Android/iOS, Firewall Windows 11 e diagnóstico `"Tentar de novo"`), atualização de `README.md` e transparência LGPD em `Docs/PRIVACY.md` (ticket efêmero, CORS opt-in, `localStorage["cras_api_base"]`). | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1`; `git diff --check`; revisão 1:1 dos comandos e rótulos contra `scripts/start-local.ps1` e `frontend/` |
+| **M6** | 3 | `padrão` (Dev-3) | `M1b`, `M4`, `M5` | baixo | `Docs/ACESSO-MOBILE.md` (novo), `README.md`, `Docs/PRIVACY.md` | Guia passo a passo `"Como rodar e acessar do celular"` validado contra os comandos reais de `M5` e rótulos reais da UI de `M4` (Tailscale HTTPS, LAN Wi-Fi + explicação HTTP/microfone, pareamento QR/manual, instalação PWA Android/iOS, Firewall Windows 11 e diagnóstico `"Tentar de novo"`), atualização de `README.md` e transparência LGPD em `Docs/PRIVACY.md` (ticket efêmero, CORS opt-in, `localStorage["cras_api_base"]`). | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1`; `git diff --check`; revisão 1:1 dos comandos e rótulos contra `scripts/start-local.ps1` e `frontend/` |
 
 ---
 
@@ -188,6 +193,31 @@ Esta seção trava interfaces, assinaturas, rotas, seletores CSS e IDs DOM para 
   - Argumentos: `--url <base_url>` (obrigatório, `http://` ou `https://`), `--ttl <segundos>` (default `300`), lê `CRAS_ACCESS_TOKEN` do ambiente (nunca passa o token na linha de comando/argv!).
   - Saída padrão (UTF-8): imprime o QR Unicode de `<base_url>/#pair=<ticket>` e a validade (`5 min`, uso único), **nunca** imprimindo o `CRAS_ACCESS_TOKEN` na URL do QR.
 
+### 4.1b Contrato de Rate Limiting Defensivo (`M1b`, pós-`M1`)
+
+Reconcilia integralmente o requisito *"Rate limiting defensivo leve"* de `spec.md` (Design → RF-M03, Segurança) sem introduzir dependências externas nem alterar `.env.example`, `PUBLIC_API_PATHS`, `HealthResponse` ou o schema SQLite:
+
+- **`backend/cras_atas/schemas.py`:**
+  - Adicionar `RATE_LIMITED = "rate_limited"` em `ErrorCode`.
+- **`backend/cras_atas/auth.py`:**
+  - Constantes:
+    - `PAIR_RATE_WINDOW_SEC = 60`
+    - `PAIR_FAIL_LIMIT_PER_IP = 10`
+    - `PAIR_FAIL_LIMIT_GLOBAL = 30`
+    - `PAIR_TICKET_LIMIT_PER_IP = 10`
+    - `PAIR_RATE_MAX_KEYS = 4096`
+    - `RATE_LIMITED_MESSAGE = "Muitas tentativas em pouco tempo. Aguarde antes de tentar novamente."`
+  - Helper `rate_limited_response(retry_after_sec: int) -> JSONResponse`: retorna status `429`, payload `error_payload(ErrorCode.RATE_LIMITED, RATE_LIMITED_MESSAGE)` e headers `{"Retry-After": str(max(1, int(retry_after_sec))), "Cache-Control": "no-store"}`.
+  - Classe `PairingRateLimiter`: thread-safe (`threading.Lock`), 100% stdlib (`collections.deque`, `time.monotonic` com parâmetro opcional `now: float | None = None` para testes determinísticos), com purga automática de entradas expiradas e limite de cardinalidade `max_keys` (em saturação de chaves novas, falha fechado usando o teto global — nunca cresce memória sem limite):
+    - `check_pair(client_ip: str, *, now: float | None = None) -> int`: retorna `0` se permitido, ou `retry_after_sec >= 1` se o `client_ip` atingiu `PAIR_FAIL_LIMIT_PER_IP` ou se o contador global atingiu `PAIR_FAIL_LIMIT_GLOBAL` na janela de `60 s`.
+    - `record_pair_failure(client_ip: str, *, now: float | None = None) -> None`: registra timestamp de falha para `client_ip` e para o balde global (sucessos **não** consomem cota de erro).
+    - `check_and_record_pair_ticket(client_ip: str, *, now: float | None = None) -> int`: retorna `0` registrando a emissão se abaixo de `PAIR_TICKET_LIMIT_PER_IP` na janela de `60 s`, ou `retry_after_sec >= 1` sem emitir novo ticket caso atingido.
+- **`backend/cras_atas/routes/auth.py` e `backend/cras_atas/main.py`:**
+  - `main.py` inicializa `app.state.pairing_rate_limiter = PairingRateLimiter()`.
+  - `routes/auth.py` obtém via `_pairing_rate_limiter(request)` (com fallback lazy idêntico a `_pairing_store`) e deriva `client_ip = request.client.host if request.client else "unknown"` (**nunca** confiar em `X-Forwarded-For` como chave de rate limit, evitando spoof de IP na LAN; atrás de Tailscale Serve em loopback, o teto global complementa a proteção).
+  - Em `POST /api/v1/auth/pair`: chama `check_pair(client_ip)` antes de validar `token`/`ticket`; se bloqueado, emite `log_event(logger, "pair_rate_limited", logging.WARNING, pair_method=method, status_code=429)` (zero token/ticket) e retorna `rate_limited_response(retry_after)`; em caso de `401`, chama `record_pair_failure(client_ip)`.
+  - Em `POST /api/v1/auth/pair-ticket`: após validar `settings.auth_required` e autorização (`is_direct_loopback_request` ou `is_authorized`), chama `check_and_record_pair_ticket(client_ip)`; se bloqueado, emite `log_event(logger, "pair_rate_limited", logging.WARNING, status_code=429)` e retorna `rate_limited_response(retry_after)`.
+
 ### 4.2 Contrato Frontend Rede e Áudio (`M2` → `M4`)
 
 #### `frontend/js/api.js`
@@ -258,6 +288,7 @@ Para que `M3` (`app.css`, `print.css`) rode em paralelo na Leva 1 e `M4` (`index
 | --- | --- | --- | --- |
 | `RF-M02` / `CA-M01` | Validação de `CRAS_CORS_ORIGINS` (aceita origens válidas, rejeita `*` e inválidas), preflight `OPTIONS` sem `401`, headers `Access-Control-Allow-Origin` + `Allow-Credentials` apenas para allowlist | `uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v` | Exit 0; `*` rejeitado com `ValidationError`; `OPTIONS` retorna `200` com headers CORS; origem não autorizada não recebe `Access-Control-Allow-Origin`. |
 | `RF-M03` / `CA-M01`, `CA-M03` | Ticket HMAC-SHA256 TTL 300s, consumo único (reuso -> `401`), expiração (`401`), `/auth/pair-ticket` bloqueado se houver `X-Forwarded-For` sem auth, redaction do ticket nos logs, encoder QR pure-Python + CLI `--url` | `uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py tests/unit/test_pairing_qr.py -v` | Exit 0; 1º uso do ticket retorna `200` + cookie `HttpOnly`; 2º uso retorna `401`; `CRAS_ACCESS_TOKEN` e ticket ausentes nos logs; QR Unicode e SVG path gerados sem rede nem DLLs. |
+| `RF-M03` (`M1b` / `AC-M06`) | Rate limiting defensivo leve em `/api/v1/auth/pair` (falhas: `10/60s` por IP, `30/60s` global, sem confiar em `X-Forwarded-For`) e `/api/v1/auth/pair-ticket` (`10/60s` por IP), reset determinístico após janela e redaction em `pair_rate_limited` | `uv run ruff check backend tests; uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v` | Exit 0; após limite retorna `429` com `error.code == "rate_limited"`, `Retry-After >= 1` e `Cache-Control: no-store`; janela reseta após `60s`; pareamento legítimo abaixo do limite retorna `200`; zero token/ticket em log `pair_rate_limited`. |
 | `RF-M02`, `RF-M06` (base JS) | Contrato estático de `api.js` (`getApiBase`/`setApiBase`/`resetApiBase`/`isCrossOrigin`/`credentials`/`pairTicket`/`checkHealthAt`) e `recorder.js` (`AnalyserNode`, evento `level`, silêncio `4000 ms`, `close()`) + zero `innerHTML` | `uv run pytest tests/unit/test_frontend_static_and_contracts.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all` | Exit 0; 0 ocorrências de `innerHTML`/`outerHTML`/`eval`; tokens Cras, regra `:focus-visible`, alvos `44px`/`56px` e bypass `/api/` no `sw.js` íntegros. |
 | `RF-M01`, `RF-M03` / `CA-M03` | Smoke de `scripts/start-local.ps1` (parse PowerShell sem erros, descoberta de IPv4 real excluindo `0.0.0.0`/`127.*`/`169.254.*`, CLI `pairing` gerando QR sem vazar token bruto na URL) | `$env:CRAS_ACCESS_TOKEN='0'*64; uv run python -m cras_atas.pairing --url https://exemplo.invalid` + verificação AST de `scripts/start-local.ps1` | Exit 0; QR Unicode impresso com `#pair=v1....`, sem o token bruto na saída. |
 | `RF-M01`..`RF-M09` / `CA-M01`..`CA-M04` | Ciclo full-stack com Uvicorn real (CORS cross-origin + pareamento via ticket + reuso bloqueado + upload/status/edição/export/delete LGPD + marcadores UI mobile e SW v3) | `uv run ruff check backend tests; uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v` | Exit 0; 100% da suíte unitária + integração verde sem regressão e sem resíduos em disco/SQLite/logs. |
@@ -273,6 +304,7 @@ Para que `M3` (`app.css`, `print.css`) rode em paralelo na Leva 1 e `M4` (`index
 | **Vazamento de credencial em URL/QR/logs** | Alto | `M1`, `M4`, `M5` | Ticket HMAC-SHA256 nunca contém `CRAS_ACCESS_TOKEN`; TTL 300s + uso único; fragmento `#pair=` nunca trafega em HTTP e é apagado com `history.replaceState` antes do término da requisição; `logging_utils.py` redige `v1.<exp>.<nonce>.<sig>`. |
 | **Exposição indevida de `/api/v1/auth/pair-ticket` via proxy Tailscale Serve** | Alto | `M1` | `is_direct_loopback_request` exige `client.host in {"127.0.0.1", "::1"}` **E** ausência total de `X-Forwarded-For`/`X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded`; qualquer requisição vinda atrás de Tailscale Serve sem sessão válida recebe `401`. |
 | **CORS permissivo ou preflight `OPTIONS` bloqueado por auth** | Alto | `M1` | `CRAS_CORS_ORIGINS` vazio por padrão, validador rejeita `*`, `CORSMiddleware` montado como middleware mais externo (executa antes de `LocalTokenAuthMiddleware`). |
+| **Força bruta em `CRAS_ACCESS_TOKEN` manual ou flood de logs `pair_failed` via LAN (`-ExposeLan`)** | Médio | `M1b` | `PairingRateLimiter` in-memory em `auth.py`/`routes/auth.py` com janela deslizante de `60s` (`10` falhas/min por `client.host` e `30`/min global em `/auth/pair`, `10` emissões/min em `/auth/pair-ticket`), `max_keys` limitado, ignore de `X-Forwarded-For` e retorno `429` + `Retry-After`. |
 | **Divergência de seletores CSS/DOM entre `M3` (Leva 1) e `M4` (Leva 2)** | Médio | `M3`, `M4` | Seção 4.3 trava exatamente classes CSS e IDs DOM; qualquer ajuste fino de markup/estilo fica na revisão de `M4` sem tocar arquivos fora do escopo. |
 | **Quebra de testes estritos existentes (`PLAN_DEFAULTS`, `verify-frontend-static.ps1`, `test_fullstack_e2e.py`)** | Médio | `M1`, `M2`, `M3`, `M4` | `M1` atualiza `PLAN_DEFAULTS` junto com `.env.example`; `M3` mantém a regra base `:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }`; `M4` atualiza o marcador `cras-atas-shell-v3` em `test_fullstack_e2e.py`. |
 | **Quebra da ordem de foco WCAG 2.4.3 ao promover a ata para o topo (`#38`)** | Médio | `M4` | A ata é renderizada primeiro na ordem real do DOM (e não apenas via CSS `order: -1`). |
@@ -288,7 +320,7 @@ Para que `M3` (`app.css`, `print.css`) rode em paralelo na Leva 1 e `M4` (`index
 
 ## 8. Rollback
 
-- **No repositório (`sandbox/acesso-mobile`):** reverter o(s) merge commit(s) da(s) fatia(s) `M1`..`M6` mantendo o histórico auditável em um único comando:
+- **No repositório (`sandbox/acesso-mobile`):** reverter o(s) merge commit(s) da(s) fatia(s) `M1`, `M1b`, `M2`..`M6` mantendo o histórico auditável em um único comando:
   ```powershell
   git revert -m 1 <sha-do-merge-da-fatia>
   ```
