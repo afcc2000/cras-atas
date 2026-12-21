@@ -507,6 +507,38 @@ def test_no_speech_fails_without_losing_audio_and_can_be_reprocessed_or_deleted(
             assert _db(client).get_meeting_record(meeting_id) is None
 
 
+def test_no_speech_reprocess_clears_previous_minutes_and_segments(
+    make_app: Callable[..., FastAPI], tone_wav: Path
+) -> None:
+    asr = FakeASR(ACTION_SEGMENTS)
+    diarizer = RecordingDiarizer()
+    minutes_generator = RecordingMinutesGenerator()
+
+    with TestClient(
+        make_app(asr=asr, diarizer=diarizer, minutes_generator=minutes_generator)
+    ) as client:
+        meeting_id = create_completed(client, tone_wav)
+        record = _db(client).get_meeting_record(meeting_id)
+        assert record is not None
+        audio_path = Path(record["audio_path"])
+        original_audio = audio_path.read_bytes()
+
+        asr.segments = []
+        response = client.post(f"{API}/{meeting_id}/reprocess")
+        assert response.status_code == 202, response.text
+        final = wait_for_status(client, meeting_id)
+        detail = client.get(f"{API}/{meeting_id}").json()
+
+    assert final["status"] == "failed"
+    assert final["error_code"] == "no_speech_detected"
+    assert detail["minutes"] is None
+    assert detail["segments"] == []
+    assert audio_path.is_file()
+    assert audio_path.read_bytes() == original_audio
+    assert diarizer.calls == 1
+    assert minutes_generator.calls == 1
+
+
 def test_reprocess_while_processing_returns_409(
     make_app: Callable[..., FastAPI], tone_wav: Path
 ) -> None:
