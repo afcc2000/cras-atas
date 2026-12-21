@@ -122,6 +122,45 @@ def test_api_module_exports_the_complete_rest_client_and_error_type():
     assert "String(asrProvider).trim()" in API_SOURCE
 
 
+def test_api_base_is_configurable_and_mobile_pairing_helpers_are_exported():
+    expected = {
+        "getApiBase",
+        "setApiBase",
+        "resetApiBase",
+        "normalizeApiBase",
+        "isCrossOrigin",
+        "checkHealthAt",
+        "pairTicket",
+        "requestPairTicket",
+    }
+
+    assert expected <= _exported_names(API_SOURCE)
+    assert 'const API_BASE_STORAGE_KEY = "cras_api_base"' in API_SOURCE
+    assert 'globalThis.CRAS_API_BASE' in API_SOURCE
+    assert "localStorage?.getItem(API_BASE_STORAGE_KEY)" in API_SOURCE
+    assert "url.protocol !== \"http:\"" in API_SOURCE
+    assert 'code: "invalid_api_base"' in API_SOURCE
+    assert 'credentials: isCrossOrigin(base) ? "include" : "same-origin"' in API_SOURCE
+    assert '"/auth/pair-ticket"' in API_SOURCE
+    assert 'body: { base_url: normalizedBaseUrl }' in API_SOURCE
+    assert 'body: { ticket }' in API_SOURCE
+    assert "apiBase: base" in API_SOURCE
+
+
+def test_recorder_exposes_graceful_web_audio_level_and_silence_meter():
+    recorder_source = (FRONTEND / "js" / "recorder.js").read_text(encoding="utf-8")
+
+    assert "const LEVEL_INTERVAL_MS = 120" in recorder_source
+    assert "const SILENCE_THRESHOLD_RMS = 0.015" in recorder_source
+    assert "const SILENCE_ALERT_MS = 4000" in recorder_source
+    assert "createMediaStreamSource(stream)" in recorder_source
+    assert "createAnalyser()" in recorder_source
+    assert "getByteTimeDomainData(this._levelBuffer)" in recorder_source
+    assert 'this._emit("level"' in recorder_source
+    assert "silentMs >= SILENCE_ALERT_MS" in recorder_source
+    assert "context.close().catch(() => {})" in recorder_source
+
+
 def test_recorder_form_data_includes_asr_provider_only_when_non_empty():
     recorder_source = (FRONTEND / "js" / "recorder.js").read_text(encoding="utf-8")
 
