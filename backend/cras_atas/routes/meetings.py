@@ -239,13 +239,21 @@ def reprocess_meeting(
     worker = _worker(request)
     expected_speakers = payload.expected_speakers if payload is not None else None
     asr_provider = payload.asr_provider if payload is not None else None
+    reset_expected_speakers = (
+        payload.reset_expected_speakers if payload is not None else False
+    )
     with worker.submission_lock:
         current = db.get_meeting_status(meeting_id)
         if current is None:
             raise _not_found()
         if current.status in ACTIVE_STATUSES or worker.is_active(meeting_id):
             raise ApiError(409, ErrorCode.ALREADY_PROCESSING, ALREADY_PROCESSING_MESSAGE)
-        meeting = db.prepare_reprocess(meeting_id, expected_speakers, asr_provider=asr_provider)
+        meeting = db.prepare_reprocess(
+            meeting_id,
+            expected_speakers,
+            asr_provider=asr_provider,
+            reset_expected_speakers=reset_expected_speakers,
+        )
         if meeting is None:
             raise _not_found()
         worker.submit(meeting_id)

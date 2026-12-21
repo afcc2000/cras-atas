@@ -40,8 +40,11 @@ from cras_atas.schemas import (
     ASRProvider,
     MeetingStatus,
     MeetingSummaryOut,
+    MinutesOut,
     RawASRSegment,
     RawDiarizationTurn,
+    SegmentOut,
+    SpeakerOut,
 )
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError
 from cras_atas.services.worker import (
@@ -76,6 +79,19 @@ class RecordingDiarizer(FakeDiarizer):
     ) -> list[RawDiarizationTurn]:
         self.expected.append(expected_speakers)
         return super().diarize(samples, sample_rate, expected_speakers)
+
+
+class RecordingMinutesGenerator(FakeMinutesGenerator):
+    """Gerador fake que registra se o pipeline tentou criar uma ata."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def generate(
+        self, meeting: MeetingSummaryOut, speakers: list[SpeakerOut], segments: list[SegmentOut]
+    ) -> MinutesOut:
+        self.calls += 1
+        return super().generate(meeting, speakers, segments)
 
 
 class BlockingASR(FakeASR):
@@ -397,7 +413,130 @@ def test_reprocess_without_body_uses_auto_speakers(
     with TestClient(make_app(diarizer=diarizer)) as client:
         assert client.post(f"{API}/{meeting.id}/reprocess").status_code == 202
         assert wait_for_status(client, meeting.id)["status"] == "completed"
-    assert diarizer.expected == [None]
+    assert diarizer.expected == [4]
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_speakers"),
+    [
+        ({}, 4),
+        ({"expected_speakers": None}, 4),
+        ({"expected_speakers": 2}, 2),
+        ({"reset_expected_speakers": True}, None),
+    ],
+)
+def test_reprocess_payload_preserves_overwrites_or_resets_expected_speakers(
+    make_app: Callable[..., FastAPI],
+    make_meeting: Callable[..., MeetingSummaryOut],
+    db: Database,
+    tone_wav: Path,
+    payload: dict[str, int | bool | None],
+    expected_speakers: int | None,
+) -> None:
+    meeting = make_meeting(expected_speakers=4)
+    assert db.update_meeting_status(meeting.id, MeetingStatus.FAILED, 15, error_code="x")
+    _place_audio(db, meeting, tone_wav)
+    diarizer = RecordingDiarizer()
+
+    with TestClient(make_app(diarizer=diarizer)) as client:
+        response = client.post(f"{API}/{meeting.id}/reprocess", json=payload)
+        assert response.status_code == 202, response.text
+        assert wait_for_status(client, meeting.id)["status"] == "completed"
+
+    assert diarizer.expected == [expected_speakers]
+    record = db.get_meeting_record(meeting.id)
+    assert record is not None
+    assert record["expected_speakers"] == expected_speakers
+
+
+@pytest.mark.parametrize(
+    ("asr_segments", "next_action"),
+    [
+        ([], "reprocess"),
+        ([RawASRSegment(start=0.0, end=0.2, text="   ")], "delete"),
+    ],
+    ids=["sem-segmentos-reprocessa", "texto-em-branco-exclui"],
+)
+def test_no_speech_fails_without_losing_audio_and_can_be_reprocessed_or_deleted(
+    make_app: Callable[..., FastAPI],
+    tone_wav: Path,
+    asr_segments: list[RawASRSegment],
+    next_action: str,
+) -> None:
+    asr = FakeASR()
+    asr.segments = asr_segments
+    diarizer = RecordingDiarizer()
+    minutes_generator = RecordingMinutesGenerator()
+
+    with TestClient(
+        make_app(asr=asr, diarizer=diarizer, minutes_generator=minutes_generator)
+    ) as client:
+        created = upload(client, tone_wav)
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+        final = wait_for_status(client, meeting_id)
+        detail = client.get(f"{API}/{meeting_id}").json()
+        record = _db(client).get_meeting_record(meeting_id)
+        assert record is not None
+        audio_path = Path(record["audio_path"])
+        original_audio = audio_path.read_bytes()
+
+        assert final["status"] == "failed"
+        assert final["error_code"] == "no_speech_detected"
+        assert final["error_message"]
+        assert "Verifique o microfone" in final["error_message"]
+        assert detail["meeting"]["duration_sec"] == pytest.approx(1.0, abs=0.05)
+        assert detail["minutes"] is None
+        assert detail["segments"] == []
+        assert audio_path.is_file()
+        assert audio_path.read_bytes() == original_audio
+        assert diarizer.calls == 0
+        assert minutes_generator.calls == 0
+
+        if next_action == "reprocess":
+            asr.segments = ACTION_SEGMENTS
+            response = client.post(f"{API}/{meeting_id}/reprocess")
+            assert response.status_code == 202, response.text
+            assert wait_for_status(client, meeting_id)["status"] == "completed"
+            assert audio_path.is_file()
+            assert audio_path.read_bytes() == original_audio
+        else:
+            response = client.delete(f"{API}/{meeting_id}")
+            assert response.status_code == 204, response.text
+            assert not audio_path.exists()
+            assert _db(client).get_meeting_record(meeting_id) is None
+
+
+def test_no_speech_reprocess_clears_previous_minutes_and_segments(
+    make_app: Callable[..., FastAPI], tone_wav: Path
+) -> None:
+    asr = FakeASR(ACTION_SEGMENTS)
+    diarizer = RecordingDiarizer()
+    minutes_generator = RecordingMinutesGenerator()
+
+    with TestClient(
+        make_app(asr=asr, diarizer=diarizer, minutes_generator=minutes_generator)
+    ) as client:
+        meeting_id = create_completed(client, tone_wav)
+        record = _db(client).get_meeting_record(meeting_id)
+        assert record is not None
+        audio_path = Path(record["audio_path"])
+        original_audio = audio_path.read_bytes()
+
+        asr.segments = []
+        response = client.post(f"{API}/{meeting_id}/reprocess")
+        assert response.status_code == 202, response.text
+        final = wait_for_status(client, meeting_id)
+        detail = client.get(f"{API}/{meeting_id}").json()
+
+    assert final["status"] == "failed"
+    assert final["error_code"] == "no_speech_detected"
+    assert detail["minutes"] is None
+    assert detail["segments"] == []
+    assert audio_path.is_file()
+    assert audio_path.read_bytes() == original_audio
+    assert diarizer.calls == 1
+    assert minutes_generator.calls == 1
 
 
 def test_reprocess_while_processing_returns_409(

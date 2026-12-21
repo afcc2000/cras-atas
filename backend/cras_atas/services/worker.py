@@ -82,6 +82,10 @@ ASR_MODEL_UNAVAILABLE_MESSAGE = (
 ASR_FAILED_MESSAGE = (
     "Falha na transcricao do audio. Tente reprocessar ou escolha outro motor de transcricao."
 )
+NO_SPEECH_DETECTED_MESSAGE = (
+    "Nenhuma fala detectada neste áudio. Verifique o microfone, o volume da gravação "
+    "ou se o arquivo contém vozes e tente reprocessar ou enviar outro áudio."
+)
 
 logger = logging.getLogger(f"{LOGGER_NAME}.worker")
 
@@ -420,6 +424,21 @@ class MeetingWorker:
 
         self._advance(meeting_id, MeetingStatus.TRANSCRIBING, duration_sec=round(duration_sec, 3))
         asr_segments = self._get_asr(provider).transcribe(samples, TARGET_SAMPLE_RATE)
+        if not any(segment.text and segment.text.strip() for segment in asr_segments):
+            self._checkpoint(meeting_id)
+            if not self.db.clear_pipeline_result(meeting_id):
+                raise _StopProcessing
+            self._fail(
+                meeting_id,
+                job_id,
+                started,
+                ErrorCode.NO_SPEECH_DETECTED,
+                NO_SPEECH_DETECTED_MESSAGE,
+                exc_info=False,
+                asr_provider=str(provider),
+                asr_model=asr_model,
+            )
+            return
 
         self._advance(meeting_id, MeetingStatus.DIARIZING)
         turns = self._get_diarizer().diarize(
