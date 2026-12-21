@@ -13,6 +13,9 @@ const MIME_CANDIDATES = [
 const AUDIO_BITS_PER_SECOND = 64000;
 const TIMESLICE_MS = 1000;
 const TICK_MS = 250;
+const LEVEL_INTERVAL_MS = 120;
+const SILENCE_THRESHOLD_RMS = 0.015;
+const SILENCE_ALERT_MS = 4000;
 
 export class ConsentRequiredError extends Error {
   constructor() {
@@ -122,6 +125,13 @@ export class MeetingRecorder extends EventTarget {
     this._elapsedBeforePause = 0;
     this._segmentStartedAt = 0;
     this._tickTimer = null;
+    this._audioContext = null;
+    this._audioSource = null;
+    this._analyser = null;
+    this._levelBuffer = null;
+    this._levelTimer = null;
+    this._lastLevelAt = 0;
+    this._silentMs = 0;
     this._wakeLock = null;
     this._stopPromise = null;
     this._onVisibility = () => {
@@ -225,6 +235,7 @@ export class MeetingRecorder extends EventTarget {
     recorder.start(TIMESLICE_MS);
     this._segmentStartedAt = Date.now();
     this._setState("recording");
+    this._setupLevelMeter(stream);
     this._startTicking();
     if (this._env.document) {
       this._env.document.addEventListener("visibilitychange", this._onVisibility);
@@ -238,6 +249,7 @@ export class MeetingRecorder extends EventTarget {
       return false;
     }
     this._recorder.pause();
+    this._stopLevelSampling();
     this._elapsedBeforePause += Date.now() - this._segmentStartedAt;
     this._stopTicking();
     this._setState("paused");
@@ -251,7 +263,11 @@ export class MeetingRecorder extends EventTarget {
     }
     this._recorder.resume();
     this._segmentStartedAt = Date.now();
+    this._silentMs = 0;
     this._setState("recording");
+    if (this._analyser) {
+      this._startLevelSampling();
+    }
     this._startTicking();
     return true;
   }
@@ -316,6 +332,8 @@ export class MeetingRecorder extends EventTarget {
   }
 
   _teardown() {
+    this._stopLevelSampling();
+    this._disconnectAudioNodes();
     stopStream(this._stream);
     this._stream = null;
     this._recorder = null;
@@ -373,6 +391,115 @@ export class MeetingRecorder extends EventTarget {
 
   _emitTick() {
     this._emit("tick", { elapsedMs: this.elapsedMs });
+  }
+
+  _setupLevelMeter(stream) {
+    this._silentMs = 0;
+    const AudioContext = this._env.AudioContext || this._env.webkitAudioContext;
+    if (typeof AudioContext !== "function") {
+      this._emitUnsupportedLevel();
+      return;
+    }
+
+    try {
+      this._audioContext = new AudioContext();
+      this._audioSource = this._audioContext.createMediaStreamSource(stream);
+      this._analyser = this._audioContext.createAnalyser();
+      this._analyser.fftSize = 256;
+      this._audioSource.connect(this._analyser);
+      this._levelBuffer = new Uint8Array(this._analyser.fftSize);
+      if (this._audioContext.state === "suspended") {
+        this._audioContext.resume().catch(() => {});
+      }
+      this._startLevelSampling();
+    } catch {
+      this._disconnectAudioNodes();
+      this._emitUnsupportedLevel();
+    }
+  }
+
+  _startLevelSampling() {
+    this._stopLevelSampling();
+    if (!this._analyser || !this._levelBuffer) {
+      return;
+    }
+    this._lastLevelAt = Date.now();
+    this._levelTimer = setInterval(() => this._sampleLevel(), LEVEL_INTERVAL_MS);
+  }
+
+  _stopLevelSampling() {
+    if (this._levelTimer !== null) {
+      clearInterval(this._levelTimer);
+      this._levelTimer = null;
+    }
+    this._lastLevelAt = 0;
+  }
+
+  _sampleLevel() {
+    if (this._state !== "recording" || !this._analyser || !this._levelBuffer) {
+      return;
+    }
+    try {
+      this._analyser.getByteTimeDomainData(this._levelBuffer);
+    } catch {
+      this._stopLevelSampling();
+      this._disconnectAudioNodes();
+      this._emitUnsupportedLevel();
+      return;
+    }
+
+    let sumSquares = 0;
+    for (const value of this._levelBuffer) {
+      const sample = (value - 128) / 128;
+      sumSquares += sample * sample;
+    }
+    const rms = Math.sqrt(sumSquares / this._levelBuffer.length);
+    const now = Date.now();
+    const elapsedMs = this._lastLevelAt ? Math.max(0, now - this._lastLevelAt) : 0;
+    this._lastLevelAt = now;
+    this._silentMs = rms < SILENCE_THRESHOLD_RMS ? this._silentMs + elapsedMs : 0;
+    this._emit("level", {
+      supported: true,
+      rms,
+      percent: Math.min(100, Math.round(rms * 350)),
+      silentMs: this._silentMs,
+      isSilent: this._silentMs >= SILENCE_ALERT_MS,
+    });
+  }
+
+  _emitUnsupportedLevel() {
+    this._emit("level", {
+      supported: false,
+      rms: 0,
+      percent: 0,
+      silentMs: 0,
+      isSilent: false,
+    });
+  }
+
+  _disconnectAudioNodes() {
+    for (const node of [this._audioSource, this._analyser]) {
+      if (node && typeof node.disconnect === "function") {
+        try {
+          node.disconnect();
+        } catch {
+          // A node may already be disconnected by the browser.
+        }
+      }
+    }
+    this._audioSource = null;
+    this._analyser = null;
+    this._levelBuffer = null;
+
+    const context = this._audioContext;
+    this._audioContext = null;
+    if (context && typeof context.close === "function") {
+      try {
+        context.close().catch(() => {});
+      } catch {
+        // Audio cleanup must not interrupt stopping or discarding a recording.
+      }
+    }
   }
 
   _setState(state) {
