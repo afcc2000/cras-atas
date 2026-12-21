@@ -257,6 +257,24 @@ def test_reprocess_resets_status_and_preserves_audio(
     assert db.prepare_reprocess("nao-existe") is None
 
 
+def test_prepare_reprocess_preserves_overrides_or_explicitly_resets_expected_speakers(
+    db: Database, make_meeting: MakeMeeting
+) -> None:
+    meeting = make_meeting(expected_speakers=4)
+
+    preserved = db.prepare_reprocess(meeting.id)
+    assert preserved is not None
+    assert preserved.expected_speakers == 4
+
+    overwritten = db.prepare_reprocess(meeting.id, expected_speakers=2)
+    assert overwritten is not None
+    assert overwritten.expected_speakers == 2
+
+    reset = db.prepare_reprocess(meeting.id, reset_expected_speakers=True)
+    assert reset is not None
+    assert reset.expected_speakers is None
+
+
 def test_create_meeting_persists_asr_provider(db: Database, make_meeting: MakeMeeting) -> None:
     default = make_meeting(title="padrao")
     cohere = make_meeting(title="cohere", asr_provider=ASRProvider.COHERE_TRANSCRIBE)
