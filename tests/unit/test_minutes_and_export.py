@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta, timezone
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from cras_atas.schemas import (
     SegmentOut,
     SpeakerOut,
 )
+from cras_atas.services import export as export_service
 from cras_atas.services.export import (
     render_minutes_json,
     render_minutes_markdown,
@@ -193,6 +195,53 @@ def test_renderer_escapes_html_and_markdown_from_transcript(meeting, speakers, s
     assert "<script>" not in markdown
     assert "&lt;script&gt;" in markdown
     assert r"\[link\]" in markdown
+
+
+def test_markdown_created_at_is_local_pt_br_and_json_keeps_iso(
+    meeting, speakers, segments
+):
+    created_at = "2026-12-17T18:32:52+00:00"
+    local_timezone = timezone(timedelta(hours=-3))
+
+    assert (
+        export_service._format_created_at(created_at, tz=local_timezone)
+        == "17/12/2026 às 15:32"
+    )
+    assert (
+        export_service._format_created_at("2026-12-17T18:32:52Z", tz=local_timezone)
+        == "17/12/2026 às 15:32"
+    )
+    assert (
+        export_service._format_created_at("2026-12-17T18:32:52", tz=local_timezone)
+        == "17/12/2026 às 18:32"
+    )
+    assert export_service._format_created_at("invalid-date") == "invalid-date"
+    assert export_service._format_created_at(None) == ""
+
+    updated_meeting = meeting.model_copy(update={"created_at": created_at})
+    minutes = MinutesOut(provider=MinutesProvider.LOCAL_EXTRACTIVE)
+    markdown = render_minutes_markdown(updated_meeting, speakers, segments, minutes)
+    expected_local_date = export_service._format_created_at(created_at)
+    assert f"**Data e hora:** {expected_local_date}" in markdown
+    assert created_at not in markdown
+    exported = json.loads(render_minutes_json(updated_meeting, speakers, segments, minutes))
+    assert exported["meeting"]["created_at"] == created_at
+
+
+def test_markdown_escape_leaves_common_prose_clean_and_protects_block_prefixes(
+    meeting, speakers
+):
+    minutes = MinutesOut(
+        provider=MinutesProvider.LOCAL_EXTRACTIVE,
+        summary="quarta-feira; materiais. R$ 100.00! (ok) #tema\n- item de lista",
+    )
+
+    markdown = render_minutes_markdown(meeting, speakers, [], minutes)
+
+    assert "quarta-feira; materiais. R$ 100.00! (ok) #tema" in markdown
+    assert "quarta\\-feira" not in markdown
+    assert "materiais\\." not in markdown
+    assert "\\- item de lista" in markdown
 
 
 def test_json_export_is_valid_and_transcript_is_opt_in(meeting, speakers, segments):
