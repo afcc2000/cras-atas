@@ -79,6 +79,7 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "internal_error"
     ASR_MODEL_UNAVAILABLE = "asr_model_unavailable"
     ASR_FAILED = "asr_failed"
+    NO_SPEECH_DETECTED = "no_speech_detected"
 
 
 ACTIVE_STATUSES: frozenset[MeetingStatus] = frozenset(
@@ -291,6 +292,7 @@ ExpectedSpeakers = Annotated[int, Field(ge=1, le=20)]
 class ReprocessRequest(_Model):
     expected_speakers: ExpectedSpeakers | None = None
     asr_provider: ASRProvider | None = None
+    reset_expected_speakers: bool = False
 
 
 class ReprocessResponse(_Model):

@@ -491,27 +491,57 @@ class Database:
         meeting_id: str,
         expected_speakers: int | None = None,
         asr_provider: ASRProvider | str | None = None,
+        *,
+        reset_expected_speakers: bool = False,
     ) -> MeetingSummaryOut | None:
-        """Volta para `received` (0%), limpa erro e grava o novo `expected_speakers`
-        (`None` = deteccao automatica). O audio bruto e preservado.
+        """Volta para `received` (0%), limpa erro e preserva o audio bruto.
 
-        `asr_provider=None` preserva o motor atual da reuniao; um valor troca o motor."""
+        `None` em `expected_speakers` preserva o valor atual, salvo quando
+        `reset_expected_speakers=True`. `asr_provider=None` preserva o motor atual."""
         provider = str(ASRProvider(asr_provider)) if asr_provider is not None else None
         with self._transaction() as conn:
-            cur = conn.execute(
-                """
-                UPDATE meetings
-                   SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
-                       expected_speakers = ?, asr_provider = COALESCE(?, asr_provider),
-                       updated_at = ?
-                 WHERE id = ?
-                """,
-                (str(MeetingStatus.RECEIVED), expected_speakers, provider, now_iso(), meeting_id),
-            )
+            if reset_expected_speakers and expected_speakers is None:
+                cur = conn.execute(
+                    """
+                    UPDATE meetings
+                       SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
+                           expected_speakers = NULL, asr_provider = COALESCE(?, asr_provider),
+                           updated_at = ?
+                     WHERE id = ?
+                    """,
+                    (str(MeetingStatus.RECEIVED), provider, now_iso(), meeting_id),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    UPDATE meetings
+                       SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
+                           expected_speakers = COALESCE(?, expected_speakers),
+                           asr_provider = COALESCE(?, asr_provider),
+                           updated_at = ?
+                     WHERE id = ?
+                    """,
+                    (
+                        str(MeetingStatus.RECEIVED),
+                        expected_speakers,
+                        provider,
+                        now_iso(),
+                        meeting_id,
+                    ),
+                )
             if cur.rowcount == 0:
                 return None
             row = self._meeting_row(conn, meeting_id)
         return self._meeting_out(row) if row is not None else None
+
+    def clear_pipeline_result(self, meeting_id: str) -> bool:
+        """Remove ata, segmentos e falantes de uma reuniao existente."""
+        with self._transaction() as conn:
+            if self._meeting_row(conn, meeting_id) is None:
+                return False
+            for table in ("minutes", "segments", "speakers"):
+                conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
+            return True
 
     # --- Resultado do pipeline -----------------------------------------------------------
 
