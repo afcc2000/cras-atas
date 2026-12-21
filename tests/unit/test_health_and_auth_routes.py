@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import secrets
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,8 +15,16 @@ from fastapi.testclient import TestClient
 
 from cras_atas import __version__
 from cras_atas import config as config_module
-from cras_atas.auth import SESSION_COOKIE_NAME, session_cookie_value
+from cras_atas.auth import (
+    PAIR_TICKET_TTL_SEC,
+    SESSION_COOKIE_NAME,
+    PairingTicketStore,
+    create_pair_ticket,
+    session_cookie_value,
+)
 from cras_atas.config import Settings
+from cras_atas.main import create_app
+from cras_atas.pairing import render_qr_svg_path
 from cras_atas.routes.auth import router as auth_router
 from cras_atas.routes.health import router as health_router
 
@@ -310,3 +321,254 @@ def test_logout_marks_cookie_secure_for_https(tmp_path: Path) -> None:
 
     assert response.status_code == 204
     assert "secure" in response.headers["set-cookie"].lower()
+
+
+# --- Ticket efemero, QR e CORS opt-in no app completo (RF-M02, RF-M03) ------------------------
+
+PHONE_ORIGIN = "https://celular.example"
+LOCAL_BASE = "http://127.0.0.1:8420"
+LOOPBACK = ("127.0.0.1", 50000)
+REMOTE = ("203.0.113.7", 50000)
+
+
+def _app(tmp_path: Path, access_token: str = "", cors_origins: str = "") -> FastAPI:
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "synthetic-data",
+        models_dir=str(tmp_path / "synthetic-models"),
+        access_token=access_token,
+        cors_origins=cors_origins,
+    )
+    return create_app(settings, configure_logging=False, frontend_dir=None)
+
+
+def _issue_ticket(app: FastAPI, **kwargs: object) -> dict[str, object]:
+    local = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK)
+    response = local.post("/api/v1/auth/pair-ticket", **kwargs)  # type: ignore[arg-type]
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    return response.json()
+
+
+def test_pair_ticket_issued_on_loopback_and_consumed_once(tmp_path: Path) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token)
+    payload = _issue_ticket(app, json={"base_url": "https://pc.example/"})
+
+    ticket = str(payload["ticket"])
+    assert set(payload) == {"ticket", "expires_in_sec", "qr_size", "qr_svg_path"}
+    assert payload["expires_in_sec"] == PAIR_TICKET_TTL_SEC
+    assert access_token not in json.dumps(payload)
+    expected_size, expected_path = render_qr_svg_path(f"https://pc.example/#pair={ticket}")
+    assert (payload["qr_size"], payload["qr_svg_path"]) == (expected_size, expected_path)
+
+    phone = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    assert phone.get("/api/v1/meetings").status_code == 401
+    paired = phone.post("/api/v1/auth/pair", json={"ticket": ticket})
+    assert paired.status_code == 200
+    assert paired.json() == {"paired": True}
+    cookie = paired.headers["set-cookie"].lower()
+    assert "samesite=strict" in cookie
+    assert "secure" in cookie
+    assert access_token not in cookie
+
+    other = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    reused = other.post("/api/v1/auth/pair", json={"ticket": ticket})
+    assert reused.status_code == 401
+    assert reused.json()["error"]["code"] == "unauthorized"
+    assert ticket not in reused.text
+    assert "set-cookie" not in reused.headers
+
+
+def test_pair_ticket_default_base_url_comes_from_request(tmp_path: Path) -> None:
+    app = _app(tmp_path, access_token=secrets.token_hex(32))
+    payload = _issue_ticket(app)
+    size, path = render_qr_svg_path(f"{LOCAL_BASE}/#pair={payload['ticket']}")
+    assert (payload["qr_size"], payload["qr_svg_path"]) == (size, path)
+
+
+def test_pair_ticket_requires_loopback_or_session(tmp_path: Path) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token)
+
+    remote = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    denied = remote.post("/api/v1/auth/pair-ticket")
+    assert denied.status_code == 401
+    assert "ticket" not in denied.json()
+
+    proxied = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK).post(
+        "/api/v1/auth/pair-ticket", headers={"X-Forwarded-For": "203.0.113.9"}
+    )
+    assert proxied.status_code == 401
+    rebinding = TestClient(app, base_url="http://rebind.example:8420", client=LOOPBACK)
+    assert rebinding.post("/api/v1/auth/pair-ticket").status_code == 401
+
+    assert remote.post("/api/v1/auth/pair", json={"token": access_token}).status_code == 200
+    allowed = remote.post("/api/v1/auth/pair-ticket", json={"base_url": "https://pc.example"})
+    assert allowed.status_code == 200
+    assert allowed.json()["ticket"].startswith("v1.")
+
+
+def test_pair_ticket_disabled_without_access_token(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    response = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK).post(
+        "/api/v1/auth/pair-ticket"
+    )
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": {
+            "code": "validation_error",
+            "message": "Pareamento não está ativo neste servidor.",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"base_url": "https://pc.example/app"}, {"base_url": "*"}, {"outro": 1}],
+)
+def test_pair_ticket_rejects_invalid_body(tmp_path: Path, body: dict[str, object]) -> None:
+    app = _app(tmp_path, access_token=secrets.token_hex(32))
+    response = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK).post(
+        "/api/v1/auth/pair-ticket", json=body
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+class _ListHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_pair_rejects_expired_forged_or_ambiguous_ticket(tmp_path: Path) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token)
+    client = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    expired = create_pair_ticket(access_token, now=int(time.time()) - PAIR_TICKET_TTL_SEC - 5)
+    forged = create_pair_ticket(secrets.token_hex(32))
+
+    auth_logger = logging.getLogger("cras_atas.auth")
+    handler = _ListHandler()
+    previous_level = auth_logger.level
+    auth_logger.addHandler(handler)
+    auth_logger.setLevel(logging.INFO)
+    try:
+        for ticket in (expired, forged):
+            response = client.post("/api/v1/auth/pair", json={"ticket": ticket})
+            assert response.status_code == 401
+            assert ticket not in response.text
+            assert "set-cookie" not in response.headers
+    finally:
+        auth_logger.removeHandler(handler)
+        auth_logger.setLevel(previous_level)
+    failed = [r for r in handler.records if r.getMessage() == "pair_failed"]
+    assert len(failed) == 2
+    for record in handler.records:
+        assert expired not in str(record.__dict__)
+        assert forged not in str(record.__dict__)
+
+    both = client.post("/api/v1/auth/pair", json={"token": access_token, "ticket": expired})
+    assert both.status_code == 400
+    assert access_token not in both.text
+    assert client.post("/api/v1/auth/pair", json={}).status_code == 400
+
+
+def test_pair_with_ticket_when_pairing_disabled_is_rejected(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    ticket = create_pair_ticket(secrets.token_hex(32))
+    response = TestClient(app, client=REMOTE).post("/api/v1/auth/pair", json={"ticket": ticket})
+    assert response.status_code == 401
+
+
+def test_cors_disabled_by_default_sends_no_cors_headers(tmp_path: Path) -> None:
+    app = _app(tmp_path, access_token=secrets.token_hex(32))
+    client = TestClient(app, base_url="https://pc.example")
+    preflight = client.options(
+        "/api/v1/meetings",
+        headers={"Origin": PHONE_ORIGIN, "Access-Control-Request-Method": "POST"},
+    )
+    assert "access-control-allow-origin" not in preflight.headers
+    health = client.get("/api/v1/health", headers={"Origin": PHONE_ORIGIN})
+    assert "access-control-allow-origin" not in health.headers
+
+
+def test_cors_allowlist_preflight_and_headers(tmp_path: Path) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token, cors_origins=PHONE_ORIGIN)
+    client = TestClient(app, base_url="https://pc.example", client=REMOTE)
+
+    preflight = client.options(
+        "/api/v1/meetings",
+        headers={
+            "Origin": PHONE_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type, x-cras-token",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == PHONE_ORIGIN
+    assert preflight.headers["access-control-allow-credentials"] == "true"
+    assert preflight.headers["access-control-max-age"] == "600"
+    assert "PATCH" in preflight.headers["access-control-allow-methods"]
+
+    blocked = client.options(
+        "/api/v1/meetings",
+        headers={"Origin": "https://malicioso.example", "Access-Control-Request-Method": "POST"},
+    )
+    assert blocked.status_code == 400
+    assert "access-control-allow-origin" not in blocked.headers
+
+    unauthorized = client.get("/api/v1/meetings", headers={"Origin": PHONE_ORIGIN})
+    assert unauthorized.status_code == 401
+    assert unauthorized.headers["access-control-allow-origin"] == PHONE_ORIGIN
+    assert "content-disposition" in unauthorized.headers["access-control-expose-headers"].lower()
+
+    other = client.get("/api/v1/health", headers={"Origin": "https://malicioso.example"})
+    assert other.status_code == 200
+    assert "access-control-allow-origin" not in other.headers
+    assert "*" not in other.headers.get("access-control-allow-origin", "")
+
+
+def test_cross_origin_https_pair_uses_samesite_none_and_logout_matches(tmp_path: Path) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token, cors_origins=PHONE_ORIGIN)
+    client = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    origin = {"Origin": PHONE_ORIGIN}
+
+    cross = client.post("/api/v1/auth/pair", json={"token": access_token}, headers=origin)
+    cookie = cross.headers["set-cookie"].lower()
+    assert cross.status_code == 200
+    assert "samesite=none" in cookie
+    assert "secure" in cookie
+    assert "httponly" in cookie
+    assert cross.headers["access-control-allow-origin"] == PHONE_ORIGIN
+    authorized = client.post(
+        "/api/v1/auth/pair-ticket", json={"base_url": "https://pc.example"}, headers=origin
+    )
+    assert authorized.status_code == 200
+    assert authorized.headers["access-control-allow-origin"] == PHONE_ORIGIN
+
+    logout = client.post("/api/v1/auth/logout", headers=origin)
+    logout_cookie = logout.headers["set-cookie"].lower()
+    assert "samesite=none" in logout_cookie
+    assert "secure" in logout_cookie
+    assert "max-age=0" in logout_cookie
+
+    same_origin = TestClient(app, base_url="https://pc.example", client=REMOTE).post(
+        "/api/v1/auth/pair", json={"token": access_token}
+    )
+    assert "samesite=strict" in same_origin.headers["set-cookie"].lower()
+    plain_http = TestClient(app, base_url="http://pc.example", client=REMOTE).post(
+        "/api/v1/auth/pair", json={"token": access_token}, headers=origin
+    )
+    assert "samesite=strict" in plain_http.headers["set-cookie"].lower()
+
+
+def test_create_app_has_pairing_store(tmp_path: Path) -> None:
+    app = _app(tmp_path, access_token=secrets.token_hex(32))
+    assert isinstance(app.state.pairing_store, PairingTicketStore)

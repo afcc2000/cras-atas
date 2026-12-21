@@ -56,14 +56,18 @@ SAFE_FIELDS = frozenset(
         "version",
         "asr_provider",
         "asr_model",
+        "pair_method",
     }
 )
 
 _TOKEN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Ticket efemero de pareamento `v1.<exp>.<nonce>.<sig>` (MOB-SEC-02).
+    (re.compile(r"\bv1\.\d+\.[0-9a-fA-F]{16}\.[0-9a-fA-F]{32}\b"), REDACTED),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer " + REDACTED),
     (
         re.compile(
-            r"(?i)\b(x-cras-token|cras_session|access[_-]?token|api[_-]?key|token|password|secret)"
+            r"(?i)\b(x-cras-token|cras_session|access[_-]?token|api[_-]?key|pair[_-]?ticket"
+            r"|ticket|token|password|secret)"
             r"(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&]+)"
         ),
         r"\1\2" + REDACTED,

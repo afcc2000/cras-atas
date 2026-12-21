@@ -10,6 +10,7 @@ import importlib.util
 import json
 import logging
 import secrets
+import threading
 from importlib.metadata import version
 from pathlib import Path
 
@@ -24,10 +25,17 @@ from starlette.testclient import TestClient
 from cras_atas import __version__
 from cras_atas import config as config_module
 from cras_atas.auth import (
+    PAIR_TICKET_MAX_FUTURE_SEC,
+    PAIR_TICKET_PATH,
+    PAIR_TICKET_TTL_SEC,
     PUBLIC_API_PATHS,
     SESSION_COOKIE_NAME,
     TOKEN_HEADER_NAME,
     LocalTokenAuthMiddleware,
+    PairingTicketStore,
+    create_pair_ticket,
+    is_allowed_cross_origin_https,
+    is_direct_loopback_request,
     is_https_request,
     normalize_path,
     requires_auth,
@@ -36,7 +44,7 @@ from cras_atas.auth import (
     verify_session_cookie,
     verify_token,
 )
-from cras_atas.config import Settings, get_settings
+from cras_atas.config import Settings, get_settings, normalize_origin, parse_cors_origins
 from cras_atas.logging_utils import (
     LOG_FILE_NAME,
     REDACTED,
@@ -57,6 +65,9 @@ from cras_atas.schemas import (
     HealthResponse,
     MeetingStatus,
     MeetingSummaryOut,
+    PairRequest,
+    PairTicketRequest,
+    PairTicketResponse,
     ReprocessRequest,
     SpeakersPatchRequest,
     SpeakerUpdateItem,
@@ -68,6 +79,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PLAN_DEFAULTS = {
     "CRAS_BIND_HOST": "127.0.0.1",
     "CRAS_PORT": "8420",
+    "CRAS_CORS_ORIGINS": "",
     "CRAS_DATA_DIR": "./data",
     "CRAS_MODELS_DIR": "",
     "CRAS_ACCESS_TOKEN": "",
@@ -618,3 +630,286 @@ def test_auth_helpers_constant_time_and_https_detection(token: str) -> None:
     assert params["httponly"] is True
     assert params["samesite"] == "strict"
     assert params["secure"] is True
+
+
+# --- CORS opt-in (RF-M02, MOB-SEC-01) --------------------------------------------------------
+
+
+def test_cors_origins_default_is_off_and_normalizes_exact_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert Settings(_env_file=None).cors_origins_list == ()
+    s = Settings(
+        _env_file=None,
+        cors_origins=" HTTPS://Celular.Example/ , http://localhost:5173,https://celular.example:443",
+    )
+    assert s.cors_origins_list == ("https://celular.example", "http://localhost:5173")
+    assert s.cors_origins == "https://celular.example,http://localhost:5173"
+    monkeypatch.setenv("CRAS_CORS_ORIGINS", "https://app.example:8443")
+    assert Settings(_env_file=None).cors_origins_list == ("https://app.example:8443",)
+    assert normalize_origin("http://[::1]:80") == "http://[::1]"
+    assert parse_cors_origins("") == ()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "*",
+        "https://*.example",
+        "null",
+        "ftp://celular.example",
+        "celular.example",
+        "https://",
+        "https://celular.example/app",
+        "https://celular.example?x=1",
+        "https://celular.example#x",
+        "https://usuario@celular.example",
+        "https://celular.example:99999",
+        "https://celular.example,,https://outro.example",
+        "https://celular.example, *",
+    ],
+)
+def test_cors_origins_reject_wildcard_and_non_origins(raw: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, cors_origins=raw)
+
+
+def test_cors_wildcard_from_env_blocks_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CRAS_CORS_ORIGINS", "*")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+# --- Ticket efemero de pareamento (RF-M03, MOB-SEC-02) ----------------------------------------
+
+NOW = 1_800_000_000
+
+
+def test_pair_ticket_format_never_contains_token(token: str) -> None:
+    ticket = create_pair_ticket(token, now=NOW)
+    version_tag, exp, nonce, signature = ticket.split(".")
+    assert version_tag == "v1"
+    assert int(exp) == NOW + PAIR_TICKET_TTL_SEC == NOW + 300
+    assert len(nonce) == 16
+    assert len(signature) == 32
+    assert token not in ticket
+    assert token[:16] not in ticket
+    assert create_pair_ticket(token, now=NOW) != ticket  # nonce aleatorio
+    assert PAIR_TICKET_PATH not in PUBLIC_API_PATHS
+
+
+@pytest.mark.parametrize("ttl", [0, -1, PAIR_TICKET_MAX_FUTURE_SEC + 1])
+def test_pair_ticket_rejects_bad_ttl(token: str, ttl: int) -> None:
+    with pytest.raises(ValueError, match="ttl_sec"):
+        create_pair_ticket(token, ttl_sec=ttl, now=NOW)
+
+
+def test_pair_ticket_requires_configured_token() -> None:
+    with pytest.raises(ValueError, match="CRAS_ACCESS_TOKEN"):
+        create_pair_ticket("", now=NOW)
+
+
+def test_pair_ticket_is_single_use_and_expires(token: str) -> None:
+    store = PairingTicketStore()
+    ticket = create_pair_ticket(token, now=NOW)
+    assert store.consume(ticket, token, now=NOW + 10) is True
+    assert store.consume(ticket, token, now=NOW + 11) is False  # reuso
+
+    late = create_pair_ticket(token, now=NOW)
+    assert store.consume(late, token, now=NOW + PAIR_TICKET_TTL_SEC) is True  # limite inclusivo
+    expired = create_pair_ticket(token, now=NOW)
+    assert store.consume(expired, token, now=NOW + PAIR_TICKET_TTL_SEC + 1) is False
+    assert store.consume(expired, "", now=NOW) is False
+
+
+def test_pair_ticket_rejects_far_future_expiry(token: str) -> None:
+    store = PairingTicketStore()
+    ticket = create_pair_ticket(token, ttl_sec=PAIR_TICKET_MAX_FUTURE_SEC, now=NOW)
+    assert store.consume(ticket, token, now=NOW - 1) is False  # exp > agora + 600
+    assert store.consume(ticket, token, now=NOW) is True
+
+
+def test_pair_ticket_rejects_forgery_and_tampering(token: str) -> None:
+    store = PairingTicketStore()
+    ticket = create_pair_ticket(token, now=NOW)
+    version_tag, exp, nonce, signature = ticket.split(".")
+    flipped = "0" if signature[0] != "0" else "1"
+    forged = [
+        create_pair_ticket(secrets.token_hex(32), now=NOW),  # outro token
+        f"{version_tag}.{int(exp) + 60}.{nonce}.{signature}",  # validade estendida
+        f"{version_tag}.{exp}.{nonce[::-1]}.{signature}",  # outro nonce
+        f"{version_tag}.{exp}.{nonce}.{flipped}{signature[1:]}",
+        f"{version_tag}.{exp}.{nonce}.{signature.upper()}",
+        f"v2.{exp}.{nonce}.{signature}",
+        f"{ticket}.extra",
+        f" {ticket}",
+        ticket[:-1],
+        "",
+        "v1...",
+        token,
+    ]
+    for candidate in forged:
+        assert store.consume(candidate, token, now=NOW + 1) is False, candidate
+    assert len(store) == 0  # nada invalido entra no registro
+    assert store.consume(ticket, token, now=NOW + 1) is True
+
+
+def test_pair_ticket_store_purges_expired_and_fails_closed_when_full(token: str) -> None:
+    store = PairingTicketStore(max_entries=2)
+    first = create_pair_ticket(token, ttl_sec=10, now=NOW)
+    second = create_pair_ticket(token, ttl_sec=10, now=NOW)
+    third = create_pair_ticket(token, ttl_sec=10, now=NOW)
+    assert store.consume(first, token, now=NOW) is True
+    assert store.consume(second, token, now=NOW) is True
+    assert store.consume(third, token, now=NOW) is False  # cheio: falha fechado
+    fresh = create_pair_ticket(token, ttl_sec=10, now=NOW + 20)
+    assert store.consume(fresh, token, now=NOW + 20) is True  # expirados purgados
+    assert len(store) == 1
+    with pytest.raises(ValueError, match="max_entries"):
+        PairingTicketStore(max_entries=0)
+
+
+def test_pair_ticket_concurrent_consumption_accepts_exactly_once(token: str) -> None:
+    store = PairingTicketStore()
+    ticket = create_pair_ticket(token)
+    results: list[bool] = []
+    barrier = threading.Barrier(8)
+
+    def worker() -> None:
+        barrier.wait()
+        results.append(store.consume(ticket, token))
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(results) == [False] * 7 + [True]
+
+
+def test_pair_ticket_is_redacted_from_logs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], token: str
+) -> None:
+    ticket = create_pair_ticket(token)
+    assert ticket not in redact_text(f"link https://celular.example/#pair={ticket}")
+    assert ticket not in redact_text(f"ticket={ticket}")
+    assert "pair_method" in SAFE_FIELDS
+    assert "ticket" not in SAFE_FIELDS
+    s = Settings(_env_file=None, data_dir=tmp_path / "data", access_token=token)
+    logger = setup_logging(s)
+    try:
+        log_event(logger, "pair_failed", pair_method="ticket", ticket=ticket)
+        logger.warning("ticket recebido %s", ticket)
+    finally:
+        shutdown_logging(logger)
+    raw = (s.logs_dir / LOG_FILE_NAME).read_text(encoding="utf-8") + capsys.readouterr().out
+    assert ticket not in raw
+    assert ticket.split(".")[3] not in raw
+    assert _log_lines(s)[0]["pair_method"] == "ticket"
+
+
+# --- Loopback direto, cross-origin e cookie (MOB-SEC-03/04) -----------------------------------
+
+
+def _scope(
+    client: tuple[str, int] | None = ("127.0.0.1", 50000),
+    headers: dict[str, str] | None = None,
+    scheme: str = "http",
+) -> dict[str, object]:
+    raw = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    return {"type": "http", "scheme": scheme, "client": client, "headers": raw}
+
+
+@pytest.mark.parametrize(
+    ("client", "headers", "expected"),
+    [
+        (("127.0.0.1", 1), {"host": "127.0.0.1:8420"}, True),
+        (("::1", 1), {"host": "[::1]:8420"}, True),
+        (("127.0.0.1", 1), {"host": "localhost:8420"}, True),
+        (("127.0.0.1", 1), {"host": "localhost"}, True),
+        (("127.0.0.1", 1), {"host": "127.0.0.1", "x-forwarded-for": "203.0.113.9"}, False),
+        (("127.0.0.1", 1), {"host": "127.0.0.1", "x-forwarded-host": "pc.example"}, False),
+        (("127.0.0.1", 1), {"host": "127.0.0.1", "x-forwarded-proto": "https"}, False),
+        (("127.0.0.1", 1), {"host": "127.0.0.1", "forwarded": "for=1.2.3.4"}, False),
+        (("127.0.0.1", 1), {"host": "rebind.example:8420"}, False),
+        (("127.0.0.1", 1), {}, False),
+        (("127.0.0.2", 1), {"host": "127.0.0.1"}, False),
+        (("203.0.113.7", 1), {"host": "127.0.0.1"}, False),
+        (None, {"host": "127.0.0.1"}, False),
+    ],
+)
+def test_direct_loopback_request(
+    client: tuple[str, int] | None, headers: dict[str, str], expected: bool
+) -> None:
+    assert is_direct_loopback_request(_scope(client, headers)) is expected
+
+
+@pytest.mark.parametrize(
+    ("scheme", "headers", "expected"),
+    [
+        ("https", {"host": "pc.example", "origin": "https://celular.example"}, True),
+        ("http", {"host": "pc.example", "origin": "https://celular.example",
+                  "x-forwarded-proto": "https"}, True),
+        ("http", {"host": "pc.example", "origin": "https://celular.example"}, False),
+        ("https", {"host": "pc.example", "origin": "https://outro.example"}, False),
+        ("https", {"host": "celular.example", "origin": "https://celular.example"}, False),
+        ("https", {"host": "celular.example:443", "origin": "https://celular.example"}, False),
+        ("https", {"host": "pc.example"}, False),
+    ],
+)
+def test_allowed_cross_origin_https(
+    scheme: str, headers: dict[str, str], expected: bool
+) -> None:
+    scope = _scope(headers=headers, scheme=scheme)
+    assert is_allowed_cross_origin_https(scope, ("https://celular.example",)) is expected
+    assert is_allowed_cross_origin_https(scope, ()) is False
+
+
+def test_session_cookie_samesite_none_only_for_cross_origin_https() -> None:
+    cross = session_cookie_params(secure=True, cross_origin_https=True)
+    assert (cross["samesite"], cross["secure"], cross["httponly"]) == ("none", True, True)
+    plain = session_cookie_params(secure=False, cross_origin_https=True)
+    assert (plain["samesite"], plain["secure"]) == ("strict", False)
+    same = session_cookie_params(secure=True, cross_origin_https=False)
+    assert (same["samesite"], same["secure"]) == ("strict", True)
+
+
+def _build_pair_ticket_app(token: str) -> Starlette:
+    async def ok(request: Request) -> Response:
+        return PlainTextResponse("ok")
+
+    app = Starlette(routes=[Route(PAIR_TICKET_PATH, ok, methods=["POST"])])
+    app.add_middleware(LocalTokenAuthMiddleware, access_token=token)
+    return app
+
+
+def test_middleware_lets_pair_ticket_through_only_for_direct_loopback(token: str) -> None:
+    app = _build_pair_ticket_app(token)
+    local = TestClient(app, base_url="http://127.0.0.1:8420", client=("127.0.0.1", 50000))
+    assert local.post(PAIR_TICKET_PATH).status_code == 200
+    proxied = local.post(PAIR_TICKET_PATH, headers={"X-Forwarded-For": "203.0.113.9"})
+    assert proxied.status_code == 401
+    rebind = TestClient(app, base_url="http://rebind.example:8420", client=("127.0.0.1", 50000))
+    assert rebind.post(PAIR_TICKET_PATH).status_code == 401
+    remote = TestClient(app, base_url="http://127.0.0.1:8420", client=("203.0.113.7", 50000))
+    assert remote.post(PAIR_TICKET_PATH).status_code == 401
+    assert remote.post(PAIR_TICKET_PATH, headers={TOKEN_HEADER_NAME: token}).status_code == 200
+    other = TestClient(_build_app(token), base_url="http://127.0.0.1", client=("127.0.0.1", 1))
+    assert other.get("/api/v1/meetings").status_code == 401  # bypass so vale para pair-ticket
+
+
+def test_pair_request_requires_exactly_one_credential(token: str) -> None:
+    assert PairRequest(token=token).ticket is None
+    assert PairRequest(ticket="v1.1.a.b").token is None
+    for bad in ({}, {"token": token, "ticket": "v1.1.a.b"}, {"token": ""}, {"ticket": "x" * 513},
+                {"token": token, "extra": 1}):
+        with pytest.raises(ValidationError):
+            PairRequest(**bad)
+    assert PairTicketRequest().base_url == ""
+    assert PairTicketRequest(base_url="HTTPS://PC.Example/").base_url == "https://pc.example"
+    for bad_url in ("https://pc.example/app", "javascript:alert(1)", "*"):
+        with pytest.raises(ValidationError):
+            PairTicketRequest(base_url=bad_url)
+    assert set(PairTicketResponse.model_fields) == {
+        "ticket", "expires_in_sec", "qr_size", "qr_svg_path",
+    }
