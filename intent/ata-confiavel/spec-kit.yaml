@@ -1,0 +1,173 @@
+schema_version: 1
+spec_version: 1
+slug: ata-confiavel
+title: "Onda 1 — Confiabilidade da Ata Extrativa e Eliminação de Falhas Silenciosas"
+issue: "https://github.com/afcc2000/cras-atas/issues/50"
+related_issues: [28, 33, 30, 32]
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/ata-confiavel"
+base_sha: "4e4812e23bb222a7707c564ac45164428cc0b89d"
+v020_baseline_sha: "a3c1fb6120aefdc8997104e76b19ce79b3877891"
+risk: baixo
+effort: 2
+wsjf: 7.0
+locked_at: "2026-12-21T20:02:00-03:00"
+
+artifacts:
+  intent: "intent/ata-confiavel/intent.md"
+  spec: "intent/ata-confiavel/spec.md"
+  plan: "intent/ata-confiavel/plan.md"
+  adrs:
+    - "Docs/adr/0003-motor-ata-extrativo-local-e-adaptador-llm-opcional.md"
+    - "Docs/adr/0005-persistencia-local-sqlite-exclusao-lgpd-e-prontidao-play-store.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    forbidden_packages: ["av", "torch"]
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/cohere-transcribe-asr"
+    - "sandbox/acesso-mobile"
+  autonomous_sandbox_branch: "sandbox/ata-confiavel"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero real human audio recordings, transcripts, minutes or PII in fixtures/tests"
+    - "Zero secrets, credentials, private IPs or tailnet hostnames"
+
+sqlite_schema:
+  changed: false
+  unchanged_tables: ["meetings", "speakers", "segments", "minutes", "processing_jobs"]
+  note: "EXPECTED_COLUMNS remains 100% unchanged; #33 fixes UPDATE query with COALESCE and #30 reuses status='failed' + error_code='no_speech_detected'."
+
+api_contract_changes:
+  additive_and_bugfix_only: true
+  health_unchanged: true
+  changes:
+    - issue: 33
+      endpoint: "POST /api/v1/meetings/{id}/reprocess"
+      change: "Omitting expected_speakers or sending null preserves stored expected_speakers via COALESCE; valid 1..20 overwrites; optional reset_expected_speakers: bool = false clears explicitly."
+    - issue: 30
+      endpoint: "GET /api/v1/meetings/{id}, GET /api/v1/meetings/{id}/status, GET /api/v1/meetings"
+      change: "Zero non-empty speech segments after ASR terminates with status='failed', error_code='no_speech_detected', actionable PT-BR error_message, preserved raw audio, minutes=null, segments=[]."
+    - issue: 32
+      endpoint: "GET /api/v1/meetings/{id}/export?format=markdown"
+      change: "created_at formatted in local timezone as 'dd/mm/aaaa às HH:MM'; minimal safe Markdown escaping removing redundant backslashes on '-', '.', '!', '+' in regular prose while preserving HTML/link protection. JSON export keeps ISO-8601."
+
+security_and_lgpd_rules:
+  - id: ATA-SEC-01
+    rule: "Local extractive minutes remain 100% offline, deterministic and anti-hallucination: every decision/action cites real evidence_segment_ids and never invents facts, owners or dates."
+  - id: ATA-SEC-02
+    rule: "Markdown export preserves html.escape(quote=False) and bracket/emphasis escaping so <script> and [link](url) remain neutralized."
+  - id: ATA-SEC-03
+    rule: "Frontend no_speech_detected UI uses DOM helpers (el/textContent) with zero innerHTML and WCAG 2.2 AA contrast on Cras tokens."
+  - id: ATA-SEC-04
+    rule: "Meetings ending in no_speech_detected keep raw audio only in ignored ./data/audio/<id>/ and support full LGPD hard delete."
+
+testable_invariants:
+  - "Zero file overlap between any two slices across A1..A4 (empty pairwise intersection)."
+  - "pyproject.toml, uv.lock, SQLite EXPECTED_COLUMNS and HealthResponse fields remain unchanged."
+  - "Synthetic PT-BR 2-speaker regression captures 'fica decidido que vamos aprovar o orçamento' in decisions (not actions), excludes meeting opening from actions, captures 'eu fico responsável por enviar o cronograma até quarta-feira' with owner and due_context, and outputs third-person summary."
+  - "Reprocessing without expected_speakers preserves stored value; explicit valid value overwrites."
+  - "Audio with 0 non-empty ASR segments ends in status='failed' + error_code='no_speech_detected' without calling diarizer or minutes generator."
+  - "Markdown export renders local 'dd/mm/aaaa às HH:MM' with zero 'quarta\\-feira' / 'materiais\\.' artifacts while keeping '&lt;script&gt;' and '\\[link\\]' safe."
+
+slices:
+  - id: A1
+    name: "Ata Extrativa Confiável PT-BR (#28 — Decisões, Ações sem Falso Positivo e Resumo 3ª Pessoa)"
+    wave: 1
+    dev_profile: senior
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "backend/cras_atas/services/minutes.py", action: alterado }
+      - { path: "tests/unit/test_minutes_extraction.py", action: novo }
+    covers_rfs: [RF-01]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_minutes_extraction.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py -v"
+
+  - id: A2
+    name: "Exportação Markdown pt-BR em Fuso Local e Escape Mínimo Seguro (#32)"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "backend/cras_atas/services/export.py", action: alterado }
+      - { path: "tests/unit/test_minutes_and_export.py", action: alterado }
+    covers_rfs: [RF-04]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_minutes_and_export.py -v"
+
+  - id: A3
+    name: "Preservação de expected_speakers (#33) e Detecção de Áudio sem Fala no Worker (#30 Backend)"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/routes/meetings.py", action: alterado }
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
+      - { path: "tests/unit/test_meetings_api.py", action: alterado }
+    covers_rfs: [RF-02, RF-03]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_meetings_api.py tests/unit/test_auth_and_config.py -v"
+
+  - id: A4
+    name: "Aviso 'Nenhuma fala detectada' na UI (#30 Frontend) e Regressão Full-Stack E2E da Onda 1"
+    wave: 2
+    dev_profile: padrao
+    risk: baixo
+    depends_on: [A1, A2, A3]
+    files:
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-04]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+acceptance_criteria:
+  - id: AC-28
+    rf: [RF-01]
+    ca: [CA-28.1, CA-28.2, CA-28.3, CA-28.4, CA-28.5]
+    description: "Extracao local PT-BR captura decisoes e acoes reais com responsavel/prazo, descarta aberturas como acao falsa e gera resumo em 3a pessoa sem invencao."
+    command: "uv run pytest tests/unit/test_minutes_extraction.py tests/unit/test_minutes_and_export.py -v"
+    expected: "Exit 0; todos os criterios CA-28.1..CA-28.5 verdes e zero regressao nos testes existentes."
+
+  - id: AC-33
+    rf: [RF-02]
+    ca: [CA-33.1, CA-33.2, CA-33.3]
+    description: "Reprocessar sem informar expected_speakers preserva o valor salvo; novo valor valido sobrescreve; reset explicito limpa."
+    command: "uv run pytest tests/unit/test_db_and_lgpd.py tests/unit/test_meetings_api.py -k reprocess -v"
+    expected: "Exit 0; expected_speakers preservado na omissao/null e atualizado na sobrescrita explicita."
+
+  - id: AC-30
+    rf: [RF-03]
+    ca: [CA-30.1, CA-30.2, CA-30.3]
+    description: "Audio com 0 segmentos uteis encerra com status='failed', error_code='no_speech_detected', audio preservado e UI orientativa dedicada."
+    command: "uv run pytest tests/unit/test_meetings_api.py tests/integration/test_fullstack_e2e.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+    expected: "Exit 0; aviso explicito exibido na API e views.js sem falsos alertas em reunioes com fala."
+
+  - id: AC-32
+    rf: [RF-04]
+    ca: [CA-32.1, CA-32.2, CA-32.3]
+    description: "Exportacao Markdown usa 'dd/mm/aaaa às HH:MM' em fuso local e texto limpo sem escapes superfluos mantendo protecao anti-XSS/link."
+    command: "uv run pytest tests/unit/test_minutes_and_export.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    expected: "Exit 0; data pt-BR local, zero 'quarta\\-feira'/'materiais\\.', '&lt;script&gt;' e '\\[link\\]' preservados, hygiene PASS."
