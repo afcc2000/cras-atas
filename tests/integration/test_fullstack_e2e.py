@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import threading
@@ -123,6 +124,25 @@ class ScriptedASR:
         self.calls += 1
         assert samples.dtype == np.float32
         assert samples.size > sample_rate  # decodificação real do .webm/Opus
+        return [
+            RawASRSegment(start=turn.start, end=turn.end, text=turn.text, confidence=0.93)
+            for turn in self.turns
+        ]
+
+
+class NoSpeechThenScriptedASR:
+    """Primeiro áudio sem fala; no reprocessamento, devolve uma transcrição sintética."""
+
+    def __init__(self, turns: tuple[TurnTiming, ...]) -> None:
+        self.turns = turns
+        self.calls = 0
+
+    def transcribe(self, samples: np.ndarray, sample_rate: int = 16000) -> list[RawASRSegment]:
+        self.calls += 1
+        assert samples.dtype == np.float32
+        assert samples.size > sample_rate
+        if self.calls == 1:
+            return []
         return [
             RawASRSegment(start=turn.start, end=turn.end, text=turn.text, confidence=0.93)
             for turn in self.turns
@@ -433,6 +453,115 @@ def test_fullstack_http_cycle_upload_status_rename_edit_export_delete(
     print(f"\n[fullstack] tts={report['tts']} estados={report['states']} "
           f"falantes={report['speakers']} trechos={report['segments']} "
           f"eventos_log={report['log_events']}")
+
+
+def test_fullstack_wave1_contracts_and_no_speech_recovery(
+    settings: Settings, tmp_path: Path, live_server_factory: Any
+) -> None:
+    """Onda 1: #30 falha/reprocesso, #33 metadado, #28 extração e #32 export."""
+    upload = _tone_fallback(tmp_path)
+    turns = (
+        TurnTiming(
+            1,
+            0.3,
+            1.6,
+            "Bom dia, vamos começar a reunião. Fica decidido que vamos aprovar o orçamento.",
+        ),
+        TurnTiming(
+            2,
+            2.0,
+            4.0,
+            "Eu fico responsável por enviar os materiais até quarta-feira.",
+        ),
+        TurnTiming(1, 4.2, 5.0, "materiais."),
+    )
+    asr = NoSpeechThenScriptedASR(turns)
+    diarizer = ScriptedDiarizer(turns)
+    live = live_server_factory(create_app(settings, asr=asr, diarizer=diarizer))
+    audio_hash = _sha256(upload.path.read_bytes())
+    title = f"Reunião de recuperação sintética {uuid.uuid4().hex[:10]}"
+
+    with httpx.Client(base_url=live.base_url, timeout=60.0) as client:
+        views_js = client.get("/js/views.js").text
+        assert 'meeting.error_code === "no_speech_detected"' in views_js
+        assert 'return "Nenhuma fala detectada";' in views_js
+        card_source = views_js.partition("export function renderProcessingCard")[2].partition(
+            "export function updateProcessingCard"
+        )[0]
+        for marker in (
+            'const noSpeech = failed && meeting.error_code === "no_speech_detected";',
+            '"Nenhuma fala detectada"',
+            'text: "Processar novamente"',
+            'text: "Gravar ou importar outro áudio"',
+            'href: "#/gravar"',
+            'text: "Excluir definitivamente"',
+            'className: "notice"',
+            'role: "status"',
+        ):
+            assert marker in card_source, marker
+        assert "innerHTML" not in card_source
+
+        created = _upload(
+            client,
+            upload.path,
+            source_type="upload",
+            title=title,
+            expected_speakers="2",
+        )
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+        assert created.json()["expected_speakers"] == 2
+        assert _poll_until_terminal(client, meeting_id, SCRIPTED_TIMEOUT_SEC)[-1] == "failed"
+
+        failed_status = client.get(f"{API}/meetings/{meeting_id}/status").json()
+        failed_detail = client.get(f"{API}/meetings/{meeting_id}").json()
+        assert failed_status["error_code"] == "no_speech_detected"
+        assert failed_detail["meeting"]["status"] == "failed"
+        assert failed_detail["meeting"]["error_code"] == "no_speech_detected"
+        assert failed_detail["segments"] == []
+        assert failed_detail["minutes"] is None
+        assert _stored_audio_hashes(settings, meeting_id) == {audio_hash}
+        assert diarizer.expected == []
+
+        # Sem expected_speakers no body: A3 deve preservar o valor 2 no reprocesso.
+        reprocessed = client.post(f"{API}/meetings/{meeting_id}/reprocess")
+        assert reprocessed.status_code == 202, reprocessed.text
+        assert _poll_until_terminal(client, meeting_id, SCRIPTED_TIMEOUT_SEC)[-1] == "completed"
+        detail = client.get(f"{API}/meetings/{meeting_id}").json()
+        assert detail["meeting"]["expected_speakers"] == 2
+        assert asr.calls == 2
+        assert diarizer.expected == [2]
+        assert _stored_audio_hashes(settings, meeting_id) == {audio_hash}
+
+        minutes = detail["minutes"]
+        decisions = minutes["topics_and_decisions"]
+        actions = minutes["action_items"]
+        assert len(decisions) == 1
+        assert "Fica decidido que vamos aprovar o orçamento" in decisions[0]["text"]
+        assert decisions[0]["evidence_segment_ids"]
+        assert len(actions) == 1
+        assert actions[0]["owner_speaker_key"] == detail["segments"][1]["speaker_key"]
+        assert actions[0]["due_context"] == "até quarta-feira"
+        assert actions[0]["evidence_segment_ids"]
+        assert not any("Fica decidido" in item["action"] for item in actions)
+        assert "eu fico" not in minutes["summary"].casefold()
+        assert "vamos começar" not in minutes["summary"].casefold()
+
+        markdown_response = client.get(
+            f"{API}/meetings/{meeting_id}/export",
+            params={"format": "markdown", "include_transcript": "true"},
+        )
+        assert markdown_response.status_code == 200, markdown_response.text
+        markdown = markdown_response.text
+        created_at = detail["meeting"]["created_at"]
+        assert re.search(r"\*\*Data e hora:\*\* \d{2}/\d{2}/\d{4} às \d{2}:\d{2}", markdown)
+        assert created_at not in markdown
+        assert "materiais." in markdown
+        assert r"materiais\." not in markdown
+
+        deleted = client.delete(f"{API}/meetings/{meeting_id}")
+        assert deleted.status_code == 204
+        assert _stored_audio_hashes(settings, meeting_id) == set()
 
 
 def test_fullstack_pairing_contract_used_by_pwa(
