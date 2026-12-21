@@ -2,6 +2,71 @@
 
 Todas as mudanças relevantes deste projeto são documentadas neste arquivo, seguindo [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), [Conventional Commits](https://www.conventionalcommits.org/pt-br/v1.0.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.2.0-cohere-asr] — 2026-12-21 *(Candidata ao Gate G5 — `sandbox/cohere-transcribe-asr`)*
+
+### Resumo executivo
+
+Evolução incremental sobre o MVP `v0.1.0-mvp` (`85cbcdaa`) adicionando o **Cohere Transcribe 2 Nano (450M, Apache 2.0)** como **motor local alternativo e selecionável de transcrição (ASR) em PT-BR**, executado 100% em CPU via `onnxruntime` + STFT Log-Mel em NumPy puro + `tokenizers` — com **zero novas dependências** em `pyproject.toml`/`uv.lock`, **zero `torch`**, **zero `av`**, **zero GPU NVIDIA/CUDA** e **zero `HF_TOKEN`**, mantendo o **`faster-whisper` como motor padrão seguro (*default*)** e preservando integralmente diarização (`sherpa-onnx`), alinhamento por palavra/segmento (`alignment.py`), geração de atas anti-alucinação, controles de LGPD e compatibilidade com **Windows 11 Smart App Control**.
+
+- **Issue de referência:** [#17 (`feat: cohere-transcribe-asr`)](https://github.com/afcc2000/cras-atas/issues/17)
+- **Artefatos de arquitetura e produto:** [`intent.md`](intent/cohere-transcribe-asr/intent.md) ([PR #18](https://github.com/afcc2000/cras-atas/pull/18)) · [`spec.md`](intent/cohere-transcribe-asr/spec.md) e [`ADR-0006`](Docs/adr/0006-asr-alternativo-cohere-transcribe.md) ([PR #19](https://github.com/afcc2000/cras-atas/pull/19)) · [`plan.md`](intent/cohere-transcribe-asr/plan.md) e [`spec-kit.yaml`](intent/cohere-transcribe-asr/spec-kit.yaml) ([PR #20](https://github.com/afcc2000/cras-atas/pull/20)) · [`README.md`](README.md) · [`Docs/PRIVACY.md`](Docs/PRIVACY.md)
+- **Classificação de governança:** `risk:high` (tratamento local de voz humana/LGPD, migração aditiva SQLite e download/restauração de pesos ONNX comunitários sob Windows 11 Smart App Control)
+
+### Adicionado (`Added`)
+
+- **Motor local `CohereTranscribeASR` em ONNX Runtime CPU + NumPy puro (`RF-02`, `RF-03`, `RNF-01`, `RNF-02`, `RNF-03`):**
+  - Implementação em `backend/cras_atas/services/asr_cohere.py` com extração Log-Mel 128 bins em NumPy puro (sem `torch.stft`), chunking determinístico de até `35,0 s` pelo ponto de menor energia RMS, inferência em 4 grafos ONNX Runtime (`CPUExecutionProvider`, `ort.disable_telemetry_events()`), modos `verbatim` (padrão) e `clean`, e alinhador `CohereWordAligner` (CTC Viterbi + programação dinâmica) emitindo `WordTimestamp` monotônicos 100% compatíveis com `alignment.py` ([PR #24](https://github.com/afcc2000/cras-atas/pull/24)).
+  - Factory `create_asr(provider, settings)` e exceções tipadas `ASRError` (`asr_failed`) / `ASRModelUnavailableError` (`asr_model_unavailable`) em `backend/cras_atas/services/asr.py` ([PR #24](https://github.com/afcc2000/cras-atas/pull/24)).
+- **Provisionamento sob demanda no cache compartilhado com SHA-256 duplo (`RF-05`, `RNF-03`, `RNF-05`):**
+  - Manifesto imutável dos 15 arquivos de `whisperian/cohere-transcribe-2.0-nano-onnx` fixado no commit `0f160e8363f4febc59b4d8524a12239995f25b5f`, com verificação SHA-256 e tamanho antes e após desempacotamento `byte-shuffle-gzip-v1` (`.bsgz`), proteção anti-path-traversal, escrita atômica em `%LOCALAPPDATA%\cras-atas\models\cohere-transcribe-2.0-nano\` (~340 MB transferidos / ~546 MB restaurados) e switches `-IncludeCohere` / `-SkipDiarization` em `scripts/download-models.ps1` ([PR #24](https://github.com/afcc2000/cras-atas/pull/24)).
+- **Seleção multi-provider por configuração, API e PWA Cras + fallback de 1 clique (`RF-01`, `RF-04`, `RF-06`, `RNF-04`, `RNF-06`):**
+  - Variáveis `CRAS_ASR_PROVIDER` (`faster_whisper` padrão | `cohere_transcribe`), `CRAS_COHERE_TRANSCRIPT_MODE` (`verbatim` | `clean`) e `CRAS_COHERE_AUTO_DOWNLOAD` (`true` | `false`), migração SQLite aditiva e idempotente `meetings.asr_provider`, estado `preparing_model` e campos `asr_provider` / `asr_providers[]` em `GET /api/v1/health` sem expor caminhos locais ([PR #23](https://github.com/afcc2000/cras-atas/pull/23)).
+  - `MeetingWorker` multi-provider mantendo no máximo 1 motor ASR residente em RAM (`close()` ao alternar provider e no `shutdown()`), suporte a `asr_provider` em `POST /api/v1/meetings` e `POST /api/v1/meetings/{id}/reprocess`, e preservação integral do áudio bruto em caso de falha de download/inferência ([PR #25](https://github.com/afcc2000/cras-atas/pull/25)).
+  - Seletores de motor ASR na PWA (importação, modal de consentimento de gravação e painel `<details>` de reprocessamento com confirmação quando houver edições manuais), dicas dinâmicas de disponibilidade/download (~340 MB), botão primário de 1 clique **"Processar com faster-whisper (padrão)"** em falhas do Cohere, exibição do motor no cabeçalho da reunião e na aba **Privacidade** ([PR #21](https://github.com/afcc2000/cras-atas/pull/21), [PR #26](https://github.com/afcc2000/cras-atas/pull/26)).
+- **Suíte E2E e higiene estendida (`RNF-05`, `RNF-06`):**
+  - Teste real `test_real_ml_pipeline_cohere_on_synthetic_ptbr_meeting` (`-m ml_e2e`) offline pós-cache + testes full-stack HTTP cobrindo caminho feliz Cohere, falha controlada `asr_model_unavailable` → fallback `faster_whisper` → exclusão LGPD sem resíduos ([PR #24](https://github.com/afcc2000/cras-atas/pull/24), [PR #26](https://github.com/afcc2000/cras-atas/pull/26)).
+
+### Alterado (`Changed`)
+
+- **Cache do Service Worker e higiene de repositório público:** `CACHE_NAME` atualizado para `cras-atas-shell-v2` em `frontend/sw.js` (mantendo zero cache de `/api/`); `.gitignore` e `scripts/verify-hygiene.ps1` estendidos para bloquear `*.onnx.data`, `*.bsgz`, `*.f32` e `*.safetensors`; `README.md` e `Docs/PRIVACY.md` atualizados com operação, fallback e privacidade do motor Cohere ([PR #22](https://github.com/afcc2000/cras-atas/pull/22), [PR #23](https://github.com/afcc2000/cras-atas/pull/23), [PR #26](https://github.com/afcc2000/cras-atas/pull/26)).
+
+### Riscos conhecidos e pontos de atenção (`risk:high`)
+
+1. **Origem comunitária do bundle ONNX (`whisperian/cohere-transcribe-2.0-nano-onnx`):** trata-se de conversão comunitária Apache 2.0 (não publicada diretamente pela organização Cohere). Mitigado por pin em commit SHA imutável (`0f160e8363f4febc59b4d8524a12239995f25b5f`), verificação SHA-256 dupla e de tamanho exato nos 15 arquivos, execução 100% offline pós-cache, telemetria ORT desativada e `faster-whisper` preservado como motor padrão seguro e fallback de 1 clique.
+2. **Escopo atual de `.github/workflows/ci.yml`:** o workflow de CI permanece configurado apenas para `sandbox/mvp-cras-atas` (inalterado nesta iniciativa). **Ao promover para `main` no Gate G5, convém incluir `main` nos gatilhos `push` e `pull_request` de `.github/workflows/ci.yml`.**
+3. **Primeiro download do bundle Cohere (~340 MB transferidos / ~546 MB em disco):** quando `CRAS_COHERE_AUTO_DOWNLOAD=true` e o cache local ainda não existe, a primeira reunião que selecionar `cohere_transcribe` fará download HTTPS público dos pesos (sem enviar áudio ou texto da reunião). Para operação estritamente offline, provisione antes via `scripts/download-models.ps1 -IncludeCohere` e configure `CRAS_COHERE_AUTO_DOWNLOAD=false`.
+4. **Windows 11 Smart App Control e operador `com.microsoft::MatMulNBits`:** validado sobre `onnxruntime==1.32.0` já travado em `uv.lock` (`av=None`, `torch=None`); atualizações futuras de `onnxruntime`, `imageio-ffmpeg` ou `faster-whisper` devem revalidar `ml_e2e` para ambos os motores.
+5. **Detalhes cosméticos não bloqueantes mapeados na auditoria C6:** mensagem `ASR_MODEL_UNAVAILABLE_MESSAGE` do backend sem acentuação (`"transcricao indisponivel"`) e truncamento visual do rótulo longo do `<select>` fechado em `390px` (texto completo exibido ao abrir o seletor e na dica `.field-hint`).
+6. **Controles permanentes de `risk:high` do MVP:** dados pessoais de voz/reunião permanecem exclusivos em `.\data\` local fora do Git (exclusão `RF-10` não remove cópias/backups externos), microfone mobile exige HTTPS via `Tailscale Serve` e LLM externo segue desligado por padrão.
+
+### Procedimento de Rollback (`v0.2.0-cohere-asr`)
+
+- **Rollback lógico imediato para o motor padrão (sem reverter código nem perder dados):**
+  1. No `.env` local (se alterado), definir ou manter:
+     ```dotenv
+     CRAS_ASR_PROVIDER=faster_whisper
+     CRAS_COHERE_AUTO_DOWNLOAD=false
+     ```
+  2. Reiniciar `scripts/start-local.ps1` (e, para qualquer reunião individual na PWA, reprocessar selecionando `faster-whisper`).
+  3. *(Opcional)* Remover apenas o cache local de pesos do Cohere preservando `faster-whisper` e `sherpa-onnx`:
+     ```powershell
+     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\cras-atas\models\cohere-transcribe-2.0-nano"
+     ```
+- **Compatibilidade do SQLite:** a coluna `meetings.asr_provider` (`DEFAULT 'faster_whisper'`) é estritamente aditiva e retrocompatível com `v0.1.0-mvp`.
+- **Reversão Git em `sandbox/cohere-transcribe-asr` ou pós-merge:**
+  ```powershell
+  git revert -m 1 <SHA_DO_MERGE> --no-edit
+  ```
+
+### Checklist de Promoção Humana — Gate G5 (`@afcc2000`)
+
+- [ ] Revisar evidência verde da bateria final de 6 verificações (ausência física de `av`/`torch`, `ruff`, `319 passed` em unit + full-stack E2E, `2 passed` no `ml_e2e` real de `faster-whisper` e `Cohere Transcribe 2 Nano`, `58 checks` estáticos da PWA e `verify-hygiene.ps1` limpo).
+- [ ] Coordenar ordem de promoção para `main` em conjunto com o PR #16 (`v0.1.0-mvp`), dado que `sandbox/cohere-transcribe-asr` parte diretamente do commit consolidado `85cbcdaa` do MVP.
+- [ ] Na promoção à `main` (ou PR `ci/*` imediato), adicionar `main` aos gatilhos `push` e `pull_request` de `.github/workflows/ci.yml`.
+- [ ] Validar smoke opcional no host Windows 11 (`faster-whisper` padrão + seleção `Cohere Transcribe 2 Nano` + fallback 1-clique) sem gravar nem versionar dados reais.
+
+---
+
 ## [0.1.0-mvp] — 2026-12-15 *(Candidata ao Gate G5 — `sandbox/mvp-cras-atas`)*
 
 ### Resumo executivo
