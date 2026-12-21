@@ -6,6 +6,7 @@ import html
 import json
 import re
 import unicodedata
+from datetime import datetime, tzinfo
 
 from cras_atas.schemas import (
     DEFAULT_OWNER_LABEL,
@@ -16,7 +17,8 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 
-_MARKDOWN_SPECIALS = re.compile(r"([\\`*_{}\[\]()#+.!|>~-])")
+_MARKDOWN_INLINE_SPECIALS = re.compile(r"([\\`*_\[\]~|])")
+_MARKDOWN_BLOCK_PREFIX = re.compile(r"(?m)^([ \t]*)(#{1,6}(?=[ \t])|[-+](?=[ \t])|\d+\.(?=[ \t]))")
 _INVALID_FILENAME_CHARS = re.compile(r"[\x00-\x1f<>:\"/\\|?*]")
 _REPEATED_DASHES = re.compile(r"-{2,}")
 _WINDOWS_RESERVED_NAMES = {
@@ -33,7 +35,21 @@ def _escape_markdown(value: str | None) -> str:
     if not value:
         return ""
     escaped = html.escape(value, quote=False)
-    return _MARKDOWN_SPECIALS.sub(r"\\\1", escaped)
+    escaped = _MARKDOWN_INLINE_SPECIALS.sub(r"\\\1", escaped)
+    return _MARKDOWN_BLOCK_PREFIX.sub(r"\1\\\2", escaped)
+
+
+def _format_created_at(value: str | None, *, tz: tzinfo | None = None) -> str:
+    if not value:
+        return ""
+    try:
+        created_at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return _escape_markdown(value)
+
+    if created_at.tzinfo is not None:
+        created_at = created_at.astimezone(tz)
+    return f"{created_at:%d/%m/%Y} às {created_at:%H:%M}"
 
 
 def _format_timestamp(seconds: float) -> str:
@@ -62,7 +78,7 @@ def render_minutes_markdown(
         f"# {title}",
         "",
         "## Cabeçalho",
-        f"- **Data e hora:** {_escape_markdown(meeting.created_at)}",
+        f"- **Data e hora:** {_format_created_at(meeting.created_at)}",
         f"- **Duração:** {_format_duration(meeting.duration_sec)}",
         "",
         "## Participantes",
