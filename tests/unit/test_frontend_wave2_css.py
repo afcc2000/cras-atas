@@ -50,6 +50,39 @@ def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy()
     )
 
 
+def test_delivery_actions_buttons_wrap_on_mobile_without_changing_other_rows():
+    mobile_actions = re.search(
+        r"@media\s*\(max-width:\s*768px\)\s*\{(?P<body>[^{}]*(?:\{[^{}]*\}[^{}]*)*)\}",
+        APP_CSS,
+    )
+    assert mobile_actions
+    mobile_body = mobile_actions.group("body")
+
+    buttons = re.search(
+        r"\.delivery-actions-bar\s+\.btn-row\s*>\s*button\s*\{"
+        r"(?P<body>[^{}]*)\}",
+        mobile_body,
+    )
+    assert buttons
+    assert re.search(
+        r"flex:\s*1\s+1\s+calc\(50%\s*-\s*var\(--space-3\)\);",
+        buttons.group("body"),
+    )
+    assert re.search(r"min-width:\s*0;", buttons.group("body"))
+
+    primary = re.search(
+        r"\.delivery-actions-bar\s+\.btn-row\s*>\s*\.btn-primary-mobile\s*\{"
+        r"(?P<body>[^{}]*)\}",
+        mobile_body,
+    )
+    assert primary
+    assert re.search(r"flex-basis:\s*100%;", primary.group("body"))
+    assert not re.search(
+        r"(?<![\w.-])\.btn-row\s*>\s*button\s*\{",
+        mobile_body,
+    )
+
+
 def test_nested_delivery_surface_uses_container_relative_padding():
     nested_surface = _rule(APP_CSS, ".main-content .delivery-surface")
     assert "border: var(--border-width) solid var(--border-light);" in nested_surface
