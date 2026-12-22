@@ -28,6 +28,7 @@
 
   .main-content,
   .delivery-surface,
+  .main-content .delivery-surface,
   article,
   section {
     width: 100%;
