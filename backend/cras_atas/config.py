@@ -11,9 +11,9 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 WhisperModelName = Literal["tiny", "base", "small", "medium", "large-v3-turbo"]
@@ -49,6 +49,65 @@ COHERE_REQUIRED_FILES: tuple[str, ...] = (
     "alignment_tokenizer/tokenizer.json",
     "alignment_tokenizer/tokenizer_config.json",
 )
+
+
+_ORIGIN_SCHEMES = frozenset({"http", "https"})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def normalize_origin(raw: str) -> str:
+    """Normaliza uma origem exata `http(s)://host[:port]` (ADR-0007, MOB-SEC-04).
+
+    Falha fechado (`ValueError`) para curinga, esquema fora de http/https, host ausente,
+    credenciais embutidas, path, query ou fragment (inclusive `\\`, `?` e `#` brutos, que o
+    `urlsplit` trataria diferente do navegador). Remove uma unica barra final e a porta padrao
+    (o navegador envia `Origin` sem ela) e deixa esquema/host em minusculas.
+    """
+    value = (raw or "").strip()
+    if (
+        not value
+        or "*" in value
+        or any(ch.isspace() for ch in value)
+        or any(ch in value for ch in "\\?#")
+    ):
+        raise ValueError("Origem invalida.")
+    value = value.removesuffix("/")
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("Origem invalida.") from exc
+    scheme = parts.scheme.lower()
+    hostname = (parts.hostname or "").lower()
+    if (
+        scheme not in _ORIGIN_SCHEMES
+        or not hostname
+        or parts.path
+        or parts.query
+        or parts.fragment
+        or parts.username is not None
+        or parts.password is not None
+        or "@" in parts.netloc
+        or ";" in value
+    ):
+        raise ValueError("Origem invalida.")
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    if port is not None and port != _DEFAULT_PORTS[scheme]:
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
+
+
+def parse_cors_origins(raw: str) -> tuple[str, ...]:
+    """Lista explicita separada por virgula; vazio = CORS desligado. Sem duplicatas."""
+    text = (raw or "").strip()
+    if not text:
+        return ()
+    origins: list[str] = []
+    for item in text.split(","):
+        origin = normalize_origin(item)
+        if origin not in origins:
+            origins.append(origin)
+    return tuple(origins)
 
 
 def shared_models_root() -> Path:
@@ -98,6 +157,7 @@ class Settings(BaseSettings):
 
     bind_host: str = "127.0.0.1"
     port: int = Field(default=8420, ge=1024, le=65535)
+    cors_origins: str = ""
     data_dir: Path = Path("./data")
     models_dir: str = ""
     access_token: str = Field(default="", repr=False)
@@ -119,6 +179,17 @@ class Settings(BaseSettings):
     llm_timeout_sec: int = Field(default=45, ge=1, le=600)
     assetlinks_path: str = ""
     log_level: LogLevelName = "INFO"
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _validate_cors_origins(cls, value: str) -> str:
+        """Allowlist estrita: rejeita `*` e origens malformadas na inicializacao (fail-closed)."""
+        return ",".join(parse_cors_origins(value))
+
+    @property
+    def cors_origins_list(self) -> tuple[str, ...]:
+        """Origens CORS autorizadas, ja normalizadas. Vazio = CORS desligado."""
+        return tuple(item for item in self.cors_origins.split(",") if item)
 
     # --- Caminhos derivados ---------------------------------------------------
     @property

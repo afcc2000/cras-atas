@@ -13,7 +13,16 @@ import uuid
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from cras_atas.config import normalize_origin
 
 EMPTY_SECTION_PLACEHOLDER = "Nenhuma registrada na transcrição"
 DEFAULT_OWNER_LABEL = "A definir"
@@ -365,7 +374,34 @@ class MinutesRegenerateResponse(_Model):
 
 
 class PairRequest(_Model):
-    token: Annotated[str, StringConstraints(min_length=1, max_length=512)]
+    """Exatamente um: `token` (codigo manual) ou `ticket` efemero `v1.<exp>.<nonce>.<sig>`."""
+
+    token: Annotated[str, StringConstraints(min_length=1, max_length=512)] | None = None
+    ticket: Annotated[str, StringConstraints(min_length=1, max_length=512)] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_credential(self) -> PairRequest:
+        if bool(self.token) == bool(self.ticket):
+            raise ValueError("Informe exatamente um campo: token ou ticket.")
+        return self
+
+
+class PairTicketRequest(_Model):
+    """Corpo opcional de `POST /auth/pair-ticket`: origem que o celular deve abrir."""
+
+    base_url: Annotated[str, StringConstraints(max_length=512)] = ""
+
+    @field_validator("base_url")
+    @classmethod
+    def _normalize_base_url(cls, value: str) -> str:
+        return normalize_origin(value) if value.strip() else ""
+
+
+class PairTicketResponse(_Model):
+    ticket: str
+    expires_in_sec: int = Field(ge=1)
+    qr_size: int = Field(ge=21)
+    qr_svg_path: str
 
 
 class PairResponse(_Model):
