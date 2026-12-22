@@ -1748,6 +1748,10 @@ function renderAudioLevel(detail) {
     dom.audioMeterWrap.dataset.unsupported = "1";
     dom.audioMeterWrap.hidden = true;
     dom.audioMeterUnavailable.hidden = !capturing;
+    // Um `role="status"` que só sai de `hidden` não é lido por vários leitores de tela: o texto
+    // vai também para a região viva (Nit 3 do review do PR #92). O gravador emite este nível
+    // uma vez por gravação, então o anúncio não se repete.
+    announce(dom.audioMeterUnavailable.textContent);
     return;
   }
   delete dom.audioMeterWrap.dataset.unsupported;

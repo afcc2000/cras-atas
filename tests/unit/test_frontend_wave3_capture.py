@@ -10,6 +10,8 @@
   gesto; "Nova gravação" contornado.
 - RF-11 (CA-P80.1 a P80.3): opções avançadas abrem sozinhas uma vez por ciclo do formulário.
 - Nit 2 do review do PR #87: reconectar não fecha acordeões nem perde nomes não salvos.
+- Nits do review do PR #92: dica de "Gerar ata" só no ramo sem ata; "Importar áudio" só em
+  Gravar; medidor indisponível também anunciado ao leitor de tela.
 
 Sem node no host: as checagens leem o código-fonte servido (padrão das Ondas 2 e 3).
 """
@@ -143,6 +145,26 @@ def test_meter_unavailable_message_is_visible_text():
     assert "dom.audioMeterWrap.hidden = !capturing || meterUnsupported;" in ui
     assert "dom.audioMeterUnavailable.hidden = !capturing || !meterUnsupported;" in ui
     assert re.search(r"\.audio-meter-unavailable\s*\{[^}]*color:\s*var\(--ink-on-dark\)", APP_CSS)
+
+
+def test_meter_unavailable_message_is_announced():
+    """Nit 3 do review do PR #92: sair de `hidden` não é anunciado por vários leitores de tela;
+    o mesmo texto vai para a região viva existente, no ramo sem medidor e só nele."""
+    level = _function_source(APP_JS, "function renderAudioLevel(")
+    opener = "if (!detail || detail.supported === false) {"
+    unsupported = _balanced(level, level.index(opener) + len(opener) - 1)
+    call = "announce(dom.audioMeterUnavailable.textContent);"
+    assert call in unsupported
+    assert level.count("announce(") == 1
+    _assert_in_order(
+        unsupported, ("dom.audioMeterUnavailable.hidden = !capturing;", call, "return;")
+    )
+    # A região viva é a do announce(): visualmente oculta, polida e presente no shell.
+    announcer = _tag("announcer")
+    assert 'aria-live="polite"' in announcer
+    assert "visually-hidden" in announcer
+    announce = _function_source(APP_JS, "function announce(")
+    assert "dom.announcer.textContent = message;" in announce
 
 
 def test_import_is_hidden_while_recording():
