@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import math
 import os
 import re
 import secrets
@@ -25,7 +27,9 @@ import socket
 import threading
 import time
 import uuid
+import wave
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -52,8 +56,16 @@ from cras_atas.config import (
     shared_models_root,
 )
 from cras_atas.main import create_app
-from cras_atas.schemas import ASRProvider, RawASRSegment, RawDiarizationTurn
-from cras_atas.services.asr import ASRModelUnavailableError
+from cras_atas.routes.meeting_audio import BLOCK_SIZE
+from cras_atas.schemas import (
+    ASRProvider,
+    JobStatus,
+    MeetingSourceType,
+    MeetingStatus,
+    RawASRSegment,
+    RawDiarizationTurn,
+)
+from cras_atas.services.asr import ASRError, ASRModelUnavailableError
 from cras_atas.services.worker import ASR_MODEL_UNAVAILABLE_MESSAGE
 
 API = "/api/v1"
@@ -1163,3 +1175,335 @@ def test_fullstack_http_cycle_with_real_ml(
     report = _run_fullstack_flow(live, settings, upload, timeout_sec=REAL_ML_TIMEOUT_SEC)
     print(f"\n[fullstack-ml] whisper={WHISPER_MODEL} estados={report['states']} "
           f"falantes={report['speakers']} trechos={report['segments']}")
+
+
+# --- Onda 3 (E1): ETA, "não vista", `/seen` e áudio pelo HTTP real da PWA ---------------------
+
+WAVE3_SAMPLE_RATIO = 4.0  # 2 jobs concluídos levaram 4x a duração do áudio
+WAVE3_SAMPLE_DURATION_SEC = 120.0  # >= 60 s: entra nas amostras do ETA
+WAVE3_STREAM_BYTES = 40 * 1024 * 1024
+STATUS_FIELDS = {
+    "id", "status", "progress_pct", "stage_label", "error_code", "error_message", "updated_at",
+}
+AUDIO_FIXED_HEADERS = {
+    "accept-ranges": "bytes",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "cross-origin-resource-policy": "same-origin",
+    "content-disposition": "inline",
+}
+
+
+class GatedScriptedASR(ScriptedASR):
+    """Segura a 1ª transcrição até `release`; a 2ª falha (reunião `failed`, áudio guardado)."""
+
+    def __init__(self, turns: tuple[TurnTiming, ...]) -> None:
+        super().__init__(turns)
+        self.release = threading.Event()
+
+    def transcribe(self, samples: np.ndarray, sample_rate: int = 16000) -> list[RawASRSegment]:
+        if self.calls == 0:
+            assert self.release.wait(60), "GatedScriptedASR nunca foi liberado"
+            return super().transcribe(samples, sample_rate)
+        self.calls += 1
+        raise ASRError("falha sintética do motor")
+
+
+class _RecordList(logging.Handler):
+    """Guarda os registros do uvicorn (o `app.log` só tem o logger `cras_atas`)."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def _wave3_settings(tmp_path: Path, name: str, token: str) -> Settings:
+    return Settings(_env_file=None, data_dir=tmp_path / name,
+                    models_dir=str(tmp_path / "models"), access_token=token)
+
+
+@contextmanager
+def _paired_client(live: LiveServer, token: str) -> Iterator[httpx.Client]:
+    """Pareamento como no celular: código -> cookie HttpOnly; nada de token nos pedidos."""
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as client:
+        paired = client.post(f"{API}/auth/pair", json={"token": token})
+        assert paired.status_code == 200, paired.text
+        assert "httponly" in paired.headers.get("set-cookie", "").lower()
+        yield client
+
+
+def _seed_eta_samples(live: LiveServer, settings: Settings) -> str:
+    """2 jobs concluídos do mesmo modelo, reunião de 120 s: o ETA passa a ter número."""
+    db = live.app.state.db
+    meeting_id = str(uuid.uuid4())
+    db.create_meeting(
+        meeting_id=meeting_id, title="Amostra sintética de ETA",
+        source_type=MeetingSourceType.UPLOAD,
+        audio_path=str(settings.audio_root_dir / meeting_id / "amostra.webm"),
+        audio_mime="audio/webm", audio_bytes=10, consent_confirmed_at=None,
+        expected_speakers=None,
+    )
+    assert db.update_meeting_status(meeting_id, MeetingStatus.COMPLETED, 100,
+                                    duration_sec=WAVE3_SAMPLE_DURATION_SEC)
+    for _ in range(2):
+        job_id = db.create_job(meeting_id, settings.effective_asr_model(), "diarizacao-sintetica")
+        db.finish_job(job_id, JobStatus.COMPLETED,
+                      int(WAVE3_SAMPLE_RATIO * WAVE3_SAMPLE_DURATION_SEC * 1000))
+    assert db.clear_result_unseen(meeting_id) is True
+    return meeting_id
+
+
+def _wait_for_status(client: httpx.Client, meeting_id: str, wanted: str) -> dict[str, Any]:
+    deadline = time.monotonic() + SCRIPTED_TIMEOUT_SEC
+    payload: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        response = client.get(f"{API}/meetings/{meeting_id}/status")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        if payload["status"] == wanted:
+            return payload
+        assert payload["status"] not in TERMINAL, payload
+        time.sleep(0.05)
+    pytest.fail(f"status {wanted!r} não alcançado: {payload}")
+
+
+def _unseen_by_id(client: httpx.Client) -> dict[str, bool]:
+    listing = client.get(f"{API}/meetings")
+    assert listing.status_code == 200, listing.text
+    return {item["id"]: item["result_unseen"] for item in listing.json()["items"]}
+
+
+def _assert_audio_headers(response: httpx.Response) -> None:
+    for name, value in AUDIO_FIXED_HEADERS.items():
+        assert response.headers.get(name) == value, (name, response.headers.get(name))
+    assert response.headers.get("content-type") == "audio/webm"
+    for name in ("etag", "last-modified"):
+        assert name not in response.headers, name
+    assert "filename" not in response.headers.get("content-disposition", "")
+
+
+def _write_long_wav(path: Path, min_bytes: int) -> Path:
+    """WAV sintético grande (tom 440/660 Hz), escrito em blocos de 1 s para poupar memória."""
+    rate = 48000
+    t = np.arange(rate, dtype=np.float64) / rate
+    stereo = np.stack([0.3 * np.sin(2 * np.pi * 440.0 * t),
+                       0.3 * np.sin(2 * np.pi * 660.0 * t)], axis=1)
+    second = (stereo * 32767.0).astype("<i2").tobytes()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        for _ in range(math.ceil(min_bytes / len(second))):
+            wav.writeframes(second)
+    return path
+
+
+def test_fullstack_wave3_eta_unseen_seen_and_audio(
+    tmp_path: Path, live_server_factory: Any
+) -> None:
+    """RF-06, RF-07 e RF-09 (CA-31.4, CA-31.5, CA-46.1, CA-46.4) pelo mesmo HTTP da PWA, com
+    pareamento por cookie: `queued` e `estimated` no `/status`, `result_unseen` em concluída e em
+    falha, `POST /seen` idempotente e áudio com `Range` só com sessão."""
+    token = secrets.token_urlsafe(32)
+    settings = _wave3_settings(tmp_path, "data-wave3", token)
+    source = _tone_fallback(tmp_path)
+    ext, codec_args = FORMAT_CODEC_ARGS["webm_opus"]
+    audio = generate_encoded_audio(source.path, tmp_path / "sintetico" / f"onda3{ext}",
+                                   codec_args)
+    audio_bytes = audio.read_bytes()
+    size = len(audio_bytes)
+    asr = GatedScriptedASR(source.turns)
+    live = live_server_factory(create_app(settings, asr=asr,
+                                          diarizer=ScriptedDiarizer(source.turns)))
+    seed_id = _seed_eta_samples(live, settings)
+    marker = uuid.uuid4().hex[:10]
+    titles = (f"Reunião sintética concluída {marker}", f"Reunião sintética com falha {marker}")
+
+    try:
+        with httpx.Client(base_url=live.base_url, timeout=30.0) as anonymous, \
+                _paired_client(live, token) as phone:
+            for method, suffix in (("GET", "status"), ("POST", "seen"), ("GET", "audio")):
+                _error(anonymous.request(method, f"{API}/meetings/{seed_id}/{suffix}"), 401,
+                       "unauthorized")
+
+            created = _upload(phone, audio, source_type="upload", title=titles[0])
+            assert created.status_code == 201, created.text
+            ok_id = created.json()["id"]
+
+            # RF-06: 2 amostras >= 60 s do mesmo modelo -> número que diminui.
+            first = _wait_for_status(phone, ok_id, "transcribing")
+            assert set(first) == STATUS_FIELDS | {"eta"}
+            assert first["eta"]["state"] == "estimated", first
+            remaining = first["eta"]["remaining_sec"]
+            assert 1 <= remaining <= math.ceil(WAVE3_SAMPLE_RATIO * source.duration_sec) + 5
+            time.sleep(1.5)
+            later = phone.get(f"{API}/meetings/{ok_id}/status").json()
+            assert later["status"] == "transcribing"
+            assert later["eta"]["state"] == "estimated"
+            assert later["eta"]["remaining_sec"] < remaining
+
+            # Segunda reunião na fila enquanto a primeira processa -> `queued`, sem número.
+            created = _upload(phone, audio, source_type="upload", title=titles[1])
+            assert created.status_code == 201, created.text
+            fail_id = created.json()["id"]
+            queued = phone.get(f"{API}/meetings/{fail_id}/status").json()
+            assert queued["status"] == "received"
+            assert queued["eta"]["state"] == "queued"
+            assert queued["eta"].get("remaining_sec") is None
+
+            asr.release.set()
+            assert _poll_until_terminal(phone, ok_id, SCRIPTED_TIMEOUT_SEC)[-1] == "completed"
+            assert _poll_until_terminal(phone, fail_id, SCRIPTED_TIMEOUT_SEC)[-1] == "failed"
+            for meeting_id in (ok_id, fail_id):
+                assert phone.get(f"{API}/meetings/{meeting_id}/status").json()["eta"] is None
+
+            # RF-07: concluída e falha ficam "não vistas" até a pessoa abrir.
+            assert _unseen_by_id(phone) == {seed_id: False, ok_id: True, fail_id: True}
+            detail = phone.get(f"{API}/meetings/{ok_id}").json()
+            assert detail["meeting"]["result_unseen"] is True
+            assert len(detail["segments"]) == len(source.turns)
+            updated_at = detail["meeting"]["updated_at"]
+            exported = phone.get(f"{API}/meetings/{ok_id}/export", params={"format": "json"})
+            assert exported.status_code == 200, exported.text
+            assert "result_unseen" not in exported.text
+
+            # RF-09: áudio original, inteiro e por intervalo; a falha mantém o áudio.
+            ok_audio = f"{API}/meetings/{ok_id}/audio"
+            for meeting_id in (ok_id, fail_id):
+                full = phone.get(f"{API}/meetings/{meeting_id}/audio")
+                assert full.status_code == 200, full.text
+                assert full.content == audio_bytes
+                assert full.headers["content-length"] == str(size)
+                assert "content-range" not in full.headers
+                _assert_audio_headers(full)
+            middle = size // 2
+            for header, start, end in (("bytes=0-99", 0, 99),
+                                       (f"bytes={middle}-{middle + 99}", middle, middle + 99),
+                                       ("bytes=-100", size - 100, size - 1)):
+                part = phone.get(ok_audio, headers={"Range": header})
+                assert part.status_code == 206, header
+                assert part.content == audio_bytes[start:end + 1], header
+                assert part.headers["content-range"] == f"bytes {start}-{end}/{size}", header
+                _assert_audio_headers(part)
+            outside = phone.get(ok_audio, headers={"Range": f"bytes={size}-"})
+            assert outside.status_code == 416
+            assert outside.headers["content-range"] == f"bytes */{size}"
+            for url in (ok_audio, f"{ok_audio}?token={token}"):
+                denied = anonymous.get(url, headers={"Range": "bytes=0-"})
+                _error(denied, 401, "unauthorized")
+                assert audio_bytes[:64] not in denied.content
+            _error(phone.get(f"{API}/meetings/{uuid.uuid4()}/audio"), 404, "not_found")
+            audio_name = Path(str(live.app.state.db.get_meeting_record(ok_id)["audio_path"])).name
+
+            # RF-07: `POST /seen` só com sessão, 204 sem corpo, idempotente, sem mexer em
+            # `updated_at`; reunião inexistente -> 404.
+            _error(anonymous.post(f"{API}/meetings/{ok_id}/seen"), 401, "unauthorized")
+            for _ in range(2):
+                seen = phone.post(f"{API}/meetings/{ok_id}/seen")
+                assert seen.status_code == 204
+                assert seen.content == b""
+                assert "no-store" in seen.headers.get("cache-control", "")
+                assert _unseen_by_id(phone) == {seed_id: False, ok_id: False, fail_id: True}
+            _error(phone.post(f"{API}/meetings/{uuid.uuid4()}/seen"), 404, "not_found")
+            assert phone.post(f"{API}/meetings/{fail_id}/seen").status_code == 204
+            assert _unseen_by_id(phone) == {seed_id: False, ok_id: False, fail_id: False}
+            assert phone.get(f"{API}/meetings/{ok_id}").json()["meeting"]["updated_at"] == (
+                updated_at
+            )
+    finally:
+        asr.release.set()
+    _stop_server(live)
+
+    log_text = (settings.logs_dir / "app.log").read_text(encoding="utf-8")
+    for needle in (token, marker, *titles, audio_name, "bytes=", MEETING_SCRIPT[0].text[:40]):
+        assert needle not in log_text, needle
+    events = [json.loads(line) for line in log_text.splitlines() if line.strip()]
+    assert not [e for e in events if e["event"] == "processing_eta_learning"]
+    assert [e["meeting_id"] for e in events if e["event"] == "meeting_seen"] == [ok_id, fail_id]
+    assert [(e["meeting_id"], e["status_code"]) for e in events
+            if e["event"] == "meeting_audio_opened"] == [(ok_id, 200), (fail_id, 200),
+                                                          (ok_id, 206)]
+    failed = [e for e in events if e["event"] == "meeting_failed"]
+    assert [(e["meeting_id"], e["error_code"]) for e in failed] == [(fail_id, "asr_failed")]
+
+
+def test_fullstack_wave3_delete_while_audio_is_streaming(
+    tmp_path: Path, live_server_factory: Any
+) -> None:
+    """RF-09 / CA-46.4 + LGPD: o celular está tocando o áudio (resposta parada no meio do
+    arquivo) e o PC exclui a reunião. A pasta some na hora, mesmo no Windows; o player recebe
+    o fim da resposta sem o resto do arquivo e o servidor não registra traceback."""
+    token = secrets.token_urlsafe(32)
+    settings = _wave3_settings(tmp_path, "data-wave3-delete", token)
+    turns = _tone_fallback(tmp_path).turns
+    audio = _write_long_wav(tmp_path / "sintetico" / "longa.wav", WAVE3_STREAM_BYTES)
+    size = audio.stat().st_size
+    live = live_server_factory(create_app(settings, asr=ScriptedASR(turns),
+                                          diarizer=ScriptedDiarizer(turns)))
+    server_log = _RecordList()
+    server_loggers = [logging.getLogger(name) for name in ("uvicorn", "uvicorn.error")]
+    for server_logger in server_loggers:
+        server_logger.addHandler(server_log)
+    marker = uuid.uuid4().hex[:10]
+    title = f"Reunião sintética longa {marker}"
+
+    try:
+        with _paired_client(live, token) as pc, _paired_client(live, token) as phone:
+            created = _upload(pc, audio, source_type="upload", title=title)
+            assert created.status_code == 201, created.text
+            meeting_id = created.json()["id"]
+            assert _poll_until_terminal(pc, meeting_id, SCRIPTED_TIMEOUT_SEC)[-1] == "completed"
+            folder = settings.audio_root_dir / meeting_id
+            assert folder.is_dir()
+
+            received = 0
+            url = f"{API}/meetings/{meeting_id}"
+            with phone.stream("GET", f"{url}/audio") as stream:
+                assert stream.status_code == 200
+                assert stream.headers["content-length"] == str(size)
+                chunks = stream.iter_raw()
+                for chunk in chunks:
+                    received += len(chunk)
+                    if received >= 2 * BLOCK_SIZE:
+                        break  # player pausado: conexão aberta, servidor no meio do arquivo
+
+                started = time.monotonic()
+                deleted = pc.delete(url)
+                elapsed = time.monotonic() - started
+                assert deleted.status_code == 204, deleted.text
+                assert not folder.exists()
+                _error(pc.get(f"{url}/audio"), 404, "not_found")
+                _error(pc.get(url), 404, "not_found")
+                _error(phone.post(f"{url}/seen"), 404, "not_found")
+
+                # O player volta a ler: recebe o que já estava em trânsito e a resposta acaba
+                # antes do fim, porque o servidor não acha mais o arquivo.
+                try:
+                    for chunk in chunks:
+                        received += len(chunk)
+                except (httpx.RemoteProtocolError, httpx.ReadError):
+                    pass
+            assert 2 * BLOCK_SIZE <= received < size, (received, size)
+            assert elapsed < 5, elapsed
+            assert pc.get(f"{API}/meetings").json()["total"] == 0
+    finally:
+        for server_logger in server_loggers:
+            server_logger.removeHandler(server_log)
+    _stop_server(live)
+
+    events = _assert_no_residue(settings, meeting_id, [marker, title])
+    assert [e["status"] for e in events if e["event"] == "meeting_deleted"] == ["deleted"]
+    assert [(e["meeting_id"], e["status_code"]) for e in events
+            if e["event"] == "meeting_audio_opened"] == [(meeting_id, 200)]
+    log_text = (settings.logs_dir / "app.log").read_text(encoding="utf-8")
+    assert "deleted_audio_cleanup_pending" not in log_text
+    assert token not in log_text
+    assert not [r for r in server_log.records if r.exc_info]
+    server_text = "\n".join(r.getMessage() for r in server_log.records)
+    for needle in ("Traceback", "Exception in ASGI application", meeting_id,
+                   str(settings.data_dir), token):
+        assert needle not in server_text, needle

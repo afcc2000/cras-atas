@@ -454,9 +454,16 @@ class MeetingWorker:
                 meeting_id, asr_model=asr_model, diarization_model=DIARIZATION_MODEL_NAME
             )
             # Amostras lidas uma vez por job, fora do `self._lock` (consulta ao banco).
-            ratios = self.db.recent_processing_ratios(
-                asr_model, limit=MAX_SAMPLES, min_duration_sec=MIN_SAMPLE_DURATION_SEC
-            )
+            # O ETA e so dado de interface: falha nessa leitura nao derruba o job, que segue
+            # em `learning` (sem numero) e registra um aviso so com ids e modelo.
+            try:
+                ratios = self.db.recent_processing_ratios(
+                    asr_model, limit=MAX_SAMPLES, min_duration_sec=MIN_SAMPLE_DURATION_SEC
+                )
+            except sqlite3.Error:
+                ratios = []
+                log_event(logger, "processing_eta_samples_unavailable", logging.WARNING,
+                          meeting_id=meeting_id, job_id=job_id, asr_model=asr_model)
             self._start_clock(meeting_id, started, record, ratios)
             if len(ratios) < MIN_SAMPLES:
                 log_event(logger, "processing_eta_learning", meeting_id=meeting_id,
