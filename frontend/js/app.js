@@ -878,7 +878,13 @@ function parseRoute() {
 
 function updateCaptureVisibility() {
   const busy = recorder.state !== "idle" || Boolean(state.pendingUpload) || state.uploading;
-  dom.capture.hidden = !(state.route.name === "gravar" || busy);
+  const onCapture = state.route.name === "gravar";
+  dom.capture.hidden = !(onCapture || busy);
+  // "Importar áudio" some na gravação (#34, CA-39.4) e fora de Gravar: com envio pendente a
+  // captação aparece em qualquer rota, e escolher um arquivo ali trocaria de tela, perdendo a
+  // ata em edição sem aviso (Nit 2 do review do PR #92).
+  const capturing = ["recording", "paused", "stopping"].includes(recorder.state);
+  dom.btnImportAudio.hidden = capturing || !onCapture;
 }
 
 function leaveMeeting() {
@@ -1698,8 +1704,8 @@ function updateRecorderUi() {
   dom.recStateText.textContent = text;
 
   const capturing = recState === "recording" || recState === "paused";
-  // Durante a gravação, "Encerrar e enviar" é o único primário cheio (#34, CA-39.4).
-  dom.btnImportAudio.hidden = capturing || recState === "stopping";
+  // Durante a gravação, "Encerrar e enviar" é o único primário cheio (#34, CA-39.4); o
+  // "Importar áudio" é decidido em updateCaptureVisibility, chamada no fim desta função.
   dom.btnRecord.hidden = capturing || recState === "stopping";
   dom.btnPause.hidden = !capturing;
   dom.btnPause.textContent = recState === "paused" ? "Retomar" : "Pausar";

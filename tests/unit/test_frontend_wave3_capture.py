@@ -147,12 +147,35 @@ def test_meter_unavailable_message_is_visible_text():
 
 def test_import_is_hidden_while_recording():
     ui = _function_source(APP_JS, "function updateRecorderUi(")
-    assert 'dom.btnImportAudio.hidden = capturing || recState === "stopping";' in ui
+    # A decisão do "Importar áudio" fica num lugar só, chamado no fim de updateRecorderUi.
+    assert "dom.btnImportAudio.hidden" not in ui
+    assert ui.rstrip().endswith("updateCaptureVisibility();\n}")
+    visibility = _function_source(APP_JS, "function updateCaptureVisibility(")
+    assert (
+        'const capturing = ["recording", "paused", "stopping"].includes(recorder.state);'
+        in visibility
+    )
+    assert "dom.btnImportAudio.hidden = capturing || !onCapture;" in visibility
     assert 'dom.btnRecord.hidden = capturing || recState === "stopping";' in ui
     assert "dom.btnStop.hidden = !capturing;" in ui
     # Na gravação, "Encerrar e enviar" segue como o único primário cheio.
     assert "btn-primary" in _tag("btn-stop")
     assert "btn-primary" not in _tag("btn-pause")
+
+
+def test_import_is_hidden_outside_capture_route():
+    """Nit 2 do review do PR #92: com envio pendente a captação aparece em qualquer rota; ali,
+    "Importar áudio" levaria a #/importar e leaveMeeting() perderia a ata em edição."""
+    visibility = _function_source(APP_JS, "function updateCaptureVisibility(")
+    assert 'const onCapture = state.route.name === "gravar";' in visibility
+    assert "dom.capture.hidden = !(onCapture || busy);" in visibility
+    assert "dom.btnImportAudio.hidden = capturing || !onCapture;" in visibility
+    # Toda troca de rota reavalia o botão, antes de qualquer carga da nova tela.
+    route = _function_source(APP_JS, "function applyRoute(")
+    _assert_in_order(route, ("state.route = route;", "updateCaptureVisibility();", "loadMeeting("))
+    # Em Gravar, o seletor continua com os mesmos passos (CA-34.3): só destaca o card.
+    change = _listener_body(APP_JS, 'dom.importFile.addEventListener("change", ')
+    _assert_in_order(change, ('state.route.name === "gravar"', "highlightImport();"))
 
 
 # --- CA-34.1 a CA-34.3 ---------------------------------------------------------------------
