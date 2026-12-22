@@ -6,7 +6,7 @@ Sem estimativa formal do Arquiteto (G2), utiliza-se esforço `3 (est.)`.
 | slug | título | valor 1–5 | urgência 1–5 | redução de risco 1–5 | esforço 1–5 | WSJF | status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ata-confiavel | Onda 1 — Confiabilidade da ata extrativa e eliminação de bugs silenciosos (#28, #33, #30, #32) | 5 | 5 | 4 | 2 | 7.00 | build concluído (G4 → G5) |
-| hierarquia-ata-ui | Onda 2 — Hierarquia da ata no topo, padrões seguros e UI sem jargão ASR (#38, #45, #47, #42, #44, #29 parcial) | 5 | 4 | 4 | 2 | 6.50 | spec em revisão (G2) |
+| hierarquia-ata-ui | Onda 2 — Hierarquia da ata no topo, padrões seguros e UI sem jargão ASR (#38, #45, #47, #42, #44, #29 parcial) | 5 | 4 | 4 | 2 | 6.50 | plan em revisão (G3) |
 | cohere-transcribe-asr | Motor ASR alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) selecionável em PT-BR | 4 | 3 | 3 | 3 | 3.33 | release (G5) |
 | mvp-cras-atas | Cras Atas — MVP de reuniões presenciais em PT-BR com diarização open-source e geração de atas | 5 | 4 | 4 | 4 | 3.25 | release (G5) |
 
@@ -18,9 +18,9 @@ Sem estimativa formal do Arquiteto (G2), utiliza-se esforço `3 (est.)`.
 
 | item | título | valor 1–5 | urgência 1–5 | redução de risco 1–5 | esforço 1–5 | WSJF | status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| #42 | Reprocessar com padrão seguro (não pré-selecionar motor que baixa `~340 MB`) | 4 | 4 | 5 | 1 | 13.00 | spec em revisão (G2) |
-| #45 | `"Compartilhar"` como ação primária no mobile e download em PT-BR claro sem jargão `.md` | 5 | 4 | 3 | 1 | 12.00 | spec em revisão (G2) |
-| #44 | Ações destrutivas com peso visual menor no Histórico e durante o processamento | 3 | 4 | 5 | 1 | 12.00 | spec em revisão (G2) |
-| #29 (corte) | Primeira tela: ocultar jargão técnico do motor ASR em opções avançadas (*sem demo em 1 clique*) | 4 | 4 | 4 | 1 | 12.00 | spec em revisão (G2) |
-| #47 | Editar ata: barra de Salvar e Cancelar acessível sem rolar o formulário inteiro | 4 | 3 | 3 | 1 | 10.00 | spec em revisão (G2) |
-| #38 | Ata primeiro na tela da reunião (entregável no topo, ações fixas sem rolagem e sem metadados duplicados) | 5 | 5 | 4 | 2 | 7.00 | spec em revisão (G2) |
+| #42 | Reprocessar com padrão seguro (não pré-selecionar motor que baixa `~340 MB`) | 4 | 4 | 5 | 1 | 13.00 | plan em revisão (G3 · H2) |
+| #45 | `"Compartilhar"` como ação primária no mobile e download em PT-BR claro sem jargão `.md` | 5 | 4 | 3 | 1 | 12.00 | plan em revisão (G3 · H1/H3) |
+| #44 | Ações destrutivas com peso visual menor no Histórico e durante o processamento | 3 | 4 | 5 | 1 | 12.00 | plan em revisão (G3 · H1/H2/H3) |
+| #29 (corte) | Primeira tela: ocultar jargão técnico do motor ASR em opções avançadas (*sem demo em 1 clique*) | 4 | 4 | 4 | 1 | 12.00 | plan em revisão (G3 · H1/H2/H3) |
+| #47 | Editar ata: barra de Salvar e Cancelar acessível sem rolar o formulário inteiro | 4 | 3 | 3 | 1 | 10.00 | plan em revisão (G3 · H1/H3) |
+| #38 | Ata primeiro na tela da reunião (entregável no topo, ações fixas sem rolagem e sem metadados duplicados) | 5 | 5 | 4 | 2 | 7.00 | plan em revisão (G3 · H1/H3) |
