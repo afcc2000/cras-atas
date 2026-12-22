@@ -72,6 +72,28 @@
     display: none !important;
   }
 
+  .print-only {
+    display: block !important;
+  }
+
+  .delivery-actions-bar,
+  .editor-sticky-bar,
+  .danger-footer,
+  .advanced-options,
+  .support-card.print-exclude,
+  .support-card:not(#apoio-transcricao),
+  .support-card > summary {
+    display: none !important;
+  }
+
+  #apoio-transcricao:not(.print-exclude) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #FFFFFF !important;
+  }
+
   .minutes,
   .transcript {
     break-inside: auto;

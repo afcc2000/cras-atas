@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+APP_CSS = (ROOT / "frontend" / "css" / "app.css").read_text(encoding="utf-8")
+PRINT_CSS = (ROOT / "frontend" / "css" / "print.css").read_text(encoding="utf-8")
+
+
+def _rule(source: str, selector: str) -> str:
+    match = re.search(
+        rf"(?m)^\s*{re.escape(selector)}\s*\{{(?P<body>[^{{}}]*)\}}",
+        source,
+    )
+    assert match, f"CSS rule missing: {selector}"
+    return match.group("body")
+
+
+def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy():
+    badge = _rule(APP_CSS, ".meeting-ready-badge")
+    assert "border: var(--border-width) solid var(--ink-dark);" in badge
+    assert "color: var(--ink-dark);" in badge
+
+    assert (
+        "margin: 0 0 var(--space-4);"
+        in _rule(APP_CSS, ".meeting-meta-compact")
+    )
+    assert "color: var(--ink-muted-light);" in _rule(APP_CSS, ".meeting-meta-compact")
+    assert (
+        "font-size: 0.9375rem;"
+        in _rule(APP_CSS, ".meeting-meta-compact")
+    )
+
+    delivery = _rule(APP_CSS, ".delivery-actions-bar")
+    assert "margin: 0 0 var(--space-6);" in delivery
+    assert "padding-bottom: var(--space-4);" in delivery
+    assert "border-bottom: var(--border-width) solid var(--border-light);" in delivery
+    assert re.search(
+        r"@media\s*\(max-width:\s*768px\)\s*\{\s*"
+        r"\.delivery-actions-bar\s+\.btn-primary-mobile\s*\{"
+        r"[^}]*background:\s*var\(--ink-dark\);",
+        APP_CSS,
+    )
+    assert re.search(
+        r"@media\s*\(min-width:\s*769px\)\s*\{\s*"
+        r"\.delivery-actions-bar\s+\.btn-primary-desktop-fallback\s*\{"
+        r"[^}]*background:\s*var\(--ink-dark\);",
+        APP_CSS,
+    )
+
+
+def test_support_editor_and_destructive_actions_preserve_accessibility_contracts():
+    assert "margin-top: var(--space-6);" in _rule(APP_CSS, ".support-section")
+
+    support_card = _rule(APP_CSS, ".support-card")
+    assert "background: var(--bg-ice);" in support_card
+    assert "border: var(--border-width) solid var(--border-light);" in support_card
+    assert "min-height: var(--target-min);" in _rule(APP_CSS, ".support-card > summary")
+
+    sticky_bar = _rule(APP_CSS, ".editor-sticky-bar")
+    assert "position: sticky;" in sticky_bar
+    assert "bottom: 0;" in sticky_bar
+    assert "z-index: 10;" in sticky_bar
+    assert "env(safe-area-inset-bottom)" in sticky_bar
+
+    assert "padding-bottom: var(--space-4);" in _rule(APP_CSS, ".minutes-editor")
+    for selector in (
+        ".minutes-editor input,",
+        ".minutes-editor textarea,",
+        ".minutes-editor select",
+    ):
+        assert selector in APP_CSS
+    assert "scroll-margin-bottom: 6.5rem;" in APP_CSS
+
+    tertiary_danger = _rule(APP_CSS, ".btn-tertiary-danger")
+    assert "border-color: transparent;" in tertiary_danger
+    assert "background: transparent;" in tertiary_danger
+    assert "color: var(--ink-muted-light);" in tertiary_danger
+    assert "min-height: var(--target-min);" in tertiary_danger
+    assert "margin-left: auto;" in _rule(APP_CSS, ".history-item .btn-tertiary-danger")
+    assert ".btn-tertiary-danger:hover," in APP_CSS
+    assert ".btn-tertiary-danger:focus-visible" in APP_CSS
+
+    danger_footer = _rule(APP_CSS, ".danger-footer")
+    assert "display: flex;" in danger_footer
+    assert "flex-wrap: wrap;" in danger_footer
+    assert "justify-content: space-between;" in danger_footer
+
+    advanced_options = _rule(APP_CSS, ".advanced-options")
+    assert "border-top: var(--border-width) solid var(--border-light);" in advanced_options
+    assert "min-height: var(--target-min);" in _rule(APP_CSS, ".advanced-options > summary")
+    assert "display: none;" in _rule(APP_CSS, ".print-only")
+
+
+def test_print_styles_show_print_only_and_exclude_screen_controls():
+    assert "display: block !important;" in _rule(PRINT_CSS, ".print-only")
+    for selector in (
+        ".delivery-actions-bar,",
+        ".editor-sticky-bar,",
+        ".danger-footer,",
+        ".advanced-options,",
+        ".support-card.print-exclude,",
+        ".support-card:not(#apoio-transcricao),",
+        ".support-card > summary",
+    ):
+        assert selector in PRINT_CSS
+    hidden_controls = re.search(
+        r"\.delivery-actions-bar,\s*"
+        r"\.editor-sticky-bar,\s*"
+        r"\.danger-footer,\s*"
+        r"\.advanced-options,\s*"
+        r"\.support-card\.print-exclude,\s*"
+        r"\.support-card:not\(#apoio-transcricao\),\s*"
+        r"\.support-card\s*>\s*summary\s*"
+        r"\{(?P<body>[^{}]*)\}",
+        PRINT_CSS,
+    )
+    assert hidden_controls
+    assert "display: none !important;" in hidden_controls.group("body")
+
+    transcript = _rule(PRINT_CSS, "#apoio-transcricao:not(.print-exclude)")
+    assert "display: block !important;" in transcript
+    assert "border: 0 !important;" in transcript
+    assert "padding: 0 !important;" in transcript
+    assert "margin: 0 !important;" in transcript
+    assert "background: #FFFFFF !important;" in transcript
+
+    for preserved_rule in (
+        "@page {",
+        ".screen-only,",
+        ".transcript.is-hidden {",
+        "orphans: 3;",
+        "widows: 3;",
+        "break-after: avoid;",
+    ):
+        assert preserved_rule in PRINT_CSS
+
+
+def test_cras_css_keeps_focus_motion_and_rejects_warm_or_decorative_effects():
+    assert re.search(
+        r":focus-visible\s*\{\s*outline:\s*2px solid currentColor;"
+        r"\s*outline-offset:\s*4px;\s*\}",
+        APP_CSS,
+    )
+    assert "@media (prefers-reduced-motion: reduce)" in APP_CSS
+    assert re.search(r"\.capture-tile\s*\{[^}]*box-shadow:", APP_CSS, re.DOTALL)
+    assert not re.search(
+        r"(?i)#(?:EDE8DD|F3EEE4)\b|linear-gradient\s*\(|"
+        r"radial-gradient\s*\(|backdrop-filter\s*:",
+        APP_CSS,
+    )
