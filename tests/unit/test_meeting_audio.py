@@ -505,7 +505,23 @@ def test_stored_mime_is_sanitized(client: TestClient, add_audio_meeting: Any) ->
             assert response.headers["x-content-type-options"] == "nosniff"
 
 
-# --- Nenhum handle aberto durante `send` -----------------------------------------------------
+def test_stored_mime_with_trailing_newline_falls_back(
+    client: TestClient, add_audio_meeting: Any
+) -> None:
+    """`$` com `re.match` aceita um `\\n` no fim: `"audio/webm\\n"` nao pode ir ao cabecalho."""
+    stored = "audio/webm\n"
+    assert audio_module._audio_headers(stored)["Content-Type"] == "application/octet-stream"
+    content = _pattern(1000)
+    meeting = add_audio_meeting(content, audio_mime=stored)
+    url = f"{API}/{meeting.meeting_id}/audio"
+    for header, status in ((None, 200), ("bytes=0-9", 206), ("bytes=5000-", 416)):
+        response = client.get(url, headers={"Range": header} if header else {})
+        assert response.status_code == status, header
+        assert response.headers["content-type"] == "application/octet-stream", header
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+
+# --- Nenhum handle aberto durante `send`-----------------------------------------------------
 
 
 def test_no_file_handle_is_open_while_sending(tmp_path: Path) -> None:

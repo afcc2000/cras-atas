@@ -200,7 +200,8 @@ def _is_uuid(value: str) -> bool:
 
 def _audio_headers(audio_mime: str) -> dict[str, str]:
     return {
-        "Content-Type": audio_mime if _MIME_RE.match(audio_mime or "") else FALLBACK_MIME,
+        # `fullmatch`: com `match`, o `$` aceitaria um `\n` no fim (`"audio/webm\n"`).
+        "Content-Type": audio_mime if _MIME_RE.fullmatch(audio_mime or "") else FALLBACK_MIME,
         "Accept-Ranges": "bytes",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
