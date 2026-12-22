@@ -161,6 +161,9 @@ function statusLabel(meeting) {
   if (meeting.status === "completed") {
     return "Ata pronta";
   }
+  if (meeting.status === "failed" && meeting.error_code === "no_speech_detected") {
+    return "Nenhuma fala detectada";
+  }
   if (meeting.status === "failed") {
     return "Falhou";
   }
@@ -289,20 +292,39 @@ function stageHintText(status) {
 
 export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
   const failed = meeting.status === "failed";
+  const noSpeech = failed && meeting.error_code === "no_speech_detected";
   const cohereFailed = failed && meeting.asr_provider === "cohere_transcribe";
   const pct = Math.max(0, Math.min(100, Number(meeting.progress_pct || 0)));
   const card = el("div", { className: "card", attrs: { id: "processamento" } }, [
-    el("h2", { text: failed ? "O processamento falhou" : "Processando a reunião" }),
+    el("h2", {
+      text: noSpeech
+        ? "Nenhuma fala detectada"
+        : failed ? "O processamento falhou" : "Processando a reunião",
+    }),
   ]);
   if (failed) {
-    card.append(
-      el("p", { className: "notice is-error", attrs: { role: "alert" }, text: meeting.error_message || "Não foi possível processar este áudio." }),
-      el("p", {
-        text: cohereFailed
-          ? "O áudio original continua guardado no PC. Processe agora com o faster-whisper, que já está pronto no PC, ou tente o Cohere de novo."
-          : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
-      }),
-    );
+    if (noSpeech) {
+      card.append(
+        el("p", {
+          className: "notice",
+          attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
+          text: meeting.error_message
+            || "Nenhuma fala foi detectada. Verifique o microfone, o volume da gravação ou se o arquivo contém vozes.",
+        }),
+        el("p", {
+          text: "O áudio original continua guardado no PC. Você pode processá-lo novamente ou enviar outro áudio.",
+        }),
+      );
+    } else {
+      card.append(
+        el("p", { className: "notice is-error", attrs: { role: "alert" }, text: meeting.error_message || "Não foi possível processar este áudio." }),
+        el("p", {
+          text: cohereFailed
+            ? "O áudio original continua guardado no PC. Processe agora com o faster-whisper, que já está pronto no PC, ou tente o Cohere de novo."
+            : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
+        }),
+      );
+    }
   } else {
     const hint = stageHintText(meeting.status);
     card.append(
@@ -327,7 +349,21 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
     );
   }
   const actions = el("div", { className: "btn-row" });
-  if (cohereFailed) {
+  if (noSpeech) {
+    actions.append(
+      el("button", {
+        className: "btn-primary",
+        text: "Processar novamente",
+        attrs: { type: "button" },
+        on: { click: (event) => onReprocess(meeting, event.currentTarget) },
+      }),
+      el("a", {
+        className: "button-link",
+        attrs: { href: "#/gravar" },
+        text: "Gravar ou importar outro áudio",
+      }),
+    );
+  } else if (cohereFailed) {
     // Fallback 1-clique (RF-05): o motor padrão já está no PC e reaproveita o áudio preservado.
     actions.append(
       el("button", {
