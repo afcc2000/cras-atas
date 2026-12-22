@@ -55,24 +55,30 @@ O áudio é lido direto do computador que hospeda a instalação, pela rota `GET
 
 - **Sem cópia nem cache:** a resposta usa `Cache-Control: no-store` e o Service Worker não intercepta `/api/`, então o áudio não fica guardado no navegador nem no celular. O servidor não cria cópia, conversão ou arquivo temporário para tocar.
 - **Sem download nomeado:** a resposta é `Content-Disposition: inline`, sem nome de arquivo, com `X-Content-Type-Options: nosniff` e `Cross-Origin-Resource-Policy: same-origin` (outro site não incorpora o áudio).
-- **Sob demanda:** o áudio é entregue em blocos (`Range`) só quando a pessoa toca; o arquivo é aberto e fechado a cada bloco.
+- **Em blocos:** o áudio é entregue em blocos (`Range`), só quando pedido; o arquivo é aberto e fechado a cada bloco.
 - **Fora dos logs:** os logs registram só que o áudio foi aberto (`meeting_audio_opened`, com id da reunião e código HTTP) ou não estava disponível; nunca o caminho, o intervalo pedido, o conteúdo ou o token.
-- **Exclusão durante a reprodução:** excluir a reunião (`RF-10`) apaga a pasta do áudio mesmo com uma leitura em andamento; a leitura é interrompida e os pedidos seguintes recebem `404`.
+- **Exclusão durante uma leitura:** excluir a reunião (`RF-10`) apaga a pasta do áudio mesmo com uma leitura em andamento; a leitura é interrompida e os pedidos seguintes recebem `404`.
 
-### Estimativa de tempo e aviso de conclusão (`RF-06`, `RF-07`)
+### Estimativa de tempo e reunião "não vista" (`RF-06`, `RF-07`)
 
-A estimativa de tempo restante usa só o histórico local do próprio computador: a duração das reuniões já processadas e o tempo que cada uma levou, sem conteúdo da reunião. Nada disso sai do computador.
+A estimativa de tempo restante é calculada só com o histórico local do próprio computador: a duração das reuniões já processadas e o tempo que cada uma levou, sem conteúdo da reunião. Nada disso sai do computador.
 
-Quando uma reunião termina ou falha, ela fica marcada como "não vista" no banco local e o Histórico mostra um destaque com texto até a reunião ser aberta. A marca é guardada no computador, não no celular.
+Quando uma reunião termina ou falha, ela fica marcada como "não vista" no banco local do computador, não no celular. A rota `POST /api/v1/meetings/{id}/seen` (só com sessão válida) desliga a marca.
 
-O aviso do navegador ao terminar está definido na especificação da Onda 3 e **ainda não está disponível nesta versão**. Pelo que a especificação define:
+### Na tela: o que a Onda 3 define e ainda não está disponível
 
-- **Só se a pessoa pedir:** o aviso existe apenas depois de um clique em "Avisar quando terminar" e da permissão concedida pelo navegador; a permissão não é pedida ao abrir o app.
-- **Sem título:** o aviso mostra só a data e a hora da reunião (por exemplo, "Ata pronta: reunião de 22/12 às 10:00"), nunca o título, para não expor o assunto na tela de bloqueio.
-- **Local:** o aviso é gerado pelo próprio app aberto no aparelho; não há push de servidor nem serviço externo de notificação.
-- **App fechado:** não há aviso; o destaque no Histórico aparece ao reabrir.
-- **iPhone e iPad:** só com o Cras Atas instalado na Tela de Início (iOS/iPadOS 16.4 ou mais novo) e enquanto o app está aberto ou recém-suspenso; no Safari comum, não há aviso.
-- **HTTP na rede local:** sem conexão segura (HTTPS), não há aviso; o destaque no Histórico continua funcionando.
+Os itens abaixo estão definidos na especificação da Onda 3 e descrevem o que a pessoa verá no app. A rota e o cálculo acima já existem; a parte da tela, não.
+
+- **Botão para tocar o áudio na ata:** **ainda não disponível nesta versão.** Pela especificação, nada é baixado antes de a pessoa tocar, e o app para a leitura antes de excluir a reunião.
+- **Estimativa de tempo restante na tela:** **ainda não disponível nesta versão.** Pela especificação, aparece junto da barra de progresso, sem conteúdo da reunião.
+- **Destaque de reunião "não vista" no Histórico:** **ainda não disponível nesta versão.** Pela especificação, o Histórico mostra um selo com texto ("Ata pronta · nova" ou "Falhou · nova") até a reunião ser aberta; ao abrir, o app chama a rota `seen`.
+- **Aviso do navegador ao terminar:** **ainda não disponível nesta versão.** Pela especificação:
+  - **Só se a pessoa pedir:** o aviso existe apenas depois de um clique em "Avisar quando terminar" e da permissão concedida pelo navegador; a permissão não é pedida ao abrir o app.
+  - **Sem título:** o aviso mostra só a data e a hora da reunião (por exemplo, "Ata pronta: reunião de 22/12 às 10:00"), nunca o título, para não expor o assunto na tela de bloqueio.
+  - **Local:** o aviso é gerado pelo próprio app aberto no aparelho; não há push de servidor nem serviço externo de notificação.
+  - **App fechado:** não há aviso; o destaque no Histórico aparece ao reabrir.
+  - **iPhone e iPad:** só com o Cras Atas instalado na Tela de Início (iOS/iPadOS 16.4 ou mais novo) e enquanto o app está aberto ou recém-suspenso; no Safari comum, não há aviso.
+  - **HTTP na rede local:** sem conexão segura (HTTPS), não há aviso; o destaque no Histórico continua funcionando.
 
 ## Consentimento, retenção e exclusão
 

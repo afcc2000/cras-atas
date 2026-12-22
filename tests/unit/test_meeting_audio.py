@@ -521,7 +521,7 @@ def test_stored_mime_with_trailing_newline_falls_back(
         assert response.headers["x-content-type-options"] == "nosniff"
 
 
-# --- Nenhum handle aberto durante `send`-----------------------------------------------------
+# --- Nenhum handle aberto durante `send` -----------------------------------------------------
 
 
 def test_no_file_handle_is_open_while_sending(tmp_path: Path) -> None:
