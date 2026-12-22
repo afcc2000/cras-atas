@@ -1,0 +1,186 @@
+schema_version: 1
+spec_version: 1
+slug: hierarquia-ata-ui
+title: "Onda 2 — Hierarquia da Ata na UI, Padrões Seguros e Linguagem sem Jargão Técnico"
+issue: "https://github.com/afcc2000/cras-atas/issues/69"
+related_issues: [38, 45, 47, 42, 44, 29]
+out_of_scope_issues: [27, 31, 34, 35, 36, 37, 39, 40, 41, 43, 46, 48, 51]
+scope_cut_notes:
+  - "Issue #29 entra apenas no corte de ocultar jargao tecnico de motores ASR em opcoes avancadas recolhidas; a demo interativa em 1 clique / reuniao de exemplo fica fora de escopo."
+  - "Issue #51 (acesso-mobile) permanece fora de escopo; nomes semanticos de classes CSS sao preservados apenas para facilitar reconciliacao futura."
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/hierarquia-ata-ui"
+base_sha: "9081f89aab66275c7079fe8fccc8eb4e0f1c665e"
+wave1_baseline_sha: "9489eb51909dd13809a7ea2bdc05e63c7c9ad34f"
+risk: baixo
+effort: 2
+wsjf: 6.5
+locked_at: "2026-12-22T08:30:00-03:00"
+
+artifacts:
+  intent: "intent/hierarquia-ata-ui/intent.md"
+  spec: "intent/hierarquia-ata-ui/spec.md"
+  plan: "intent/hierarquia-ata-ui/plan.md"
+  adrs:
+    - "Docs/adr/0001-stack-backend-python-uv-e-pwa-sem-node.md"
+    - "Docs/adr/0002-pipeline-asr-faster-whisper-e-diarizacao-sherpa-onnx.md"
+    - "Docs/adr/0005-persistencia-local-sqlite-exclusao-lgpd-e-prontidao-play-store.md"
+    - "Docs/adr/0006-asr-alternativo-cohere-transcribe.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    backend_unchanged: true
+    forbidden_packages: ["av", "torch"]
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/cohere-transcribe-asr"
+    - "sandbox/ata-confiavel"
+    - "sandbox/acesso-mobile"
+  autonomous_sandbox_branch: "sandbox/hierarquia-ata-ui"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero real human audio recordings, transcripts, minutes or PII in fixtures/tests"
+    - "Zero secrets, credentials, private IPs or tailnet hostnames"
+
+sqlite_schema:
+  changed: false
+  unchanged_tables: ["meetings", "speakers", "segments", "minutes", "processing_jobs"]
+  note: "Zero alteracao em SQLite ou backend; toda a Onda 2 e estritamente na camada de apresentacao PWA."
+
+api_contract_changes:
+  changed: false
+  health_unchanged: true
+  note: "Todos os endpoints /api/v1/* (inclusive asr_provider='faster_whisper'|'cohere_transcribe', expected_speakers, /export, /minutes, /speakers e DELETE) permanecem 100% inalterados."
+
+security_and_lgpd_rules:
+  - id: UI2-SEC-01
+    rule: "Zero innerHTML, outerHTML, insertAdjacentHTML, document.write ou eval em todo frontend/ (exclusivamente el()/createElement + textContent)."
+  - id: UI2-SEC-02
+    rule: "Todas as acoes destrutivas (Historico, processamento e opcoes avancadas da reuniao) preservam confirmacao obrigatoria em #confirm-dialog e DELETE /api/v1/meetings/{id} (LGPD RF-10)."
+  - id: UI2-SEC-03
+    rule: "frontend/sw.js eleva CACHE_NAME para cras-atas-shell-v3 mantendo lista fechada APP_SHELL e bypass absoluto de /api/ e metodos nao-GET."
+  - id: UI2-SEC-04
+    rule: "Fidelidade estrita ao Design System Cras (O Amanhecer do Corvo), contraste WCAG 2.2 AA >= 4.5:1 (incluindo .btn-tertiary-danger), alvos >= 44x44px e ordem de foco igual a ordem visual (WCAG 2.4.3)."
+
+testable_invariants:
+  - "Intersecao vazia de arquivos dentro da mesma leva (Leva 1: H1 ∩ H2 = vazio; Leva 2: H3 depende de H1 e H2)."
+  - "backend/, pyproject.toml, uv.lock e frontend/js/export.js permanecem 100% inalterados."
+  - "Atualizacao coordenada de _assert_pwa_ships_engine_ui em test_fullstack_e2e.py ocorre na mesma fatia H2 que atualiza sw.js para cras-atas-shell-v3 e os rotulos ASR sem jargao, preservando 100% os marcadores de #30."
+  - "Reuniao concluida renderiza em ordem real de DOM: cabecalho compacto (selo 'Ata pronta', sem motor tecnico) -> #entrega (barra de acoes no topo + ata sem cabecalho duplicado em tela) -> .support-section (3 <details> fechados)."
+  - "Checkbox #include-transcript sincroniza details#apoio-transcricao.open, .print-exclude e #transcricao.is-hidden em change, beforeprint e action==='print', garantindo impressao consistente em Chromium e WebKit."
+  - "safeDefaultReprocessProvider nunca pre-seleciona motor com ready===false; selecionar motor nao baixado exibe aviso inline ~340 MB e altera rotulo do botao antes da confirmacao."
+  - "Zero ocorrencias de 'Baixar .md', 'Arquivo .md gerado.' ou demo interativa 1-clique na UI."
+
+slices:
+  - id: H1
+    name: "Estilos Semânticos Cras da Onda 2 e Folha @media print"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/css/print.css", action: alterado }
+      - { path: "tests/unit/test_frontend_wave2_css.py", action: novo }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-05, RF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_frontend_static_and_contracts.py tests/unit/test_frontend_wave2_css.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+
+  - id: H2
+    name: "Linguagem sem Jargão ASR (#29), Reprocessar Seguro (#42), Ações Destrutivas Discretas (#44), SW v3 e _assert_pwa_ships_engine_ui"
+    wave: 1
+    dev_profile: senior
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_frontend_wave2_safety.py", action: novo }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    covers_rfs: [RF-04, RF-05, RF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: H3
+    name: "Ata Primeiro no DOM (#38), Compartilhar Primário sem .md (#45), Edição Sticky (#47) e Print #apoio-transcricao (Chromium + WebKit)"
+    wave: 2
+    dev_profile: senior
+    risk: baixo
+    depends_on: [H1, H2]
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "tests/unit/test_frontend_wave2_layout.py", action: novo }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-05, RF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+acceptance_criteria:
+  - id: AC-38
+    rf: [RF-01]
+    ca: [CA-38.1, CA-38.2, CA-38.3, CA-38.4, CA-38.5]
+    description: "Reuniao concluida exibe selo 'Ata pronta', entregavel e barra de acoes na primeira dobra em ordem real de DOM, sem cabecalho duplicado em tela, com 3 <details> de apoio fechados abaixo e #30 preservado no topo quando sem fala."
+    command: "uv run pytest tests/unit/test_frontend_wave2_css.py tests/unit/test_frontend_wave2_layout.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; contratos de DOM e visibilidade em 390x844 e 1280x800 verdes sem regressao de #30."
+
+  - id: AC-45
+    rf: [RF-02]
+    ca: [CA-45.1, CA-45.2, CA-45.3]
+    description: "'Compartilhar' e o 1o botao primario em mobile (<=768px) com fallback desktop para 'Copiar texto'; botao de download usa 'Baixar arquivo de texto' sem .md/Markdown/JSON na UI mantendo exportacao pt-BR da Onda 1."
+    command: "uv run pytest tests/unit/test_frontend_static_and_contracts.py tests/unit/test_frontend_wave2_layout.py tests/unit/test_minutes_and_export.py -v"
+    expected: "Exit 0; zero 'Baixar .md' e 'Arquivo .md gerado.' na UI; export.js e formato pt-BR (#32) intactos."
+
+  - id: AC-47
+    rf: [RF-03]
+    ca: [CA-47.1, CA-47.2, CA-47.3]
+    description: "Modo de edicao da ata fixa 'Cancelar edicao' e 'Salvar ata' em #editor-sticky-bar (position: sticky; bottom: 0) com scroll-margin-bottom: 6.5rem sem obstruir campos em atas longas."
+    command: "uv run pytest tests/unit/test_frontend_wave2_css.py tests/unit/test_frontend_wave2_layout.py -v"
+    expected: "Exit 0; barra sticky visivel/acionavel em 390x844 e 1280x800 durante edicao longa, salvando via PATCH /minutes e descartando sem API ao cancelar."
+
+  - id: AC-42
+    rf: [RF-04]
+    ca: [CA-42.1, CA-42.2, CA-42.3]
+    description: "safeDefaultReprocessProvider pre-seleciona apenas motor pronto localmente (0 downloads ao confirmar imediato) e exibe aviso inline ~340 MB + rotulo dinamico ao escolher motor nao baixado, preservando expected_speakers (#33)."
+    command: "uv run pytest tests/unit/test_frontend_wave2_safety.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; zero pre-selecao de motor com ready===false; aviso inline e rotulo de download exibidos antes da confirmacao."
+
+  - id: AC-44
+    rf: [RF-05]
+    ca: [CA-44.1, CA-44.2, CA-44.3]
+    description: "Acoes destrutivas usam .btn-tertiary-danger (contraste >= 4.5:1, alvo >= 44x44px) afastadas no Historico e no .danger-footer durante processamento/ata, com 'Voltar ao historico' como acao segura e confirmacao LGPD preservada."
+    command: "uv run pytest tests/unit/test_frontend_wave2_css.py tests/unit/test_frontend_wave2_safety.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; hierarquia discreta verificada, #confirm-dialog e marcadores de #30 100% preservados."
+
+  - id: AC-29-CUT
+    rf: [RF-06]
+    ca: [CA-29.1, CA-29.2, CA-29.3]
+    description: "Seletores de motor ASR recolhidos em <details> fechados (#import-advanced-options, #consent-advanced-options) com rotulos em linguagem de beneficio, SW v3 + _assert_pwa_ships_engine_ui atualizados, sem alterar API e sem demo 1-clique."
+    command: "uv run pytest tests/unit/test_frontend_wave2_safety.py tests/integration/test_fullstack_e2e.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    expected: "Exit 0; zero jargao ASR no caminho principal, zero demo 1-clique, verify-frontend-static e verify-hygiene PASS."
+
+  - id: AC-PRINT-CROSSBROWSER
+    rf: [RF-01, RF-02]
+    ca: [CA-38.4, CA-45.3]
+    description: "Checkbox #include-transcript abre details#apoio-transcricao e remove .print-exclude em change, beforeprint e action==='print', garantindo visibilidade da transcricao em @media print em Chromium e WebKit sem hacks de order ou ::details-content."
+    command: "uv run pytest tests/unit/test_frontend_wave2_css.py tests/unit/test_frontend_wave2_layout.py -v"
+    expected: "Exit 0 + verificacao funcional em Chromium (openbot_browser) e matriz de compatibilidade WebKit registrados na fatia H3."
