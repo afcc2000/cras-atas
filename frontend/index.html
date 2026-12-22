@@ -56,7 +56,7 @@
     .btn-row { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
     .btn-row > button, .btn-row > .button-link { flex: 1 1 10rem; }
 
-    input[type="text"], input[type="search"], input[type="password"], input[type="number"], select, textarea {
+    input[type="text"], input[type="search"], input[type="password"], input[type="number"], input[type="url"], select, textarea {
       display: block;
       width: 100%;
       min-height: var(--target-primary);
@@ -67,30 +67,34 @@
       color: var(--ink-dark);
     }
     textarea { min-height: 7rem; resize: vertical; line-height: var(--line-body); }
-    input[type="file"] { display: block; width: 100%; max-width: 100%; min-height: var(--target-primary); padding: var(--space-3) 0; }
-    input[type="file"]::file-selector-button { min-height: var(--target-min); margin-right: var(--space-3); border: var(--border-width) solid currentColor; border-radius: var(--radius-control); padding: var(--space-2) var(--space-4); background: transparent; color: inherit; font: inherit; cursor: pointer; }
     label { display: block; margin: var(--space-4) 0 var(--space-1); color: var(--ink-dark); font-weight: 500; }
+    /* Seletor de arquivo 100% PT-BR (#41): o input nativo fica oculto e é acionado pelo botão. */
+    .file-picker-label { margin: var(--space-4) 0 var(--space-1); color: var(--ink-dark); font-weight: 500; }
+    .file-picker { margin-top: var(--space-1); }
+    .file-picker-summary { margin: 0; }
+    .file-picker-summary.is-invalid { color: var(--state-recording-light); }
     .field-hint { margin: var(--space-1) 0 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
     fieldset { min-width: 0; margin: var(--space-6) 0 0; border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-4); }
     legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
 
-    .check-row {
-      display: flex;
-      min-height: var(--target-primary);
-      align-items: flex-start;
-      gap: var(--space-3);
-      margin: var(--space-4) 0;
-      cursor: pointer;
-    }
-    .check-row input[type="checkbox"] { width: 1.5rem; height: 1.5rem; min-height: 0; flex: none; margin: 0.15rem 0 0; accent-color: var(--ink-dark); }
+    /* .check-row (alvo de 44px, #40) vem de app.css; aqui só o espaçamento vertical do label. */
+    .check-row { margin: var(--space-3) 0; font-weight: 400; }
 
     /* Topo escuro: marca, conexão e abas (Dawn Rule, faixa #07080A). */
     .site-header { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
     .site-header .brand-logo { font-size: 1.25rem; }
-    .health-status { margin: 0; color: var(--ink-muted-dark); font-size: 0.9375rem; }
-    .health-status::before { display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: var(--space-2); border: 1px solid currentColor; border-radius: 50%; content: ""; }
+    /* Status de conexão clicável (#43): abre "Conexão com o PC". */
+    .health-status { max-width: 100%; margin: 0; padding: var(--space-1) var(--space-3); color: var(--ink-muted-dark); font-size: 0.9375rem; font-weight: 400; text-align: left; }
+    .health-status::before { display: inline-block; width: 0.55rem; height: 0.55rem; flex: none; border: 1px solid currentColor; border-radius: 50%; content: ""; }
     .health-status.is-ok::before { background: currentColor; }
     .health-status.is-error { color: var(--state-recording-dark); }
+
+    /* Banner offline (#43) logo abaixo das abas. */
+    .offline-banner { width: min(100% - 2rem, var(--content-max)); margin: var(--space-4) auto 0; }
+    .offline-banner p { margin: 0; }
+    .offline-banner .btn-row { margin-top: var(--space-3); }
+    .offline-action-hint:empty { display: none; }
+    .capture-tile .offline-action-hint { color: var(--ink-muted-dark); }
 
     .tab-bar {
       display: flex;
@@ -168,6 +172,60 @@
     .editor-row { margin-top: var(--space-4); border-top: var(--border-width) solid var(--border-light); padding-top: var(--space-3); }
     .editor-row:first-of-type { margin-top: 0; border-top: 0; padding-top: 0; }
 
+    /* Reunião entregável-primeiro (#38): a ata vem antes do apoio, na ordem real do DOM. */
+    @media screen { .print-only { display: none !important; } }
+    .main-content.is-meeting { padding-top: var(--space-4); }
+    #view-reuniao .delivery-surface { border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-4); }
+    #view-reuniao .delivery-surface h3 { margin-top: var(--space-4); }
+    .delivery-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+    .delivery-head h2 { flex: 1 1 12rem; min-width: 0; margin: 0; }
+    .meeting-meta-compact { margin-bottom: 0; }
+    .meeting-meta-compact dd { margin: 0; }
+    @media screen {
+      /* Na tela: "data · duração · origem" numa linha; rótulos só para leitor de tela. */
+      .meeting-meta-compact dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      .meeting-meta-compact dd + dt + dd::before { margin-right: var(--space-3); content: "·"; }
+    }
+    .delivery-actions-bar { margin-bottom: var(--space-2); }
+    .delivery-actions-bar > button { min-height: var(--target-min); padding-inline: var(--space-3); }
+    .delivery-actions-bar > .delivery-status { flex-basis: 100%; grid-column: 1 / -1; margin: 0; }
+    .delivery-actions-bar > .delivery-status:empty { display: none; }
+    #meeting-support { margin-top: var(--space-6); }
+    .support-section .support-card { margin: 0; padding: var(--space-2) var(--space-4); }
+    .support-section .support-card[open] { padding-bottom: var(--space-4); }
+    .support-section .danger-footer { margin-top: var(--space-6); }
+    .minutes-editor { margin: 0; }
+    @media (max-width: 430px) {
+      /* Celular: topo compacto para a ata caber na 1ª dobra (RF-M05, 390×844 e 360×800). */
+      .site-header { flex-wrap: nowrap; min-height: 0; padding-block-end: var(--space-2); padding-block-start: max(var(--space-2), env(safe-area-inset-top)); }
+      .site-header .brand-logo { flex: none; }
+      .health-status { min-width: 0; flex: 0 1 auto; font-size: 0.8125rem; line-height: 1.25; }
+      .tab-bar { padding-bottom: var(--space-2); }
+      .tab-bar a { min-height: var(--target-min); }
+      .main-content.is-meeting { padding-top: 0; }
+      /* A superfície de entrega ocupa a largura toda (sem moldura dupla). */
+      #view-reuniao .delivery-surface {
+        max-width: none;
+        margin-inline: calc(-1 * max(var(--space-4), env(safe-area-inset-left))) calc(-1 * max(var(--space-4), env(safe-area-inset-right)));
+        border-inline: 0;
+        border-top: 0;
+        border-radius: 0;
+        padding-top: var(--space-3);
+        padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
+      }
+      #view-reuniao .delivery-surface h3 { margin-top: var(--space-3); margin-bottom: var(--space-1); }
+      .delivery-head { gap: var(--space-1); }
+      .delivery-head .meeting-ready-badge { min-height: 0; padding: 0.125rem var(--space-2); font-size: 0.8125rem; }
+      .delivery-head h2 { flex-basis: 100%; font-size: 1.375rem; line-height: 1.25; }
+      .meeting-meta-compact { margin-top: var(--space-1); font-size: 0.875rem; }
+      .delivery-actions-bar { gap: var(--space-2); padding-block: var(--space-2); }
+      .delivery-actions-bar > button { padding-inline: var(--space-2); font-size: 0.9375rem; line-height: 1.2; }
+    }
+
+    /* Acesso pelo celular (RF-M03): QR de pareamento gerado sob demanda no PC. */
+    .qr-panel { margin-top: var(--space-4); text-align: center; }
+    .qr-panel p { margin: var(--space-3) 0 0; }
+
     .privacy-content ul { padding-left: 1.25rem; }
     .privacy-content li { margin-bottom: var(--space-2); }
 
@@ -191,10 +249,9 @@
     }
 
     @media print {
-      body { display: flex; flex-direction: column; }
-      #entrega { order: 1; }
-      #conteudo { order: 2; }
-      .tab-bar, .notice, .health-status, #processamento { display: none !important; }
+      /* A ata já é o primeiro conteúdo da reunião no DOM; o apoio imprime só a transcrição. */
+      .tab-bar, .notice, .health-status, #processamento, .meeting-ready-badge, .support-card > summary { display: none !important; }
+      .support-section .support-card, #view-reuniao .delivery-surface { margin: 0; border: 0; padding: 0; background: transparent; }
     }
   </style>
 </head>
@@ -203,7 +260,8 @@
 
   <header class="site-header">
     <p class="brand-logo" translate="no">cras.atas</p>
-    <p id="health-status" class="health-status" role="status" aria-live="polite">Verificando conexão com o PC local…</p>
+    <button type="button" id="health-status" class="health-status health-trigger" aria-haspopup="dialog" aria-describedby="health-hint">Verificando conexão com o PC local…</button>
+    <span id="health-hint" class="visually-hidden">Abre as configurações de conexão com o PC.</span>
   </header>
 
   <nav class="tab-bar" aria-label="Seções do aplicativo">
@@ -212,23 +270,40 @@
     <a href="#/privacidade" data-tab="privacidade">Privacidade</a>
   </nav>
 
+  <div id="offline-banner" class="offline-banner" role="alert" hidden>
+    <p><strong>Sem conexão com o PC local.</strong> Confira se o servidor está rodando no computador e se você está no Tailscale ou no mesmo Wi-Fi.</p>
+    <div class="btn-row">
+      <button type="button" id="btn-retry-connection" class="btn-primary">Tentar de novo</button>
+      <button type="button" id="btn-open-connection" aria-haspopup="dialog">Configurar conexão</button>
+    </div>
+  </div>
+
   <section id="captacao" class="capture-region" aria-labelledby="capture-title">
     <div class="capture-tile">
       <h1 id="capture-title" tabindex="-1">Nova reunião presencial</h1>
       <p class="capture-hint">Mantenha esta tela aberta sobre a mesa durante a gravação. Para reuniões longas com a tela bloqueada, use o gravador do celular e importe o arquivo.</p>
       <div id="secure-context-alert" class="notice" role="alert" hidden>
-        <p><strong>O microfone direto exige conexão segura (HTTPS).</strong> Abra o app pelo endereço HTTPS do Tailscale Serve ou use <a href="#importar">Importar arquivo de áudio</a>, que funciona normalmente.</p>
+        <p><strong>O microfone direto exige conexão segura (HTTPS).</strong> Abra o app pelo endereço HTTPS do Tailscale Serve ou use <a href="#importar">Escolher arquivo de áudio</a>, que funciona normalmente.</p>
       </div>
       <div class="rec-status-row">
         <p id="rec-indicator" class="recording-indicator"><span id="rec-state-text">Pronto para gravar</span></p>
         <p class="rec-timer"><time id="rec-timer" datetime="PT0S">00:00:00</time></p>
       </div>
       <p id="rec-live" class="visually-hidden" aria-live="assertive"></p>
+      <div id="audio-meter-wrap" class="audio-meter-wrap" hidden>
+        <div id="audio-meter" class="audio-meter-track" role="meter" aria-label="Nível do microfone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Sem som">
+          <div id="audio-meter-fill" class="audio-meter-fill"></div>
+        </div>
+      </div>
+      <p id="audio-silence-alert" class="audio-silence-alert" role="status" aria-live="polite"></p>
       <div class="btn-row">
         <button type="button" id="btn-record" class="capture-action btn-primary">Nova gravação</button>
         <button type="button" id="btn-pause" class="capture-action" hidden>Pausar</button>
         <button type="button" id="btn-stop" class="capture-action btn-primary" hidden>Encerrar e enviar</button>
-        <button type="button" id="btn-discard" class="capture-action" hidden>Descartar</button>
+      </div>
+      <p id="capture-offline-hint" class="offline-action-hint"></p>
+      <div id="capture-secondary" class="capture-secondary-actions" hidden>
+        <button type="button" id="btn-discard" class="capture-action btn-subtle-danger">Descartar gravação</button>
       </div>
       <p id="wake-lock-note" class="wake-lock-note" hidden></p>
       <div id="upload-retry" class="notice" role="alert" hidden>
@@ -245,14 +320,23 @@
   <main id="conteudo" class="main-content" tabindex="-1">
     <div id="app-alert" class="notice is-error" role="alert" hidden></div>
     <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+    <p id="server-offline-hint" class="visually-hidden"></p>
 
     <section id="view-gravar" data-view="gravar" aria-labelledby="import-title-heading">
       <div id="importar" class="card" tabindex="-1">
         <h2 id="import-title-heading">Importar arquivo de áudio</h2>
         <p>Envie uma gravação feita no celular ou no computador. Formatos: .m4a, .mp3, .wav, .webm e .ogg.</p>
         <form id="import-form" novalidate>
-          <label for="import-file">Arquivo de áudio</label>
-          <input id="import-file" name="audio" type="file" accept=".m4a,.mp3,.wav,.webm,.ogg,audio/*" required>
+          <p id="import-file-label" class="file-picker-label">Arquivo de áudio</p>
+          <input id="import-file" class="visually-hidden" name="audio" type="file" accept=".m4a,.mp3,.wav,.webm,.ogg,audio/*" tabindex="-1" aria-hidden="true">
+          <div class="file-picker" role="group" aria-labelledby="import-file-label">
+            <button type="button" id="btn-choose-file" class="btn-file-choose" aria-describedby="import-file-name">Escolher arquivo de áudio</button>
+            <p id="import-file-name" class="file-picker-summary" aria-live="polite">Nenhum arquivo escolhido</p>
+            <div id="file-picker-actions" class="file-picker-actions" hidden>
+              <button type="button" id="btn-change-file" aria-describedby="import-file-name">Trocar arquivo</button>
+              <button type="button" id="btn-remove-file" aria-describedby="import-file-name">Remover</button>
+            </div>
+          </div>
           <label for="import-title">Título da reunião (opcional)</label>
           <input id="import-title" name="title" type="text" maxlength="200" autocomplete="off">
           <label for="import-speakers">Número de participantes (opcional)</label>
@@ -267,6 +351,7 @@
           <div class="btn-row">
             <button type="submit" id="btn-import" class="btn-primary">Enviar arquivo</button>
           </div>
+          <p id="import-offline-hint" class="offline-action-hint"></p>
           <p id="import-status" class="field-hint" role="status" aria-live="polite"></p>
         </form>
       </div>
@@ -288,7 +373,11 @@
       </div>
     </section>
 
-    <section id="view-reuniao" data-view="reuniao" aria-label="Reunião" hidden></section>
+    <section id="view-reuniao" data-view="reuniao" aria-label="Reunião" hidden>
+      <div id="meeting-main"></div>
+      <section id="entrega" class="delivery-surface" aria-label="Ata da reunião" hidden></section>
+      <div id="meeting-support" class="support-section" hidden></div>
+    </section>
 
     <section id="view-privacidade" data-view="privacidade" class="privacy-content" aria-labelledby="privacy-heading" hidden>
       <h2 id="privacy-heading" tabindex="-1">Privacidade e dados locais</h2>
@@ -309,6 +398,28 @@
         <li>No Histórico ou na tela da reunião, “Excluir definitivamente” apaga o áudio, a transcrição e a ata do PC, sem lixeira e sem cópia.</li>
         <li>Se a reunião ainda estiver em processamento, o processamento é cancelado antes da exclusão.</li>
       </ul>
+      <h3 id="mobile-access-heading">Acesso pelo celular</h3>
+      <p>Para usar no celular, abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+      <div class="btn-row">
+        <button type="button" id="btn-privacy-connection" aria-haspopup="dialog">Configurar endereço do PC</button>
+      </div>
+      <div id="qr-pairing" hidden>
+        <p>No PC, gere um QR code e leia com a câmera do celular. O código vale por 5 minutos e só pode ser usado uma vez.</p>
+        <label for="qr-base-url">Endereço que o celular vai abrir</label>
+        <input id="qr-base-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="qr-base-hint">
+        <p id="qr-base-hint" class="field-hint">Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco, vale o endereço desta página.</p>
+        <div class="btn-row">
+          <button type="button" id="btn-show-qr" class="btn-primary">Mostrar QR code para parear celular</button>
+        </div>
+        <p id="qr-status" class="field-hint" role="status" aria-live="polite"></p>
+        <div id="qr-panel" class="qr-panel" hidden>
+          <div id="qr-svg-host"></div>
+          <p>Expira em <span id="qr-countdown">5:00</span>.</p>
+          <div class="btn-row">
+            <button type="button" id="btn-hide-qr">Ocultar QR code</button>
+          </div>
+        </div>
+      </div>
       <h3>Situação deste servidor</h3>
       <dl id="privacy-runtime" class="meta-list" aria-live="polite"></dl>
       <div class="btn-row">
@@ -316,8 +427,6 @@
       </div>
     </section>
   </main>
-
-  <section id="entrega" class="delivery-surface" aria-label="Ata da reunião" hidden></section>
 
   <footer class="site-footer">
     <p>Processamento local no seu PC · Exclusão definitiva disponível no Histórico</p>
@@ -367,6 +476,29 @@
       <div class="btn-row">
         <button type="button" id="pair-cancel">Cancelar</button>
         <button type="submit" id="pair-submit" class="btn-primary">Parear</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="connection-dialog" aria-labelledby="connection-heading">
+    <form id="connection-form" novalidate>
+      <h2 id="connection-heading">Conexão com o PC</h2>
+      <dl class="meta-list">
+        <dt>Este app</dt>
+        <dd id="connection-origin"></dd>
+        <dt>Servidor em uso</dt>
+        <dd id="connection-current">Mesma origem (padrão)</dd>
+      </dl>
+      <label for="connection-url">Endereço do PC</label>
+      <input id="connection-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="connection-hint connection-status">
+      <p id="connection-hint" class="field-hint">Só é preciso quando o app foi aberto por outro endereço. Veja o guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+      <p id="connection-status" class="field-hint" role="status" aria-live="polite"></p>
+      <div class="btn-row">
+        <button type="button" id="connection-cancel">Fechar</button>
+        <button type="submit" id="connection-save" class="btn-primary">Testar e salvar</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" id="connection-reset">Usar mesma origem (padrão)</button>
       </div>
     </form>
   </dialog>
