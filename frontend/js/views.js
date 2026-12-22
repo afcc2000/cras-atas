@@ -314,6 +314,7 @@ export function renderHistoryItem(meeting, { onDelete }) {
       className: "btn-tertiary-danger",
       text: "Excluir",
       attrs: { type: "button", "aria-label": `Excluir definitivamente: ${meeting.title || "reunião"}` },
+      dataset: { requiresServer: "" },
       on: { click: (event) => onDelete(meeting, event.currentTarget) },
     }),
   ]);
@@ -400,6 +401,7 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
         className: "btn-primary",
         text: "Processar novamente",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget) },
       }),
       el("a", {
@@ -415,11 +417,13 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
         className: "btn-primary",
         text: "Processar no modo padrão (já pronto no PC)",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "faster_whisper" }) },
       }),
       el("button", {
         text: "Tentar novamente no modo alternativo",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "cohere_transcribe" }) },
       }),
     );
@@ -428,6 +432,7 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       className: "btn-primary",
       text: "Processar novamente",
       attrs: { type: "button" },
+      dataset: { requiresServer: "" },
       on: { click: (event) => onReprocess(meeting, event.currentTarget) },
     }));
   } else {
@@ -446,6 +451,7 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       className: "btn-tertiary-danger",
       text: "Excluir definitivamente",
       attrs: { type: "button" },
+      dataset: { requiresServer: "" },
       on: { click: (event) => onDelete(meeting, event.currentTarget) },
     }),
   ]));
@@ -511,6 +517,7 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
   });
   const confirm = el("button", {
     attrs: { type: "button", id: "btn-reprocess-confirm" },
+    dataset: { requiresServer: "" },
   });
   const select = el("select", {
     attrs: { id: "reprocess-asr-provider", "aria-describedby": "reprocess-asr-hint" },
@@ -587,7 +594,12 @@ function speakersForm(speakers, { onRename }) {
   });
   const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
   form.append(
-    el("div", { className: "btn-row" }, el("button", { className: "btn-primary", text: "Salvar nomes", attrs: { type: "submit" } })),
+    el("div", { className: "btn-row" }, el("button", {
+      className: "btn-primary",
+      text: "Salvar nomes",
+      attrs: { type: "submit" },
+      dataset: { requiresServer: "" },
+    })),
     status,
   );
   form.addEventListener("submit", (event) => {
@@ -678,6 +690,7 @@ export function renderMeetingMain(
       el("div", { className: "btn-row" }, el("button", {
         text: "Gerar ata novamente",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
       })),
     ]));
@@ -688,6 +701,7 @@ export function renderMeetingMain(
       className: "btn-tertiary-danger",
       text: "Excluir definitivamente",
       attrs: { type: "button" },
+      dataset: { requiresServer: "" },
       on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) },
     }),
   ]));
@@ -926,6 +940,7 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
           className: "btn-primary",
           text: "Salvar ata",
           attrs: { type: "submit", id: "btn-save-minutes" },
+          dataset: { requiresServer: "" },
         }),
       ]),
       status,
@@ -954,10 +969,12 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
 function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
+  // Compartilhar, Copiar e Baixar chamam /export e travam offline; "Imprimir / PDF" fica livre.
   const exportButton = (label, action, className = "") => el("button", {
     className,
     text: label,
     attrs: { type: "button", "data-export-action": action },
+    dataset: { requiresServer: action === "print" ? undefined : "" },
     on: { click: (event) => handlers.onExport(action, { status, button: event.currentTarget }) },
   });
   const checkbox = el("input", {
@@ -999,6 +1016,7 @@ function renderDelivery(container, detail, handlers, { editing = false, includeT
         className: "btn-primary",
         text: "Gerar ata",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
       })),
     );
@@ -1012,6 +1030,40 @@ function renderDelivery(container, detail, handlers, { editing = false, includeT
     deliveryActionsBar(detail, { includeTranscript }, handlers),
     minutesArticle(detail),
   );
+}
+
+// --- Arquivo escolhido e QR de pareamento ------------------------------------------------------
+
+const fileSizeFormatter = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+
+export function formatFileSize(bytes) {
+  const value = Math.max(0, Number(bytes || 0));
+  if (value >= 1024 * 1024) {
+    return `${fileSizeFormatter.format(value / (1024 * 1024))} MB`;
+  }
+  if (value >= 1024) {
+    return `${fileSizeFormatter.format(value / 1024)} KB`;
+  }
+  return `${fileSizeFormatter.format(value)} bytes`;
+}
+
+// QR do pareamento (RF-M03): SVG montado por createElementNS a partir do `qr_svg_path` do
+// servidor — o atributo `d` é um valor de atributo, nunca marcação interpretada.
+export function renderQrSvg(host, { size, path, label }) {
+  clear(host);
+  const svgNs = "http://www.w3.org/2000/svg";
+  const dimension = Math.max(1, Number.parseInt(size, 10) || 1);
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("class", "qr-svg");
+  svg.setAttribute("viewBox", `0 0 ${dimension} ${dimension}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  const shape = document.createElementNS(svgNs, "path");
+  shape.setAttribute("d", String(path || ""));
+  svg.append(shape);
+  host.append(svg);
+  return svg;
 }
 
 // --- Diálogos ---------------------------------------------------------------------------------

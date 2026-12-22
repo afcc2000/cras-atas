@@ -3,7 +3,7 @@
 - RF-06 (#29): seletores de modo de transcrição recolhidos e sem jargão no caminho principal.
 - RF-04 (#42): reprocessamento pré-seleciona um modo pronto e avisa antes do download de ~340 MB.
 - RF-05 (#44): ações destrutivas discretas, sem apagar os marcadores de #30.
-- Service Worker com cache novo (`cras-atas-shell-v3`).
+- Service Worker com cache novo (`cras-atas-shell-v4`).
 """
 
 from __future__ import annotations
@@ -275,9 +275,9 @@ def test_processing_card_preserves_wave1_no_speech_markers():
 # --- Service Worker -----------------------------------------------------------------------------
 
 
-def test_service_worker_cache_bumped_to_v3_and_guards_kept():
-    assert 'const CACHE_NAME = "cras-atas-shell-v3";' in SW_JS
-    assert "cras-atas-shell-v2" not in SW_JS
+def test_service_worker_cache_bumped_to_v4_and_guards_kept():
+    assert 'const CACHE_NAME = "cras-atas-shell-v4";' in SW_JS
+    assert "cras-atas-shell-v3" not in SW_JS
     assert "const APP_SHELL = [" in SW_JS
     assert "SHELL_PATHS.has(url.pathname)" in SW_JS
     assert 'url.pathname.startsWith("/api/")' in SW_JS

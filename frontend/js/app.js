@@ -93,7 +93,44 @@ const dom = {
   pairError: $("pair-error"),
   pairSubmit: $("pair-submit"),
   pairCancel: $("pair-cancel"),
+  offlineBanner: $("offline-banner"),
+  btnRetryConnection: $("btn-retry-connection"),
+  btnOpenConnection: $("btn-open-connection"),
+  serverOfflineHint: $("server-offline-hint"),
+  captureOfflineHint: $("capture-offline-hint"),
+  importOfflineHint: $("import-offline-hint"),
+  connectionDialog: $("connection-dialog"),
+  connectionForm: $("connection-form"),
+  connectionOrigin: $("connection-origin"),
+  connectionCurrent: $("connection-current"),
+  connectionUrl: $("connection-url"),
+  connectionStatus: $("connection-status"),
+  connectionCancel: $("connection-cancel"),
+  connectionSave: $("connection-save"),
+  connectionReset: $("connection-reset"),
+  audioMeterWrap: $("audio-meter-wrap"),
+  audioMeter: $("audio-meter"),
+  audioMeterFill: $("audio-meter-fill"),
+  audioSilence: $("audio-silence-alert"),
+  captureSecondary: $("capture-secondary"),
+  btnChooseFile: $("btn-choose-file"),
+  importFileName: $("import-file-name"),
+  filePickerActions: $("file-picker-actions"),
+  btnChangeFile: $("btn-change-file"),
+  btnRemoveFile: $("btn-remove-file"),
+  btnPrivacyConnection: $("btn-privacy-connection"),
+  qrPairing: $("qr-pairing"),
+  qrBaseUrl: $("qr-base-url"),
+  btnShowQr: $("btn-show-qr"),
+  qrStatus: $("qr-status"),
+  qrPanel: $("qr-panel"),
+  qrSvgHost: $("qr-svg-host"),
+  qrCountdown: $("qr-countdown"),
+  btnHideQr: $("btn-hide-qr"),
 };
+
+const OFFLINE_ACTION_HINT = "Conecte ao PC local para gravar ou enviar";
+const CONNECTION_TEST_TIMEOUT_MS = 8000;
 
 const state = {
   route: { name: "gravar", id: null },
@@ -109,6 +146,11 @@ const state = {
   pendingUpload: null,
   uploading: false,
   pairing: null,
+  // "checking" até o primeiro /health; "offline" só após falha de rede (RF-M07, #43).
+  backendStatus: "checking",
+  qr: null,
+  connectionOpener: null,
+  connectionController: null,
 };
 
 const recorder = new MeetingRecorder();
@@ -148,7 +190,14 @@ function errorMessage(error, fallback = "Algo deu errado. Tente novamente.") {
   if (error.status === 401) {
     return "Este aparelho precisa ser pareado com o PC para continuar.";
   }
+  if (error.status === 429) {
+    return "Muitas tentativas. Aguarde um minuto e tente de novo.";
+  }
   return error.message || fallback;
+}
+
+function isNetworkError(error) {
+  return Boolean(error && error.code === "network_error");
 }
 
 function isAbort(error) {
@@ -235,10 +284,25 @@ function requestPairing() {
   return state.pairing;
 }
 
+// Toda resposta HTTP (mesmo de erro) prova que o PC respondeu; só falha de rede conta como
+// offline. Assim o banner e o bloqueio de ações seguem o estado real (RF-M07, #43).
+function noteBackendResult(error = null) {
+  if (isNetworkError(error)) {
+    setBackendStatus("offline");
+  } else if (!error || (typeof error.status === "number" && error.status > 0)) {
+    setBackendStatus("online");
+  }
+}
+
 async function callApi(operation) {
   try {
-    return await operation();
+    const result = await operation();
+    noteBackendResult();
+    return result;
   } catch (error) {
+    if (!isAbort(error)) {
+      noteBackendResult(error);
+    }
     if (error instanceof api.ApiError && error.status === 401) {
       state.paired = false;
       const paired = await requestPairing();
@@ -253,21 +317,431 @@ async function callApi(operation) {
 function refreshAuthUi() {
   const authRequired = Boolean(state.health && state.health.auth_required);
   dom.btnLogout.hidden = !(authRequired && state.paired);
+  dom.qrPairing.hidden = !authRequired;
+  if (!authRequired) {
+    hideQr();
+  }
   views.renderPrivacyRuntime(dom.privacyRuntime, state.health, { paired: state.paired });
 }
 
-// --- Saúde do servidor -----------------------------------------------------------------------
+// --- Saúde do servidor e conexão (RF-M02/RF-M07) ---------------------------------------------
 
 async function refreshHealth() {
   try {
     state.health = await api.getHealth();
+    setBackendStatus("online");
     views.renderHealth(dom.health, state.health);
   } catch (error) {
     state.health = null;
+    if (isNetworkError(error)) {
+      setBackendStatus("offline");
+    } else if (!isAbort(error)) {
+      setBackendStatus("online");
+    }
     views.renderHealth(dom.health, null, error);
   }
   refreshAuthUi();
   syncAsrControls();
+}
+
+function isOffline() {
+  return state.backendStatus === "offline";
+}
+
+function setBackendStatus(status) {
+  const previous = state.backendStatus;
+  state.backendStatus = status;
+  dom.offlineBanner.hidden = status !== "offline";
+  applyConnectivityLock();
+  if (status === "offline") {
+    // O selo do topo acompanha o banner, mesmo quando a queda vem de outra chamada.
+    views.renderHealth(dom.health, null, { code: "network_error" });
+    // Handlers que reabilitam o próprio botão no `finally` rodam depois desta chamada:
+    // reaplica o bloqueio ao fim da fila de microtarefas.
+    window.setTimeout(applyConnectivityLock, 0);
+  }
+  if (previous === "offline" && status === "online") {
+    views.renderHealth(dom.health, state.health);
+    if (!dom.alert.hidden && dom.alert.dataset.source === "poll") {
+      clearAlert();
+    }
+    announce("Conexão com o PC restabelecida.");
+  }
+}
+
+function addDescribedBy(node, id) {
+  const ids = (node.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+  if (!ids.includes(id)) {
+    ids.push(id);
+    node.setAttribute("aria-describedby", ids.join(" "));
+  }
+}
+
+function removeDescribedBy(node, id) {
+  const ids = (node.getAttribute("aria-describedby") || "").split(/\s+/).filter((item) => item && item !== id);
+  if (ids.length > 0) {
+    node.setAttribute("aria-describedby", ids.join(" "));
+  } else {
+    node.removeAttribute("aria-describedby");
+  }
+}
+
+// Sem PC: bloqueia gravar/enviar e toda ação que escreve no servidor, com a dica ligada por
+// aria-describedby. "Salvar no aparelho" (#btn-save-recording) nunca entra nesta lista.
+function applyConnectivityLock() {
+  const offline = isOffline();
+  dom.serverOfflineHint.textContent = offline ? OFFLINE_ACTION_HINT : "";
+  for (const button of document.querySelectorAll("[data-requires-server]")) {
+    if (offline) {
+      if (!button.disabled) {
+        button.disabled = true;
+        button.dataset.offlineLocked = "1";
+      }
+      addDescribedBy(button, "server-offline-hint");
+    } else {
+      if (button.dataset.offlineLocked) {
+        button.disabled = false;
+        delete button.dataset.offlineLocked;
+      }
+      removeDescribedBy(button, "server-offline-hint");
+    }
+  }
+  syncCaptureLock();
+  syncImportLock();
+}
+
+function syncCaptureLock() {
+  const offline = isOffline();
+  dom.captureOfflineHint.textContent = offline ? OFFLINE_ACTION_HINT : "";
+  dom.btnRecord.disabled = offline
+    || recorder.state === "requesting"
+    || state.uploading
+    || Boolean(state.pendingUpload);
+  if (offline) {
+    addDescribedBy(dom.btnRecord, "capture-offline-hint");
+  } else {
+    removeDescribedBy(dom.btnRecord, "capture-offline-hint");
+  }
+  dom.btnRetryUpload.disabled = state.uploading || offline;
+}
+
+function syncImportLock() {
+  const offline = isOffline();
+  dom.importOfflineHint.textContent = offline ? OFFLINE_ACTION_HINT : "";
+  dom.importButton.disabled = offline || dom.importForm.dataset.busy === "1";
+  if (offline) {
+    addDescribedBy(dom.importButton, "import-offline-hint");
+  } else {
+    removeDescribedBy(dom.importButton, "import-offline-hint");
+  }
+}
+
+// "Tentar de novo": refaz /health e recarrega a tela atual sem recarregar a página (#43).
+async function retryConnection({ announceFailure = true } = {}) {
+  dom.btnRetryConnection.disabled = true;
+  dom.btnRetryConnection.textContent = "Conectando…";
+  try {
+    await refreshHealth();
+  } finally {
+    dom.btnRetryConnection.disabled = false;
+    dom.btnRetryConnection.textContent = "Tentar de novo";
+  }
+  if (isOffline()) {
+    if (announceFailure) {
+      announce("Ainda sem conexão com o PC local.");
+    }
+    return false;
+  }
+  await ensurePaired();
+  reloadCurrentView();
+  return true;
+}
+
+function reloadCurrentView() {
+  const route = state.route;
+  if (route.name === "historico") {
+    loadHistory({ reset: true });
+  } else if (route.name === "reuniao" && route.id) {
+    const keepEditing = state.editing && state.detail && state.detail.meeting.id === route.id;
+    if (!keepEditing) {
+      stopPolling();
+      loadMeeting(route.id);
+    }
+  } else if (route.name === "privacidade") {
+    refreshAuthUi();
+  }
+}
+
+function describeCurrentBase() {
+  const base = api.getApiBase();
+  return base || "Mesma origem (padrão)";
+}
+
+function openConnectionDialog() {
+  const opener = document.activeElement;
+  dom.connectionOrigin.textContent = window.location.origin;
+  dom.connectionCurrent.textContent = describeCurrentBase();
+  dom.connectionUrl.value = api.getApiBase();
+  dom.connectionUrl.removeAttribute("aria-invalid");
+  dom.connectionStatus.textContent = "";
+  dom.connectionSave.disabled = false;
+  state.connectionOpener = opener;
+  views.openDialog(dom.connectionDialog, { focus: dom.connectionUrl });
+}
+
+function closeConnectionDialog({ restoreFocus = true } = {}) {
+  if (state.connectionController) {
+    state.connectionController.abort();
+    state.connectionController = null;
+  }
+  views.closeDialog(dom.connectionDialog);
+  const opener = state.connectionOpener;
+  state.connectionOpener = null;
+  if (restoreFocus && opener && opener.isConnected) {
+    focusElement(opener);
+  }
+}
+
+// Formato mínimo de GET /api/v1/health do cras.atas (HealthResponse).
+function isCrasHealthPayload(payload) {
+  return Boolean(payload)
+    && typeof payload === "object"
+    && (payload.status === "ok" || payload.status === "degraded")
+    && typeof payload.auth_required === "boolean"
+    && typeof payload.version === "string";
+}
+
+async function saveConnection(event) {
+  event.preventDefault();
+  if (state.connectionController) {
+    return;
+  }
+  const raw = dom.connectionUrl.value.trim();
+  dom.connectionUrl.removeAttribute("aria-invalid");
+  if (!raw) {
+    dom.connectionStatus.textContent = "Informe o endereço do PC ou use “Usar mesma origem (padrão)”.";
+    dom.connectionUrl.setAttribute("aria-invalid", "true");
+    focusElement(dom.connectionUrl);
+    return;
+  }
+  let base;
+  try {
+    base = api.normalizeApiBase(raw);
+  } catch (error) {
+    dom.connectionStatus.textContent = errorMessage(error, "Endereço inválido.");
+    dom.connectionUrl.setAttribute("aria-invalid", "true");
+    focusElement(dom.connectionUrl);
+    return;
+  }
+  const controller = new AbortController();
+  state.connectionController = controller;
+  const timer = window.setTimeout(() => controller.abort(), CONNECTION_TEST_TIMEOUT_MS);
+  dom.connectionSave.disabled = true;
+  dom.connectionStatus.textContent = "Testando conexão…";
+  try {
+    const payload = await api.checkHealthAt(base, { signal: controller.signal });
+    if (!isCrasHealthPayload(payload)) {
+      // Outro serviço respondendo 200 em JSON não pode ser salvo como o PC.
+      throw new api.ApiError("O endereço respondeu, mas não parece ser o cras.atas.", {
+        code: "not_cras_health",
+      });
+    }
+    api.setApiBase(base);
+    closeConnectionDialog();
+    announce("Endereço do PC salvo.");
+    await retryConnection();
+  } catch (error) {
+    if (state.connectionController !== controller) {
+      return;
+    }
+    dom.connectionStatus.textContent = isAbort(error) || isNetworkError(error)
+      ? "Não foi possível conectar a esse endereço. Confira se o servidor está rodando e se o celular está no Tailscale ou no mesmo Wi-Fi."
+      : errorMessage(error, "O endereço respondeu, mas não parece ser o cras.atas.");
+    dom.connectionUrl.setAttribute("aria-invalid", "true");
+    focusElement(dom.connectionUrl);
+  } finally {
+    window.clearTimeout(timer);
+    if (state.connectionController === controller) {
+      state.connectionController = null;
+    }
+    dom.connectionSave.disabled = false;
+  }
+}
+
+function bindConnection() {
+  dom.health.addEventListener("click", openConnectionDialog);
+  dom.btnOpenConnection.addEventListener("click", openConnectionDialog);
+  dom.btnPrivacyConnection.addEventListener("click", openConnectionDialog);
+  dom.btnRetryConnection.addEventListener("click", () => retryConnection());
+  dom.connectionForm.addEventListener("submit", saveConnection);
+  dom.connectionCancel.addEventListener("click", () => closeConnectionDialog());
+  dom.connectionDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeConnectionDialog();
+  });
+  dom.connectionReset.addEventListener("click", async () => {
+    api.resetApiBase();
+    closeConnectionDialog();
+    announce("Usando a mesma origem desta página.");
+    await retryConnection();
+  });
+  window.addEventListener("online", () => retryConnection({ announceFailure: false }));
+  // `offline` do navegador só diz que a rede caiu, não que o PC parou: em 127.0.0.1 o servidor
+  // segue respondendo sem internet. Confirma com /health, que só bloqueia em falha de rede (RF-M04).
+  window.addEventListener("offline", () => refreshHealth());
+}
+
+// --- QR code de pareamento (RF-M03) ----------------------------------------------------------
+
+function isLoopbackHost(hostname) {
+  return hostname === "localhost" || hostname === "[::1]" || hostname === "::1" || /^127\./.test(hostname);
+}
+
+function hideQr({ message = "" } = {}) {
+  if (state.qr) {
+    window.clearInterval(state.qr.timer);
+    state.qr = null;
+  }
+  views.clear(dom.qrSvgHost);
+  dom.qrPanel.hidden = true;
+  dom.qrStatus.textContent = message;
+}
+
+function renderQrCountdown() {
+  const qr = state.qr;
+  if (!qr) {
+    return;
+  }
+  const remaining = Math.max(0, Math.ceil((qr.expiresAt - Date.now()) / 1000));
+  const minutes = Math.floor(remaining / 60);
+  const seconds = String(remaining % 60).padStart(2, "0");
+  dom.qrCountdown.textContent = `${minutes}:${seconds}`;
+  if (remaining === 0) {
+    hideQr({ message: "QR code expirado. Gere outro." });
+    focusElement(dom.btnShowQr);
+  }
+}
+
+async function showPairingQr() {
+  const raw = dom.qrBaseUrl.value.trim();
+  dom.qrBaseUrl.removeAttribute("aria-invalid");
+  if (!raw && isLoopbackHost(window.location.hostname)) {
+    dom.qrStatus.textContent = "No PC, 127.0.0.1 só funciona no próprio PC. Informe o endereço do Tailscale ou do Wi-Fi.";
+    dom.qrBaseUrl.setAttribute("aria-invalid", "true");
+    focusElement(dom.qrBaseUrl);
+    return;
+  }
+  hideQr();
+  dom.btnShowQr.disabled = true;
+  dom.qrStatus.textContent = "Gerando QR code…";
+  try {
+    // Chamada direta (sem callApi): um 401 aqui significa "fora do PC", não "parear de novo".
+    const result = await api.requestPairTicket({ baseUrl: raw });
+    noteBackendResult();
+    views.renderQrSvg(dom.qrSvgHost, {
+      size: result.qr_size,
+      path: result.qr_svg_path,
+      label: "QR code de pareamento do celular",
+    });
+    const expiresInSec = Math.max(1, Number(result.expires_in_sec) || 300);
+    state.qr = { expiresAt: Date.now() + expiresInSec * 1000, timer: null };
+    state.qr.timer = window.setInterval(renderQrCountdown, 1000);
+    renderQrCountdown();
+    dom.qrPanel.hidden = false;
+    dom.qrStatus.textContent = "Aponte a câmera do celular para o QR code.";
+  } catch (error) {
+    noteBackendResult(error);
+    if (error.status === 400) {
+      dom.qrStatus.textContent = errorMessage(error);
+      dom.qrBaseUrl.setAttribute("aria-invalid", "true");
+      focusElement(dom.qrBaseUrl);
+    } else if (error.status === 401) {
+      dom.qrStatus.textContent = "Só é possível gerar o QR code no próprio PC (ou em um aparelho já pareado).";
+    } else if (isNetworkError(error)) {
+      dom.qrStatus.textContent = "Sem conexão com o PC local.";
+    } else {
+      dom.qrStatus.textContent = errorMessage(error, "Não foi possível gerar o QR code.");
+    }
+  } finally {
+    dom.btnShowQr.disabled = false;
+  }
+}
+
+function bindQr() {
+  if (!isLoopbackHost(window.location.hostname)) {
+    dom.qrBaseUrl.value = window.location.origin;
+  }
+  dom.btnShowQr.addEventListener("click", showPairingQr);
+  dom.btnHideQr.addEventListener("click", () => {
+    hideQr({ message: "QR code ocultado." });
+    focusElement(dom.btnShowQr);
+  });
+}
+
+// `#pair=<ticket>` vindo do QR: o ticket sai da URL antes de qualquer outra coisa (histórico,
+// favoritos e capturas de tela não guardam o segredo) e só depois é trocado pelo cookie.
+function takePairTicketFromUrl() {
+  const hash = window.location.hash;
+  if (!hash.startsWith("#pair=")) {
+    return null;
+  }
+  let ticket = hash.slice("#pair=".length);
+  try {
+    ticket = decodeURIComponent(ticket);
+  } catch {
+    ticket = "";
+  }
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/gravar`);
+  return ticket.trim() || null;
+}
+
+async function redeemPairTicket(ticket) {
+  let paired = false;
+  try {
+    await api.pairTicket(ticket);
+    noteBackendResult();
+    state.paired = true;
+    paired = true;
+    announce("Aparelho pareado com o PC.");
+  } catch (error) {
+    noteBackendResult(error);
+    if (error.status === 401) {
+      showAlert("Link de pareamento expirado ou já usado. Gere um novo QR code no PC.", "pair-ticket");
+    } else if (isNetworkError(error)) {
+      showAlert(
+        "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo.",
+        "pair-ticket",
+      );
+    } else {
+      showAlert(errorMessage(error, "Não foi possível parear este aparelho."), "pair-ticket");
+    }
+  }
+  refreshAuthUi();
+  return paired;
+}
+
+// Resgata o ticket do QR. Se ele falhar (expirado, já usado, sem rede), o aparelho ainda pode
+// ter um cookie válido: confere a sessão sem abrir o pedido de pareamento e só mantém o aviso
+// do ticket quando a sessão também não vale.
+async function pairWithTicket(ticket) {
+  if (await redeemPairTicket(ticket)) {
+    await ensurePaired();
+    return;
+  }
+  await ensurePaired({ quiet: true });
+  if (state.paired && !dom.alert.hidden && dom.alert.dataset.source === "pair-ticket") {
+    clearAlert();
+    announce("Este aparelho já está pareado com o PC.");
+  }
+}
+
+// QR lido com o app já aberto nesta aba: o hash muda sem recarregar a página.
+async function handlePairHashChange() {
+  const ticket = takePairTicketFromUrl();
+  applyRoute();
+  if (ticket) {
+    await pairWithTicket(ticket);
+  }
 }
 
 // --- Motor de transcrição (RF-01/RF-04) ------------------------------------------------------
@@ -320,15 +794,26 @@ function bindAsrSelect(select, hint) {
   });
 }
 
-async function ensurePaired() {
+// `quiet`: só confere a sessão (cookie), sem abrir o pedido de pareamento nem trocar o aviso
+// que já está na tela (usado após um ticket de QR recusado).
+async function ensurePaired({ quiet = false } = {}) {
   if (!state.health || !state.health.auth_required) {
     return;
   }
   try {
-    await callApi(() => api.listMeetings({ limit: 1 }));
+    if (quiet) {
+      await api.listMeetings({ limit: 1 });
+      noteBackendResult();
+    } else {
+      await callApi(() => api.listMeetings({ limit: 1 }));
+    }
     state.paired = true;
   } catch (error) {
-    if (error.status === 401) {
+    if (quiet) {
+      if (!isAbort(error)) {
+        noteBackendResult(error);
+      }
+    } else if (error.status === 401) {
       showAlert("Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC.");
     }
   }
@@ -387,6 +872,10 @@ function applyRoute() {
     } else {
       tab.removeAttribute("aria-current");
     }
+  }
+  // QR de pareamento só vive na tela de Privacidade: sai ao trocar de rota (#51, RF-M03).
+  if (route.name !== "privacidade") {
+    hideQr();
   }
   document.title = `${ROUTE_TITLES[route.name]} · cras.atas`;
   updateCaptureVisibility();
@@ -453,6 +942,7 @@ async function loadHistory({ reset = true } = {}) {
     history.total = page.total;
     history.offset += page.items.length;
     views.renderHistory(dom.historyList, page.items, { append: !reset, onDelete: handleDelete });
+    applyConnectivityLock();
     updateHistoryStatus();
   } catch (error) {
     if (seq !== history.seq) {
@@ -559,6 +1049,8 @@ function renderCurrentMeeting() {
     includeTranscript: state.includeTranscript,
     health: state.health,
   });
+  // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
+  applyConnectivityLock();
   document.title = `${detail.meeting.title || "Reunião"} · cras.atas`;
 }
 
@@ -590,6 +1082,10 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false } 
     }
   } catch (error) {
     if (!isCurrentMeeting(meetingId)) {
+      return;
+    }
+    if (state.detail && state.detail.meeting.id === meetingId && isNetworkError(error)) {
+      // Já há uma ata na tela: mantém o conteúdo e deixa o banner offline explicar.
       return;
     }
     views.clear(dom.meetingView);
@@ -905,12 +1401,15 @@ async function handleExport(action, { status, button }) {
       includeTranscript: state.includeTranscript,
     }));
     const title = detail.meeting.title || "Ata de reunião";
+    let message = "";
     if (action === "copy") {
       await copyMinutesToClipboard(markdown);
-      status.textContent = "Ata copiada. Cole no WhatsApp, e-mail ou documento.";
+      message = "Ata copiada. Cole no WhatsApp, e-mail ou documento.";
     } else if (action === "share") {
+      // Web Share abre a folha nativa (WhatsApp, e-mail…); sem ela, a ata vai para a área de
+      // transferência (RF-M05).
       await shareMinutes({ title, text: markdown });
-      status.textContent = typeof navigator.share === "function"
+      message = typeof navigator.share === "function"
         ? "Ata compartilhada."
         : "Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado.";
     } else if (action === "download") {
@@ -921,6 +1420,10 @@ async function handleExport(action, { status, button }) {
         throw new Error("Este navegador não permite baixar o arquivo de texto. Use “Copiar texto”.");
       }
       status.textContent = "Arquivo de texto baixado.";
+    }
+    // Mensagem única: só copy/share preenchem `message`; o download já escreveu a sua acima.
+    if (message) {
+      status.textContent = message;
     }
   } catch (error) {
     if (!isAbort(error)) {
@@ -1117,20 +1620,55 @@ function updateRecorderUi() {
 
   const capturing = recState === "recording" || recState === "paused";
   dom.btnRecord.hidden = capturing || recState === "stopping";
-  dom.btnRecord.disabled = recState === "requesting" || state.uploading || Boolean(state.pendingUpload);
   dom.btnPause.hidden = !capturing;
   dom.btnPause.textContent = recState === "paused" ? "Retomar" : "Pausar";
   dom.btnStop.hidden = !capturing;
-  dom.btnDiscard.hidden = !capturing;
+  // "Descartar gravação" fica numa linha própria, discreta, longe de Pausar/Parar (#44).
+  dom.captureSecondary.hidden = !capturing;
   dom.wakeLockNote.hidden = !capturing || !dom.wakeLockNote.textContent;
+  if (!capturing) {
+    resetAudioMeter();
+  }
+  dom.audioMeterWrap.hidden = !capturing || dom.audioMeterWrap.dataset.unsupported === "1";
   if (!state.pendingUpload) {
     dom.uploadRetry.hidden = true;
   }
-  const busyButtons = [dom.btnRetryUpload, dom.btnSaveRecording, dom.btnDropRecording];
-  for (const button of busyButtons) {
-    button.disabled = state.uploading;
-  }
+  // "Salvar no aparelho" (#btn-save-recording) nunca é desabilitado: é a saída segura do áudio
+  // quando o PC não responde (RF-M07).
+  dom.btnSaveRecording.disabled = false;
+  dom.btnDropRecording.disabled = state.uploading;
+  syncCaptureLock();
   updateCaptureVisibility();
+}
+
+function resetAudioMeter() {
+  dom.audioMeterFill.style.width = "0%";
+  dom.audioMeter.setAttribute("aria-valuenow", "0");
+  dom.audioMeter.setAttribute("aria-valuetext", "Sem som");
+  if (dom.audioSilence.textContent) {
+    dom.audioSilence.textContent = "";
+  }
+}
+
+// Medidor de nível (RF-M06): reflete o evento "level" do gravador; o aviso de silêncio só
+// muda de texto nas transições, para o leitor de tela não repetir a cada 120 ms.
+function renderAudioLevel(detail) {
+  if (!detail || detail.supported === false) {
+    dom.audioMeterWrap.dataset.unsupported = "1";
+    dom.audioMeterWrap.hidden = true;
+    return;
+  }
+  delete dom.audioMeterWrap.dataset.unsupported;
+  const capturing = recorder.state === "recording" || recorder.state === "paused";
+  dom.audioMeterWrap.hidden = !capturing;
+  const percent = Math.max(0, Math.min(100, Math.round(Number(detail.percent) || 0)));
+  dom.audioMeterFill.style.width = `${percent}%`;
+  dom.audioMeter.setAttribute("aria-valuenow", String(percent));
+  dom.audioMeter.setAttribute("aria-valuetext", detail.isSilent ? "Sem som" : `Nível ${percent} de 100`);
+  const silenceText = detail.isSilent ? "Sem captação de áudio — verifique o microfone" : "";
+  if (dom.audioSilence.textContent !== silenceText) {
+    dom.audioSilence.textContent = silenceText;
+  }
 }
 
 function renderTimer(elapsedMs) {
@@ -1141,6 +1679,7 @@ function renderTimer(elapsedMs) {
 function bindRecorder() {
   recorder.addEventListener("statechange", () => updateRecorderUi());
   recorder.addEventListener("tick", (event) => renderTimer(event.detail.elapsedMs));
+  recorder.addEventListener("level", (event) => renderAudioLevel(event.detail));
   recorder.addEventListener("wakelock", (event) => {
     const { active, supported } = event.detail;
     if (active) {
@@ -1215,21 +1754,45 @@ function bindRecorder() {
 function bindImport() {
   bindAsrSelect(dom.importAsr, dom.importAsrHint);
   bindAsrSelect(dom.consentAsr, dom.consentAsrHint);
+  // Seletor de arquivo próprio (#40): botão em português no lugar do "Choose File" nativo.
+  const openPicker = () => dom.importFile.click();
+  dom.btnChooseFile.addEventListener("click", openPicker);
+  dom.btnChangeFile.addEventListener("click", openPicker);
+  dom.importFile.addEventListener("change", () => {
+    updateFilePicker();
+    if (selectedImportFile()) {
+      dom.importStatus.textContent = "";
+      focusElement(dom.btnChangeFile);
+    }
+  });
+  dom.btnRemoveFile.addEventListener("click", () => {
+    dom.importFile.value = "";
+    updateFilePicker();
+    announce("Arquivo removido.");
+    focusElement(dom.btnChooseFile);
+  });
+  const rejectFile = (message) => {
+    dom.importFileName.classList.add("is-invalid");
+    dom.btnChooseFile.setAttribute("aria-invalid", "true");
+    dom.importStatus.textContent = message;
+    focusElement(dom.filePickerActions.hidden ? dom.btnChooseFile : dom.btnChangeFile);
+  };
   dom.importForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const file = dom.importFile.files && dom.importFile.files[0];
-    dom.importFile.removeAttribute("aria-invalid");
+    if (isOffline()) {
+      dom.importStatus.textContent = OFFLINE_ACTION_HINT;
+      return;
+    }
+    const file = selectedImportFile();
+    dom.importFileName.classList.remove("is-invalid");
+    dom.btnChooseFile.removeAttribute("aria-invalid");
     if (!file) {
-      dom.importFile.setAttribute("aria-invalid", "true");
-      dom.importStatus.textContent = "Escolha um arquivo de áudio.";
-      focusElement(dom.importFile);
+      rejectFile("Escolha um arquivo de áudio.");
       return;
     }
     const lower = file.name.toLowerCase();
     if (!ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
-      dom.importFile.setAttribute("aria-invalid", "true");
-      dom.importStatus.textContent = "Formato não suportado. Use .m4a, .mp3, .wav, .webm ou .ogg.";
-      focusElement(dom.importFile);
+      rejectFile("Formato não suportado. Use .m4a, .mp3, .wav, .webm ou .ogg.");
       return;
     }
     const form = buildMeetingFormData({
@@ -1241,11 +1804,13 @@ function bindImport() {
       expectedSpeakers: readSpeakers(dom.importSpeakers),
       asrProvider: readAsrProvider(dom.importAsr),
     });
-    dom.importButton.disabled = true;
+    dom.importForm.dataset.busy = "1";
+    syncImportLock();
     dom.importStatus.textContent = "Enviando arquivo…";
     try {
       const meeting = await callApi(() => api.createMeeting(form));
       dom.importForm.reset();
+      updateFilePicker();
       syncAsrControls({ resetImport: true });
       dom.importStatus.textContent = "";
       dom.importCard.classList.remove("is-highlighted");
@@ -1254,9 +1819,26 @@ function bindImport() {
     } catch (error) {
       dom.importStatus.textContent = errorMessage(error, "Não foi possível enviar o arquivo.");
     } finally {
-      dom.importButton.disabled = false;
+      delete dom.importForm.dataset.busy;
+      syncImportLock();
     }
   });
+  updateFilePicker();
+}
+
+function selectedImportFile() {
+  return (dom.importFile.files && dom.importFile.files[0]) || null;
+}
+
+function updateFilePicker() {
+  const file = selectedImportFile();
+  dom.importFileName.classList.remove("is-invalid");
+  dom.btnChooseFile.removeAttribute("aria-invalid");
+  dom.importFileName.textContent = file
+    ? `${file.name} · ${views.formatFileSize(file.size)}`
+    : "Nenhum arquivo escolhido";
+  dom.btnChooseFile.hidden = Boolean(file);
+  dom.filePickerActions.hidden = !file;
 }
 
 // --- Histórico, privacidade e navegação ------------------------------------------------------
@@ -1316,7 +1898,14 @@ function bindShell() {
   dom.consentCheck.addEventListener("change", () => {
     dom.consentStart.disabled = !dom.consentCheck.checked;
   });
-  window.addEventListener("hashchange", applyRoute);
+  // #pair= (QR da #51) troca o ticket e sai da URL; as demais rotas seguem applyRoute.
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash.startsWith("#pair=")) {
+      handlePairHashChange();
+    } else {
+      applyRoute();
+    }
+  });
   // Ctrl+P / menu do navegador também respeitam "Incluir transcrição" (Risco 2).
   window.addEventListener("beforeprint", prepareTranscriptForPrint);
   document.addEventListener("visibilitychange", () => {
@@ -1341,11 +1930,15 @@ function registerServiceWorker() {
 }
 
 async function init() {
+  // Primeiro de tudo: tira o ticket do QR da barra de endereço (RF-M03).
+  const pairTicket = takePairTicketFromUrl();
   if (!window.isSecureContext) {
     dom.secureAlert.hidden = false;
     dom.importCard.classList.add("is-highlighted");
   }
   bindShell();
+  bindConnection();
+  bindQr();
   bindRecorder();
   bindImport();
   bindHistory();
@@ -1356,6 +1949,10 @@ async function init() {
   applyRoute();
   registerServiceWorker();
   await refreshHealth();
+  if (pairTicket) {
+    await pairWithTicket(pairTicket);
+    return;
+  }
   await ensurePaired();
 }
 

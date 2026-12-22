@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
@@ -23,7 +24,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from cras_atas import __version__
-from cras_atas.auth import LocalTokenAuthMiddleware
+from cras_atas.auth import (
+    TOKEN_HEADER_NAME,
+    LocalTokenAuthMiddleware,
+    PairingRateLimiter,
+    PairingTicketStore,
+)
 from cras_atas.config import Settings, get_settings
 from cras_atas.db import Database
 from cras_atas.logging_utils import (
@@ -49,6 +55,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = REPO_ROOT / "frontend"
 ASSETLINKS_ROUTE = "/.well-known/assetlinks.json"
 ASSETLINKS_MAX_BYTES = 64 * 1024
+
+# CORS opt-in (`CRAS_CORS_ORIGINS`, ADR-0007): lista exata, credenciais, sem curinga.
+CORS_ALLOW_METHODS = ("GET", "POST", "PATCH", "DELETE", "OPTIONS")
+CORS_ALLOW_HEADERS = ("Content-Type", "Accept", TOKEN_HEADER_NAME)
+CORS_MAX_AGE_SEC = 600
 
 VALIDATION_MESSAGE = "Requisicao invalida. Confira os campos enviados."
 INTERNAL_ERROR_MESSAGE = "Erro interno. Tente novamente."
@@ -182,6 +193,8 @@ def create_app(
             auth_required=settings.auth_required,
             external_llm_active=settings.is_external_llm_active(),
         )
+        if settings.cors_origins_list:
+            log_event(logger, "cors_enabled", count=len(settings.cors_origins_list))
         try:
             yield
         finally:
@@ -201,6 +214,8 @@ def create_app(
     app.state.settings = settings
     app.state.db = db
     app.state.worker = worker
+    app.state.pairing_store = PairingTicketStore()
+    app.state.pairing_rate_limiter = PairingRateLimiter()
 
     _register_error_handlers(app)
     app.include_router(health_router)
@@ -214,9 +229,21 @@ def create_app(
             return _error_response(404, ErrorCode.NOT_FOUND, _STATUS_MESSAGES[404])
         return JSONResponse(content)
 
-    # Middlewares: o ultimo adicionado roda primeiro (auth antes de tudo).
+    # Middlewares: o ultimo adicionado roda primeiro. CORS (opt-in) e o mais externo para
+    # responder preflights e anexar cabecalhos inclusive no 401; depois auth antes de tudo.
     app.add_middleware(ApiNoStoreMiddleware)
     app.add_middleware(LocalTokenAuthMiddleware, access_token=settings.access_token)
+    cors_origins = list(settings.cors_origins_list)
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=True,
+            allow_methods=list(CORS_ALLOW_METHODS),
+            allow_headers=list(CORS_ALLOW_HEADERS),
+            expose_headers=["Content-Disposition"],
+            max_age=CORS_MAX_AGE_SEC,
+        )
 
     # PWA na mesma origem; montado por ultimo para nao sombrear `/api` nem `/.well-known`.
     if frontend_dir is not None and frontend_dir.is_dir():

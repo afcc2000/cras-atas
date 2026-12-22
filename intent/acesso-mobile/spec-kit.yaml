@@ -1,0 +1,311 @@
+schema_version: 1
+spec_version: 2
+slug: acesso-mobile
+title: "Prontidão para Uso Mobile — UI Responsiva, Conexões Celular <-> PC e Guia de Acesso pelo Celular"
+issue: "https://github.com/afcc2000/cras-atas/issues/51"
+related_issues: [38, 39, 40, 41, 42, 43, 44, 45, 47]
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/acesso-mobile"
+base_sha: "c12a9dfed3ae585c5d8b977de68f7418801af88c"
+spec_base_sha: "1d1f0a91e06dcedc4f0eea745ff3105cb28fe967"
+v020_baseline_sha: "a3c1fb6120aefdc8997104e76b19ce79b3877891"
+risk: alto
+effort: 4
+wsjf: 3.25
+locked_at: "2026-12-21T20:25:00-03:00"
+revision_note: "G3 rev. 2: reconciliação spec.md <-> plan.md adicionando fatia M1b (rate limiting defensivo em /api/v1/auth/pair e /api/v1/auth/pair-ticket, dependente de M1)."
+
+artifacts:
+  intent: "intent/acesso-mobile/intent.md"
+  spec: "intent/acesso-mobile/spec.md"
+  plan: "intent/acesso-mobile/plan.md"
+  adrs:
+    - "Docs/adr/0007-acesso-mobile-cors-api-base-e-pareamento-rapido.md"
+    - "Docs/adr/0008-arquitetura-ui-mobile-entregavel-primeiro.md"
+    - "Docs/adr/0004-conectividade-tailscale-serve-e-pareamento-local.md"
+    - "Docs/adr/0001-stack-backend-python-uv-e-pwa-sem-node.md"
+    - "Docs/adr/0005-persistencia-local-sqlite-exclusao-lgpd-e-prontidao-play-store.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  smart_app_control: "enforced"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    forbidden_packages: ["av", "torch"]
+  shared_models_cache_dir: "%LOCALAPPDATA%\\cras-atas\\models"
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/cohere-transcribe-asr"
+    - "sandbox/ata-confiavel"
+  autonomous_sandbox_branch: "sandbox/acesso-mobile"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero secrets, CRAS_ACCESS_TOKEN, pairing tickets, API keys or passwords in code, commits, PRs or docs"
+    - "Zero private IPv4 addresses or real tailnet .ts.net hostnames in tracked files (use placeholders)"
+    - "Zero real human audio recordings, transcripts, minutes or SQLite databases"
+
+new_env_vars:
+  - name: CRAS_CORS_ORIGINS
+    type: string
+    default: ""
+    sensitive: false
+    rule: "Comma-separated explicit http(s)://host[:port] allowlist. Empty disables CORS. Wildcard '*' and malformed origins fail closed with ValidationError."
+
+sqlite_schema:
+  changed: false
+  unchanged_tables: ["meetings", "speakers", "segments", "minutes", "processing_jobs"]
+  note: "Pairing ticket nonces are stored in memory (PairingTicketStore, TTL 300s) with zero SQLite migration."
+
+api_contract:
+  health_unchanged: true
+  cors:
+    enabled_when: "settings.cors_origins_list is non-empty"
+    middleware_order_outer_to_inner:
+      - "CORSMiddleware (only when CRAS_CORS_ORIGINS configured)"
+      - "LocalTokenAuthMiddleware"
+      - "ApiNoStoreMiddleware"
+    allow_credentials: true
+    allow_methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+    allow_headers: ["Content-Type", "Accept", "X-Cras-Token"]
+    expose_headers: ["Content-Disposition"]
+    forbid_wildcard: true
+  endpoints:
+    - method: POST
+      path: "/api/v1/auth/pair"
+      auth: public
+      request_contract: "JSON with exactly one of 'token' (CRAS_ACCESS_TOKEN) or 'ticket' (v1.<exp>.<nonce>.<sig>)."
+      response_200: '{"paired": true} + Set-Cookie cras_session (HttpOnly; SameSite=Strict by default, or SameSite=None; Secure exclusively on authorized cross-origin HTTPS) + Cache-Control: no-store'
+      response_401: "Envelope error_payload('unauthorized', ...) for bad token, expired ticket, reused ticket or pairing disabled."
+      response_429: "Envelope error_payload('rate_limited', ...) + Retry-After + Cache-Control: no-store after 10 failures/60s per client.host or 30 failures/60s globally (M1b)."
+    - method: POST
+      path: "/api/v1/auth/pair-ticket"
+      auth: "direct loopback (127.0.0.1/::1 with NO X-Forwarded-*/Forwarded headers) OR valid existing session/token"
+      response_200: '{"ticket": "v1.<exp>.<nonce>.<sig>", "expires_in_sec": 300, "qr_size": <int>=21, "qr_svg_path": "<svg path d>"} + Cache-Control: no-store'
+      response_400: "validation_error when CRAS_ACCESS_TOKEN is not configured"
+      response_401: "unauthorized when called remotely or behind proxy without authentication"
+      response_429: "Envelope error_payload('rate_limited', ...) + Retry-After + Cache-Control: no-store after 10 issuances/60s per client.host (M1b)."
+
+pairing_ticket_contract:
+  format: "v1.<exp_unix>.<nonce_16hex>.<sig_32hex>"
+  hmac_context: "cras-pair-v1:<exp>:<nonce>"
+  ttl_sec: 300
+  max_future_sec: 600
+  single_use: true
+  url_transport: "<base_url>/#pair=<ticket> (RFC 3986 fragment; never sent in HTTP request)"
+  client_cleanup: "history.replaceState(null, '', '#/gravar') immediately upon reading #pair="
+  qr_implementation: "100% pure-Python stdlib in backend/cras_atas/pairing.py (zero external services, zero native DLLs)"
+
+design_system_cras:
+  palette:
+    bg_void: "#07080A"
+    bg_ice: "#E4E8EB"
+    bg_snow: "#F2F5F7"
+    ink_dark: "#0F1113"
+    ink_body: "#2A2F34"
+    ink_muted_light: "#43494F"
+    ink_on_dark: "#F2F5F7"
+    ink_muted_dark: "#BFC6CC"
+    state_recording_light: "#9E2F1B"
+    state_recording_dark: "#E86A54"
+  wcag: "2.2 AA (>=4.5:1 text, >=3:1 controls/focus, >=44px touch targets, 56px primary targets, WCAG 2.4.3 DOM focus order, prefers-reduced-motion)"
+  forbidden_apis: ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval"]
+  sw_cache_name: "cras-atas-shell-v3"
+  sw_api_bypass: true
+
+security_and_lgpd_rules:
+  - id: MOB-SEC-01
+    rule: "CRAS_ACCESS_TOKEN never appears in URLs, QR codes, localStorage, sessionStorage or logs."
+  - id: MOB-SEC-02
+    rule: "Pairing tickets are HMAC-SHA256 signed, TTL 300s, single-use, cleared from address bar via history.replaceState and redacted in logging_utils.py."
+  - id: MOB-SEC-03
+    rule: "POST /api/v1/auth/pair-ticket fails closed behind any reverse proxy (X-Forwarded-*/Forwarded) unless already authenticated."
+  - id: MOB-SEC-04
+    rule: "CRAS_CORS_ORIGINS rejects '*' and invalid origins; CORS stays disabled when empty."
+  - id: MOB-SEC-05
+    rule: "localStorage stores only optional cras_api_base URL (validated http/https); never tokens or meeting data."
+  - id: MOB-SEC-06
+    rule: "Service Worker v3 caches only explicit App Shell files and never caches /api/ or cross-origin requests."
+  - id: MOB-SEC-07
+    rule: "POST /api/v1/auth/pair (failures: 10/60s per client.host, 30/60s global) and POST /api/v1/auth/pair-ticket (10/60s per client.host) enforce bounded in-memory rate limiting returning 429 + Retry-After + Cache-Control: no-store without trusting X-Forwarded-For."
+
+testable_invariants:
+  - "Zero file overlap between any two parallel slices in the same wave; M1b depends on M1 merged and has empty file intersection with M2..M6."
+  - "pyproject.toml and uv.lock have zero diff relative to base SHA 1d1f0a91e06dcedc4f0eea745ff3105cb28fe967."
+  - "HealthResponse fields and SQLite EXPECTED_COLUMNS remain 100% unchanged."
+  - "All interactive targets >= 44px and focus ring visible on both dark (#07080A) and light (#E4E8EB/#F2F5F7) surfaces."
+  - "In completed meetings at 360x800 and 390x844: zero horizontal overflow, 'Ata pronta' + summary/decisions/actions + primary 'Compartilhar' visible above the fold."
+  - "Opening 'Reprocessar' and confirming without changing selection never triggers ~340 MB Cohere download (#42)."
+  - "When backend is unreachable, all server-dependent actions are disabled with inline explanation and 'Tentar de novo' reconnects without reload (#43)."
+
+slices:
+  - id: M1
+    name: "Backend Conexões, CORS Opt-in, Ticket Efêmero HMAC, /pair-ticket e QR Pure-Python"
+    wave: 1
+    dev_profile: senior
+    risk: alto
+    depends_on: []
+    files:
+      - { path: ".env.example", action: alterado }
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: "backend/cras_atas/logging_utils.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/auth.py", action: alterado }
+      - { path: "backend/cras_atas/pairing.py", action: novo }
+      - { path: "backend/cras_atas/routes/auth.py", action: alterado }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "tests/unit/test_health_and_auth_routes.py", action: alterado }
+      - { path: "tests/unit/test_pairing_qr.py", action: novo }
+    covers_rfs: [RF-M02, RF-M03]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py tests/unit/test_pairing_qr.py -v"
+      - "uv run pytest tests/unit -v"
+
+  - id: M1b
+    name: "Rate Limiting Defensivo em /api/v1/auth/pair e /api/v1/auth/pair-ticket"
+    wave: 2
+    dev_profile: senior
+    suggested_dev: "Dev-1"
+    risk: medio
+    depends_on: [M1]
+    files:
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/auth.py", action: alterado }
+      - { path: "backend/cras_atas/routes/auth.py", action: alterado }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "tests/unit/test_health_and_auth_routes.py", action: alterado }
+    covers_rfs: [RF-M03]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v"
+      - "uv run pytest tests/unit -v"
+
+  - id: M2
+    name: "Cliente Rede Configurável (api.js), Medidor Web Audio (recorder.js) e Contratos Frontend"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/js/recorder.js", action: alterado }
+      - { path: "tests/unit/test_frontend_static_and_contracts.py", action: alterado }
+    covers_rfs: [RF-M02, RF-M03, RF-M06]
+    test_commands:
+      - "uv run ruff check tests"
+      - "uv run pytest tests/unit/test_frontend_static_and_contracts.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+
+  - id: M3
+    name: "CSS Mobile Responsivo, Foco Contrastante (#40), Alvos >=44px, Medidor (#39), Destrutivos (#44) e Sticky (#38/#47)"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/css/print.css", action: alterado }
+    covers_rfs: [RF-M05, RF-M06, RF-M07, RNF-M01]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "uv run pytest tests/unit/test_frontend_static_and_contracts.py -v"
+
+  - id: M4
+    name: "PWA Mobile Integrada (index.html, views.js, app.js, sw.js v3), E2E Full-Stack e Auditoria openbot_browser"
+    wave: 2
+    dev_profile: senior
+    risk: alto
+    depends_on: [M1, M2, M3]
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    covers_rfs: [RF-M01, RF-M02, RF-M03, RF-M04, RF-M05, RF-M06, RF-M07, RF-M09, RNF-M01]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: M5
+    name: "Script Local (start-local.ps1) com -ExposeLan, Descoberta IPv4 Real e QR Unicode no Terminal"
+    wave: 2
+    dev_profile: padrao
+    risk: baixo
+    depends_on: [M1]
+    files:
+      - { path: "scripts/start-local.ps1", action: alterado }
+    covers_rfs: [RF-M01, RF-M03]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/start-local.ps1').Path, [ref]$null, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { throw ($errors -join '; ') }\""
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: M6
+    name: "Guia 'Como rodar e acessar do celular' (Docs/ACESSO-MOBILE.md), README.md e Docs/PRIVACY.md"
+    wave: 3
+    dev_profile: padrao
+    risk: baixo
+    depends_on: [M1b, M4, M5]
+    files:
+      - { path: "Docs/ACESSO-MOBILE.md", action: novo }
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+    covers_rfs: [RF-M08]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+      - "git diff --check"
+
+acceptance_criteria:
+  - id: AC-M01
+    rf: [RF-M02, RF-M03]
+    ca: [CA-M01]
+    description: "CORS opt-in com rejeicao de '*', preflight OPTIONS sem 401, ticket efemero HMAC single-use TTL 300s, /auth/pair-ticket loopback-only e redaction de logs."
+    command: "uv run ruff check backend tests; uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py tests/unit/test_pairing_qr.py -v"
+    expected: "Exit 0; CORS ativo apenas para origens autorizadas; ticket funciona 1 vez e falha na 2a ou expirado; /pair-ticket bloqueado atras de X-Forwarded-* sem auth; zero vazamento em logs."
+
+  - id: AC-M02
+    rf: [RF-M02, RF-M06]
+    ca: [CA-M01, CA-M04]
+    description: "api.js com API_BASE configuravel e credentials condicional + recorder.js com medidor Web Audio API e deteccao de silencio >= 4s."
+    command: "uv run pytest tests/unit/test_frontend_static_and_contracts.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+    expected: "Exit 0; todos os exports e contratos estaticos presentes; zero innerHTML/eval; tokens Cras e SW API-bypass preservados."
+
+  - id: AC-M03
+    rf: [RF-M01, RF-M03]
+    ca: [CA-M03]
+    description: "start-local.ps1 exibe URLs reais em -ExposeLan e -ExposeTailscale (nunca apenas 0.0.0.0) e gera QR Unicode local sem expor CRAS_ACCESS_TOKEN na URL."
+    command: "$env:CRAS_ACCESS_TOKEN=('0'*64); uv run python -m cras_atas.pairing --url https://exemplo.invalid; powershell -NoProfile -ExecutionPolicy Bypass -Command \"$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/start-local.ps1').Path, [ref]$null, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { throw ($errors -join '; ') }\""
+    expected: "Exit 0; QR Unicode exibido sem token bruto; script PowerShell 5.1 valido."
+
+  - id: AC-M04
+    rf: [RF-M01, RF-M02, RF-M03, RF-M04, RF-M05, RF-M06, RF-M07, RF-M09, RNF-M01]
+    ca: [CA-M01, CA-M02, CA-M03, CA-M04]
+    description: "Suite completa unitaria + full-stack E2E com uvicorn real e auditoria mobile em openbot_browser (360x800 e 390x844)."
+    command: "uv run ruff check backend tests; uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+    browser_check: "Validar no openbot_browser em 360x800 e 390x844 contra http://127.0.0.1:8420: zero overflow horizontal; 'Ata pronta' + resumo/decisoes/acoes + botao primario 'Compartilhar' visiveis na 1a dobra sem rolagem (#38, #45); zero 'Baixar .md' e zero 'Choose File' (#41, #45); foco visivel sobre fundo escuro e claro + checkbox >= 44px (#40); reprocessar sem pre-selecionar motor nao baixado (#42); barra sticky salvar/cancelar na edicao (#47); acoes destrutivas rebaixadas (#39, #44); estado offline desabilita acoes e 'Tentar de novo' reconecta sem reload (#43)."
+    expected: "Exit 0; 0 erros de console/rede; 100% dos criterios CA-M01..CA-M04 verificados."
+
+  - id: AC-M05
+    rf: [RF-M08]
+    ca: [CA-M05]
+    description: "Guia Docs/ACESSO-MOBILE.md, README.md e Docs/PRIVACY.md alinhados aos comandos/rotulos reais, higiene de repositorio publico e zero diff em pyproject.toml/uv.lock."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1; git diff --check; git diff 1d1f0a91e06dcedc4f0eea745ff3105cb28fe967 -- pyproject.toml uv.lock"
+    expected: "Exit 0; verify-hygiene PASS; zero IPs privados reais ou hostnames .ts.net reais; pyproject.toml e uv.lock inalterados."
+
+  - id: AC-M06
+    rf: [RF-M03]
+    ca: [CA-M01]
+    description: "Rate limiting defensivo leve em memoria para /api/v1/auth/pair (falhas: 10/60s por client.host, 30/60s global, sem confiar em X-Forwarded-For) e /api/v1/auth/pair-ticket (10/60s por client.host), com 429 + Retry-After + Cache-Control: no-store e log pair_rate_limited sem credenciais."
+    command: "uv run ruff check backend tests; uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_health_and_auth_routes.py -v"
+    expected: "Exit 0; rajada de falhas retorna 429 com error.code='rate_limited', Retry-After>=1 e Cache-Control: no-store; janela expira apos 60s; uso legitimo abaixo do limite nao e bloqueado; zero leak de token/ticket nos logs."
