@@ -263,9 +263,12 @@ export function renderHistoryItem(meeting, { onDelete }) {
       el("strong", { text: meeting.title || "Reunião sem título" }),
       el("span", { className: "history-meta", text: meta }),
     ]),
+    // Ação destrutiva rebaixada (#44): terciária, à direita, com o mesmo diálogo de confirmação.
     el("button", {
+      className: "btn-tertiary-danger",
       text: "Excluir",
       attrs: { type: "button", "aria-label": `Excluir definitivamente: ${meeting.title || "reunião"}` },
+      dataset: { requiresServer: "" },
       on: { click: (event) => onDelete(meeting, event.currentTarget) },
     }),
   ]);
@@ -334,11 +337,13 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
         className: "btn-primary",
         text: "Processar com faster-whisper (padrão)",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "faster_whisper" }) },
       }),
       el("button", {
         text: "Tentar novamente com Cohere",
         attrs: { type: "button" },
+        dataset: { requiresServer: "" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "cohere_transcribe" }) },
       }),
     );
@@ -347,15 +352,26 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       className: "btn-primary",
       text: "Processar novamente",
       attrs: { type: "button" },
+      dataset: { requiresServer: "" },
       on: { click: (event) => onReprocess(meeting, event.currentTarget) },
     }));
   }
-  actions.append(el("button", {
-    text: "Excluir definitivamente",
-    attrs: { type: "button" },
-    on: { click: (event) => onDelete(meeting, event.currentTarget) },
+  // Ação útil primeiro; a exclusão fica rebaixada num rodapé separado (#44).
+  actions.append(el("a", {
+    className: "button-link",
+    text: "Voltar ao histórico",
+    attrs: { href: "#/historico" },
   }));
-  card.append(actions);
+  card.append(
+    actions,
+    el("div", { className: "danger-footer" }, el("button", {
+      className: "btn-tertiary-danger",
+      text: "Excluir definitivamente",
+      attrs: { type: "button" },
+      dataset: { requiresServer: "" },
+      on: { click: (event) => onDelete(meeting, event.currentTarget) },
+    })),
+  );
   return card;
 }
 
@@ -401,42 +417,76 @@ function meetingHeader(meeting) {
   ]);
 }
 
-// Reunião concluída: reprocessar o áudio preservado com o outro motor local (RF-05).
+// Motor pronto no PC (sem download). Sem /health, só o motor padrão é considerado pronto.
+function isAsrProviderReady(provider, health) {
+  const status = asrProviderStatus(provider, health);
+  if (status) {
+    return Boolean(status.ready);
+  }
+  return provider === DEFAULT_ASR_PROVIDER;
+}
+
+// Padrão seguro (#42): mantém o motor desta ata se estiver pronto; senão, o padrão local.
+// Nunca pré-seleciona um motor que dispararia download de ~340 MB sem a pessoa escolher.
+export function safeReprocessProvider(meeting, health) {
+  const current = isAsrProvider(meeting.asr_provider) ? meeting.asr_provider : DEFAULT_ASR_PROVIDER;
+  return isAsrProviderReady(current, health) ? current : DEFAULT_ASR_PROVIDER;
+}
+
+function reprocessButtonLabel(provider, health) {
+  if (isAsrProviderReady(provider, health)) {
+    return "Reprocessar com este motor";
+  }
+  const status = asrProviderStatus(provider, health);
+  const size = Number((status && status.download_size_mb) || COHERE_DOWNLOAD_SIZE_MB);
+  return size === COHERE_DOWNLOAD_SIZE_MB ? "Baixar ~340 MB e reprocessar" : `Baixar ~${size} MB e reprocessar`;
+}
+
+// Reunião concluída: reprocessar o áudio preservado com o motor local escolhido (RF-05).
 function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
   const current = isAsrProvider(meeting.asr_provider) ? meeting.asr_provider : DEFAULT_ASR_PROVIDER;
-  const alternative = ASR_PROVIDERS.find((provider) => provider !== current) || DEFAULT_ASR_PROVIDER;
+  const preselected = safeReprocessProvider(meeting, health);
   const hint = el("p", {
     className: "field-hint",
     attrs: { id: "reprocess-asr-hint", "aria-live": "polite" },
-    text: asrProviderHint(alternative, health),
+    text: asrProviderHint(preselected, health),
+  });
+  const button = el("button", {
+    className: "btn-primary",
+    text: reprocessButtonLabel(preselected, health),
+    attrs: { type: "button" },
+    dataset: { requiresServer: "" },
   });
   const select = el("select", {
     attrs: { id: "reprocess-asr-provider", "aria-describedby": "reprocess-asr-hint" },
-    on: { change: (event) => { hint.textContent = asrProviderHint(event.currentTarget.value, health); } },
+    on: {
+      change: (event) => {
+        hint.textContent = asrProviderHint(event.currentTarget.value, health);
+        button.textContent = reprocessButtonLabel(event.currentTarget.value, health);
+      },
+    },
   }, ASR_PROVIDERS.map((provider) => el("option", {
     text: provider === current ? `${asrProviderLabel(provider)} · usado nesta ata` : asrProviderLabel(provider),
     props: { value: provider },
   })));
-  select.value = alternative;
-  return el("details", { className: "card screen-only", attrs: { id: "reprocessar-motor" } }, [
-    el("summary", { text: "Reprocessar com outro motor de transcrição" }),
+  select.value = preselected;
+  button.addEventListener("click", (event) => onReprocess(meeting, event.currentTarget, {
+    asrProvider: select.value,
+    confirmIfEdited: true,
+  }));
+  return el("section", { attrs: { id: "reprocessar-motor", "aria-labelledby": "reprocess-heading" } }, [
+    el("h3", { text: "Reprocessar com outro motor de transcrição", attrs: { id: "reprocess-heading" } }),
     el("p", { text: "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída." }),
     el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Motor de transcrição" }),
     select,
     hint,
-    el("div", { className: "btn-row" }, el("button", {
-      className: "btn-primary",
-      text: "Reprocessar com este motor",
-      attrs: { type: "button" },
-      on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: select.value, confirmIfEdited: true }) },
-    })),
+    el("div", { className: "btn-row" }, button),
   ]);
 }
 
 function speakersForm(speakers, { onRename }) {
-  const form = el("form", { className: "card screen-only", attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
+  const form = el("form", { attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
   form.append(
-    el("h2", { text: "Participantes", attrs: { id: "speakers-heading", tabindex: "-1" } }),
     el("p", { text: "Troque “Falante 1”, “Falante 2”… pelo nome ou função. A troca vale para toda a transcrição e para a ata." }),
   );
   if (speakers.length === 0) {
@@ -462,7 +512,12 @@ function speakersForm(speakers, { onRename }) {
   });
   const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
   form.append(
-    el("div", { className: "btn-row" }, el("button", { className: "btn-primary", text: "Salvar nomes", attrs: { type: "submit" } })),
+    el("div", { className: "btn-row" }, el("button", {
+      className: "btn-primary",
+      text: "Salvar nomes",
+      attrs: { type: "submit" },
+      dataset: { requiresServer: "" },
+    })),
     status,
   );
   form.addEventListener("submit", (event) => {
@@ -494,7 +549,7 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
   const section = el("section", {
     className: includeTranscript ? "transcript" : "transcript is-hidden",
     attrs: { "aria-labelledby": "transcript-heading", id: "transcricao" },
-  }, [el("h2", { text: "Transcrição", attrs: { id: "transcript-heading" } })]);
+  }, [el("h2", { className: "print-only", text: "Transcrição", attrs: { id: "transcript-heading" } })]);
   if (segments.length === 0) {
     section.append(el("p", { text: EMPTY_SECTION_PLACEHOLDER }));
     return section;
@@ -517,18 +572,81 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
   return section;
 }
 
-export function renderMeetingMain(container, detail, handlers, { includeTranscript = false, health = null } = {}) {
+// Reunião em processamento ou com falha: cabeçalho + cartão de progresso. Reunião concluída
+// não usa este bloco (o entregável vem primeiro em `renderDelivery`, sem cabeçalho duplicado).
+export function renderMeetingMain(container, detail, handlers) {
   clear(container);
   const { meeting } = detail;
-  container.append(meetingHeader(meeting));
-  if (meeting.status !== "completed") {
-    container.append(renderProcessingCard(meeting, handlers));
+  if (meeting.status === "completed") {
+    container.hidden = true;
     return;
   }
+  container.hidden = false;
+  container.append(meetingHeader(meeting), renderProcessingCard(meeting, handlers));
+}
+
+// Painel recolhível; o estado aberto/fechado sobrevive às re-renderizações via `openPanels`.
+function supportCard(key, summaryText, summaryId, content, { openPanels, screenOnly = true }) {
+  const details = el("details", {
+    className: screenOnly ? "card support-card screen-only" : "card support-card",
+    dataset: { panel: key },
+    props: { open: Boolean(openPanels && openPanels.has(key)) },
+  }, [el("summary", { text: summaryText, attrs: { id: summaryId } }), ...content]);
+  details.addEventListener("toggle", () => {
+    if (!openPanels) {
+      return;
+    }
+    if (details.open) {
+      openPanels.add(key);
+    } else {
+      openPanels.delete(key);
+    }
+  });
+  return details;
+}
+
+// Apoio da reunião concluída (#38): Participantes, Transcrição e Opções, depois da ata.
+export function renderMeetingSupport(container, detail, handlers, {
+  includeTranscript = false,
+  health = null,
+  openPanels = null,
+  editing = false,
+} = {}) {
+  clear(container);
+  const { meeting, minutes } = detail;
+  if (meeting.status !== "completed" || editing) {
+    container.hidden = true;
+    return;
+  }
+  container.hidden = false;
+  const options = [reprocessWithEngine(meeting, handlers, { health })];
+  if (minutes) {
+    options.push(el("section", { attrs: { "aria-labelledby": "regenerate-heading" } }, [
+      el("h3", { text: "Gerar ata novamente", attrs: { id: "regenerate-heading" } }),
+      el("p", { text: "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição." }),
+      el("div", { className: "btn-row" }, el("button", {
+        text: "Gerar ata novamente",
+        attrs: { type: "button" },
+        dataset: { requiresServer: "" },
+        on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
+      })),
+    ]));
+  }
+  options.push(el("div", { className: "danger-footer" }, el("button", {
+    className: "btn-tertiary-danger",
+    text: "Excluir definitivamente",
+    attrs: { type: "button" },
+    dataset: { requiresServer: "" },
+    on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) },
+  })));
+
   container.append(
-    speakersForm(detail.speakers, handlers),
-    reprocessWithEngine(meeting, handlers, { health }),
-    transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
+    el("h2", { className: "visually-hidden", text: "Detalhes da reunião" }),
+    supportCard("participantes", "Participantes", "speakers-heading", [speakersForm(detail.speakers, handlers)], { openPanels }),
+    supportCard("transcricao", "Transcrição", "transcript-summary", [
+      transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
+    ], { openPanels, screenOnly: false }),
+    supportCard("opcoes", "Opções da reunião", "options-summary", options, { openPanels }),
   );
 }
 
@@ -546,34 +664,53 @@ function evidenceNote(ids, segmentIndex) {
   return el("span", { className: "evidence", text: ` (${label} ${numbers.join(", ")})` });
 }
 
-function minutesSection(title, content) {
-  return el("section", {}, [el("h3", { text: title }), ...content]);
+function minutesSection(title, content, { className } = {}) {
+  return el("section", { className }, [el("h3", { text: title }), ...content]);
 }
 
 function placeholder() {
   return el("p", { text: EMPTY_SECTION_PLACEHOLDER });
 }
 
+function originLabel(meeting) {
+  return meeting.consent_confirmed_at
+    ? "Gravação presencial com aviso confirmado"
+    : SOURCE_LABELS[meeting.source_type] || "Arquivo importado";
+}
+
+// Topo do entregável: selo, título e metadados compactos (na tela, uma linha "data · duração ·
+// origem"; na impressão, a seção "Cabeçalho" da ata com rótulos — ver print.css).
+function deliveryHead(meeting, { title, badge = "Ata pronta" }) {
+  return [
+    el("div", { className: "delivery-head" }, [
+      badge ? el("span", { className: "meeting-ready-badge", text: badge }) : null,
+      el("h2", { text: title, attrs: { id: "minutes-heading", tabindex: "-1", "data-meeting-title": "" } }),
+    ]),
+    el("h3", { className: "print-only", text: "Cabeçalho" }),
+    el("dl", { className: "meeting-meta-compact", attrs: { "aria-label": "Dados da reunião" } }, [
+      el("dt", { text: "Data e hora" }),
+      el("dd", {}, el("time", { attrs: { datetime: meeting.created_at }, text: formatDateTime(meeting.created_at) })),
+      el("dt", { text: "Duração" }),
+      el("dd", { text: formatDuration(meeting.duration_sec) }),
+      el("dt", { text: "Origem" }),
+      el("dd", { text: originLabel(meeting) }),
+    ]),
+  ];
+}
+
 function minutesArticle(detail) {
-  const { meeting, speakers, segments, minutes } = detail;
+  const { speakers, segments, minutes } = detail;
   const segmentIndex = new Map(segments.map((segment) => [segment.id, segment.seq_index + 1]));
   const names = new Map(speakers.map((speaker) => [speaker.speaker_key, speakerName(speaker)]));
   const article = el("article", { className: "minutes", attrs: { "aria-labelledby": "minutes-heading" } });
-  article.append(el("h2", { text: meeting.title || "Ata de reunião", attrs: { id: "minutes-heading", tabindex: "-1" } }));
   if (minutes.is_edited) {
     article.append(el("p", { className: "edited-flag", text: "Ata editada manualmente." }));
   }
 
-  article.append(minutesSection("Cabeçalho", [
-    el("ul", {}, [
-      el("li", { text: `Data e hora: ${formatDateTime(meeting.created_at)}` }),
-      el("li", { text: `Duração: ${meeting.duration_sec === null ? EMPTY_SECTION_PLACEHOLDER : formatClock(meeting.duration_sec)}` }),
-    ]),
-  ]));
-
+  // Na tela, Participantes fica no apoio (editável); a ata impressa mantém as 5 seções.
   article.append(minutesSection("Participantes", speakers.length
     ? [el("ul", {}, speakers.map((speaker) => el("li", { text: speakerName(speaker) })))]
-    : [placeholder()]));
+    : [placeholder()], { className: "print-only" }));
 
   article.append(minutesSection("Resumo executivo", [
     minutes.summary ? el("p", { text: minutes.summary }) : placeholder(),
@@ -728,11 +865,17 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
     el("textarea", { attrs: { id: "edit-summary", maxlength: "20000", rows: "6" }, props: { value: minutes.summary || "" } }),
     topicsSet,
     actionsSet,
-    el("div", { className: "btn-row" }, [
-      el("button", { text: "Cancelar edição", attrs: { type: "button" }, on: { click: () => onCancelEdit() } }),
-      el("button", { className: "btn-primary", text: "Salvar ata", attrs: { type: "submit" } }),
-    ]),
     status,
+    // Barra sticky (#47): salvar/cancelar sempre ao alcance enquanto rola um editor longo.
+    el("div", { className: "editor-sticky-bar", attrs: { id: "editor-sticky-bar", role: "group", "aria-label": "Salvar ou cancelar a edição" } }, [
+      el("button", { text: "Cancelar edição", attrs: { type: "button" }, on: { click: () => onCancelEdit() } }),
+      el("button", {
+        className: "btn-primary",
+        text: "Salvar ata",
+        attrs: { type: "submit" },
+        dataset: { requiresServer: "" },
+      }),
+    ]),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -752,37 +895,61 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
 
 // --- Ata: superfície de entrega + exportação (RF-09) -------------------------------------------
 
-function exportPanel(detail, { includeTranscript }, handlers) {
-  const panel = el("section", { className: "screen-only", attrs: { "aria-labelledby": "export-heading" } });
+// "Compartilhar" vira a ação primária quando o aparelho tem a folha nativa (Web Share) ou é
+// uma tela de celular; no desktop sem Web Share, "Copiar texto" segue como primária (#45).
+export function prefersNativeShare() {
+  const hasShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const narrow = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(max-width: 640px)").matches;
+  return hasShare || narrow;
+}
+
+function deliveryActionsBar(handlers) {
+  const status = el("p", {
+    className: "field-hint delivery-status",
+    attrs: { id: "delivery-status", role: "status", "aria-live": "polite" },
+  });
+  const exportButton = (label, action, { primary = false, server = true } = {}) => el("button", {
+    className: primary ? "btn-primary" : "",
+    text: label,
+    attrs: { type: "button" },
+    dataset: { requiresServer: server ? "" : undefined, action },
+    on: { click: (event) => handlers.onExport(action, { status, button: event.currentTarget }) },
+  });
+  const shareFirst = prefersNativeShare();
+  const share = exportButton("Compartilhar", "share", { primary: shareFirst });
+  const copy = exportButton("Copiar texto", "copy", { primary: !shareFirst });
+  const edit = el("button", {
+    text: "Editar ata",
+    attrs: { type: "button" },
+    on: { click: () => handlers.onEditMinutes() },
+  });
+  return el("div", {
+    className: "delivery-actions-bar screen-only",
+    attrs: { role: "group", "aria-label": "Ações da ata" },
+  }, [
+    ...(shareFirst ? [share, copy] : [copy, share]),
+    edit,
+    exportButton("Baixar arquivo de texto", "download"),
+    exportButton("Imprimir ou salvar PDF", "print", { server: false }),
+    status,
+  ]);
+}
+
+function includeTranscriptRow({ includeTranscript }, handlers) {
   const checkbox = el("input", {
     attrs: { id: "include-transcript", type: "checkbox" },
     props: { checked: Boolean(includeTranscript) },
     on: { change: (event) => handlers.onToggleTranscript(event.currentTarget.checked) },
   });
-  const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
-  const button = (label, action, primary = false) => el("button", {
-    className: primary ? "btn-primary" : "",
-    text: label,
-    attrs: { type: "button" },
-    on: { click: (event) => handlers.onExport(action, { status, button: event.currentTarget }) },
-  });
-  panel.append(
-    el("h3", { text: "Compartilhar a ata", attrs: { id: "export-heading" } }),
-    el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
-      checkbox,
-      el("span", { text: "Incluir a transcrição completa no texto, no arquivo e na impressão" }),
-    ]),
-    el("div", { className: "btn-row" }, [
-      button("Copiar texto", "copy", true),
-      button("Compartilhar", "share"),
-      button("Baixar .md", "download"),
-      button("Imprimir ou salvar PDF", "print"),
-    ]),
-    status,
-  );
-  return panel;
+  return el("label", { className: "check-row screen-only", attrs: { for: "include-transcript" } }, [
+    checkbox,
+    el("span", { text: "Incluir a transcrição completa no texto, no arquivo e na impressão" }),
+  ]);
 }
 
+// Superfície de entrega (#38): selo + título + meta, barra sticky de ações, Resumo/Tópicos/Ações
+// e a opção de transcrição — nesta ordem real do DOM (foco WCAG 2.4.3), antes do apoio.
 export function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false } = {}) {
   clear(container);
   const { meeting, minutes } = detail;
@@ -793,12 +960,15 @@ export function renderDelivery(container, detail, handlers, { editing = false, i
   container.hidden = false;
   if (!minutes) {
     container.append(
-      el("h2", { text: "Ata indisponível" }),
+      ...deliveryHead(meeting, { title: meeting.title || "Reunião sem título", badge: "Ata indisponível" }),
       el("p", { text: "A transcrição está pronta, mas a ata ainda não foi gerada." }),
-      el("div", { className: "btn-row screen-only" }, [
-        el("button", { className: "btn-primary", text: "Gerar ata", attrs: { type: "button" }, on: { click: (event) => handlers.onRegenerate(event.currentTarget) } }),
-        el("button", { text: "Excluir definitivamente", attrs: { type: "button" }, on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) } }),
-      ]),
+      el("div", { className: "btn-row screen-only" }, el("button", {
+        className: "btn-primary",
+        text: "Gerar ata",
+        attrs: { type: "button" },
+        dataset: { requiresServer: "" },
+        on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
+      })),
     );
     return;
   }
@@ -807,22 +977,45 @@ export function renderDelivery(container, detail, handlers, { editing = false, i
     return;
   }
   container.append(
+    ...deliveryHead(meeting, { title: meeting.title || "Ata de reunião" }),
+    deliveryActionsBar(handlers),
     minutesArticle(detail),
-    el("div", { className: "btn-row screen-only" }, [
-      el("button", { className: "btn-primary", text: "Editar ata", attrs: { type: "button" }, on: { click: () => handlers.onEditMinutes() } }),
-      el("button", { text: "Gerar ata novamente", attrs: { type: "button" }, on: { click: (event) => handlers.onRegenerate(event.currentTarget) } }),
-    ]),
-    exportPanel(detail, { includeTranscript }, handlers),
-    el("section", { className: "screen-only", attrs: { "aria-labelledby": "danger-heading" } }, [
-      el("h3", { text: "Excluir esta reunião", attrs: { id: "danger-heading" } }),
-      el("p", { text: "Apaga do PC o áudio, a transcrição e a ata, sem lixeira e sem cópia." }),
-      el("div", { className: "btn-row" }, el("button", {
-        text: "Excluir definitivamente",
-        attrs: { type: "button" },
-        on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) },
-      })),
-    ]),
+    includeTranscriptRow({ includeTranscript }, handlers),
   );
+}
+
+// --- Arquivo escolhido e QR de pareamento ------------------------------------------------------
+
+const fileSizeFormatter = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+
+export function formatFileSize(bytes) {
+  const value = Math.max(0, Number(bytes || 0));
+  if (value >= 1024 * 1024) {
+    return `${fileSizeFormatter.format(value / (1024 * 1024))} MB`;
+  }
+  if (value >= 1024) {
+    return `${fileSizeFormatter.format(value / 1024)} KB`;
+  }
+  return `${fileSizeFormatter.format(value)} bytes`;
+}
+
+// QR do pareamento (RF-M03): SVG montado por createElementNS a partir do `qr_svg_path` do
+// servidor — o atributo `d` é um valor de atributo, nunca marcação interpretada.
+export function renderQrSvg(host, { size, path, label }) {
+  clear(host);
+  const svgNs = "http://www.w3.org/2000/svg";
+  const dimension = Math.max(1, Number.parseInt(size, 10) || 1);
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("class", "qr-svg");
+  svg.setAttribute("viewBox", `0 0 ${dimension} ${dimension}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  const shape = document.createElementNS(svgNs, "path");
+  shape.setAttribute("d", String(path || ""));
+  svg.append(shape);
+  host.append(svg);
+  return svg;
 }
 
 // --- Diálogos ---------------------------------------------------------------------------------
