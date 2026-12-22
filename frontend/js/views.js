@@ -332,6 +332,13 @@ export function renderHistory(listNode, items, { append = false, onDelete }) {
 
 // --- Reunião: processamento -----------------------------------------------------------------
 
+// Texto visível de um grupo de ações quando o PC cai (#43, CA-43.1). Vazio fica oculto;
+// app.js (`applyConnectivityLock`) escreve o texto e liga os botões do grupo por
+// aria-describedby. Fora da impressão.
+function offlineHint(id) {
+  return el("p", { className: "offline-action-hint screen-only", attrs: { id } });
+}
+
 function stageHintText(status) {
   return status === "preparing_model" ? PREPARING_MODEL_HINT : "";
 }
@@ -444,6 +451,7 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
     }));
   }
   card.append(actions);
+  card.append(offlineHint("processing-offline-hint"));
   // Ação destrutiva discreta, separada das ações principais (RF-05, #44).
   card.append(el("div", { className: "danger-footer" }, [
     el("span", { className: "field-hint", text: "Apaga áudio e dados do PC." }),
@@ -600,6 +608,7 @@ function speakersForm(speakers, { onRename }) {
       attrs: { type: "submit" },
       dataset: { requiresServer: "" },
     })),
+    offlineHint("speakers-offline-hint"),
     status,
   );
   form.addEventListener("submit", (event) => {
@@ -683,6 +692,8 @@ export function renderMeetingMain(
   const speakerCount = detail.speakers.length;
   const segmentCount = detail.segments.length;
   const advanced = [reprocessWithEngine(meeting, handlers, { health })];
+  // Dica offline no topo do acordeão: vale para reprocessar, gerar a ata e excluir (#43).
+  advanced.unshift(offlineHint("advanced-offline-hint"));
   if (detail.minutes) {
     advanced.push(el("section", { attrs: { "aria-labelledby": "regenerate-heading" } }, [
       el("h3", { text: "Gerar a ata de novo", attrs: { id: "regenerate-heading" } }),
@@ -943,6 +954,7 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
           dataset: { requiresServer: "" },
         }),
       ]),
+      offlineHint("editor-offline-hint"),
       status,
     ]),
   );
@@ -997,6 +1009,7 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
       exportButton("Baixar arquivo de texto", "download"),
       exportButton("Imprimir / PDF", "print"),
     ]),
+    offlineHint("delivery-offline-hint"),
     el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
       checkbox,
       el("span", { text: "Incluir a transcrição completa no envio, no arquivo e na impressão" }),
@@ -1019,6 +1032,7 @@ function renderDelivery(container, detail, handlers, { editing = false, includeT
         dataset: { requiresServer: "" },
         on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
       })),
+      offlineHint("minutes-offline-hint"),
     );
     return;
   }

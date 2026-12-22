@@ -42,6 +42,7 @@ const dom = {
   recStateText: $("rec-state-text"),
   recTimer: $("rec-timer"),
   recLive: $("rec-live"),
+  btnImportAudio: $("btn-import-audio"),
   btnRecord: $("btn-record"),
   btnPause: $("btn-pause"),
   btnStop: $("btn-stop"),
@@ -97,8 +98,6 @@ const dom = {
   btnRetryConnection: $("btn-retry-connection"),
   btnOpenConnection: $("btn-open-connection"),
   serverOfflineHint: $("server-offline-hint"),
-  captureOfflineHint: $("capture-offline-hint"),
-  importOfflineHint: $("import-offline-hint"),
   connectionDialog: $("connection-dialog"),
   connectionForm: $("connection-form"),
   connectionOrigin: $("connection-origin"),
@@ -111,6 +110,7 @@ const dom = {
   audioMeterWrap: $("audio-meter-wrap"),
   audioMeter: $("audio-meter"),
   audioMeterFill: $("audio-meter-fill"),
+  audioMeterUnavailable: $("audio-meter-unavailable"),
   audioSilence: $("audio-silence-alert"),
   captureSecondary: $("capture-secondary"),
   btnChooseFile: $("btn-choose-file"),
@@ -129,7 +129,11 @@ const dom = {
   btnHideQr: $("btn-hide-qr"),
 };
 
-const OFFLINE_ACTION_HINT = "Conecte ao PC local para gravar ou enviar";
+// Texto visível de cada grupo de ações sem o PC (#43, CA-43.1): a captação fala de gravar e
+// enviar; os demais grupos usam a frase genérica.
+const OFFLINE_CAPTURE_HINT = "Conecte ao PC local para gravar ou enviar";
+const OFFLINE_ACTION_HINT = "Conecte ao PC local para usar esta ação.";
+const CAPTURE_HINT_IDS = new Set(["capture-offline-hint", "consent-offline-hint"]);
 const CONNECTION_TEST_TIMEOUT_MS = 8000;
 
 const state = {
@@ -148,6 +152,8 @@ const state = {
   pairing: null,
   // "checking" até o primeiro /health; "offline" só após falha de rede (RF-M07, #43).
   backendStatus: "checking",
+  // O arquivo veio de "Importar áudio" na captação: depois da escolha, o foco vai ao card.
+  importFromCapture: false,
   qr: null,
   connectionOpener: null,
   connectionController: null,
@@ -386,54 +392,78 @@ function removeDescribedBy(node, id) {
   }
 }
 
-// Sem PC: bloqueia gravar/enviar e toda ação que escreve no servidor, com a dica ligada por
-// aria-describedby. "Salvar no aparelho" (#btn-save-recording) nunca entra nesta lista.
+function toggleDescribedBy(node, id, on) {
+  if (on) {
+    addDescribedBy(node, id);
+  } else {
+    removeDescribedBy(node, id);
+  }
+}
+
+// Dica do próprio grupo (#43, CA-43.1): o ancestral mais próximo com um filho direto
+// `.offline-action-hint` (captação, reenvio, Histórico, cartões da reunião…).
+function groupOfflineHint(node) {
+  for (let group = node.parentElement; group; group = group.parentElement) {
+    const hint = group.querySelector(":scope > .offline-action-hint");
+    if (hint && hint.id) {
+      return hint;
+    }
+  }
+  return dom.serverOfflineHint;
+}
+
+// Sem PC: bloqueia gravar/enviar e toda ação que escreve no servidor, com texto visível junto
+// de cada grupo, ligado por aria-describedby. "Salvar no aparelho" (#btn-save-recording) nunca
+// entra nesta lista.
 function applyConnectivityLock() {
   const offline = isOffline();
   dom.serverOfflineHint.textContent = offline ? OFFLINE_ACTION_HINT : "";
+  for (const hint of document.querySelectorAll(".offline-action-hint")) {
+    const text = CAPTURE_HINT_IDS.has(hint.id) ? OFFLINE_CAPTURE_HINT : OFFLINE_ACTION_HINT;
+    hint.textContent = offline ? text : "";
+  }
   for (const button of document.querySelectorAll("[data-requires-server]")) {
+    const hintId = groupOfflineHint(button).id;
     if (offline) {
       if (!button.disabled) {
         button.disabled = true;
         button.dataset.offlineLocked = "1";
       }
-      addDescribedBy(button, "server-offline-hint");
+      addDescribedBy(button, hintId);
     } else {
       if (button.dataset.offlineLocked) {
         button.disabled = false;
         delete button.dataset.offlineLocked;
       }
-      removeDescribedBy(button, "server-offline-hint");
+      removeDescribedBy(button, hintId);
     }
   }
   syncCaptureLock();
   syncImportLock();
 }
 
+// Captação, reenvio e o diálogo de aviso travam quando o PC cai, inclusive com o diálogo aberto.
 function syncCaptureLock() {
   const offline = isOffline();
-  dom.captureOfflineHint.textContent = offline ? OFFLINE_ACTION_HINT : "";
   dom.btnRecord.disabled = offline
     || recorder.state === "requesting"
     || state.uploading
     || Boolean(state.pendingUpload);
-  if (offline) {
-    addDescribedBy(dom.btnRecord, "capture-offline-hint");
-  } else {
-    removeDescribedBy(dom.btnRecord, "capture-offline-hint");
-  }
+  toggleDescribedBy(dom.btnRecord, "capture-offline-hint", offline);
   dom.btnRetryUpload.disabled = state.uploading || offline;
+  toggleDescribedBy(dom.btnRetryUpload, "upload-offline-hint", offline);
+  dom.consentStart.disabled = offline || !dom.consentCheck.checked;
+  toggleDescribedBy(dom.consentStart, "consent-offline-hint", offline);
 }
 
+// "Enviar arquivo" só fica ativo com arquivo escolhido e PC conectado (CA-41.2, CA-43.1).
+// Reavaliado ao escolher, trocar e remover o arquivo (updateFilePicker) e depois do envio.
 function syncImportLock() {
   const offline = isOffline();
-  dom.importOfflineHint.textContent = offline ? OFFLINE_ACTION_HINT : "";
-  dom.importButton.disabled = offline || dom.importForm.dataset.busy === "1";
-  if (offline) {
-    addDescribedBy(dom.importButton, "import-offline-hint");
-  } else {
-    removeDescribedBy(dom.importButton, "import-offline-hint");
-  }
+  const hasFile = Boolean(selectedImportFile());
+  dom.importButton.disabled = offline || !hasFile || dom.importForm.dataset.busy === "1";
+  toggleDescribedBy(dom.importButton, "import-file-name", !hasFile);
+  toggleDescribedBy(dom.importButton, "import-offline-hint", offline);
 }
 
 // "Tentar de novo": refaz /health e recarrega a tela atual sem recarregar a página (#43).
@@ -465,7 +495,7 @@ function reloadCurrentView() {
     const keepEditing = state.editing && state.detail && state.detail.meeting.id === route.id;
     if (!keepEditing) {
       stopPolling();
-      loadMeeting(route.id);
+      loadMeeting(route.id, { keepUi: true });
     }
   } else if (route.name === "privacidade") {
     refreshAuthUi();
@@ -751,6 +781,8 @@ async function handlePairHashChange() {
 // Os rótulos das <option> acompanham o estado real dos modos (ex.: "já pronto no PC").
 // `details`: as opções avançadas começam fechadas no reset, mas se o modo pré-selecionado pelo
 // servidor ainda exigir download, o <details> abre para a escolha não ficar escondida.
+// Essa abertura automática acontece uma vez por ciclo do formulário (carga ou reset), no
+// primeiro /health com sucesso; depois, só rótulos e dica mudam (pendência do PR #80, RF-11).
 function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
   if (!select) {
     return;
@@ -759,6 +791,7 @@ function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
     delete select.dataset.userChoice;
     if (details) {
       details.open = false;
+      delete details.dataset.autoOpenDone;
     }
   }
   if (!select.dataset.userChoice || !views.isAsrProvider(select.value)) {
@@ -770,8 +803,11 @@ function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
   if (hint) {
     hint.textContent = views.asrProviderHint(select.value, state.health);
   }
-  if (details && !select.dataset.userChoice && views.requiresAsrDownload(select.value, state.health)) {
-    details.open = true;
+  if (state.health && details && !details.dataset.autoOpenDone) {
+    details.dataset.autoOpenDone = "true";
+    if (details && !select.dataset.userChoice && views.requiresAsrDownload(select.value, state.health)) {
+      details.open = true;
+    }
   }
 }
 
@@ -1058,7 +1094,41 @@ function isCurrentMeeting(meetingId) {
   return state.route.name === "reuniao" && state.route.id === meetingId;
 }
 
-async function loadMeeting(meetingId, { focus = false, announceResult = false } = {}) {
+// Reconexão (#43; nit 2 do review do PR #87): o novo render da reunião mantém os acordeões
+// como estavam e os nomes de participantes digitados e ainda não salvos.
+function readMeetingUi() {
+  const speakers = state.detail ? state.detail.speakers : [];
+  const saved = new Map(speakers.map((speaker) => [
+    speaker.speaker_key,
+    speaker.display_name || speaker.default_label,
+  ]));
+  const details = new Map();
+  for (const node of dom.meetingView.querySelectorAll("details[id]")) {
+    details.set(node.id, node.open);
+  }
+  const names = new Map();
+  for (const input of dom.meetingView.querySelectorAll("input[data-speaker-key]")) {
+    if (input.value !== saved.get(input.dataset.speakerKey)) {
+      names.set(input.dataset.speakerKey, input.value);
+    }
+  }
+  return { details, names };
+}
+
+function restoreMeetingUi({ details, names }) {
+  for (const node of dom.meetingView.querySelectorAll("details[id]")) {
+    if (details.has(node.id)) {
+      node.open = details.get(node.id);
+    }
+  }
+  for (const input of dom.meetingView.querySelectorAll("input[data-speaker-key]")) {
+    if (names.has(input.dataset.speakerKey)) {
+      input.value = names.get(input.dataset.speakerKey);
+    }
+  }
+}
+
+async function loadMeeting(meetingId, { focus = false, announceResult = false, keepUi = false } = {}) {
   if (!state.detail || state.detail.meeting.id !== meetingId) {
     views.clear(dom.meetingView);
     dom.meetingView.append(views.el("p", { attrs: { role: "status" }, text: "Carregando reunião…" }));
@@ -1068,8 +1138,13 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false } 
     if (!isCurrentMeeting(meetingId)) {
       return;
     }
+    // Lido antes de trocar `state.detail`: compara os nomes na tela com os já salvos.
+    const ui = keepUi ? readMeetingUi() : null;
     state.detail = detail;
     renderCurrentMeeting();
+    if (ui) {
+      restoreMeetingUi(ui);
+    }
     const status = detail.meeting.status;
     if (views.ACTIVE_STATUSES.has(status)) {
       startPolling(meetingId);
@@ -1467,6 +1542,10 @@ function askConsent() {
         focusElement(dom.consentCheck);
         return;
       }
+      if (isOffline()) {
+        // O PC caiu com o diálogo aberto: a dica visível do diálogo explica (CA-43.1).
+        return;
+      }
       finish({
         consentConfirmedAt: new Date().toISOString(),
         title: dom.consentTitle.value.trim(),
@@ -1619,6 +1698,8 @@ function updateRecorderUi() {
   dom.recStateText.textContent = text;
 
   const capturing = recState === "recording" || recState === "paused";
+  // Durante a gravação, "Encerrar e enviar" é o único primário cheio (#34, CA-39.4).
+  dom.btnImportAudio.hidden = capturing || recState === "stopping";
   dom.btnRecord.hidden = capturing || recState === "stopping";
   dom.btnPause.hidden = !capturing;
   dom.btnPause.textContent = recState === "paused" ? "Retomar" : "Pausar";
@@ -1629,7 +1710,9 @@ function updateRecorderUi() {
   if (!capturing) {
     resetAudioMeter();
   }
-  dom.audioMeterWrap.hidden = !capturing || dom.audioMeterWrap.dataset.unsupported === "1";
+  const meterUnsupported = dom.audioMeterWrap.dataset.unsupported === "1";
+  dom.audioMeterWrap.hidden = !capturing || meterUnsupported;
+  dom.audioMeterUnavailable.hidden = !capturing || !meterUnsupported;
   if (!state.pendingUpload) {
     dom.uploadRetry.hidden = true;
   }
@@ -1653,13 +1736,16 @@ function resetAudioMeter() {
 // Medidor de nível (RF-M06): reflete o evento "level" do gravador; o aviso de silêncio só
 // muda de texto nas transições, para o leitor de tela não repetir a cada 120 ms.
 function renderAudioLevel(detail) {
+  const capturing = recorder.state === "recording" || recorder.state === "paused";
   if (!detail || detail.supported === false) {
+    // CA-39.3: texto visível no lugar do medidor; a gravação segue, sem erro no console.
     dom.audioMeterWrap.dataset.unsupported = "1";
     dom.audioMeterWrap.hidden = true;
+    dom.audioMeterUnavailable.hidden = !capturing;
     return;
   }
   delete dom.audioMeterWrap.dataset.unsupported;
-  const capturing = recorder.state === "recording" || recorder.state === "paused";
+  dom.audioMeterUnavailable.hidden = true;
   dom.audioMeterWrap.hidden = !capturing;
   const percent = Math.max(0, Math.min(100, Math.round(Number(detail.percent) || 0)));
   dom.audioMeterFill.style.width = `${percent}%`;
@@ -1755,14 +1841,32 @@ function bindImport() {
   bindAsrSelect(dom.importAsr, dom.importAsrHint);
   bindAsrSelect(dom.consentAsr, dom.consentAsrHint);
   // Seletor de arquivo próprio (#40): botão em português no lugar do "Choose File" nativo.
-  const openPicker = () => dom.importFile.click();
+  const openPicker = () => {
+    state.importFromCapture = false;
+    dom.importFile.click();
+  };
   dom.btnChooseFile.addEventListener("click", openPicker);
   dom.btnChangeFile.addEventListener("click", openPicker);
+  // "Importar áudio" na captação (#34, CA-34.1): abre o seletor no mesmo gesto do clique, sem
+  // `await` antes (Safari e Chrome exigem ativação do usuário). Funciona offline.
+  dom.btnImportAudio.addEventListener("click", () => {
+    state.importFromCapture = true;
+    dom.importFile.click();
+  });
   dom.importFile.addEventListener("change", () => {
+    const fromCapture = state.importFromCapture;
+    state.importFromCapture = false;
     updateFilePicker();
     if (selectedImportFile()) {
       dom.importStatus.textContent = "";
-      focusElement(dom.btnChangeFile);
+      if (!fromCapture) {
+        focusElement(dom.btnChangeFile);
+      } else if (state.route.name === "gravar") {
+        // O card já mostra nome, tamanho e "Enviar arquivo" (CA-34.3: mesmos passos).
+        highlightImport();
+      } else {
+        navigate("#/importar");
+      }
     }
   });
   dom.btnRemoveFile.addEventListener("click", () => {
@@ -1839,6 +1943,7 @@ function updateFilePicker() {
     : "Nenhum arquivo escolhido";
   dom.btnChooseFile.hidden = Boolean(file);
   dom.filePickerActions.hidden = !file;
+  syncImportLock();
 }
 
 // --- Histórico, privacidade e navegação ------------------------------------------------------
@@ -1895,9 +2000,8 @@ function bindShell() {
       highlightImport();
     });
   }
-  dom.consentCheck.addEventListener("change", () => {
-    dom.consentStart.disabled = !dom.consentCheck.checked;
-  });
+  // "Iniciar gravação" exige o aviso confirmado e o PC conectado (#43, CA-43.1).
+  dom.consentCheck.addEventListener("change", () => syncCaptureLock());
   // #pair= (QR da #51) troca o ticket e sai da URL; as demais rotas seguem applyRoute.
   window.addEventListener("hashchange", () => {
     if (window.location.hash.startsWith("#pair=")) {

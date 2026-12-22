@@ -252,9 +252,11 @@
           <div id="audio-meter-fill" class="audio-meter-fill"></div>
         </div>
       </div>
+      <p id="audio-meter-unavailable" class="audio-meter-unavailable" role="status" hidden>Medidor de nível indisponível neste navegador. A gravação continua normalmente.</p>
       <p id="audio-silence-alert" class="audio-silence-alert" role="status" aria-live="polite"></p>
       <div class="btn-row">
-        <button type="button" id="btn-record" class="capture-action btn-primary">Nova gravação</button>
+        <button type="button" id="btn-import-audio" class="capture-action btn-primary">Importar áudio</button>
+        <button type="button" id="btn-record" class="capture-action">Nova gravação</button>
         <button type="button" id="btn-pause" class="capture-action" hidden>Pausar</button>
         <button type="button" id="btn-stop" class="capture-action btn-primary" hidden>Encerrar e enviar</button>
       </div>
@@ -270,6 +272,7 @@
           <button type="button" id="btn-save-recording" class="capture-action">Salvar áudio no aparelho</button>
           <button type="button" id="btn-drop-recording" class="capture-action">Descartar gravação</button>
         </div>
+        <p id="upload-offline-hint" class="offline-action-hint"></p>
       </div>
     </div>
   </section>
@@ -327,6 +330,7 @@
         </div>
       </form>
       <p id="history-status" role="status" aria-live="polite"></p>
+      <p id="history-offline-hint" class="offline-action-hint"></p>
       <ul id="history-list" class="history-list"></ul>
       <div class="btn-row">
         <button type="button" id="history-more" hidden>Carregar mais reuniões</button>
@@ -413,6 +417,7 @@
         <button type="button" id="consent-cancel">Cancelar</button>
         <button type="submit" id="consent-start" class="btn-primary" disabled>Iniciar gravação</button>
       </div>
+      <p id="consent-offline-hint" class="offline-action-hint"></p>
     </form>
   </dialog>
 

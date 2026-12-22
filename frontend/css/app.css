@@ -74,11 +74,20 @@ a {
   outline-offset: 4px;
 }
 
+/* Superfícies claras. O banner offline fica fora de .main-content: sem ele aqui, o primário
+   "Tentar de novo" recebia contorno currentColor claro sobre fundo claro (CA-40.1). */
 .main-content :focus-visible,
 .delivery-surface :focus-visible,
+.offline-banner :focus-visible,
 dialog :focus-visible,
 .site-footer :focus-visible {
   outline: 2px solid var(--ink-dark);
+  outline-offset: 4px;
+}
+
+/* O link de pular é claro, mas o contorno (com o recuo) cai sobre o cabeçalho escuro. */
+.skip-link:focus-visible {
+  outline: 2px solid var(--ink-on-dark);
   outline-offset: 4px;
 }
 
@@ -444,6 +453,11 @@ time {
   border-radius: inherit;
   background: var(--ink-on-dark);
   transition: width 120ms linear;
+}
+
+.audio-meter-unavailable {
+  margin-block: var(--space-3);
+  color: var(--ink-on-dark);
 }
 
 .audio-silence-alert {
