@@ -71,8 +71,10 @@ def add_audio_meeting(
         size: int | None = None,
         audio_path: str | None = None,
         file_name: str | None = None,
+        meeting_id: str | None = None,
+        audio_mime: str = AUDIO_MIME,
     ) -> AudioMeeting:
-        meeting_id = str(uuid.uuid4())
+        meeting_id = meeting_id or str(uuid.uuid4())
         folder = settings.audio_root_dir / meeting_id
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / (file_name or f"{uuid.uuid4()}.webm")
@@ -86,7 +88,7 @@ def add_audio_meeting(
             title="Reuniao sintetica de audio",
             source_type=MeetingSourceType.UPLOAD,
             audio_path=str(path) if audio_path is None else audio_path,
-            audio_mime=AUDIO_MIME,
+            audio_mime=audio_mime,
             audio_bytes=path.stat().st_size,
             consent_confirmed_at=None,
             expected_speakers=None,
@@ -246,6 +248,16 @@ def test_valid_ranges_206(client: TestClient, add_audio_meeting: Any) -> None:
         f"bytes=1000-{size * 10}": (1000, size - 1),
         f"bytes={size - 1}-{size - 1}": (size - 1, size - 1),
         " BYTES=10-19 ": (10, 19),
+        # O tamanho do numero nao invalida o intervalo (RFC 9110 `1*DIGIT`).
+        "bytes=00000000000000000000-": (0, size - 1),
+        "bytes=0-00000000000000000005": (0, 5),
+        "bytes=0-" + "9" * 20: (0, size - 1),
+        "bytes=-" + "9" * 20: (0, size - 1),
+        # Acima do limite de 4.300 digitos do `int()`: segue a tabela, nunca `500`.
+        "bytes=0-" + "9" * 5000: (0, size - 1),
+        "bytes=-" + "9" * 5000: (0, size - 1),
+        "bytes=" + "0" * 5000 + "7-" + "0" * 5000 + "9": (7, 9),
+        "bytes=10-" + "0" * 4999 + "1" + "0" * 4: (10, 10_000),
     }
     for header, (start, end) in cases.items():
         response = client.get(url, headers={"Range": header})
@@ -260,7 +272,14 @@ def test_range_outside_file_416(client: TestClient, add_audio_meeting: Any) -> N
     content = _pattern(1000)
     meeting = add_audio_meeting(content)
     url = f"{API}/{meeting.meeting_id}/audio"
-    for header in ("bytes=1000-", "bytes=1000-2000", "bytes=5000-6000", "bytes=-0"):
+    huge = (
+        "bytes=" + "9" * 20 + "-",
+        "bytes=" + "9" * 5000 + "-",
+        "bytes=" + "9" * 5000 + "-" + "9" * 5001,
+        "bytes=" + "0" * 5000 + "1000-",
+        "bytes=-" + "0" * 5000,
+    )
+    for header in ("bytes=1000-", "bytes=1000-2000", "bytes=5000-6000", "bytes=-0", *huge):
         response = client.get(url, headers={"Range": header})
         assert response.status_code == 416, header
         assert response.content == b"", header
@@ -270,7 +289,7 @@ def test_range_outside_file_416(client: TestClient, add_audio_meeting: Any) -> N
 
     empty = add_audio_meeting(b"")
     empty_url = f"{API}/{empty.meeting_id}/audio"
-    for header in ("bytes=0-", "bytes=0-0", "bytes=-1"):
+    for header in ("bytes=0-", "bytes=0-0", "bytes=-1", "bytes=-" + "9" * 5000):
         response = client.get(empty_url, headers={"Range": header})
         assert response.status_code == 416, header
         assert response.headers["content-range"] == "bytes */0", header
@@ -297,7 +316,8 @@ def test_invalid_multi_or_if_range_returns_full_200(
         "items=0-10",
         "bytes 0-10",
         "bytes=1-2-3",
-        "bytes=" + "9" * 40 + "-",
+        "bytes=" + "9" * 5000 + "-" + "9" * 4999,  # `b < a`, sem converter
+        "bytes=" + "9" * 21 + "-" + "9" * 20,
         "",
     )
     for header in ignored:
@@ -307,6 +327,10 @@ def test_invalid_multi_or_if_range_returns_full_200(
         assert response.headers["content-length"] == str(len(content)), header
         assert "content-range" not in response.headers, header
         _assert_fixed_headers(response)
+
+    # Digitos de outros sistemas numericos nao sao `DIGIT` (o cliente HTTP so envia ASCII).
+    assert audio_module.parse_range("bytes=\u0661-\u0662", len(content)) is None
+    assert audio_module.parse_range("bytes=-\u0665", len(content)) is None
 
     for if_range in ('"qualquer-etag"', "Wed, 21 Oct 2026 07:28:00 GMT"):
         response = client.get(url, headers={"Range": "bytes=0-9", "If-Range": if_range})
@@ -422,6 +446,15 @@ def test_audio_404_when_missing_or_outside_folder(
     unavailable.append(
         (add_audio_meeting(_pattern(100), audio_path=str(folder_itself.path.parent)), "pasta")
     )
+    # Pasta irma com o mesmo prefixo do id: `startswith` no lugar de `is_relative_to` aceitaria.
+    sibling_id = str(uuid.uuid4())
+    sibling = settings.audio_root_dir / f"{sibling_id}-outra" / "arquivo.webm"
+    sibling.parent.mkdir(parents=True)
+    sibling.write_bytes(_pattern(100))
+    unavailable.append(
+        (add_audio_meeting(_pattern(100), meeting_id=sibling_id, audio_path=str(sibling)),
+         "irma")
+    )
     escape = add_audio_meeting(_pattern(100))
     escape_path = settings.audio_root_dir / escape.meeting_id / ".." / other.meeting_id
     unavailable.append(
@@ -444,6 +477,32 @@ def test_audio_404_when_missing_or_outside_folder(
     joined = "\n".join(log_capture.texts())
     assert str(settings.data_dir) not in joined
     assert "webm" not in joined
+
+
+def test_stored_mime_is_sanitized(client: TestClient, add_audio_meeting: Any) -> None:
+    content = _pattern(1000)
+    valid = add_audio_meeting(content, audio_mime="audio/mp4")
+    response = client.get(f"{API}/{valid.meeting_id}/audio")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/mp4"
+
+    for stored in (
+        "audio/webm\r\nX-Injetado: 1",
+        "audio/webm\nX-Injetado: 1",
+        "audio/webm; codecs=opus",
+        "text/html<script>",
+        "audio",
+        "",
+    ):
+        meeting = add_audio_meeting(content, audio_mime=stored)
+        url = f"{API}/{meeting.meeting_id}/audio"
+        for header, status in ((None, 200), ("bytes=0-9", 206), ("bytes=5000-", 416)):
+            headers = {"Range": header} if header else {}
+            response = client.get(url, headers=headers)
+            assert response.status_code == status, (stored, header)
+            assert response.headers["content-type"] == "application/octet-stream", stored
+            assert "x-injetado" not in response.headers, stored
+            assert response.headers["x-content-type-options"] == "nosniff"
 
 
 # --- Nenhum handle aberto durante `send` -----------------------------------------------------

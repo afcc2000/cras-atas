@@ -43,9 +43,9 @@ logger = logging.getLogger(f"{LOGGER_NAME}.audio")
 
 BLOCK_SIZE = 256 * 1024
 FALLBACK_MIME = "application/octet-stream"
-# Um unico intervalo `bytes=a-b`, `bytes=a-` ou `bytes=-n`. Numeros com mais de 19 digitos
-# (acima de 2**63) contam como sintaxe invalida: o `Range` e ignorado.
-_RANGE_RE = re.compile(r"^bytes=(\d{0,19})-(\d{0,19})$", re.IGNORECASE)
+# Um unico intervalo `bytes=a-b`, `bytes=a-` ou `bytes=-n`, com `1*DIGIT` de qualquer tamanho
+# (RFC 9110). So digitos ASCII: `\d` aceitaria outros sistemas numericos.
+_RANGE_RE = re.compile(r"bytes=([0-9]*)-([0-9]*)", re.IGNORECASE | re.ASCII)
 _MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$", re.IGNORECASE)
 
 
@@ -61,27 +61,47 @@ class RangeNotSatisfiable(Exception):
     """`Range` valido, mas fora do arquivo (`416`)."""
 
 
+def _digits_key(digits: str) -> tuple[int, str]:
+    """Chave de ordem de um numero decimal sem converte-lo: sem zeros a esquerda, mais digitos
+    e maior; com o mesmo tamanho, a ordem do texto e a numerica."""
+    significant = digits.lstrip("0") or "0"
+    return len(significant), significant
+
+
+def _bounded_int(digits: str, limit: int) -> int:
+    """`min(int(digits), limit)` sem `int()` de numero gigante, que levanta `ValueError` acima
+    de 4.300 digitos e viraria `500`. So converte quando cabe em `limit`."""
+    significant = digits.lstrip("0") or "0"
+    if len(significant) > len(str(limit)):
+        return limit
+    return min(int(significant), limit)
+
+
 def parse_range(header: str | None, size: int) -> ByteRange | None:
-    """`None` = responder o arquivo inteiro (`200`). Levanta `RangeNotSatisfiable` (`416`)."""
+    """`None` = responder o arquivo inteiro (`200`). Levanta `RangeNotSatisfiable` (`416`).
+
+    O tamanho do numero nao invalida o intervalo: `a` alem do fim e `416`, `b` alem do fim e
+    cortado e `-n` com `n > N` devolve o arquivo inteiro, sem converter numeros gigantes.
+    """
     if header is None:
         return None
-    match = _RANGE_RE.match(header.strip())
+    match = _RANGE_RE.fullmatch(header.strip())
     if match is None:
         return None  # outra unidade, varios intervalos ou sintaxe invalida
     first, last = match.group(1), match.group(2)
     if not first and not last:
         return None
     if not first:  # sufixo `bytes=-n`
-        suffix = int(last)
-        if suffix == 0 or size == 0:
+        suffix = _bounded_int(last, size)
+        if suffix == 0:  # `bytes=-0` ou arquivo vazio
             raise RangeNotSatisfiable
-        return ByteRange(max(0, size - suffix), size - 1)
-    start = int(first)
-    if last and int(last) < start:
+        return ByteRange(size - suffix, size - 1)
+    if last and _digits_key(last) < _digits_key(first):
         return None  # `b < a`: sintaxe invalida, ignora
+    start = _bounded_int(first, size)
     if start >= size:
         raise RangeNotSatisfiable
-    end = min(int(last), size - 1) if last else size - 1
+    end = _bounded_int(last, size - 1) if last else size - 1
     return ByteRange(start, end)
 
 
