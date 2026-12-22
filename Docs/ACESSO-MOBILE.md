@@ -17,7 +17,7 @@ Abra o PowerShell na pasta do repositório. Para usar somente no próprio comput
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1
 ```
 
-Deixe a janela aberta enquanto usar o aplicativo. Para acesso local, abra no próprio computador `http://127.0.0.1:8420/`. Esse modo padrão não aceita conexões de outros aparelhos.
+Deixe a janela aberta enquanto usar o aplicativo. Para acesso local, abra no próprio computador `http://127.0.0.1:8420/`. Esse comando padrão só escuta em loopback e, por si só, não aceita conexões de outros aparelhos. Se você já ativou o Tailscale Serve com `-ExposeTailscale`, essa publicação continua configurada após `Ctrl+C` e após reiniciar o PC. Sempre que o servidor estiver em execução na porta encaminhada, ele também poderá ser acessado pela tailnet, mesmo se iniciado pelo comando padrão; o pareamento continua exigido. Para deixar de permitir esse acesso, use o comando `off` abaixo.
 
 ## 2. Recomendado: HTTPS pelo Tailscale
 
@@ -35,7 +35,7 @@ Se não puder ler o QR, abra a URL HTTPS exibida e digite o código permanente m
 
 Se o QR inicial expirou, no computador abra a aba **Privacidade** e use **Mostrar QR code para parear celular**. Se a tela **Parear este aparelho** aparecer antes da aba, digite o código do bloco **CODIGO DE PAREAMENTO** no terminal e toque em **Parear**; depois, abra **Privacidade**. No campo **Endereço que o celular vai abrir**, use a URL HTTPS do Tailscale. Não deixe o endereço local do computador nesse campo quando o celular precisar acessar pela tailnet.
 
-Para encerrar, volte ao PowerShell e pressione `Ctrl+C`. Para também desativar o HTTPS do Tailscale Serve na porta 443, execute:
+Para encerrar, volte ao PowerShell e pressione `Ctrl+C`. Se não quiser mais permitir acesso pela tailnet, execute também este comando `off`; `Ctrl+C` sozinho não remove a publicação do Tailscale Serve:
 
 ```powershell
 tailscale serve --https=443 --set-path=/ off
@@ -62,10 +62,10 @@ O script não altera o Firewall. Se o celular não encontrar o computador, confi
 Se preferir criar uma regra manualmente, abra o PowerShell **como administrador** e execute:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Cras Atas LAN TCP 8420" -Direction Inbound -Protocol TCP -LocalPort 8420 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "Cras Atas LAN TCP 8420" -Direction Inbound -Protocol TCP -LocalPort 8420 -Action Allow -Profile Private -RemoteAddress LocalSubnet
 ```
 
-Essa regra abre a porta apenas no perfil Privado. Não crie a regra no perfil Público nem encaminhe a porta no roteador para a internet. Para remover a regra criada pelo comando acima:
+Essa regra abre a porta apenas no perfil Privado e para aparelhos da sub-rede local. Não crie a regra no perfil Público nem encaminhe a porta no roteador para a internet. Para remover a regra criada pelo comando acima:
 
 ```powershell
 Remove-NetFirewallRule -DisplayName "Cras Atas LAN TCP 8420"

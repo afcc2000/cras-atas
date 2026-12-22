@@ -112,7 +112,7 @@ O script mantém o backend em loopback e configura Tailscale Serve para oferecer
 
 O modo de exposição exige pareamento. O script cria ou reutiliza `CRAS_ACCESS_TOKEN` em `.env` local, arquivo ignorado pelo Git, e mostra o código no terminal para parear o celular. Trate-o como senha: não o publique, não o inclua em capturas de tela e não o envie a terceiros. As rotas da API exigem autenticação quando o token está configurado.
 
-Para encerrar o encaminhamento HTTPS deste app, pare o servidor com `Ctrl+C` e desative o Serve na porta 443:
+`Ctrl+C` para o servidor, mas não remove uma publicação do Tailscale Serve já configurada; ela continua ativa após reiniciar o PC. Se você voltar a iniciar o servidor na porta encaminhada, inclusive pelo modo padrão, ele poderá ser acessado pela tailnet e continuará exigindo pareamento. Se você não quiser mais permitir esse acesso, pare o servidor e remova o caminho HTTPS deste app:
 
 ```powershell
 tailscale serve --https=443 --set-path=/ off
@@ -174,7 +174,7 @@ Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10
 ## Rollback e remoção local
 
 1. Pare o servidor com `Ctrl+C`.
-2. Se Tailscale Serve foi habilitado, desative o endpoint HTTPS na porta 443:
+2. Se Tailscale Serve foi habilitado, remova o caminho HTTPS do Cras Atas:
 
    ```powershell
    tailscale serve --https=443 --set-path=/ off
