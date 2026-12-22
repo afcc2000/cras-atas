@@ -13,15 +13,14 @@ export const ACTIVE_STATUSES = new Set([
   "generating_minutes",
 ]);
 
-// Motores de transcrição locais (RF-01/RF-04). Ordem igual a `health.asr_providers`.
+// Modos de transcrição locais (RF-01/RF-04). Ordem igual a `health.asr_providers`.
+// Os ids internos ficam só no código; a interface descreve cada modo pelo benefício (RF-06, #29).
 export const ASR_PROVIDERS = ["faster_whisper", "cohere_transcribe"];
 export const DEFAULT_ASR_PROVIDER = "faster_whisper";
-const ASR_PROVIDER_LABELS = {
-  faster_whisper: "faster-whisper (padrão local)",
-  cohere_transcribe: "Cohere Transcribe 2 Nano (450M · PT-BR)",
-};
+const DEFAULT_MODE_LABEL = "Padrão rápido (já pronto no PC)";
+const ALTERNATIVE_MODE_READY_LABEL = "Alternativo para português (já pronto no PC)";
 const COHERE_DOWNLOAD_SIZE_MB = 340;
-const PREPARING_MODEL_HINT = "Primeiro uso do Cohere: baixando o modelo (~340 MB) para o PC. Acontece uma única vez; depois tudo roda 100% local.";
+const PREPARING_MODEL_HINT = "Primeiro uso do modo alternativo: baixando o modelo (~340 MB) para o PC. Acontece uma única vez; depois tudo roda 100% local.";
 
 const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -129,32 +128,76 @@ export function defaultAsrProvider(health) {
   return health && isAsrProvider(health.asr_provider) ? health.asr_provider : DEFAULT_ASR_PROVIDER;
 }
 
-export function asrProviderLabel(provider) {
-  if (!provider) {
-    return ASR_PROVIDER_LABELS[DEFAULT_ASR_PROVIDER];
-  }
-  return ASR_PROVIDER_LABELS[provider] || String(provider);
-}
-
 function asrProviderStatus(provider, health) {
   const list = health && Array.isArray(health.asr_providers) ? health.asr_providers : [];
   return list.find((item) => item && item.id === provider) || null;
 }
 
-// Dica curta exibida sob cada seletor de motor, com o estado real informado por /health.
+function asrDownloadSizeMb(status) {
+  return Number(status?.download_size_mb || COHERE_DOWNLOAD_SIZE_MB);
+}
+
+// Rótulo do modo de transcrição em linguagem de benefício (RF-06, #29). Retrocompatível com
+// `asrProviderLabel(provider)`: sem `health`, o modo alternativo é tratado como não baixado.
+export function asrProviderLabel(provider, health = null) {
+  if (!provider || provider === "faster_whisper") {
+    return DEFAULT_MODE_LABEL;
+  }
+  if (provider === "cohere_transcribe") {
+    const status = asrProviderStatus("cohere_transcribe", health);
+    if (status?.ready === true) {
+      return ALTERNATIVE_MODE_READY_LABEL;
+    }
+    return `Alternativo para português (baixa ~${asrDownloadSizeMb(status)} MB no 1º uso)`;
+  }
+  return String(provider);
+}
+
+// Verdadeiro quando escolher este modo dispara um download antes da transcrição (RF-04, #42).
+export function requiresAsrDownload(provider, health = null) {
+  const status = asrProviderStatus(provider, health);
+  if (status && !status.ready) {
+    return true;
+  }
+  return provider === "cohere_transcribe" && status?.ready !== true;
+}
+
+// Modo pré-selecionado ao reprocessar: nunca escolhe sozinho uma opção que exige download
+// (RF-04, #42). Sem `health`, só o modo padrão é assumido como pronto.
+export function safeDefaultReprocessProvider(meeting, health = null) {
+  const providers = Array.isArray(health?.asr_providers) ? health.asr_providers : [];
+  const isReady = (id) => {
+    const entry = providers.find((item) => item && item.id === id);
+    if (entry) {
+      return Boolean(entry.ready);
+    }
+    return id === DEFAULT_ASR_PROVIDER;
+  };
+  const current = isAsrProvider(meeting?.asr_provider) ? meeting.asr_provider : DEFAULT_ASR_PROVIDER;
+  if (isReady(current)) {
+    return current;
+  }
+  const readyDefault = providers.find((item) => item && isAsrProvider(item.id) && item.is_default && item.ready);
+  if (readyDefault) {
+    return readyDefault.id;
+  }
+  const anyReady = providers.find((item) => item && isAsrProvider(item.id) && item.ready);
+  return anyReady ? anyReady.id : DEFAULT_ASR_PROVIDER;
+}
+
+// Dica curta exibida sob cada seletor de modo, com o estado real informado por /health.
 export function asrProviderHint(provider, health) {
   const status = asrProviderStatus(provider, health);
   if (provider === "cohere_transcribe") {
-    const size = Number((status && status.download_size_mb) || COHERE_DOWNLOAD_SIZE_MB);
     if (status && status.ready) {
-      return "Pronto no PC · 100% local, sem internet. Otimizado para português.";
+      return "Pronto no PC · 100% local, sem internet. Pensado para reuniões em português.";
     }
-    return `Baixa ~${size} MB no primeiro uso — 100% local após o download. A primeira reunião passa pela etapa “Preparando modelo de transcrição”.`;
+    return `Baixa ~${asrDownloadSizeMb(status)} MB no primeiro uso, uma única vez. Depois roda 100% local, sem internet.`;
   }
   if (status && !status.ready) {
     return "Indisponível neste PC no momento.";
   }
-  return "Pronto no PC · 100% local. Motor padrão, recomendado para a maioria das reuniões.";
+  return "Pronto no PC · 100% local. Recomendado para a maioria das reuniões.";
 }
 
 function statusLabel(meeting) {
@@ -205,16 +248,16 @@ export function renderHealth(node, health, error = null) {
   node.textContent = parts.join(" · ");
 }
 
-// Disponibilidade de cada motor local (sem caminhos do PC: só rótulo, modelo e estado).
+// Disponibilidade de cada modo local (sem caminhos do PC: só rótulo e estado; RF-06, #29).
 function asrAvailabilityRows(health) {
   const list = Array.isArray(health.asr_providers) ? health.asr_providers : [];
   return list.filter((item) => item && isAsrProvider(item.id)).map((item) => {
-    const size = Number(item.download_size_mb || COHERE_DOWNLOAD_SIZE_MB);
+    const size = asrDownloadSizeMb(item);
     const availability = item.ready
       ? "Pronto no PC, 100% local"
       : `Sob demanda: baixa ~${size} MB no primeiro uso, depois 100% local`;
     return [
-      `Motor: ${asrProviderLabel(item.id)}`,
+      `Modo: ${asrProviderLabel(item.id, health)}`,
       `${availability}${item.is_default ? " · padrão do servidor" : ""}`,
     ];
   });
@@ -236,7 +279,7 @@ export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
     ["Gerador da ata", health.minutes_provider === "local_extractive"
       ? "Local extrativo (sem internet)"
       : "Serviço compatível com OpenAI configurado no PC"],
-    ["Motor de transcrição padrão", `${asrProviderLabel(defaultAsrProvider(health))} · modelo ${health.asr_model}`],
+    ["Transcrição padrão", asrProviderLabel(defaultAsrProvider(health), health)],
     ...asrAvailabilityRows(health),
     ["Separação de vozes", health.diarization_ready ? "Disponível" : "Indisponível neste PC"],
     ["Acesso", health.auth_required
@@ -266,7 +309,9 @@ export function renderHistoryItem(meeting, { onDelete }) {
       el("strong", { text: meeting.title || "Reunião sem título" }),
       el("span", { className: "history-meta", text: meta }),
     ]),
+    // Ação destrutiva discreta: terciária, sem competir com o link da reunião (RF-05, #44).
     el("button", {
+      className: "btn-tertiary-danger",
       text: "Excluir",
       attrs: { type: "button", "aria-label": `Excluir definitivamente: ${meeting.title || "reunião"}` },
       on: { click: (event) => onDelete(meeting, event.currentTarget) },
@@ -320,7 +365,7 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
         el("p", { className: "notice is-error", attrs: { role: "alert" }, text: meeting.error_message || "Não foi possível processar este áudio." }),
         el("p", {
           text: cohereFailed
-            ? "O áudio original continua guardado no PC. Processe agora com o faster-whisper, que já está pronto no PC, ou tente o Cohere de novo."
+            ? "O áudio original continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
             : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
         }),
       );
@@ -364,16 +409,16 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       }),
     );
   } else if (cohereFailed) {
-    // Fallback 1-clique (RF-05): o motor padrão já está no PC e reaproveita o áudio preservado.
+    // Fallback 1-clique (RF-05): o modo padrão já está no PC e reaproveita o áudio preservado.
     actions.append(
       el("button", {
         className: "btn-primary",
-        text: "Processar com faster-whisper (padrão)",
+        text: "Processar no modo padrão (já pronto no PC)",
         attrs: { type: "button" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "faster_whisper" }) },
       }),
       el("button", {
-        text: "Tentar novamente com Cohere",
+        text: "Tentar novamente no modo alternativo",
         attrs: { type: "button" },
         on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: "cohere_transcribe" }) },
       }),
@@ -385,13 +430,25 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       attrs: { type: "button" },
       on: { click: (event) => onReprocess(meeting, event.currentTarget) },
     }));
+  } else {
+    // Em processamento: a saída segura é voltar ao Histórico; o PC continua trabalhando.
+    actions.append(el("a", {
+      className: "button-link",
+      attrs: { href: "#/historico" },
+      text: "Voltar ao histórico",
+    }));
   }
-  actions.append(el("button", {
-    text: "Excluir definitivamente",
-    attrs: { type: "button" },
-    on: { click: (event) => onDelete(meeting, event.currentTarget) },
-  }));
   card.append(actions);
+  // Ação destrutiva discreta, separada das ações principais (RF-05, #44).
+  card.append(el("div", { className: "danger-footer" }, [
+    el("span", { className: "field-hint", text: "Apaga áudio e dados do PC." }),
+    el("button", {
+      className: "btn-tertiary-danger",
+      text: "Excluir definitivamente",
+      attrs: { type: "button" },
+      on: { click: (event) => onDelete(meeting, event.currentTarget) },
+    }),
+  ]));
   return card;
 }
 
@@ -431,41 +488,60 @@ function meetingHeader(meeting) {
       el("dd", { text: formatDuration(meeting.duration_sec) }),
       el("dt", { text: "Origem" }),
       el("dd", { text: consent }),
-      el("dt", { text: "Motor de transcrição" }),
-      el("dd", { text: asrProviderLabel(meeting.asr_provider) }),
+      el("dt", { text: "Modo de transcrição" }),
+      el("dd", { text: meeting.asr_provider === "cohere_transcribe" ? "Alternativo para português" : "Padrão rápido" }),
     ]),
   ]);
 }
 
-// Reunião concluída: reprocessar o áudio preservado com o outro motor local (RF-05).
+// Reunião concluída: reprocessar o áudio preservado (RF-04, #42). Pré-seleciona sempre um modo
+// já pronto no PC; o download de ~340 MB só acontece com escolha explícita e aviso visível.
 function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
   const current = isAsrProvider(meeting.asr_provider) ? meeting.asr_provider : DEFAULT_ASR_PROVIDER;
-  const alternative = ASR_PROVIDERS.find((provider) => provider !== current) || DEFAULT_ASR_PROVIDER;
   const hint = el("p", {
     className: "field-hint",
     attrs: { id: "reprocess-asr-hint", "aria-live": "polite" },
-    text: asrProviderHint(alternative, health),
+  });
+  const warning = el("p", {
+    className: "notice",
+    attrs: { id: "reprocess-download-warning", role: "status", "aria-live": "polite" },
+  });
+  const confirm = el("button", {
+    attrs: { type: "button", id: "btn-reprocess-confirm" },
   });
   const select = el("select", {
     attrs: { id: "reprocess-asr-provider", "aria-describedby": "reprocess-asr-hint" },
-    on: { change: (event) => { hint.textContent = asrProviderHint(event.currentTarget.value, health); } },
   }, ASR_PROVIDERS.map((provider) => el("option", {
-    text: provider === current ? `${asrProviderLabel(provider)} · usado nesta ata` : asrProviderLabel(provider),
+    text: provider === current
+      ? `${asrProviderLabel(provider, health)} · usado nesta ata`
+      : asrProviderLabel(provider, health),
     props: { value: provider },
   })));
-  select.value = alternative;
+  select.value = safeDefaultReprocessProvider(meeting, health);
+  const sync = () => {
+    const needsDownload = requiresAsrDownload(select.value, health);
+    const size = asrDownloadSizeMb(asrProviderStatus(select.value, health));
+    hint.textContent = asrProviderHint(select.value, health);
+    warning.textContent = needsDownload
+      ? `Atenção: esta opção ainda não está baixada neste PC. Ao confirmar, será feito um download único de ~${size} MB antes da transcrição.`
+      : "";
+    warning.hidden = !needsDownload;
+    confirm.textContent = needsDownload ? `Baixar (~${size} MB) e reprocessar` : "Reprocessar reunião";
+  };
+  select.addEventListener("change", sync);
+  confirm.addEventListener("click", (event) => onReprocess(meeting, event.currentTarget, {
+    asrProvider: select.value,
+    confirmIfEdited: true,
+  }));
+  sync();
   return el("details", { className: "card screen-only", attrs: { id: "reprocessar-motor" } }, [
-    el("summary", { text: "Reprocessar com outro motor de transcrição" }),
+    el("summary", { text: "Reprocessar a reunião" }),
     el("p", { text: "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída." }),
-    el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Motor de transcrição" }),
+    el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Modo de transcrição" }),
     select,
     hint,
-    el("div", { className: "btn-row" }, el("button", {
-      className: "btn-primary",
-      text: "Reprocessar com este motor",
-      attrs: { type: "button" },
-      on: { click: (event) => onReprocess(meeting, event.currentTarget, { asrProvider: select.value, confirmIfEdited: true }) },
-    })),
+    warning,
+    el("div", { className: "btn-row" }, confirm),
   ]);
 }
 
