@@ -68,6 +68,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   let errorReported = false;
   let disabled = false;
   let dragging = false;
+  let dragPointerId = null;
   let generation = 0;
 
   const toggleButton = el("button", {
@@ -281,6 +282,12 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     hideError();
     discardFailedSource();
     if (!sourceSet) {
+      // Posição no fim (End antes do primeiro tocar): tocar recomeça do zero em vez de terminar
+      // na hora. `playFrom(seconds)` continua respeitando a posição pedida.
+      if (durationSec > 0 && position >= durationSec) {
+        position = 0;
+        render();
+      }
       ensureSource();
       pendingSeek = position > 0 ? position : null;
     }
@@ -306,8 +313,11 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     resume();
   }
 
+  // Sair ou excluir: solta o arquivo e some com o erro da tentativa anterior. `load()` com o
+  // mesmo id (renomear) não mexe no erro, que continua válido.
   function stop() {
     releaseSource();
+    hideError();
     position = 0;
     render();
   }
@@ -327,6 +337,10 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
 
   function setDisabled(nextDisabled, hintId) {
     disabled = Boolean(nextDisabled);
+    if (disabled) {
+      // Um arraste em curso termina aqui; reabilitar não o retoma (só um novo pointerdown).
+      endDrag();
+    }
     if (disabled && sourceSet && !audio.paused) {
       audio.pause();
     }
@@ -391,6 +405,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
       return;
     }
     dragging = true;
+    dragPointerId = event.pointerId;
     slider.focus();
     if (typeof slider.setPointerCapture === "function") {
       slider.setPointerCapture(event.pointerId);
@@ -400,18 +415,25 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   }
 
   function handlePointerMove(event) {
-    if (dragging) {
-      seekTo(positionFromPointer(event));
+    if (!dragging || disabled) {
+      return;
     }
+    seekTo(positionFromPointer(event));
   }
 
-  function handlePointerEnd(event) {
+  function handlePointerEnd() {
+    endDrag();
+  }
+
+  function endDrag() {
     if (!dragging) {
       return;
     }
     dragging = false;
-    if (typeof slider.hasPointerCapture === "function" && slider.hasPointerCapture(event.pointerId)) {
-      slider.releasePointerCapture(event.pointerId);
+    const pointerId = dragPointerId;
+    dragPointerId = null;
+    if (typeof slider.hasPointerCapture === "function" && slider.hasPointerCapture(pointerId)) {
+      slider.releasePointerCapture(pointerId);
     }
   }
 

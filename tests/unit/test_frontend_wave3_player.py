@@ -8,7 +8,8 @@ Contrato do plan.md §4.6 (spec D4.3, RF-10; CA-46.1 e CA-46.4 no lado do módul
 - `playFrom` antes dos metadados guarda a posição e a aplica em `loadedmetadata`;
 - controle deslizante acessível (setas, PageUp/PageDown, Home/End, `aria-valuetext`);
 - `play()` rejeitado: `AbortError` ignorado, outro erro chama `onMediaError`;
-- `stop()` solta o arquivo: `pause()`, remove a fonte, `load()`, volta a 00:00;
+- `stop()` solta o arquivo: `pause()`, remove a fonte, `load()`, esconde o erro, volta a 00:00;
+- `setDisabled(true)` encerra um arraste em curso; o primeiro tocar no fim recomeça do zero;
 - zero `innerHTML`, zero estilo inline.
 
 Sem Node no host: as checagens leem o código-fonte servido (mesmo padrão das fatias anteriores).
@@ -65,6 +66,12 @@ def _listener(event: str) -> str:
     match = re.search(rf'audio\.addEventListener\("{event}",\s*\([^)]*\)\s*=>\s*\{{', CODE)
     assert match, f"ouvinte {event} ausente"
     return _block(CODE, match.end() - 1)
+
+
+def _if_block(body: str, condition: str) -> str:
+    """Corpo de `if (condition) { ... }` dentro de `body`."""
+    header = f"if ({condition}) "
+    return _block(body, body.index(header + "{") + len(header))
 
 
 def _ordered(body: str, *needles: str) -> None:
@@ -218,6 +225,11 @@ def test_spoken_clock_reads_minutes_and_seconds() -> None:
     assert "`${secs} s`" in body
     assert "`${hours} h`" in body and "`${pad(minutes)} min`" in body
     assert '65 -> "1 min 05 s"' in PLAYER_JS
+    # Com horas, os minutos aparecem se houver minutos OU segundos: 3605 -> "1 h 00 min 05 s".
+    hours_branch = _if_block(body, "hours > 0")
+    _ordered(hours_branch, "if (minutes > 0 || secs > 0) {", "`${pad(minutes)} min`",
+             "if (secs > 0) {", "`${pad(secs)} s`")
+    assert "&&" not in hours_branch
 
 
 # --- CA-46.4: erro recuperável -----------------------------------------------------------------
@@ -260,6 +272,81 @@ def test_show_error_retry_and_disabled_state() -> None:
         assert needle in disabled, needle
     assert "if (!canPlay())" in _function("playFrom")
     assert "!disabled" in _function("canPlay")
+
+
+def test_disabled_state_really_blocks_every_input() -> None:
+    # O estado interno segue o argumento (não só os atributos): uma única atribuição fora do `let`.
+    assignments = re.findall(r"(?<![\w.])disabled = [^;]+;", CODE)
+    assert assignments == ["disabled = false;", "disabled = Boolean(nextDisabled);"], assignments
+    assert "let disabled = false;" in CODE
+    _ordered(_function("setDisabled"), "disabled = Boolean(nextDisabled);",
+             "toggleButton.disabled = disabled;")
+    # Cada entrada consulta o estado antes de agir.
+    assert re.search(r"return !disabled && meetingId !== null;", _function("canPlay"))
+    for name in ("toggle", "playFrom", "retry"):
+        assert _function(name).lstrip("{ \n").startswith("if (!canPlay()) {"), name
+    assert _function("handleSliderKey").lstrip("{ \n").startswith("if (disabled) {")
+    assert _function("handlePointerDown").lstrip("{ \n").startswith(
+        "if (disabled || event.button !== 0) {")
+
+
+def test_toggle_pauses_when_playing_and_resumes_otherwise() -> None:
+    toggle = _function("toggle")
+    assert re.search(
+        r"if \(sourceSet && !audio\.paused\) \{\s*audio\.pause\(\);\s*return;\s*\}\s*resume\(\);",
+        toggle,
+    ), toggle
+    assert toggle.count("audio.pause()") == 1 and toggle.count("resume()") == 1
+
+
+# --- Correções do QA (ciclo 1) -----------------------------------------------------------------
+
+
+def test_disabling_mid_drag_ends_the_drag() -> None:
+    # setDisabled(true) no meio de um arraste encerra o arraste e solta a captura do ponteiro.
+    disabled = _function("setDisabled")
+    assert re.search(r"if \(disabled\) \{[^}]*endDrag\(\);[^}]*\}", disabled), disabled
+    end = _function("endDrag")
+    _ordered(end, "if (!dragging)", "dragging = false;", "dragPointerId = null;",
+             "slider.hasPointerCapture(pointerId)", "slider.releasePointerCapture(pointerId);")
+    # Nenhum pointermove seguinte muda a posição: a guarda vem antes de qualquer seekTo.
+    move = _function("handlePointerMove")
+    guard_first = r"^\{\s*if \(!dragging \|\| disabled\) \{\s*return;\s*\}\s*seekTo\("
+    assert re.search(guard_first, move), move
+    assert move.count("seekTo(") == 1
+    # pointerup/pointercancel usam o mesmo caminho de encerramento.
+    assert "endDrag();" in _function("handlePointerEnd")
+    assert "dragging = false;" not in _function("handlePointerEnd")
+    # Reabilitar não retoma o arraste: só um novo pointerdown liga `dragging` e guarda o ponteiro.
+    assert len(re.findall(r"(?<![\w.])dragging = true;", CODE)) == 1
+    _ordered(_function("handlePointerDown"), "if (disabled", "dragging = true;",
+             "dragPointerId = event.pointerId;", "setPointerCapture(event.pointerId)")
+    assert "dragging" not in disabled.replace("endDrag();", "")
+
+
+def test_stop_hides_the_old_error_but_same_id_load_keeps_it() -> None:
+    stop = _function("stop")
+    _ordered(stop, "releaseSource();", "hideError();", "position = 0;", "render();")
+    # stop() nunca mostra erro; a caixa só aparece por showError().
+    assert "showError" not in stop and "errorBox.hidden = false" not in stop
+    assert CODE.count("errorBox.hidden = false;") == 1
+    assert "errorBox.hidden = false;" in _function("showError")
+    hide = _function("hideError")
+    assert "errorBox.hidden = true;" in hide and 'errorText.textContent = "";' in hide
+    # load() com o mesmo id (renomear) não mexe no erro: hideError só ao trocar de reunião.
+    load = _function("load")
+    assert load.count("hideError();") == 1
+    assert "hideError();" in _if_block(load, "id !== meetingId")
+
+
+def test_first_play_at_the_end_starts_over() -> None:
+    resume = _function("resume")
+    _ordered(_if_block(resume, "!sourceSet"),
+             "if (durationSec > 0 && position >= durationSec) {", "position = 0;",
+             "ensureSource();", "pendingSeek = position > 0 ? position : null;")
+    # playFrom(seconds) respeita a posição pedida, mesmo no fim.
+    play_from = _function("playFrom")
+    assert "position >= durationSec" not in play_from and "position = 0;" not in play_from
 
 
 # --- Descarte: stop() solta o arquivo antes de excluir ou sair ---------------------------------
