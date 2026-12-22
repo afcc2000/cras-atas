@@ -655,17 +655,24 @@ def _stored_audio_hashes(settings: Settings, meeting_id: str) -> set[str]:
 
 
 def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
-    """A PWA servida já traz seletores, fallback 1-clique, `preparing_model` e o SW v2."""
+    """A PWA servida traz seletores recolhidos, fallback 1-clique, reprocesso seguro e o SW v3."""
     shell = client.get("/").text
     for marker in ('id="import-asr-provider"', 'id="import-asr-hint"',
                    'id="consent-asr-provider"', 'id="consent-asr-hint"',
-                   'value="faster_whisper" selected', 'value="cohere_transcribe"'):
+                   'value="faster_whisper" selected', 'value="cohere_transcribe"',
+                   'id="import-advanced-options"', 'id="consent-advanced-options"'):
         assert marker in shell, marker
-    assert 'const CACHE_NAME = "cras-atas-shell-v2"' in client.get("/sw.js").text
+    for details_id in ("import-advanced-options", "consent-advanced-options"):
+        tag = re.search(rf'<details id="{details_id}"[^>]*>', shell)
+        assert tag is not None, details_id
+        assert " open" not in tag.group(0), tag.group(0)
+    assert 'const CACHE_NAME = "cras-atas-shell-v3"' in client.get("/sw.js").text
     views_js = client.get("/js/views.js").text
-    for marker in ('"preparing_model"', "Processar com faster-whisper (padrão)",
-                   "Tentar novamente com Cohere", "Reprocessar com outro motor de transcrição",
-                   "Reprocessar com este motor", "export function asrProviderHint"):
+    for marker in ('"preparing_model"', "Processar no modo padrão (já pronto no PC)",
+                   "Tentar novamente no modo alternativo",
+                   "export function safeDefaultReprocessProvider",
+                   "export function asrProviderHint", "Reprocessar reunião",
+                   "reprocess-download-warning"):
         assert marker in views_js, marker
     app_js = client.get("/js/app.js").text
     for marker in ("asrProvider: readAsrProvider(dom.importAsr)",
