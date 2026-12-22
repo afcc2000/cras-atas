@@ -8,7 +8,7 @@
 
 | Slug | Título | Issue | Estágio / Gate atual | Branch base | Branch ativa | Responsável atual | Próximo passo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `acesso-mobile` | Prontidão para uso mobile — UI responsiva ponta a ponta, conexões celular ↔ PC e guia de uso no celular (Refs #38, #39, #40, #41, #42, #43, #44, #45, #47) | [#51](https://github.com/afcc2000/cras-atas/issues/51) | Build + G3 rev. 2 concluído (**G4** em andamento: `M1`/`M2`/`M3` mergeadas; `M1b` em implementação; `risk:high`) | `sandbox/acesso-mobile` | `feat/acesso-mobile-m1b` | Dev-3 | Abrir PR draft da fatia `M1b`; seguir Leva 2 (`M4`, `M5`) e Leva 3 (`M6`) |
+| `acesso-mobile` | Prontidão para uso mobile — UI responsiva ponta a ponta, conexões celular ↔ PC e guia de uso no celular (Refs #38, #39, #40, #41, #42, #43, #44, #45, #47) | [#51](https://github.com/afcc2000/cras-atas/issues/51) | Build + G3 rev. 2 concluído (**G4** em andamento: `M1`/`M2`/`M3` mergeadas; `M1b` em revisão; `risk:high`) | `sandbox/acesso-mobile` | `feat/acesso-mobile-m1b` | Dev-3 | Aguardar QA/revisão do PR #68; seguir Leva 2 (`M4`, `M5`) e Leva 3 (`M6`) |
 | `cohere-transcribe-asr` | Motor ASR alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) selecionável em PT-BR (`v0.2.0-cohere-asr`) | [#17](https://github.com/afcc2000/cras-atas/issues/17) | Release — **Pronto para G5** (`6/6` fatias `C1`–`C6` mergeadas em `a3c1fb61`; PR #49 aberto) | `sandbox/cohere-transcribe-asr` | `release/cohere-transcribe-asr` | `@afcc2000` (**G5**) | Consolidação do pacote de release (#49) e aprovação humana explícita de `@afcc2000` (**G5**) antes de promoção à `main` |
 | `mvp-cras-atas` | Cras Atas — MVP de reuniões presenciais em PT-BR com diarização open-source e geração de atas (`v0.1.0-mvp`) | [#1](https://github.com/afcc2000/cras-atas/issues/1) | Release — **Pronto para G5** (`G4` 100% concluído em `85cbcdaa`; PR #16 aguardando aprovação humana) | `sandbox/mvp-cras-atas` | `sandbox/mvp-cras-atas` | `@afcc2000` (**G5**) | Aprovação humana explícita de `@afcc2000` (**G5**) no PR #16 (`sandbox/mvp-cras-atas` → `main`) |
 
@@ -23,7 +23,7 @@
 | **G4 — Fatia M3** | `frontend/css/app.css` e `frontend/css/print.css` (CSS mobile responsivo, foco contrastante `#40`, alvos `>= 44px`, medidor `#39`, sticky `#38/#47`, destrutivos `#44`) | [#59](https://github.com/afcc2000/cras-atas/pull/59) | `c12a9df` | Concluído |
 | **G4 — Fatia M1** | Backend conexões, CORS opt-in, ticket efêmero HMAC, `/pair-ticket` e QR pure-Python (`RF-M02`, `RF-M03`) | [#63](https://github.com/afcc2000/cras-atas/pull/63) | `ac4f4b17` | Mergeado em `sandbox/acesso-mobile` |
 | **G3 — Plan (rev. 2)** | Reconciliação `spec.md` ↔ `plan.md`: inclusão da fatia `M1b` (rate limiting defensivo em `/api/v1/auth/pair` e `/api/v1/auth/pair-ticket`, depende de `M1`, risco médio, Dev-1 sugerido) em `plan.md`, `spec-kit.yaml` (`spec_version: 2`) e `Docs/STATE.md` | [#64](https://github.com/afcc2000/cras-atas/pull/64) | `0dd64a9` | Concluído |
-| **G4 — Fatia M1b** | Rate limiting deslizante defensivo em `/pair` e `/pair-ticket`, com limites por `client.host` e global, respostas 429 sem segredos (`RF-M03`) | — | — | Em implementação (`feat/acesso-mobile-m1b`) |
+| **G4 — Fatia M1b** | Rate limiting deslizante defensivo em `/pair` e `/pair-ticket`, com limites por `client.host` e global, respostas 429 sem segredos (`RF-M03`) | [#68](https://github.com/afcc2000/cras-atas/pull/68) | `a09ae0f0` | PR draft aberto |
 
 ## Stack consolidado de base (`v0.2.0` · `a3c1fb61`)
 
@@ -35,7 +35,7 @@
 
 ## Histórico recente
 
-- **2026-12-22 (`acesso-mobile` — Build / G4 Leva 2):** Implementação da fatia `M1b` (rate limiting defensivo em `/api/v1/auth/pair` e `/api/v1/auth/pair-ticket`) em andamento na branch `feat/acesso-mobile-m1b`, derivada de `sandbox/acesso-mobile` (`ac4f4b17`).
+- **2026-12-22 (`acesso-mobile` — Build / G4 Leva 2):** PR draft [#68](https://github.com/afcc2000/cras-atas/pull/68) aberto com a fatia `M1b` (rate limiting defensivo em `/api/v1/auth/pair` e `/api/v1/auth/pair-ticket`), branch `feat/acesso-mobile-m1b`, derivada de `sandbox/acesso-mobile` (`ac4f4b17`).
 - **2026-12-21 (`acesso-mobile` — Plan / G3 rev. 2):** Formalizada a fatia de follow-up `M1b` (rate limiting defensivo leve em `/api/v1/auth/pair` e `/api/v1/auth/pair-ticket`, depende de `M1`, risco médio, Dev-1 sugerido) em `intent/acesso-mobile/plan.md`, `intent/acesso-mobile/spec-kit.yaml` (`spec_version: 2`) e `Docs/STATE.md`, mantendo `M1` (#63) em QA sem bloqueio.
 - **2026-12-21 (`acesso-mobile` — Build / G4 Leva 1):** `M2` ([PR #58](https://github.com/afcc2000/cras-atas/pull/58) → `5f49b9d`) e `M3` ([PR #59](https://github.com/afcc2000/cras-atas/pull/59) → `c12a9df`) mergeadas em `sandbox/acesso-mobile`; `M1` ([PR #63](https://github.com/afcc2000/cras-atas/pull/63)) em QA.
 - **2026-12-21 (`acesso-mobile` — Plan / G3 rev. 1):** Plano técnico em fatias paralelas (`intent/acesso-mobile/plan.md`) e contrato travado (`intent/acesso-mobile/spec-kit.yaml`) aprovados e mergeados em `sandbox/acesso-mobile` ([PR #56](https://github.com/afcc2000/cras-atas/pull/56) → `4cf7841`).
