@@ -172,7 +172,7 @@ function Enable-TailscaleServe([int]$ServePort) {
     else {
         Write-Warning 'Tailscale Serve foi ativado, mas o MagicDNS nao foi encontrado para exibir a URL.'
     }
-    Write-Step 'Para desfazer: tailscale serve reset'
+    Write-Step 'Para desativar somente este compartilhamento: tailscale serve --https=443 off'
 }
 
 if ($ExposeLan -and $ExposeTailscale) {
