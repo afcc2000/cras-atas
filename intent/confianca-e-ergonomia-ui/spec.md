@@ -11,6 +11,8 @@
 
 > **Decisão do Maestro (pergunta aberta 5 do intent):** a `#51` é a dona de `#39`, `#40`, `#41` e `#43`. Ela entra **primeiro** na sandbox da Onda 3; esses quatro itens são só **validados** contra os CAs do intent, corrigindo apenas o que falta (tabela em [D2](#d2-tabela-dos-cas-de-39-40-41-e-43-contra-o-código-da-51)). **Trabalho novo:** `#31`, `#34`, `#46` e a pendência do PR #80.
 >
+> **Correções do G3 (2026-12-22):** o plano encontrou lacunas nesta spec e as corrigiu aqui mesmo (eventos de log, estado `measuring`, `Range` inválido, export e LLM sem `result_unseen`, resposta ASGI própria, aparelho real no G5). Lista e motivos em [`plan.md`](plan.md#correções-na-spec-feitas-neste-pr).
+>
 > **Fora de escopo:** `#27`, `#35`, `#36`, `#37`, `#48`, a demo em 1 clique da `#29`, push com o app fechado e as mensagens `error_message` com nome de motor (item futuro já registrado no BACKLOG).
 
 ## 0. Viabilidade da ordem "#51 primeiro"
@@ -59,8 +61,8 @@ Nada impede a ordem; ela só exige que a integração seja a primeira fatia e qu
   - Notificação mostra data e hora da reunião, não o título (privacidade na tela de bloqueio).
   - `Docs/PRIVACY.md` ganha um parágrafo sobre a reprodução do áudio e a notificação (na implementação).
 - **Observabilidade:**
-  - Eventos novos, sem PII e sem caminho: `meeting_audio_opened` (uma vez por resposta `200/206` iniciada em posição 0, com `meeting_id` e `status`), `meeting_audio_unavailable` (404 por arquivo ausente), `meeting_seen`, `processing_eta_learning` (uma vez por job sem amostras suficientes).
-  - `job_finished` passa a registrar `duration_ms` total e `processing_ms` (sem download do modelo).
+  - Eventos novos, sem PII e sem caminho: `meeting_audio_opened` (uma vez por resposta `200/206` iniciada em posição 0, com `meeting_id` e `status_code`), `meeting_audio_unavailable` (404 por arquivo ausente), `meeting_seen`, `processing_eta_learning` (uma vez por job sem amostras suficientes).
+  - `meeting_processed` e `meeting_failed` (eventos que já existem) mantêm `duration_ms` total e ganham `processing_ms` (sem download do modelo); `processing_ms` entra em `SAFE_FIELDS` de `logging_utils.py`.
 - **Design System, acessibilidade e compatibilidade:** mantidos todos os itens do `RNF-O3-01` (Preto Corvo + Branco Gelo, carmim só para gravação e falha real, WCAG 2.2 AA, foco na ordem visual, `prefers-reduced-motion`, alvos `>= 44 px`). Zero dependência nova; `av=None` e `torch=None`; `verify-hygiene.ps1` e `verify-frontend-static.ps1 -Stage all` sem regressão.
 
 ## Design
@@ -113,12 +115,12 @@ flowchart LR
 4. `views.js` `renderMeetingSupport`, `openPanels` (`app.js` `9f21978`: 152, 836, 1049, 1124) → remover.
 5. `renderProcessingCard`: dois "Voltar ao histórico" → manter um.
 6. Botões da Onda 2 sem `dataset.requiresServer` (Excluir no card de processamento, "Gerar ata", "Gerar ata novamente", confirmar reprocesso, "Salvar ata", "Salvar nomes", Compartilhar/Copiar/Baixar, excluir nas opções avançadas) → marcar.
-7. Critério de pronto: `grep` sem `<<<<<<<`, sem `meeting-main`, `meeting-support`, `deliveryHead`, `renderMeetingSupport`, `openPanels`, `safeReprocessProvider` no `frontend/`.
+7. Critério de pronto: `grep` sem `<<<<<<<`, sem `meeting-main`, `meeting-support`, `deliveryHead`, `renderMeetingSupport`, `openPanels`, `safeReprocessProvider` no `frontend/`. Lista completa e comando em [`plan.md` §4.1.2](plan.md#412-lista-verificável-do-d13-termos-que-não-podem-sobrar-em-frontend).
 
 #### D1.4 Testes dos dois lados
 
 - Mantidos integralmente: unitários da Onda 2 (`test_frontend_wave2_css.py`, `test_frontend_wave2_layout.py`, `test_frontend_wave2_safety.py`) e da `#51` (`test_pairing_qr.py`, `test_auth_and_config.py`, `test_health_and_auth_routes.py`, `test_frontend_static_and_contracts.py`), além de `test_fullstack_pairing_contract_used_by_pwa`, `test_fullstack_pair_ticket_qr_flow_used_by_pwa`, `test_fullstack_cors_opt_in_for_pwa_on_other_origin` e `test_fullstack_pwa_offline_event_and_pairing_review_fixes`.
-- Conflitos no `test_fullstack_e2e.py` (docstring e asserções de `<details>` fechado da Onda 2): **Onda 2 prevalece**, mantendo as asserções.
+- Conflitos no `test_fullstack_e2e.py` (docstring e asserções de `<details>` fechado da Onda 2): **Onda 2 prevalece**, mantendo as asserções. Um dos dois blocos está em `_assert_pwa_ships_engine_ui`: fica a versão da Onda 2, com o cache em `v4`.
 - Cache: `test_fullstack_e2e.py` e `test_frontend_wave2_safety.py:6,279` passam a exigir `cras-atas-shell-v4` e ausência de `v3`.
 - Asserções da `#51` em `test_fullstack_pwa_ships_mobile_ui` (`9f21978` linhas 562–590) que contradizem a Onda 2, com equivalente:
 
@@ -162,7 +164,7 @@ Nit conhecido da `#51`, fora destes CAs: o fallback em memória de `X-Cras-Token
 
 - **Fonte:** histórico local do próprio PC. Para o job atual, pegar os últimos ≤10 `processing_jobs` com `status = completed`, mesmo `asr_model` e reunião com `duration_sec >= 60`; razão por job = `processing_ms / 1000 ÷ duration_sec`; usar a **mediana**. Mínimo de **2 amostras**.
 - **Cálculo:** `restante = razão × duration_sec − decorrido`, com `decorrido` contado desde o início do job sem o tempo de `preparing_model`. `duration_sec` existe a partir de `preparing_model`/`transcribing` (`worker.py:413-425` na base).
-- **Registro do tempo:** o worker guarda em memória, por reunião ativa, o instante de início e o tempo gasto em `preparing_model`. `finish_job` passa a gravar em `duration_ms` o tempo **sem** download do modelo; o log `job_finished` mantém o total. Jobs antigos (com download incluso) são raros e a mediana absorve.
+- **Registro do tempo:** o worker guarda em memória, por reunião ativa, o instante de início e o tempo gasto em `preparing_model`. `finish_job` passa a gravar em `duration_ms` o tempo **sem** download do modelo; os logs `meeting_processed` e `meeting_failed` mantêm o total e ganham `processing_ms`. Jobs antigos (com download incluso) são raros e a mediana absorve.
 - **Sem constante nem benchmark.** Motor/modelo diferente usa histórico próprio (CA-31.2).
 
 #### D3.2 Contrato do status (aditivo)
@@ -186,10 +188,11 @@ Nit conhecido da `#51`, fora destes CAs: o fallback em memória de `X-Cras-Token
 | --- | --- | --- | --- |
 | `queued` | `received` aguardando o worker | `null` | "Na fila. A estimativa aparece quando o processamento começar." |
 | `preparing_model` | baixando o modelo | `null` | Texto atual de `PREPARING_MODEL_HINT` (sem número) |
-| `learning` | menos de 2 amostras ou `duration_sec` ausente | `null` | "Ainda sem estimativa neste PC. Ela aparece depois das primeiras reuniões." |
+| `learning` | menos de 2 amostras | `null` | "Ainda sem estimativa neste PC. Ela aparece depois das primeiras reuniões." |
+| `measuring` | há amostras, mas `duration_sec` ainda não é conhecida (só durante a decodificação da primeira vez) | `null` | "Calculando a estimativa…" |
 | `estimated` | estimativa válida, `remaining_sec > 0` | inteiro ≥ 1 | "Faltam cerca de N min" (arredondado para cima); "Falta cerca de 1 min"; abaixo de 30 s: "Terminando" |
 | `overrun` | decorrido já passou da estimativa | `null` | "Está demorando mais que o previsto. O processamento continua." |
-| `null` | reunião terminal (`completed`/`failed`) | — | — |
+| `null` | reunião terminal (`completed`/`failed`) ou job ativo sem relógio em memória (corrida de um *polling*) | — | Linha escondida |
 
 O texto fica junto da barra de progresso; `aria-live` anuncia só **mudança de estado**, não cada número.
 
@@ -210,11 +213,11 @@ sequenceDiagram
   P->>DB: POST /meetings/{id}/seen (result_unseen = 0)
 ```
 
-- **"Não vista" no backend:** `meetings.result_unseen` ([D7](#d7-contratos-de-api-modelo-de-dados-e-dependências)). O worker liga ao concluir (`completed`) e ao falhar (`failed`, inclusive `recover_interrupted_jobs` no startup). `POST /{id}/seen` desliga quando a reunião é aberta e a tela fica visível. Exposto em `MeetingSummaryOut.result_unseen` (`bool`).
+- **"Não vista" no backend:** `meetings.result_unseen` ([D7](#d7-contratos-de-api-modelo-de-dados-e-dependências)). O worker liga ao concluir (`completed`) e ao falhar (`failed`, inclusive `recover_interrupted_jobs` no startup). `POST /{id}/seen` desliga quando a reunião é aberta e a tela fica visível. Reprocessar também zera a marca, para uma falha antiga não continuar "nova" durante o novo processamento. Exposto em `MeetingSummaryOut.result_unseen` (`bool`), `true` só em reunião terminal.
 - **Destaque no Histórico (CA-31.4/31.5):** selo com texto, não só cor: "Ata pronta · nova" ou "Falhou · nova"; falha nunca usa o selo de ata pronta. Some ao abrir; reuniões antigas não ganham destaque.
 - **Observador:** com a página aberta e pelo menos uma reunião ativa conhecida, consulta a lista a cada ~10 s fora da tela da reunião aberta; para quando não há ativas; refaz a checagem no `visibilitychange`. Navegadores reduzem timers em aba de fundo (atraso de 1 min ou mais é esperado).
 - **Notificação (CA-31.3):** botão "Avisar quando terminar" no card de processamento, mostrado só se `Notification` existe, contexto seguro e permissão `default`; o pedido de permissão acontece **só nesse clique**. Permissão `denied` ou sem suporte: botão some, nada é pedido de novo. Envio por `registration.showNotification()` com `tag` por reunião; `notificationclick` no `sw.js` foca ou abre `#/reuniao/<id>`. Conteúdo: "Ata pronta: reunião de 22/12 às 10:00" / "Falha no processamento: reunião de 22/12 às 10:00" (sem título, por privacidade na tela de bloqueio).
-- **Limites (registrar no texto de ajuda e no guia):**
+- **Limites (registrar no texto de ajuda e em `Docs/PRIVACY.md`; o guia `Docs/ACESSO-MOBILE.md` só existe no PR #78 e recebe o texto depois dele):**
   - **App fechado:** nenhum aviso; não há push de servidor (fora de escopo). O destaque no Histórico aparece ao reabrir.
   - **iPhone/iPad:** notificação só com o Cras Atas instalado na Tela de Início (iOS/iPadOS 16.4+), pedida após toque, e só enquanto o app está aberto ou recém-suspenso; no Safari comum, não há notificação. Com o app suspenso por muito tempo, o aviso chega ao voltar.
   - **HTTP na LAN:** sem contexto seguro, sem notificação; o destaque funciona.
@@ -228,12 +231,12 @@ sequenceDiagram
 | --- | --- |
 | Sem `Range` | `200`, corpo inteiro, `Content-Length`, `Accept-Ranges: bytes` |
 | `Range: bytes=a-b` / `bytes=a-` / `bytes=-n` válido | `206`, `Content-Range: bytes a-b/N`, `Content-Length` do intervalo |
-| Intervalo fora do arquivo | `416`, `Content-Range: bytes */N`, corpo vazio |
-| Vários intervalos ou `If-Range` | `200` completo (ignora `Range`) |
-| Reunião inexistente, sem `audio_path` ou arquivo ausente | `404` envelope `not_found` |
+| Intervalo fora do arquivo (`a >= N`, `bytes=-0`) | `416`, `Content-Range: bytes */N`, corpo vazio |
+| Vários intervalos, `If-Range`, sintaxe inválida, `b < a` ou outra unidade | `200` completo (ignora `Range`, RFC 9110) |
+| Reunião inexistente, sem `audio_path`, arquivo ausente ou caminho fora da pasta da reunião | `404` envelope `not_found` |
 | Sem sessão | `401` do middleware (como hoje) |
 
-Cabeçalhos sempre: `Content-Type` = `audio_mime` gravado (de `AUDIO_MIME_TYPES`), `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Content-Disposition: inline`. Sem `ETag`/`Last-Modified`. Implementação por blocos abrir → `seek` → ler → fechar ([ADR-0010](../../Docs/adr/0010-leitura-autenticada-do-audio-com-range-sem-handle-persistente.md)); se o arquivo sumir no meio, encerra o envio. Disponível em qualquer estado em que o áudio exista no disco; a UI só cria o player em reunião `completed`.
+Cabeçalhos sempre: `Content-Type` = `audio_mime` gravado (de `AUDIO_MIME_TYPES`), `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Content-Disposition: inline`. Sem `ETag`/`Last-Modified`. Implementação por blocos abrir → `seek` → ler → fechar ([ADR-0010](../../Docs/adr/0010-leitura-autenticada-do-audio-com-range-sem-handle-persistente.md)); se o arquivo sumir no meio, encerra o envio. A resposta é **ASGI própria** e escuta a desconexão do cliente: `StreamingResponse` gera traceback quando o áudio é excluído no meio, e sem a escuta o servidor lê o arquivo inteiro depois que o celular fecha (medições em [`plan.md` §4.3](plan.md#43-b2-get-apiv1meetingsidaudio)). Disponível em qualquer estado em que o áudio exista no disco; a UI só cria o player em reunião `completed`.
 
 #### D4.2 Segurança e LGPD
 
@@ -283,7 +286,7 @@ Cabeçalhos sempre: `Content-Type` = `audio_mime` gravado (de `AUDIO_MIME_TYPES`
 | Rota | Mudança | Resposta |
 | --- | --- | --- |
 | `GET /api/v1/meetings/{id}/status` | Campo opcional `eta` | `200` como hoje |
-| `GET /api/v1/meetings` e `GET /api/v1/meetings/{id}` | Campo `result_unseen: bool` em `MeetingSummaryOut` | `200` como hoje |
+| `GET /api/v1/meetings` e `GET /api/v1/meetings/{id}` | Campo `result_unseen: bool` em `MeetingSummaryOut`; **excluído** do export JSON (`render_minutes_json`) e do contexto enviado ao LLM, que ficam idênticos aos de hoje | `200` como hoje |
 | `POST /api/v1/meetings/{id}/seen` | **Nova**, idempotente, sem corpo | `204` com `no-store`; `404` envelope |
 | `GET /api/v1/meetings/{id}/audio` | **Nova**, com `Range` | `200`/`206`/`416`/`404` |
 | `GET /api/v1/health` | Sem mudança (11 campos travados) | — |
@@ -299,7 +302,7 @@ Cabeçalhos sempre: `Content-Type` = `audio_mime` gravado (de `AUDIO_MIME_TYPES`
 
 **Dependências novas: zero.** Python: só biblioteca padrão e Starlette já presente. Frontend: sem biblioteca; se surgir arquivo JS novo (ex.: `player.js`), ele entra no `APP_SHELL` do `sw.js` junto com `cras-atas-shell-v4`. Nenhum modelo, binário ou serviço externo.
 
-**Componentes afetados (indicativo; o detalhe por fatia fica para o G3):** `backend/cras_atas/{db.py,schemas.py,routes/meetings.py,services/worker.py}`, `frontend/{index.html,sw.js,css/app.css,css/print.css,js/app.js,js/views.js,js/api.js}`, `Docs/PRIVACY.md`, testes unitários e full-stack.
+**Componentes afetados (indicativo; o detalhe por fatia fica para o G3):** `backend/cras_atas/{db.py,schemas.py,logging_utils.py,main.py,routes/meetings.py,routes/meeting_audio.py,services/eta.py,services/worker.py,services/export.py,services/minutes.py}`, `frontend/{index.html,sw.js,css/app.css,css/print.css,js/app.js,js/views.js,js/api.js,js/player.js}`, `Docs/PRIVACY.md`, testes unitários e full-stack.
 
 ## Decisões e alternativas descartadas
 
@@ -318,7 +321,7 @@ Cabeçalhos sempre: `Content-Type` = `audio_mime` gravado (de `AUDIO_MIME_TYPES`
 1. **Integração é o passo mais arriscado da onda.** ~440 linhas de `views.js` com duas arquiteturas da mesma tela e armadilhas sem marcador ([D1.3](#d13-armadilhas-fora-dos-marcadores-de-conflito)). Fatia sênior, sozinha na primeira leva, com QA das duas frentes (Onda 2 `H1`–`H3` e `#51` `M1`–`M5`). Nenhuma outra fatia começa antes do merge dela.
 2. **Promoção à `main`:** a Onda 3 passa a conter todo o código da `#51` (CORS, `API_BASE`, cookie `SameSite=None`, ticket de pareamento). Ela **só vai à `main` junto com a `#51` ou depois dela**, e depois da Onda 2 (pacote G5 do PR #82). Promover a Onda 3 antes promoveria a `#51` sem o G5 próprio dela.
 3. **Commits futuros da `#51`:** o PR #78 (docs) ainda está aberto; entra por novo merge `--no-ff` ([D1.1](#d11-procedimento-de-merge-preserva-histórico)). Se a `#51` receber mudança de código depois da integração, o merge segue a mesma regra por área e roda os testes das duas frentes.
-4. **iPhone:** sem notificação no Safari comum nem com o app fechado; reprodução de `webm/opus` e *seek* no iPhone não foram testados; cookie cross-origin pode ser bloqueado. Validação em aparelho real no G4; o caminho recomendado continua sendo HTTPS de mesma origem.
+4. **iPhone:** sem notificação no Safari comum nem com o app fechado; reprodução de `webm/opus` e *seek* no iPhone não foram testados; cookie cross-origin pode ser bloqueado. Validação em aparelho real é **manual, de André, no G5**, e não bloqueia o G4 (roteiro em [`plan.md` §5.4](plan.md#54-só-em-aparelho-real-verificação-manual-de-andré-no-g5)); o caminho recomendado continua sendo HTTPS de mesma origem.
 5. **Migração SQLite aditiva** (1 coluna): irreversível no arquivo de banco sem ferramenta, mas inofensiva para código anterior. Testar banco da Onda 2 → Onda 3 e rollback de código.
 6. **Exclusão LGPD com o player:** o teste de exclusão deve cobrir "áudio sendo lido" (pedido `Range` em andamento) e confirmar que a pasta some.
 7. **Primeiras reuniões sem ETA:** esperado e explícito na tela; não é defeito.
@@ -328,7 +331,7 @@ Cabeçalhos sempre: `Content-Type` = `audio_mime` gravado (de `AUDIO_MIME_TYPES`
 
 | # | Pergunta | Resposta |
 | --- | --- | --- |
-| 1 | Contrato do ETA | **Respondida:** histórico local do PC (mediana, mesmo `asr_model`, ≥ 2 amostras), campo aditivo `eta` no `/status`, estados `queued`, `preparing_model`, `learning`, `estimated`, `overrun` ([D3.1](#d31-origem-dos-dados-do-eta), [D3.2](#d32-contrato-do-status-aditivo)) |
+| 1 | Contrato do ETA | **Respondida:** histórico local do PC (mediana, mesmo `asr_model`, ≥ 2 amostras), campo aditivo `eta` no `/status`, estados `queued`, `preparing_model`, `measuring`, `learning`, `estimated`, `overrun` ([D3.1](#d31-origem-dos-dados-do-eta), [D3.2](#d32-contrato-do-status-aditivo)) |
 | 2 | Escopo do aviso e "não vista" | **Respondida:** página/PWA aberta + permissão concedida por clique + destaque no Histórico; sem push com o app fechado; "não vista" no backend (`result_unseen`) ([D3.3](#d33-aviso-de-conclusão)) |
 | 3 | Rota do áudio, LGPD e reuniões sem áudio | **Respondida:** `GET /{id}/audio` com `Range` por blocos, cookie de sessão, `no-store`, sem caminho nem token; sem áudio → `404` e erro recuperável ([D4](#d4-46-player-tempos-clicáveis-e-leitura-autenticada-do-áudio)) |
 | 4 | `"trecho N"` e evidências da ata | **Respondida:** sai da lista e do título; na ata, "(trecho 3)" vira o tempo clicável da fala; `evidence_segment_ids` intactos; export sem mudança ([D4.3](#d43-cliente)) |
