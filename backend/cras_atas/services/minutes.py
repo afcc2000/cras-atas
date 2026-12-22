@@ -621,7 +621,7 @@ class OpenAICompatibleMinutesGenerator:
         segments: list[SegmentOut],
     ) -> dict[str, object]:
         context = {
-            "meeting": meeting.model_dump(mode="json"),
+            "meeting": meeting.model_dump(mode="json", exclude={"result_unseen"}),
             "speakers": [speaker.model_dump(mode="json") for speaker in speakers],
             "segments": [
                 segment.model_dump(mode="json")

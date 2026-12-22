@@ -42,7 +42,7 @@ EXPECTED_COLUMNS = {
     "meetings": [
         "id", "title", "source_type", "audio_path", "audio_mime", "audio_bytes", "duration_sec",
         "expected_speakers", "consent_confirmed_at", "status", "progress_pct", "error_code",
-        "error_message", "created_at", "updated_at", "asr_provider",
+        "error_message", "created_at", "updated_at", "asr_provider", "result_unseen",
     ],
     "speakers": [
         "id", "meeting_id", "speaker_key", "default_label", "display_name", "segment_count",
@@ -100,12 +100,15 @@ def test_init_db_is_idempotent(db: Database) -> None:
 
 
 def _legacy_mvp_schema() -> str:
-    """Esquema `v0.1.0-mvp`: o atual sem a coluna `meetings.asr_provider` (ADR-0006)."""
+    """Esquema `v0.1.0-mvp`: o atual sem `meetings.asr_provider` (ADR-0006) nem
+    `meetings.result_unseen` (ADR-0011)."""
     lines = SCHEMA_SQL.splitlines()
-    kept = [line for line in lines if "asr_provider" not in line]
-    assert len(kept) == len(lines) - 1
+    kept = [
+        line for line in lines if "asr_provider" not in line and "result_unseen" not in line
+    ]
+    assert len(kept) == len(lines) - 2
     legacy = "\n".join(kept)
-    # A coluna removida era a ultima de `meetings`: a anterior perde a virgula final.
+    # As colunas removidas eram as ultimas de `meetings`: a anterior perde a virgula final.
     marker = "    updated_at TEXT NOT NULL,\n);"
     assert marker in legacy
     return legacy.replace(marker, "    updated_at TEXT NOT NULL\n);", 1)
@@ -118,7 +121,7 @@ def test_init_db_migrates_legacy_mvp_database(tmp_path: Path) -> None:
     try:
         conn.executescript(_legacy_mvp_schema())
         legacy_columns = [r[1] for r in conn.execute("PRAGMA table_info(meetings)").fetchall()]
-        assert legacy_columns == EXPECTED_COLUMNS["meetings"][:-1]
+        assert legacy_columns == EXPECTED_COLUMNS["meetings"][:-2]
         conn.execute(
             "INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,"
             " status, progress_pct, created_at, updated_at) VALUES ('legado', 'Reuniao legada',"
@@ -142,6 +145,156 @@ def test_init_db_migrates_legacy_mvp_database(tmp_path: Path) -> None:
     assert detail.meeting.asr_provider is ASRProvider.FASTER_WHISPER
     listed = database.list_meetings()
     assert [m.asr_provider for m in listed.items] == [ASRProvider.FASTER_WHISPER]
+
+
+def _wave2_database(tmp_path: Path) -> Path:
+    """Banco da Onda 2 (`v0.2.x`): o esquema atual sem `meetings.result_unseen`, com uma
+    reuniao concluida, um job e um falante ficticios."""
+    lines = SCHEMA_SQL.splitlines()
+    kept = [line for line in lines if "result_unseen" not in line]
+    assert len(kept) == len(lines) - 1
+    marker = "    asr_provider TEXT NOT NULL DEFAULT 'faster_whisper',\n);"
+    wave2 = "\n".join(kept)
+    assert marker in wave2
+    wave2 = wave2.replace(marker, "    asr_provider TEXT NOT NULL DEFAULT 'faster_whisper'\n);", 1)
+    db_path = tmp_path / "onda2" / "cras_atas.sqlite3"
+    db_path.parent.mkdir(parents=True)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(wave2)
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(meetings)").fetchall()]
+        assert columns == EXPECTED_COLUMNS["meetings"][:-1]
+        conn.execute(
+            "INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,"
+            " duration_sec, status, progress_pct, created_at, updated_at, asr_provider) VALUES"
+            " ('onda2', 'Reuniao ficticia', 'upload', 'x.webm', 'audio/webm', 10, 75.0,"
+            " 'completed', 100, '2026-06-01T10:00:00+00:00', '2026-06-01T10:05:00+00:00',"
+            " 'cohere_transcribe')"
+        )
+        conn.execute(
+            "INSERT INTO processing_jobs (id, meeting_id, status, asr_model, diarization_model,"
+            " duration_ms, started_at, finished_at) VALUES ('job-onda2', 'onda2', 'completed',"
+            " 'modelo-ficticio', 'diar-ficticio', 30000, '2026-06-01T10:00:00+00:00',"
+            " '2026-06-01T10:05:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO speakers (id, meeting_id, speaker_key, default_label, display_name)"
+            " VALUES ('sp-onda2', 'onda2', 'SPEAKER_01', 'Pessoa 1', 'Pessoa 1')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+def test_init_db_migrates_wave2_database_adds_result_unseen(tmp_path: Path) -> None:
+    db_path = _wave2_database(tmp_path)
+
+    database = Database(db_path)
+    database.init_db()
+    database.init_db()
+
+    with database.connect() as conn:
+        for table, columns in EXPECTED_COLUMNS.items():
+            found = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+            assert found == columns, table
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert [tuple(r) for r in conn.execute("SELECT result_unseen FROM meetings")] == [(0,)]
+    detail = database.get_meeting_detail("onda2")
+    assert detail is not None
+    assert detail.meeting.title == "Reuniao ficticia"
+    assert detail.meeting.status is MeetingStatus.COMPLETED
+    assert detail.meeting.duration_sec == 75.0
+    assert detail.meeting.asr_provider is ASRProvider.COHERE_TRANSCRIBE
+    assert detail.meeting.updated_at == "2026-06-01T10:05:00+00:00"
+    # Sem backfill: reuniao antiga nao ganha a marca "nova".
+    assert detail.meeting.result_unseen is False
+    assert [s.display_name for s in detail.speakers] == ["Pessoa 1"]
+    assert database.count_rows("onda2")["processing_jobs"] == 1
+    assert database.recent_processing_ratios("modelo-ficticio") == [pytest.approx(0.4)]
+
+
+def test_wave2_statements_work_on_migrated_database(tmp_path: Path) -> None:
+    """Os INSERT/UPDATE literais do `db.py` da Onda 2 continuam validos no banco migrado
+    (rollback da Onda 3 sem restaurar backup)."""
+    database = Database(_wave2_database(tmp_path))
+    database.init_db()
+    ts = "2026-06-02T09:00:00+00:00"
+    with database.connect() as conn:
+        conn.execute(
+            """
+                INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,
+                                      duration_sec, expected_speakers, consent_confirmed_at,
+                                      status, progress_pct, error_code, error_message,
+                                      created_at, updated_at, asr_provider)
+                VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, NULL, ?, ?, ?)
+                """,
+            ("nova", "Outra reuniao ficticia", "upload", "y.webm", "audio/webm", 20, None, None,
+             "received", ts, ts, "faster_whisper"),
+        )
+        conn.execute(
+            """
+                UPDATE meetings
+                   SET status = ?, progress_pct = ?, error_code = ?, error_message = ?,
+                       duration_sec = COALESCE(?, duration_sec), updated_at = ?
+                 WHERE id = ?
+                """,
+            ("completed", 100, None, None, 61.0, ts, "nova"),
+        )
+        conn.execute(
+            """
+                INSERT INTO processing_jobs (id, meeting_id, status, asr_model, diarization_model,
+                                             duration_ms, started_at, finished_at)
+                VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)
+                """,
+            ("job-nova", "nova", "running", "modelo-ficticio", "diar-ficticio", ts),
+        )
+        conn.execute(
+            "UPDATE processing_jobs SET status = ?, duration_ms = ?, finished_at = ? "
+            "WHERE id = ?",
+            ("completed", 1000, ts, "job-nova"),
+        )
+        conn.execute(
+            """
+                    UPDATE meetings
+                       SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
+                           expected_speakers = NULL, asr_provider = COALESCE(?, asr_provider),
+                           updated_at = ?
+                     WHERE id = ?
+                    """,
+            ("received", None, ts, "onda2"),
+        )
+        conn.execute(
+            """
+                    UPDATE meetings
+                       SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
+                           expected_speakers = COALESCE(?, expected_speakers),
+                           asr_provider = COALESCE(?, asr_provider),
+                           updated_at = ?
+                     WHERE id = ?
+                    """,
+            ("received", 2, None, ts, "onda2"),
+        )
+        active = sorted(str(s) for s in ACTIVE_STATUSES)
+        marks = ", ".join("?" for _ in active)
+        conn.execute(
+            f"UPDATE meetings SET status = ?, error_code = ?, error_message = ?, "  # noqa: S608
+            f"updated_at = ? WHERE status IN ({marks})",
+            ["failed", "server_restarted", "mensagem ficticia", ts, *active],
+        )
+        conn.execute(
+            "UPDATE processing_jobs SET status = ?, finished_at = ? WHERE status IN (?, ?)",
+            ("failed", ts, "queued", "running"),
+        )
+        rows = conn.execute("SELECT id, status, result_unseen FROM meetings ORDER BY id").fetchall()
+        assert [tuple(r) for r in rows] == [("nova", "completed", 0), ("onda2", "failed", 0)]
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+    assert database.delete_meeting_hard("onda2")[0] is True
+    assert database.count_rows("onda2") == dict.fromkeys(TABLES, 0)
+    listed = database.list_meetings()
+    assert [m.id for m in listed.items] == ["nova"]
+    assert listed.items[0].result_unseen is False
 
 
 def test_foreign_keys_reject_orphan_rows(db: Database) -> None:

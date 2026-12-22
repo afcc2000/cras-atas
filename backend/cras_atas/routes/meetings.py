@@ -216,12 +216,24 @@ def get_meeting(meeting_id: str, request: Request, response: Response) -> Meetin
 
 @router.get("/{meeting_id}/status", response_model=MeetingStatusOut)
 def get_meeting_status(meeting_id: str, request: Request, response: Response) -> MeetingStatusOut:
-    """RF-04: polling leve do progresso."""
+    """RF-04: polling leve do progresso. RF-06: `eta` vem da memoria do worker, sem outra
+    consulta ao banco."""
     status = _db(request).get_meeting_status(meeting_id)
     if status is None:
         raise _not_found()
     _no_store(response)
-    return status
+    return status.model_copy(update={"eta": _worker(request).eta_for(meeting_id, status.status)})
+
+
+@router.post("/{meeting_id}/seen", status_code=204, response_class=Response)
+def mark_meeting_seen(meeting_id: str, request: Request) -> Response:
+    """RF-07: o resultado foi aberto. Idempotente; nao altera `updated_at`."""
+    changed = _db(request).clear_result_unseen(meeting_id)
+    if changed is None:
+        raise _not_found()
+    if changed:
+        log_event(logger, "meeting_seen", meeting_id=meeting_id)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/{meeting_id}/reprocess", status_code=202, response_model=ReprocessResponse)

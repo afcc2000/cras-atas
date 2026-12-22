@@ -21,6 +21,9 @@ Garantias (plan.md R4 / SEC-05):
   `asr_failed` com mensagem estatica; o audio original e preservado para reprocessar com outro
   motor.
 - Logs (SEC-06): somente ids, estagios, contagens e latencias; nunca texto, nomes ou tokens.
+- ETA (RF-06, ADR-0011): relogio por reuniao ativa so em memoria. O tempo de processamento
+  (`processing_ms`, gravado em `processing_jobs.duration_ms`) exclui `preparing_model`; os logs
+  mantem tambem o total em `duration_ms`. `self._lock` nunca fica preso durante consulta ao banco.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -48,6 +52,7 @@ from cras_atas.schemas import (
     ASRProvider,
     ErrorCode,
     JobStatus,
+    MeetingEtaOut,
     MeetingStatus,
     SegmentOut,
     SpeakerOut,
@@ -56,6 +61,7 @@ from cras_atas.services.alignment import align_transcript_and_diarization
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError, ASRProtocol, create_asr
 from cras_atas.services.audio import TARGET_SAMPLE_RATE, AudioDecodeError, decode_to_pcm16k_mono
 from cras_atas.services.diarization import DiarizationError
+from cras_atas.services.eta import MAX_SAMPLES, MIN_SAMPLE_DURATION_SEC, MIN_SAMPLES, compute_eta
 
 if TYPE_CHECKING:
     from cras_atas.config import Settings
@@ -92,6 +98,25 @@ logger = logging.getLogger(f"{LOGGER_NAME}.worker")
 
 class _StopProcessing(Exception):
     """Reuniao cancelada/excluida ou worker em desligamento: parar sem gravar."""
+
+
+@dataclass
+class _JobClock:
+    """Relogio em memoria de um job em execucao (RF-06). Protegido por `MeetingWorker._lock`."""
+
+    started: float
+    ratios: tuple[float, ...]
+    duration_sec: float | None
+    preparing_sec: float = 0.0
+    preparing_since: float | None = None
+
+    def preparing_total(self, now: float) -> float:
+        open_interval = now - self.preparing_since if self.preparing_since is not None else 0.0
+        return self.preparing_sec + max(0.0, open_interval)
+
+    def processing_sec(self, now: float) -> float:
+        """Tempo desde o inicio do job sem o tempo gasto em `preparing_model`."""
+        return max(0.0, now - self.started - self.preparing_total(now))
 
 
 def _is_uuid(value: str) -> bool:
@@ -149,8 +174,11 @@ class MeetingWorker:
         minutes_generator: MinutesGeneratorProtocol | None = None,
         decoder: AudioDecoder | None = None,
         asr_factory: ASRFactory | None = None,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         self.settings = settings
+        # Fonte de tempo monotonica (injetavel em testes do ETA).
+        self._now: Callable[[], float] = clock or time.perf_counter
         self.db = db
         # ASR injetado (testes/fakes) atende todos os jobs, qualquer que seja o provider.
         self._injected_asr = asr
@@ -167,6 +195,7 @@ class MeetingWorker:
         self._executor: ThreadPoolExecutor | None = None
         self._futures: dict[str, Future[None]] = {}
         self._cancelled: set[str] = set()
+        self._job_clocks: dict[str, _JobClock] = {}
         self._stopping = False
         # Serializa "checar estado + preparar + enfileirar" nas rotas (evita reprocess duplo).
         self.submission_lock = threading.Lock()
@@ -217,6 +246,62 @@ class MeetingWorker:
         with self._lock:
             future = self._futures.get(meeting_id)
             return future is not None and not future.done()
+
+    def eta_for(self, meeting_id: str, status: MeetingStatus) -> MeetingEtaOut | None:
+        """Estimativa de termino (RF-06) so com dados em memoria: nenhuma consulta ao banco.
+
+        `received` vira `queued` mesmo sem relogio; outro estado ativo sem relogio (corrida no
+        fim do job) devolve `None`; estado terminal devolve `None`."""
+        status = MeetingStatus(status)
+        if status == MeetingStatus.RECEIVED:
+            return compute_eta(status, (), None, 0.0)
+        with self._lock:
+            job_clock = self._job_clocks.get(meeting_id)
+            if job_clock is None:
+                return None
+            ratios = job_clock.ratios
+            duration_sec = job_clock.duration_sec
+            elapsed = job_clock.processing_sec(self._now())
+        return compute_eta(status, ratios, duration_sec, elapsed)
+
+    def _start_clock(self, meeting_id: str, started: float, record: dict[str, Any],
+                     ratios: list[float]) -> None:
+        duration = record.get("duration_sec")
+        job_clock = _JobClock(
+            started=started,
+            ratios=tuple(ratios),
+            duration_sec=float(duration) if duration is not None else None,
+        )
+        with self._lock:
+            self._job_clocks[meeting_id] = job_clock
+
+    def _set_preparing(self, meeting_id: str, active: bool) -> None:
+        """Abre/fecha o intervalo de `preparing_model`, que nao conta no tempo do job."""
+        with self._lock:
+            job_clock = self._job_clocks.get(meeting_id)
+            if job_clock is None:
+                return
+            now = self._now()
+            if active and job_clock.preparing_since is None:
+                job_clock.preparing_since = now
+            elif not active and job_clock.preparing_since is not None:
+                job_clock.preparing_sec += max(0.0, now - job_clock.preparing_since)
+                job_clock.preparing_since = None
+
+    def _set_clock_duration(self, meeting_id: str, duration_sec: float) -> None:
+        with self._lock:
+            job_clock = self._job_clocks.get(meeting_id)
+            if job_clock is not None:
+                job_clock.duration_sec = duration_sec
+
+    def _elapsed_ms(self, meeting_id: str, started: float) -> tuple[int, int]:
+        """`(total_ms, processing_ms)`: processamento = total sem `preparing_model`."""
+        with self._lock:
+            now = self._now()
+            job_clock = self._job_clocks.get(meeting_id)
+            preparing = job_clock.preparing_total(now) if job_clock is not None else 0.0
+        total = max(0.0, now - started)
+        return int(total * 1000), int(max(0.0, total - preparing) * 1000)
 
     def wait_idle(self, timeout: float = 30.0) -> bool:
         """Espera a fila esvaziar (uso em testes e no desligamento)."""
@@ -343,6 +428,8 @@ class MeetingWorker:
             meeting_id, status, progress, duration_sec=duration_sec
         ):
             raise _StopProcessing
+        if duration_sec is not None:
+            self._set_clock_duration(meeting_id, duration_sec)
         log_event(
             logger,
             "meeting_stage",
@@ -352,7 +439,7 @@ class MeetingWorker:
         )
 
     def _process(self, meeting_id: str) -> None:
-        started = time.perf_counter()
+        started = self._now()
         job_id: str | None = None
         asr_fields: dict[str, str | None] = {"asr_provider": None, "asr_model": None}
         try:
@@ -366,6 +453,14 @@ class MeetingWorker:
             job_id = self.db.create_job(
                 meeting_id, asr_model=asr_model, diarization_model=DIARIZATION_MODEL_NAME
             )
+            # Amostras lidas uma vez por job, fora do `self._lock` (consulta ao banco).
+            ratios = self.db.recent_processing_ratios(
+                asr_model, limit=MAX_SAMPLES, min_duration_sec=MIN_SAMPLE_DURATION_SEC
+            )
+            self._start_clock(meeting_id, started, record, ratios)
+            if len(ratios) < MIN_SAMPLES:
+                log_event(logger, "processing_eta_learning", meeting_id=meeting_id,
+                          job_id=job_id, asr_model=asr_model)
             self._run_pipeline(meeting_id, record, job_id, started, provider)
         except _StopProcessing:
             self._handle_stop(meeting_id, job_id, started)
@@ -391,6 +486,7 @@ class MeetingWorker:
         finally:
             with self._lock:
                 self._cancelled.discard(meeting_id)
+                self._job_clocks.pop(meeting_id, None)
 
     def _needs_model_preparation(self, provider: ASRProvider) -> bool:
         """`preparing_model` so quando o Cohere vai baixar pesos (spec-kit `emitted_when`)."""
@@ -417,10 +513,15 @@ class MeetingWorker:
             self._advance(
                 meeting_id, MeetingStatus.PREPARING_MODEL, duration_sec=round(duration_sec, 3)
             )
-            engine = self._get_asr(provider)
-            prepare = getattr(engine, "prepare", None)
-            if callable(prepare):
-                prepare()
+            # O download do modelo nao entra no tempo do job nem nas amostras do ETA.
+            self._set_preparing(meeting_id, True)
+            try:
+                engine = self._get_asr(provider)
+                prepare = getattr(engine, "prepare", None)
+                if callable(prepare):
+                    prepare()
+            finally:
+                self._set_preparing(meeting_id, False)
 
         self._advance(meeting_id, MeetingStatus.TRANSCRIBING, duration_sec=round(duration_sec, 3))
         asr_segments = self._get_asr(provider).transcribe(samples, TARGET_SAMPLE_RATE)
@@ -461,8 +562,8 @@ class MeetingWorker:
             raise _StopProcessing
         self._release(meeting_id)
         self._advance(meeting_id, MeetingStatus.COMPLETED)
-        duration_ms = int((time.perf_counter() - started) * 1000)
-        self.db.finish_job(job_id, JobStatus.COMPLETED, duration_ms)
+        duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)
+        self.db.finish_job(job_id, JobStatus.COMPLETED, processing_ms)
         log_event(
             logger,
             "meeting_processed",
@@ -470,6 +571,7 @@ class MeetingWorker:
             job_id=job_id,
             status=str(MeetingStatus.COMPLETED),
             duration_ms=duration_ms,
+            processing_ms=processing_ms,
             duration_sec=round(duration_sec, 3),
             segment_count=len(segments),
             speaker_count=len(speakers),
@@ -479,7 +581,7 @@ class MeetingWorker:
         )
 
     def _handle_stop(self, meeting_id: str, job_id: str | None, started: float) -> None:
-        duration_ms = int((time.perf_counter() - started) * 1000)
+        duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)
         if self.db.get_meeting_record(meeting_id) is None:
             # Excluida durante o processamento: garante que nao sobrou audio no disco.
             self.remove_audio_dir(meeting_id)
@@ -488,7 +590,7 @@ class MeetingWorker:
             return
         if job_id is not None and not self._should_stop_for_shutdown():
             with contextlib.suppress(sqlite3.Error):
-                self.db.finish_job(job_id, JobStatus.CANCELLED, duration_ms)
+                self.db.finish_job(job_id, JobStatus.CANCELLED, processing_ms)
         log_event(logger, "meeting_job_stopped", meeting_id=meeting_id,
                   status=str(JobStatus.CANCELLED), duration_ms=duration_ms)
 
@@ -508,7 +610,7 @@ class MeetingWorker:
         asr_provider: str | None = None,
         asr_model: str | None = None,
     ) -> None:
-        duration_ms = int((time.perf_counter() - started) * 1000)
+        duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)
         if self._should_stop(meeting_id):
             self._handle_stop(meeting_id, job_id, started)
             return
@@ -524,7 +626,7 @@ class MeetingWorker:
         )
         if job_id is not None:
             with contextlib.suppress(sqlite3.Error):
-                self.db.finish_job(job_id, JobStatus.FAILED, duration_ms)
+                self.db.finish_job(job_id, JobStatus.FAILED, processing_ms)
         if not updated:
             self.remove_audio_dir(meeting_id)
         log_event(
@@ -537,6 +639,7 @@ class MeetingWorker:
             status=str(MeetingStatus.FAILED),
             error_code=str(error_code),
             duration_ms=duration_ms,
+            processing_ms=processing_ms,
             asr_provider=asr_provider,
             asr_model=asr_model,
         )

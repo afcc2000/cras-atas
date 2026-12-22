@@ -268,6 +268,9 @@ class MeetingSummaryOut(_Model):
     created_at: str
     updated_at: str
     asr_provider: ASRProvider = ASRProvider.FASTER_WHISPER
+    # RF-07: resultado terminal ainda não aberto. Estado de interface, não dado da reunião:
+    # fica fora da exportação JSON e do contexto enviado ao LLM.
+    result_unseen: bool = False
 
 
 class MeetingListResponse(_Model):
@@ -284,6 +287,22 @@ class MeetingDetailResponse(_Model):
     minutes: MinutesOut | None = None
 
 
+class EtaState(StrEnum):
+    """Estado da estimativa de término (RF-06)."""
+
+    QUEUED = "queued"
+    PREPARING_MODEL = "preparing_model"
+    MEASURING = "measuring"
+    LEARNING = "learning"
+    ESTIMATED = "estimated"
+    OVERRUN = "overrun"
+
+
+class MeetingEtaOut(_Model):
+    state: EtaState
+    remaining_sec: int | None = None  # só em ESTIMATED, sempre >= 1
+
+
 class MeetingStatusOut(_Model):
     id: str
     status: MeetingStatus
@@ -292,6 +311,7 @@ class MeetingStatusOut(_Model):
     error_code: str | None = None
     error_message: str | None = None
     updated_at: str
+    eta: MeetingEtaOut | None = None
 
 
 # --- Requisicoes / respostas de escrita ---------------------------------------------------
