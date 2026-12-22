@@ -564,6 +564,88 @@ def test_fullstack_wave1_contracts_and_no_speech_recovery(
         assert _stored_audio_hashes(settings, meeting_id) == set()
 
 
+def _assert_pwa_ships_wave2_meeting_layout(client: httpx.Client) -> None:
+    """Onda 2 (H3): ata no topo, barra de ações, editor fixo e transcrição na impressão."""
+    shell = client.get("/").text
+    assert 'id="entrega"' not in shell
+    assert "#entrega" not in shell
+    assert not re.search(r"(?<![-\w])order\s*:", shell)
+    assert shell.index('id="view-reuniao"') < shell.index("</main>")
+    views_js = client.get("/js/views.js").text
+    main = views_js.partition("export function renderMeetingMain(")[2]
+    for marker in ('id: "entrega"', '"delivery-surface"', '"support-section"',
+                   '"apoio-participantes"', '"apoio-transcricao"', '"opcoes-avancadas-reuniao"'):
+        assert marker in main, marker
+    assert main.index('id: "entrega"') < main.index('"support-section"')
+    for marker in ('className: "meeting-ready-badge"', 'className: "meeting-meta-compact"',
+                   'className: "delivery-actions-bar"', '"Compartilhar"', '"Copiar texto"',
+                   'text: "Editar ata"', '"Baixar arquivo de texto"', '"Imprimir / PDF"',
+                   'id: "editor-sticky-bar"', 'id: "btn-save-minutes"',
+                   '{ className: "print-only" }'):
+        assert marker in views_js, marker
+    for removed in ("Baixar .md", "Imprimir ou salvar PDF", "function exportPanel"):
+        assert removed not in views_js, removed
+    app_js = client.get("/js/app.js").text
+    for marker in ('window.addEventListener("beforeprint", prepareTranscriptForPrint);',
+                   "function prepareTranscriptForPrint()", '$("apoio-transcricao")',
+                   '$("apoio-participantes")', '"Arquivo de texto baixado."'):
+        assert marker in app_js, marker
+    assert '$("entrega")' not in app_js
+    assert "Arquivo .md gerado." not in app_js
+    print_css = client.get("/css/print.css").text
+    assert "#apoio-transcricao:not(.print-exclude)" in print_css
+    assert "::details-content" not in print_css
+
+
+def test_fullstack_wave2_meeting_layout_contract_and_api_fields(
+    settings: Settings, tmp_path: Path, live_server_factory: Any
+) -> None:
+    """#38/#45/#47: a PWA servida pelo uvicorn real monta a ata com os campos que a API entrega."""
+    upload = _tone_fallback(tmp_path)
+    asr = ScriptedASR(upload.turns)
+    diarizer = ScriptedDiarizer(upload.turns)
+    live = live_server_factory(create_app(settings, asr=asr, diarizer=diarizer))
+    title = f"Reunião da onda 2 {uuid.uuid4().hex[:10]}"
+
+    with httpx.Client(base_url=live.base_url, timeout=60.0) as client:
+        _assert_pwa_ships_wave2_meeting_layout(client)
+
+        created = _upload(client, upload.path, source_type="upload", title=title,
+                          expected_speakers="2")
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+        assert _poll_until_terminal(client, meeting_id, SCRIPTED_TIMEOUT_SEC)[-1] == "completed"
+
+        # Campos lidos por meetingHeader, renderMeetingMain e pelos acordeões de apoio.
+        detail = client.get(f"{API}/meetings/{meeting_id}").json()
+        meeting = detail["meeting"]
+        assert meeting["status"] == "completed"
+        assert meeting["title"] == title
+        assert meeting["source_type"] == "upload"
+        assert meeting["consent_confirmed_at"] is None
+        assert meeting["created_at"] and meeting["duration_sec"] > 0
+        assert detail["minutes"] is not None and detail["minutes"]["is_edited"] is False
+        assert len(detail["speakers"]) == 2
+        assert len(detail["segments"]) == len(upload.turns)
+
+        # "Baixar arquivo de texto" sem e com "Incluir a transcrição completa".
+        export = f"{API}/meetings/{meeting_id}/export"
+        without = client.get(export, params={"format": "markdown", "include_transcript": "false"})
+        with_transcript = client.get(
+            export, params={"format": "markdown", "include_transcript": "true"}
+        )
+        assert without.status_code == 200, without.text
+        assert with_transcript.status_code == 200, with_transcript.text
+        for section in MARKDOWN_SECTIONS:
+            assert section in without.text
+            assert section in with_transcript.text
+        assert "## Transcrição diarizada" not in without.text
+        assert "## Transcrição diarizada" in with_transcript.text
+
+        deleted = client.delete(f"{API}/meetings/{meeting_id}")
+        assert deleted.status_code == 204
+
+
 def test_fullstack_pairing_contract_used_by_pwa(
     tmp_path: Path, live_server_factory: Any
 ) -> None:

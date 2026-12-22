@@ -61,6 +61,7 @@ const dom = {
   importFile: $("import-file"),
   importTitle: $("import-title"),
   importSpeakers: $("import-speakers"),
+  importAdvanced: $("import-advanced-options"),
   importAsr: $("import-asr-provider"),
   importAsrHint: $("import-asr-hint"),
   importButton: $("btn-import"),
@@ -75,11 +76,11 @@ const dom = {
   privacyHeading: $("privacy-heading"),
   privacyRuntime: $("privacy-runtime"),
   btnLogout: $("btn-logout"),
-  delivery: $("entrega"),
   consentDialog: $("consent-dialog"),
   consentForm: $("consent-form"),
   consentTitle: $("consent-title"),
   consentSpeakers: $("consent-speakers"),
+  consentAdvanced: $("consent-advanced-options"),
   consentAsr: $("consent-asr-provider"),
   consentAsrHint: $("consent-asr-hint"),
   consentCheck: $("consent-check"),
@@ -158,6 +159,12 @@ function focusElement(node) {
   if (node && typeof node.focus === "function") {
     node.focus({ preventScroll: false });
   }
+}
+
+// Depois de salvar, cancelar ou gerar a ata: foco no título visível da reunião, logo acima da
+// barra de ações (o título interno da ata é só de impressão, #38).
+function focusMeetingTitle() {
+  focusElement(dom.meetingView.querySelector("[data-meeting-title]"));
 }
 
 // --- Pareamento (401) ------------------------------------------------------------------------
@@ -267,24 +274,36 @@ async function refreshHealth() {
 
 // Mantém o seletor no padrão do servidor até a pessoa escolher outro motor (`reset` volta
 // ao padrão) e atualiza a dica com o estado real dos motores informado por /health.
-function syncAsrSelect(select, hint, { reset = false } = {}) {
+// Os rótulos das <option> acompanham o estado real dos modos (ex.: "já pronto no PC").
+// `details`: as opções avançadas começam fechadas no reset, mas se o modo pré-selecionado pelo
+// servidor ainda exigir download, o <details> abre para a escolha não ficar escondida.
+function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
   if (!select) {
     return;
   }
   if (reset) {
     delete select.dataset.userChoice;
+    if (details) {
+      details.open = false;
+    }
   }
   if (!select.dataset.userChoice || !views.isAsrProvider(select.value)) {
     select.value = views.defaultAsrProvider(state.health);
   }
+  for (const option of Array.from(select.options)) {
+    option.textContent = views.asrProviderLabel(option.value, state.health);
+  }
   if (hint) {
     hint.textContent = views.asrProviderHint(select.value, state.health);
+  }
+  if (details && !select.dataset.userChoice && views.requiresAsrDownload(select.value, state.health)) {
+    details.open = true;
   }
 }
 
 function syncAsrControls({ resetImport = false, resetConsent = false } = {}) {
-  syncAsrSelect(dom.importAsr, dom.importAsrHint, { reset: resetImport });
-  syncAsrSelect(dom.consentAsr, dom.consentAsrHint, { reset: resetConsent });
+  syncAsrSelect(dom.importAsr, dom.importAsrHint, { reset: resetImport, details: dom.importAdvanced });
+  syncAsrSelect(dom.consentAsr, dom.consentAsrHint, { reset: resetConsent, details: dom.consentAdvanced });
 }
 
 function readAsrProvider(select) {
@@ -346,8 +365,6 @@ function leaveMeeting() {
   state.detail = null;
   state.editing = false;
   views.clear(dom.meetingView);
-  views.clear(dom.delivery);
-  dom.delivery.hidden = true;
 }
 
 function applyRoute() {
@@ -370,9 +387,6 @@ function applyRoute() {
     } else {
       tab.removeAttribute("aria-current");
     }
-  }
-  if (route.name !== "reuniao") {
-    dom.delivery.hidden = true;
   }
   document.title = `${ROUTE_TITLES[route.name]} · cras.atas`;
   updateCaptureVisibility();
@@ -541,12 +555,9 @@ function renderCurrentMeeting() {
     return;
   }
   views.renderMeetingMain(dom.meetingView, detail, meetingHandlers, {
-    includeTranscript: state.includeTranscript,
-    health: state.health,
-  });
-  views.renderDelivery(dom.delivery, detail, meetingHandlers, {
     editing: state.editing,
     includeTranscript: state.includeTranscript,
+    health: state.health,
   });
   document.title = `${detail.meeting.title || "Reunião"} · cras.atas`;
 }
@@ -559,7 +570,6 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false } 
   if (!state.detail || state.detail.meeting.id !== meetingId) {
     views.clear(dom.meetingView);
     dom.meetingView.append(views.el("p", { attrs: { role: "status" }, text: "Carregando reunião…" }));
-    dom.delivery.hidden = true;
   }
   try {
     const detail = await callApi(() => api.getMeeting(meetingId));
@@ -615,8 +625,6 @@ function purgeMeetingState(meetingId) {
     state.detail = null;
     state.editing = false;
     views.clear(dom.meetingView);
-    views.clear(dom.delivery);
-    dom.delivery.hidden = true;
   }
   const history = state.history;
   const before = history.items.length;
@@ -654,6 +662,11 @@ async function handleRename(updates, { form, status }) {
     state.detail = detail;
     renderCurrentMeeting();
     announce("Nomes atualizados em toda a transcrição e na ata.");
+    // O formulário mora num acordeão: reabre antes de focar, senão o foco se perde (Risco 3).
+    const participants = $("apoio-participantes");
+    if (participants) {
+      participants.open = true;
+    }
     focusElement($("speakers-heading"));
   } catch (error) {
     if (form.isConnected) {
@@ -680,7 +693,7 @@ async function handleReprocess(meeting, button, { asrProvider = null, confirmIfE
   // Reprocessar substitui falantes, transcrição e ata: confirma antes de descartar edições.
   // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar.
   if (confirmIfEdited && hasManualChanges(meeting.id)) {
-    const engine = views.asrProviderLabel(provider || meeting.asr_provider);
+    const engine = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
       title: "Descartar as edições e reprocessar?",
       message: `Reprocessar com ${engine} refaz a transcrição a partir do áudio guardado no PC e cria uma nova ata. As edições manuais da ata e os nomes dados aos participantes serão descartados.`,
@@ -697,7 +710,7 @@ async function handleReprocess(meeting, button, { asrProvider = null, confirmIfE
       asrProvider: provider,
     }));
     announce(provider
-      ? `Processamento reiniciado com ${views.asrProviderLabel(provider)}.`
+      ? `Processamento reiniciado com ${views.asrProviderLabel(provider, state.health)}.`
       : "Processamento reiniciado.");
     state.detail = null;
     await loadMeeting(meeting.id, { focus: true });
@@ -757,7 +770,7 @@ function handleEditMinutes() {
 function handleCancelEdit() {
   state.editing = false;
   renderCurrentMeeting();
-  focusElement($("minutes-heading"));
+  focusMeetingTitle();
 }
 
 async function handleSaveMinutes(payload, { form, status }) {
@@ -778,7 +791,7 @@ async function handleSaveMinutes(payload, { form, status }) {
     state.editing = false;
     renderCurrentMeeting();
     announce("Ata salva.");
-    focusElement($("minutes-heading"));
+    focusMeetingTitle();
   } catch (error) {
     if (form.isConnected) {
       status.textContent = errorMessage(error, "Não foi possível salvar a ata.");
@@ -826,7 +839,7 @@ async function handleRegenerate(button) {
     state.detail.minutes = result.minutes;
     renderCurrentMeeting();
     announce("Ata gerada novamente.");
-    focusElement($("minutes-heading"));
+    focusMeetingTitle();
   } catch (error) {
     showAlert(error.code === "already_processing"
       ? "A reunião ainda está em processamento."
@@ -838,11 +851,36 @@ async function handleRegenerate(button) {
   }
 }
 
+// "Incluir transcrição" controla o acordeão #apoio-transcricao na impressão (Risco 2): sem
+// `order` nem `::details-content`, o <details> precisa estar aberto e sem .print-exclude.
 function handleToggleTranscript(checked) {
   state.includeTranscript = checked;
   const transcript = $("transcricao");
   if (transcript) {
     transcript.classList.toggle("is-hidden", !checked);
+  }
+  const details = $("apoio-transcricao");
+  if (details) {
+    details.classList.toggle("print-exclude", !checked);
+    if (checked) {
+      details.open = true;
+    }
+  }
+}
+
+// Reaplica o estado do checkbox logo antes de imprimir (botão "Imprimir / PDF" e Ctrl+P),
+// inclusive se a pessoa fechou o acordeão à mão depois de marcar a opção.
+function prepareTranscriptForPrint() {
+  const details = $("apoio-transcricao");
+  const transcript = $("transcricao");
+  if (!details || !transcript) {
+    return;
+  }
+  const include = Boolean(state.includeTranscript);
+  transcript.classList.toggle("is-hidden", !include);
+  details.classList.toggle("print-exclude", !include);
+  if (include) {
+    details.open = true;
   }
 }
 
@@ -854,6 +892,7 @@ async function handleExport(action, { status, button }) {
   status.textContent = "";
   if (action === "print") {
     try {
+      prepareTranscriptForPrint();
       triggerPrintPdf();
     } catch (error) {
       status.textContent = errorMessage(error);
@@ -873,10 +912,15 @@ async function handleExport(action, { status, button }) {
       await shareMinutes({ title, text: markdown });
       status.textContent = typeof navigator.share === "function"
         ? "Ata compartilhada."
-        : "Compartilhamento indisponível neste navegador; a ata foi copiada.";
+        : "Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado.";
     } else if (action === "download") {
-      triggerMarkdownDownload(markdown, `${title}.md`);
-      status.textContent = "Arquivo .md gerado.";
+      try {
+        triggerMarkdownDownload(markdown, `${title}.md`);
+      } catch {
+        // A mensagem técnica de export.js não chega à tela (RF-02: sem jargão de formato).
+        throw new Error("Este navegador não permite baixar o arquivo de texto. Use “Copiar texto”.");
+      }
+      status.textContent = "Arquivo de texto baixado.";
     }
   } catch (error) {
     if (!isAbort(error)) {
@@ -1273,6 +1317,8 @@ function bindShell() {
     dom.consentStart.disabled = !dom.consentCheck.checked;
   });
   window.addEventListener("hashchange", applyRoute);
+  // Ctrl+P / menu do navegador também respeitam "Incluir transcrição" (Risco 2).
+  window.addEventListener("beforeprint", prepareTranscriptForPrint);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") {
       return;

@@ -475,23 +475,26 @@ export function updateProcessingCard(card, status) {
 
 // --- Reunião: cabeçalho, falantes e transcrição -----------------------------------------------
 
-function meetingHeader(meeting) {
-  const consent = meeting.consent_confirmed_at
-    ? `Gravação presencial · aviso confirmado em ${formatDateTime(meeting.consent_confirmed_at)}`
+// Cabeçalho compacto (RF-01, #38): título, selo da ata e uma linha "data · duração · origem",
+// sem nome de modo de transcrição. Data/duração completas ficam no PDF (.print-only da ata).
+function meetingHeader(meeting, { minutes = null } = {}) {
+  const origin = meeting.consent_confirmed_at
+    ? "Gravação presencial com aviso confirmado"
     : SOURCE_LABELS[meeting.source_type] || "Arquivo importado";
-  return el("header", { className: "screen-only" }, [
+  const header = el("header", { className: "screen-only" }, [
     el("h2", { text: meeting.title || "Reunião sem título", attrs: { tabindex: "-1", "data-meeting-title": "" } }),
-    el("dl", { className: "meta-list" }, [
-      el("dt", { text: "Data" }),
-      el("dd", {}, el("time", { attrs: { datetime: meeting.created_at }, text: formatDateTime(meeting.created_at) })),
-      el("dt", { text: "Duração" }),
-      el("dd", { text: formatDuration(meeting.duration_sec) }),
-      el("dt", { text: "Origem" }),
-      el("dd", { text: consent }),
-      el("dt", { text: "Modo de transcrição" }),
-      el("dd", { text: meeting.asr_provider === "cohere_transcribe" ? "Alternativo para português" : "Padrão rápido" }),
-    ]),
   ]);
+  if (meeting.status === "completed" && minutes) {
+    header.append(el("p", {
+      className: "meeting-ready-badge",
+      text: minutes.is_edited ? "Ata pronta · editada" : "Ata pronta",
+    }));
+  }
+  header.append(el("p", { className: "meeting-meta-compact" }, [
+    el("time", { attrs: { datetime: meeting.created_at }, text: formatDateTime(meeting.created_at) }),
+    ` · ${formatDuration(meeting.duration_sec)} · ${origin}`,
+  ]));
+  return header;
 }
 
 // Reunião concluída: reprocessar o áudio preservado (RF-04, #42). Pré-seleciona sempre um modo
@@ -518,14 +521,24 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
     props: { value: provider },
   })));
   select.value = safeDefaultReprocessProvider(meeting, health);
+  let warningTimer = null;
   const sync = () => {
     const needsDownload = requiresAsrDownload(select.value, health);
     const size = asrDownloadSizeMb(asrProviderStatus(select.value, health));
-    hint.textContent = asrProviderHint(select.value, health);
-    warning.textContent = needsDownload
+    const message = needsDownload
       ? `Atenção: esta opção ainda não está baixada neste PC. Ao confirmar, será feito um download único de ~${size} MB antes da transcrição.`
       : "";
+    hint.textContent = asrProviderHint(select.value, health);
+    // Leitor de tela só anuncia texto novo numa região já exibida: mostra o aviso vazio e
+    // escreve o texto no ciclo seguinte (mesmo padrão de `announce()` em app.js).
+    window.clearTimeout(warningTimer);
+    warning.textContent = "";
     warning.hidden = !needsDownload;
+    if (message) {
+      warningTimer = window.setTimeout(() => {
+        warning.textContent = message;
+      }, 100);
+    }
     confirm.textContent = needsDownload ? `Baixar (~${size} MB) e reprocessar` : "Reprocessar reunião";
   };
   select.addEventListener("change", sync);
@@ -534,8 +547,8 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
     confirmIfEdited: true,
   }));
   sync();
-  return el("details", { className: "card screen-only", attrs: { id: "reprocessar-motor" } }, [
-    el("summary", { text: "Reprocessar a reunião" }),
+  return el("section", { attrs: { id: "reprocessar-motor", "aria-labelledby": "reprocess-heading" } }, [
+    el("h3", { text: "Reprocessar a reunião", attrs: { id: "reprocess-heading" } }),
     el("p", { text: "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída." }),
     el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Modo de transcrição" }),
     select,
@@ -546,7 +559,7 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
 }
 
 function speakersForm(speakers, { onRename }) {
-  const form = el("form", { className: "card screen-only", attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
+  const form = el("form", { attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
   form.append(
     el("h2", { text: "Participantes", attrs: { id: "speakers-heading", tabindex: "-1" } }),
     el("p", { text: "Troque “Falante 1”, “Falante 2”… pelo nome ou função. A troca vale para toda a transcrição e para a ata." }),
@@ -629,18 +642,73 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
   return section;
 }
 
-export function renderMeetingMain(container, detail, handlers, { includeTranscript = false, health = null } = {}) {
+function supportCard(id, summary, content, { className = "card support-card screen-only", open = false } = {}) {
+  return el("details", { className, attrs: { id }, props: { open } }, [summary, ...content]);
+}
+
+// Tela da reunião em ordem real de DOM (RF-01, #38): cabeçalho compacto → ata (#entrega) →
+// apoio com 3 acordeões fechados. Sem `order` em CSS: foco de teclado = ordem visual.
+export function renderMeetingMain(
+  container,
+  detail,
+  handlers,
+  { editing = false, includeTranscript = false, health = null } = {},
+) {
   clear(container);
   const { meeting } = detail;
-  container.append(meetingHeader(meeting));
+  container.append(meetingHeader(meeting, { minutes: detail.minutes }));
   if (meeting.status !== "completed") {
     container.append(renderProcessingCard(meeting, handlers));
     return;
   }
+
+  const deliveryNode = el("section", {
+    className: "delivery-surface",
+    attrs: { id: "entrega", "aria-label": "Ata da reunião" },
+  });
+  renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript });
+
+  const speakerCount = detail.speakers.length;
+  const segmentCount = detail.segments.length;
+  const advanced = [reprocessWithEngine(meeting, handlers, { health })];
+  if (detail.minutes) {
+    advanced.push(el("section", { attrs: { "aria-labelledby": "regenerate-heading" } }, [
+      el("h3", { text: "Gerar a ata de novo", attrs: { id: "regenerate-heading" } }),
+      el("p", { text: "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição." }),
+      el("div", { className: "btn-row" }, el("button", {
+        text: "Gerar ata novamente",
+        attrs: { type: "button" },
+        on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
+      })),
+    ]));
+  }
+  advanced.push(el("div", { className: "danger-footer" }, [
+    el("span", { className: "field-hint", text: "Apaga áudio, transcrição e ata do PC, sem lixeira." }),
+    el("button", {
+      className: "btn-tertiary-danger",
+      text: "Excluir definitivamente",
+      attrs: { type: "button" },
+      on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) },
+    }),
+  ]));
+
   container.append(
-    speakersForm(detail.speakers, handlers),
-    reprocessWithEngine(meeting, handlers, { health }),
-    transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
+    deliveryNode,
+    el("div", { className: "support-section" }, [
+      supportCard("apoio-participantes", el("summary", {
+        text: `Participantes (${speakerCount}) · Renomear falantes`,
+      }), [speakersForm(detail.speakers, handlers)]),
+      supportCard("apoio-transcricao", el("summary", {
+        className: "screen-only",
+        text: `Transcrição completa (${segmentCount} ${segmentCount === 1 ? "trecho" : "trechos"})`,
+      }), [transcriptSection(detail.segments, detail.speakers, { includeTranscript })], {
+        className: includeTranscript ? "card support-card" : "card support-card print-exclude",
+        open: Boolean(includeTranscript),
+      }),
+      supportCard("opcoes-avancadas-reuniao", el("summary", {
+        text: "Opções avançadas da reunião",
+      }), advanced),
+    ]),
   );
 }
 
@@ -658,8 +726,8 @@ function evidenceNote(ids, segmentIndex) {
   return el("span", { className: "evidence", text: ` (${label} ${numbers.join(", ")})` });
 }
 
-function minutesSection(title, content) {
-  return el("section", {}, [el("h3", { text: title }), ...content]);
+function minutesSection(title, content, { className = "" } = {}) {
+  return el("section", { className }, [el("h3", { text: title }), ...content]);
 }
 
 function placeholder() {
@@ -671,21 +739,24 @@ function minutesArticle(detail) {
   const segmentIndex = new Map(segments.map((segment) => [segment.id, segment.seq_index + 1]));
   const names = new Map(speakers.map((speaker) => [speaker.speaker_key, speakerName(speaker)]));
   const article = el("article", { className: "minutes", attrs: { "aria-labelledby": "minutes-heading" } });
-  article.append(el("h2", { text: meeting.title || "Ata de reunião", attrs: { id: "minutes-heading", tabindex: "-1" } }));
+  // Em tela o título já está no cabeçalho compacto (#38, sem cabeçalho duplicado); no PDF ele abre a ata.
+  article.append(el("h2", { className: "print-only", text: meeting.title || "Ata de reunião", attrs: { id: "minutes-heading" } }));
   if (minutes.is_edited) {
-    article.append(el("p", { className: "edited-flag", text: "Ata editada manualmente." }));
+    article.append(el("p", { className: "edited-flag print-only", text: "Ata editada manualmente." }));
   }
 
+  // Em tela, data/duração já estão no cabeçalho compacto e os participantes no acordeão de
+  // apoio; no PDF (`.print-only`) a ata sai completa (RF-01, CA-38.4).
   article.append(minutesSection("Cabeçalho", [
     el("ul", {}, [
       el("li", { text: `Data e hora: ${formatDateTime(meeting.created_at)}` }),
       el("li", { text: `Duração: ${meeting.duration_sec === null ? EMPTY_SECTION_PLACEHOLDER : formatClock(meeting.duration_sec)}` }),
     ]),
-  ]));
+  ], { className: "print-only" }));
 
   article.append(minutesSection("Participantes", speakers.length
     ? [el("ul", {}, speakers.map((speaker) => el("li", { text: speakerName(speaker) })))]
-    : [placeholder()]));
+    : [placeholder()], { className: "print-only" }));
 
   article.append(minutesSection("Resumo executivo", [
     minutes.summary ? el("p", { text: minutes.summary }) : placeholder(),
@@ -830,7 +901,10 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
     },
   })));
 
-  const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
+  const status = el("p", {
+    className: "field-hint",
+    attrs: { id: "editor-status", role: "status", "aria-live": "polite" },
+  });
   form.append(
     el("h2", { text: "Editar ata", attrs: { id: "editor-heading", tabindex: "-1" } }),
     el("p", { text: "Corrija o texto gerado. Itens sem texto são descartados ao salvar. A ata editada fica marcada como manual." }),
@@ -840,11 +914,22 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
     el("textarea", { attrs: { id: "edit-summary", maxlength: "20000", rows: "6" }, props: { value: minutes.summary || "" } }),
     topicsSet,
     actionsSet,
-    el("div", { className: "btn-row" }, [
-      el("button", { text: "Cancelar edição", attrs: { type: "button" }, on: { click: () => onCancelEdit() } }),
-      el("button", { className: "btn-primary", text: "Salvar ata", attrs: { type: "submit" } }),
+    // Barra fixa no rodapé da viewport (RF-03, #47): Salvar/Cancelar sempre ao alcance.
+    el("div", { className: "editor-sticky-bar", attrs: { id: "editor-sticky-bar" } }, [
+      el("div", { className: "btn-row" }, [
+        el("button", {
+          text: "Cancelar edição",
+          attrs: { type: "button", id: "btn-cancel-edit" },
+          on: { click: () => onCancelEdit() },
+        }),
+        el("button", {
+          className: "btn-primary",
+          text: "Salvar ata",
+          attrs: { type: "submit", id: "btn-save-minutes" },
+        }),
+      ]),
+      status,
     ]),
-    status,
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -864,53 +949,58 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
 
 // --- Ata: superfície de entrega + exportação (RF-09) -------------------------------------------
 
-function exportPanel(detail, { includeTranscript }, handlers) {
-  const panel = el("section", { className: "screen-only", attrs: { "aria-labelledby": "export-heading" } });
+// Barra de ações no topo da ata (RF-02, #45). No celular, "Compartilhar" (menu nativo) é o
+// destaque; sem `navigator.share` (desktop), "Copiar texto" assume o destaque primário.
+function deliveryActionsBar(detail, { includeTranscript }, handlers) {
+  const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
+  const exportButton = (label, action, className = "") => el("button", {
+    className,
+    text: label,
+    attrs: { type: "button", "data-export-action": action },
+    on: { click: (event) => handlers.onExport(action, { status, button: event.currentTarget }) },
+  });
   const checkbox = el("input", {
     attrs: { id: "include-transcript", type: "checkbox" },
     props: { checked: Boolean(includeTranscript) },
     on: { change: (event) => handlers.onToggleTranscript(event.currentTarget.checked) },
   });
-  const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
-  const button = (label, action, primary = false) => el("button", {
-    className: primary ? "btn-primary" : "",
-    text: label,
-    attrs: { type: "button" },
-    on: { click: (event) => handlers.onExport(action, { status, button: event.currentTarget }) },
-  });
-  panel.append(
-    el("h3", { text: "Compartilhar a ata", attrs: { id: "export-heading" } }),
+  return el("div", {
+    className: "delivery-actions-bar",
+    attrs: { role: "group", "aria-label": "Ações da ata" },
+  }, [
+    el("div", { className: "btn-row" }, [
+      exportButton("Compartilhar", "share", canNativeShare ? "btn-primary btn-primary-mobile" : "btn-primary-mobile"),
+      exportButton("Copiar texto", "copy", canNativeShare ? "" : "btn-primary-desktop-fallback"),
+      el("button", {
+        text: "Editar ata",
+        attrs: { type: "button" },
+        on: { click: () => handlers.onEditMinutes() },
+      }),
+      exportButton("Baixar arquivo de texto", "download"),
+      exportButton("Imprimir / PDF", "print"),
+    ]),
     el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
       checkbox,
-      el("span", { text: "Incluir a transcrição completa no texto, no arquivo e na impressão" }),
-    ]),
-    el("div", { className: "btn-row" }, [
-      button("Copiar texto", "copy", true),
-      button("Compartilhar", "share"),
-      button("Baixar .md", "download"),
-      button("Imprimir ou salvar PDF", "print"),
+      el("span", { text: "Incluir a transcrição completa no envio, no arquivo e na impressão" }),
     ]),
     status,
-  );
-  return panel;
+  ]);
 }
 
-export function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false } = {}) {
+function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false } = {}) {
   clear(container);
-  const { meeting, minutes } = detail;
-  if (meeting.status !== "completed") {
-    container.hidden = true;
-    return;
-  }
-  container.hidden = false;
+  const { minutes } = detail;
   if (!minutes) {
     container.append(
       el("h2", { text: "Ata indisponível" }),
       el("p", { text: "A transcrição está pronta, mas a ata ainda não foi gerada." }),
-      el("div", { className: "btn-row screen-only" }, [
-        el("button", { className: "btn-primary", text: "Gerar ata", attrs: { type: "button" }, on: { click: (event) => handlers.onRegenerate(event.currentTarget) } }),
-        el("button", { text: "Excluir definitivamente", attrs: { type: "button" }, on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) } }),
-      ]),
+      el("div", { className: "btn-row screen-only" }, el("button", {
+        className: "btn-primary",
+        text: "Gerar ata",
+        attrs: { type: "button" },
+        on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
+      })),
     );
     return;
   }
@@ -919,21 +1009,8 @@ export function renderDelivery(container, detail, handlers, { editing = false, i
     return;
   }
   container.append(
+    deliveryActionsBar(detail, { includeTranscript }, handlers),
     minutesArticle(detail),
-    el("div", { className: "btn-row screen-only" }, [
-      el("button", { className: "btn-primary", text: "Editar ata", attrs: { type: "button" }, on: { click: () => handlers.onEditMinutes() } }),
-      el("button", { text: "Gerar ata novamente", attrs: { type: "button" }, on: { click: (event) => handlers.onRegenerate(event.currentTarget) } }),
-    ]),
-    exportPanel(detail, { includeTranscript }, handlers),
-    el("section", { className: "screen-only", attrs: { "aria-labelledby": "danger-heading" } }, [
-      el("h3", { text: "Excluir esta reunião", attrs: { id: "danger-heading" } }),
-      el("p", { text: "Apaga do PC o áudio, a transcrição e a ata, sem lixeira e sem cópia." }),
-      el("div", { className: "btn-row" }, el("button", {
-        text: "Excluir definitivamente",
-        attrs: { type: "button" },
-        on: { click: (event) => handlers.onDelete(meeting, event.currentTarget) },
-      })),
-    ]),
   );
 }
 
