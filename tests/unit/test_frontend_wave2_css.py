@@ -51,12 +51,20 @@ def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy()
 
 
 def test_delivery_actions_buttons_wrap_on_mobile_without_changing_other_rows():
-    mobile_actions = re.search(
-        r"@media\s*\(max-width:\s*768px\)\s*\{(?P<body>[^{}]*(?:\{[^{}]*\}[^{}]*)*)\}",
+    media_blocks = re.finditer(
+        r"@media\s*\(max-width:\s*768px\)\s*\{"
+        r"(?P<body>[^{}]*(?:\{[^{}]*\}[^{}]*)*)\}",
         APP_CSS,
     )
-    assert mobile_actions
-    mobile_body = mobile_actions.group("body")
+    mobile_body = next(
+        (
+            match.group("body")
+            for match in media_blocks
+            if ".delivery-actions-bar .btn-row > button" in match.group("body")
+        ),
+        None,
+    )
+    assert mobile_body
 
     buttons = re.search(
         r"\.delivery-actions-bar\s+\.btn-row\s*>\s*button\s*\{"
@@ -78,8 +86,8 @@ def test_delivery_actions_buttons_wrap_on_mobile_without_changing_other_rows():
     assert primary
     assert re.search(r"flex-basis:\s*100%;", primary.group("body"))
     assert not re.search(
-        r"(?<![\w.-])\.btn-row\s*>\s*button\s*\{",
-        mobile_body,
+        r"(?m)^\s*\.btn-row\s*>\s*button\s*\{",
+        APP_CSS,
     )
 
 
