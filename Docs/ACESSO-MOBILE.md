@@ -33,13 +33,15 @@ O script mantém o servidor local no computador e configura o Tailscale Serve. S
 
 Se não puder ler o QR, abra a URL HTTPS exibida e digite o código permanente mostrado no bloco **CODIGO DE PAREAMENTO** do terminal quando aparecer a tela **Parear este aparelho**. Informe-o em **Código de pareamento** e toque em **Parear**. Trate o código como senha: não o fotografe, publique ou envie a outras pessoas.
 
-Se o QR inicial expirou, no computador abra a aba **Privacidade** e use **Mostrar QR code para parear celular**. No campo **Endereço que o celular vai abrir**, use a URL HTTPS do Tailscale. Não deixe o endereço local do computador nesse campo quando o celular precisar acessar pela tailnet.
+Se o QR inicial expirou, no computador abra a aba **Privacidade** e use **Mostrar QR code para parear celular**. Se a tela **Parear este aparelho** aparecer antes da aba, digite o código do bloco **CODIGO DE PAREAMENTO** no terminal e toque em **Parear**; depois, abra **Privacidade**. No campo **Endereço que o celular vai abrir**, use a URL HTTPS do Tailscale. Não deixe o endereço local do computador nesse campo quando o celular precisar acessar pela tailnet.
 
-Para encerrar, volte ao PowerShell e pressione `Ctrl+C`. Se também quiser remover o encaminhamento do Tailscale Serve, execute:
+Para encerrar, volte ao PowerShell e pressione `Ctrl+C`. Para também desativar o HTTPS do Tailscale Serve na porta 443, execute:
 
 ```powershell
-tailscale serve reset
+tailscale serve --https=443 off
 ```
+
+Esse comando desativa o serviço HTTPS na porta 443; outros caminhos publicados nessa mesma porta também deixam de funcionar. Ele não redefine a configuração das outras portas do Tailscale Serve.
 
 ## 3. Alternativa: mesma rede Wi-Fi (LAN)
 
@@ -83,12 +85,12 @@ Se a página do aplicativo estiver aberta em um endereço e o computador/API em 
 
 ## 5. Adicione à tela inicial
 
-Instalar o atalho não instala um aplicativo da loja. Ele abre o Cras Atas no navegador do celular.
+Adicionar o atalho não instala um aplicativo da loja. No iPhone, o modo de exibição do Cras Atas abre o ícone em uma janela própria, sem a barra do Safari, com cookies e armazenamento separados do Safari. A Apple e o WebKit documentam esse comportamento e a cópia dos cookies existentes ao criar um app web no iOS/iPadOS 17.2 ou mais recente; isso não foi testado em aparelho físico.
 
 - **Android (Chrome):** abra o Cras Atas pelo endereço HTTPS do Tailscale. No menu do Chrome, escolha **Adicionar à tela inicial** e confirme.
-- **iPhone (Safari):** abra o Cras Atas pelo endereço HTTPS do Tailscale. Toque em **Compartilhar**, escolha **Adicionar à Tela de Início** e confirme.
+- **iPhone (Safari):** abra o Cras Atas pelo endereço HTTPS do Tailscale e conclua o pareamento antes de adicionar o ícone. Toque em **Compartilhar**, escolha **Adicionar à Tela de Início** e confirme. O QR lido pela câmera abre o Safari, não o ícone instalado. Se o ícone pedir pareamento, digite nele o código permanente do bloco **CODIGO DE PAREAMENTO** do terminal e toque em **Parear**.
 
-Os nomes e a posição dos comandos do navegador podem variar entre versões. Para gravação pelo microfone, mantenha o acesso HTTPS.
+Os nomes e a posição dos comandos do navegador podem variar entre versões. Para gravação pelo microfone, mantenha o acesso HTTPS. Fontes: [Apple, WWDC23 — What's new in web apps](https://developer.apple.com/videos/play/wwdc2023/10120/) e [WebKit — WebKit Features in Safari 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/).
 
 ## 6. Se o celular não conectar
 

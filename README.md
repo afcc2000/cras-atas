@@ -112,11 +112,13 @@ O script mantém o backend em loopback e configura Tailscale Serve para oferecer
 
 O modo de exposição exige pareamento. O script cria ou reutiliza `CRAS_ACCESS_TOKEN` em `.env` local, arquivo ignorado pelo Git, e mostra o código no terminal para parear o celular. Trate-o como senha: não o publique, não o inclua em capturas de tela e não o envie a terceiros. As rotas da API exigem autenticação quando o token está configurado.
 
-Para encerrar o encaminhamento HTTPS, pare o servidor com `Ctrl+C` e, se desejar remover o Serve, execute:
+Para encerrar o encaminhamento HTTPS deste app, pare o servidor com `Ctrl+C` e desative o Serve na porta 443:
 
 ```powershell
-tailscale serve reset
+tailscale serve --https=443 off
 ```
+
+Isso também desativa outros caminhos HTTPS que estejam publicados na mesma porta; configurações de outras portas não são redefinidas.
 
 ### Alternativa: rede Wi-Fi local (`-ExposeLan`)
 
@@ -172,11 +174,13 @@ Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10
 ## Rollback e remoção local
 
 1. Pare o servidor com `Ctrl+C`.
-2. Se Tailscale Serve foi habilitado, remova o encaminhamento:
+2. Se Tailscale Serve foi habilitado, desative o endpoint HTTPS na porta 443:
 
    ```powershell
-   tailscale serve reset
+   tailscale serve --https=443 off
    ```
+
+   Isso também desativa outros caminhos HTTPS publicados na mesma porta; configurações de outras portas são preservadas.
 
 3. Para remover os dados, ambiente virtual, ferramentas locais e configuração do projeto (operação irreversível para os dados em `.\data\`), execute na raiz:
 
