@@ -1,5 +1,5 @@
 schema_version: 1
-spec_version: 1
+spec_version: 2
 slug: hierarquia-ata-ui
 title: "Onda 2 — Hierarquia da Ata na UI, Padrões Seguros e Linguagem sem Jargão Técnico"
 issue: "https://github.com/afcc2000/cras-atas/issues/69"
@@ -16,7 +16,8 @@ wave1_baseline_sha: "9489eb51909dd13809a7ea2bdc05e63c7c9ad34f"
 risk: baixo
 effort: 2
 wsjf: 6.5
-locked_at: "2026-12-22T08:30:00-03:00"
+locked_at: "2026-12-22T10:26:24-03:00"
+revision_note: "G3 rev. 2 (base 7c67e02719ecbacc0c6bf85a0a47bbe353b295f7): inclui tests/unit/test_frontend_wave2_safety.py em H3, limitado a allowed_test_changes. Escopo funcional, spec, H1 e H2 inalterados."
 
 artifacts:
   intent: "intent/hierarquia-ata-ui/intent.md"
@@ -127,7 +128,24 @@ slices:
       - { path: "frontend/js/views.js", action: alterado }
       - { path: "frontend/js/app.js", action: alterado }
       - { path: "tests/unit/test_frontend_wave2_layout.py", action: novo }
+      - { path: "tests/unit/test_frontend_wave2_safety.py", action: alterado }
       - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_wave2_safety.py"
+        exhaustive: true
+        changes:
+          - test: "test_reprocess_preselects_ready_mode_and_warns_before_download"
+            action: trocar_literal
+            from: 'return el("details"'
+            to: 'return el("section"'
+          - test: "test_h2_keeps_delivery_surface_for_h3"
+            action: remover
+            replaced_by: "tests/unit/test_frontend_wave2_layout.py"
+            replacement_contract:
+              - 'frontend/index.html nao contem id="entrega" nem #entrega'
+              - 'frontend/js/app.js nao contem $("entrega")'
+              - 'renderMeetingMain contem id: "entrega", "delivery-surface" e "aria-label": "Ata da reunião"; id: "entrega" aparece uma unica vez em views.js'
+              - 'em renderMeetingMain, id: "entrega" vem antes de "support-section"'
     covers_rfs: [RF-01, RF-02, RF-03, RF-05, RF-06]
     test_commands:
       - "uv run ruff check backend tests"
