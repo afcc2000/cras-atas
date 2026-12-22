@@ -7,6 +7,8 @@
     - -ExposeTailscale: garante CRAS_ACCESS_TOKEN (32 bytes hex) no `.env` local ignorado pelo Git,
       exibe o codigo de pareamento SOMENTE neste terminal e executa `tailscale serve --bg <porta>`
       (HTTPS valido do MagicDNS, so dentro da sua tailnet). O Uvicorn continua ouvindo apenas em loopback.
+    - -ExposeLan: ouve em 0.0.0.0 para acesso na rede Wi-Fi local, lista URLs IPv4 reais e mostra QR
+      de pareamento; HTTP LAN nao cifra o trafego e nao habilita microfone ao vivo no celular.
     - -BindHost diferente de loopback (fallback LAN): tambem exige token de pareamento.
     - Log de acesso do Uvicorn desligado (query strings podem conter termos de busca pessoais).
 
@@ -14,10 +16,15 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -BindHost 0.0.0.0
 #>
 [CmdletBinding()]
 param(
     [switch]$ExposeTailscale,
+    [switch]$ExposeLan,
     [ValidateRange(1024, 65535)]
     [int]$Port = 8420,
     [string]$BindHost = '127.0.0.1'
@@ -30,6 +37,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $EnvFile = Join-Path $RepoRoot '.env'
 $EnvExample = Join-Path $RepoRoot '.env.example'
 $LoopbackHosts = @('127.0.0.1', 'localhost', '::1')
+$script:TailscaleServeUrl = $null
 
 function Write-Step([string]$Message) { Write-Host "[start-local] $Message" }
 
@@ -87,7 +95,46 @@ function Get-PairingToken {
     return $token
 }
 
+function Get-ActiveLanIPv4Addresses {
+    try {
+        $activeAdapters = @(Get-NetAdapter -ErrorAction Stop | Where-Object {
+            $_.Status -eq 'Up' -and $_.HardwareInterface -eq $true
+        })
+        $activeInterfaceIndices = @($activeAdapters | ForEach-Object { [int]$_.ifIndex })
+        if ($activeInterfaceIndices.Count -eq 0) { return @() }
+
+        $addresses = [Collections.Generic.List[string]]::new()
+        foreach ($entry in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop)) {
+            if ($activeInterfaceIndices -notcontains [int]$entry.InterfaceIndex) { continue }
+            $address = [string]$entry.IPAddress
+            if ($address -match '^(127\.|169\.254\.|0\.|255\.)') { continue }
+            if (-not $addresses.Contains($address)) { $addresses.Add($address) }
+        }
+        return @($addresses | Sort-Object -Unique)
+    }
+    catch {
+        Write-Warning 'Nao foi possivel descobrir IPv4 LAN. Confira o adaptador Wi-Fi/Ethernet e tente novamente.'
+        return @()
+    }
+}
+
+function Show-PairingQr([string]$BaseUrl) {
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) { return }
+    Write-Step "Gerando QR local com ticket de uso unico para $BaseUrl ..."
+    Push-Location $RepoRoot
+    try {
+        & $uv run --locked python -m cras_atas.pairing --url $BaseUrl
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'Nao foi possivel gerar o QR. O servidor continuara disponivel; confira uv e CRAS_ACCESS_TOKEN.'
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 function Enable-TailscaleServe([int]$ServePort) {
+    $script:TailscaleServeUrl = $null
     $ts = Find-Tailscale
     if (-not $ts) {
         Write-Warning 'tailscale.exe nao encontrado. Instale o Tailscale ou use http://127.0.0.1 / importacao de arquivo.'
@@ -118,9 +165,20 @@ function Enable-TailscaleServe([int]$ServePort) {
         Write-Host '  3. Conecte o celular a mesma tailnet (app Tailscale).'
         return
     }
-    if ($dnsName) { Write-Step "Abra no celular: https://$dnsName/" }
+    if ($dnsName) {
+        $script:TailscaleServeUrl = "https://$dnsName"
+        Write-Step "Abra no celular: $($script:TailscaleServeUrl)/"
+    }
+    else {
+        Write-Warning 'Tailscale Serve foi ativado, mas o MagicDNS nao foi encontrado para exibir a URL.'
+    }
     Write-Step 'Para desfazer: tailscale serve reset'
 }
+
+if ($ExposeLan -and $ExposeTailscale) {
+    throw 'Escolha apenas um modo: -ExposeLan ou -ExposeTailscale.'
+}
+if ($ExposeLan) { $BindHost = '0.0.0.0' }
 
 $uv = Find-Uv
 if (-not $uv) { throw 'uv nao encontrado. Rode scripts/bootstrap.ps1 primeiro.' }
@@ -143,12 +201,39 @@ if ($ExposeTailscale) {
     Enable-TailscaleServe $Port
 }
 if (-not $isLoopback -and -not $ExposeTailscale) {
-    Write-Warning "Expondo em $BindHost via HTTP (LAN): microfone no celular exige HTTPS; use importacao de arquivo."
+    Write-Warning 'LAN via HTTP nao cifra o trafego e nao permite microfone ao vivo no celular; use importacao de arquivo ou Tailscale Serve.'
+    Write-Host "  Firewall do Windows 11: use o perfil Privado e permita TCP na porta $Port somente em redes confiaveis."
+    Write-Host '  Nao libere a porta no perfil Publico; para acesso fora do Wi-Fi, prefira o Tailscale Serve.'
 }
 
 $env:CRAS_BIND_HOST = $BindHost
 $env:CRAS_PORT = [string]$Port
-Write-Step "Backend local: http://$($BindHost):$Port/"
+if ($ExposeTailscale) {
+    Write-Step "Backend local em loopback: http://127.0.0.1:$Port/"
+    if ($script:TailscaleServeUrl) { Show-PairingQr $script:TailscaleServeUrl }
+}
+elseif (-not $isLoopback) {
+    if ($BindHost -eq '0.0.0.0') {
+        Write-Step "Backend ouvindo em todas as interfaces IPv4 na porta $Port; nao use 0.0.0.0 como URL."
+        $lanAddresses = @(Get-ActiveLanIPv4Addresses)
+        if ($lanAddresses.Count -eq 0) {
+            Write-Warning 'Nenhum IPv4 LAN utilizavel encontrado; conecte o PC a uma rede Wi-Fi/Ethernet ativa.'
+        }
+        foreach ($address in $lanAddresses) {
+            $lanUrl = "http://${address}:$Port"
+            Write-Step "Abra no celular: $lanUrl/"
+            Show-PairingQr $lanUrl
+        }
+    }
+    else {
+        $lanUrl = "http://${BindHost}:$Port"
+        Write-Step "Abra no celular: $lanUrl/"
+        Show-PairingQr $lanUrl
+    }
+}
+else {
+    Write-Step "Backend local: http://$($BindHost):$Port/"
+}
 
 Push-Location $RepoRoot
 try {
