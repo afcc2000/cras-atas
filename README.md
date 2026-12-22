@@ -52,7 +52,7 @@ CRAS_COHERE_TRANSCRIPT_MODE=verbatim
 CRAS_COHERE_AUTO_DOWNLOAD=true
 ```
 
-`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; o restante do processamento permanece local. Quando a seleção por reunião estiver disponível na PWA, ela poderá substituir o padrão do servidor para aquela reunião.
+`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; o restante do processamento permanece local. Na PWA, **Opções avançadas de transcrição** > **Modo de transcrição** começa no padrão do servidor e permite escolher outro motor só para aquela reunião, ao importar ou gravar.
 
 ### Baixar o modelo antecipadamente
 
