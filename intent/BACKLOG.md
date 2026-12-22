@@ -7,11 +7,11 @@ Sem estimativa formal do Arquiteto (G2), utiliza-se esforço `3 (est.)`.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ata-confiavel | Onda 1 — Confiabilidade da ata extrativa e eliminação de bugs silenciosos (#28, #33, #30, #32) | 5 | 5 | 4 | 2 | 7.00 | release (G5) |
 | hierarquia-ata-ui | Onda 2 — Hierarquia da ata no topo, padrões seguros e UI sem jargão ASR (#38, #45, #47, #42, #44, #29 parcial) | 5 | 4 | 4 | 2 | 6.50 | release (G5) |
-| confianca-e-ergonomia-ui | Onda 3 — Confiança na captação e processamento, ergonomia e acessibilidade da UI (#39, #31, #43, #34, #40, #41, #46 e pendência da Onda 2) | 4 | 4 | 4 | 3 (est.) | 4.00 | G1 (intent) |
 | cohere-transcribe-asr | Motor ASR alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) selecionável em PT-BR | 4 | 3 | 3 | 3 | 3.33 | release (G5) |
 | mvp-cras-atas | Cras Atas — MVP de reuniões presenciais em PT-BR com diarização open-source e geração de atas | 5 | 4 | 4 | 4 | 3.25 | release (G5) |
+| confianca-e-ergonomia-ui | Onda 3 — Confiança na captação e processamento, ergonomia e acessibilidade da UI (integração da #51 + #39, #31, #43, #34, #40, #41, #46 e pendência da Onda 2) | 4 | 4 | 4 | 4 | 3.00 | G2 (spec) |
 
-> **Justificativa de ordenação (Onda 3 — `confianca-e-ergonomia-ui`):** Fica entre a Onda 2 (`hierarquia-ata-ui`, `WSJF = 6.50`, já em fila de promoção G5) e as entregas históricas já concluídas (`cohere-transcribe-asr`, `3.33`; `mvp-cras-atas`, `3.25`) porque é a próxima onda do backlog aprovado por `@afcc2000` e ainda não tem estimativa formal do Arquiteto; o esforço inicial é `3 (est.)` e será recalculado no G2 (risco de subir se #31/#46 exigirem mudança de backend). `#39` é `P0` e puxa a urgência da onda.
+> **Justificativa de ordenação (Onda 3 — `confianca-e-ergonomia-ui`):** Com a estimativa formal do Arquiteto no G2 (`esforço = 4`, `risk:high`), a onda passa de `4.00` para `WSJF = 3.00` e fica abaixo das entregas já em fila de promoção G5 (`cohere-transcribe-asr`, `3.33`; `mvp-cras-atas`, `3.25`). O esforço subiu porque a onda agora carrega a integração de `sandbox/acesso-mobile` (#51, decisão do Maestro), uma rota nova de áudio (#46) e ETA/aviso com migração SQLite aditiva (#31). A ordem de execução não segue só o WSJF: a integração da #51 é pré-requisito de todas as fatias, e a onda só vai à `main` junto com a #51 ou depois dela (e depois da Onda 2). `#39` é `P0` e continua puxando a urgência.
 
 > **Justificativa de ordenação (Onda 2):** Com a estimativa formal do Arquiteto no G2 (`esforço = 2`, `risk:low`, alterações 100% restritas à PWA sem mudança de backend/API/SQLite), `hierarquia-ata-ui` passa a `WSJF = 6.50`, posicionando-se imediatamente após a Onda 1 (`ata-confiavel`, `WSJF = 7.00`, já com `G4` concluído em `9489eb51`) e acima das entregas anteriores já em fila de promoção G5 (`cohere-transcribe-asr` e `mvp-cras-atas`).
 
@@ -32,20 +32,23 @@ Sem estimativa formal do Arquiteto (G2), utiliza-se esforço `3 (est.)`.
 
 ## Detalhamento WSJF por item — Onda 3 (`confianca-e-ergonomia-ui` · Issue #83)
 
-> **Escopo aprovado:** 7 issues restantes do backlog (#39, #31, #43, #34, #40, #41, #46) + item pequeno pendente da revisão do PR #80. **Fora de escopo:** #27, #35, #36, #37, #48, #51 (frente paralela `acesso-mobile`) e a demo em 1 clique da #29. A sobreposição de #39/#40/#41/#43 com `sandbox/acesso-mobile` está mapeada em `intent/confianca-e-ergonomia-ui/intent.md` (se #51 for integrada antes, esses itens são validados sem retrabalho).
+> **Escopo aprovado:** 7 issues restantes do backlog (#39, #31, #43, #34, #40, #41, #46) + item pequeno pendente da revisão do PR #80. **Fora de escopo:** #27, #35, #36, #37, #48 e a demo em 1 clique da #29.
 >
-> **Estado da onda:** G1 (intent) aberto em `intent/confianca-e-ergonomia-ui/intent.md` sobre `sandbox/confianca-e-ergonomia-ui`, ramificada de `release/hierarquia-ata-ui` (`3581989f`, docs da Onda 2 inclusos). Esforço de todos os itens: `3 (est.)` até o G2.
+> **Decisão do Maestro no G2 (pergunta aberta 5 do intent):** `sandbox/acesso-mobile` (#51) é a dona de #39, #40, #41 e #43 e **entra primeiro** na sandbox da Onda 3 (merge `--no-ff` com resolução por área, ADR-0009). Esses quatro itens passam a ser só validação dos CAs do intent + correção do que falta (tabela em `intent/confianca-e-ergonomia-ui/spec.md` §D2). Trabalho novo: #31, #34, #46 e a pendência do PR #80.
+>
+> **Estado da onda:** G2 (spec) aberto em `intent/confianca-e-ergonomia-ui/spec.md` (ADRs 0009, 0010 e 0011) sobre `sandbox/confianca-e-ergonomia-ui` (`6c1573ac`). Esforço formal por item abaixo; consolidado `4`, `risk:high`. A integração da #51 é pré-requisito de todas as fatias, independentemente do WSJF.
 
 | item | título | valor 1–5 | urgência 1–5 | redução de risco 1–5 | esforço 1–5 | WSJF | status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| #39 | Medidor de nível de áudio ao vivo e `"Descartar"` com peso visual menor | 5 | 5 | 5 | 3 (est.) | 5.00 | G1 (intent) |
-| #31 | ETA de processamento e aviso de conclusão (notificação + destaque no Histórico) | 4 | 4 | 4 | 3 (est.) | 4.00 | G1 (intent) |
-| #43 | Backend inacessível: ações desabilitadas com explicação e `"Tentar de novo"` (sobrepõe #51) | 4 | 4 | 4 | 3 (est.) | 4.00 | G1 (intent) |
-| #34 | Importar áudio como ação primária da tela | 4 | 3 | 3 | 3 (est.) | 3.33 | G1 (intent) |
-| #40 | Foco de teclado visível nos dois fundos e checkbox com alvo `>= 44 px` (parte do alvo já existe; sobrepõe #51) | 3 | 3 | 4 | 3 (est.) | 3.33 | G1 (intent) |
-| #41 | Botão próprio em PT-BR `"Escolher arquivo de áudio"` (sobrepõe #51) | 3 | 3 | 3 | 3 (est.) | 3.00 | G1 (intent) |
-| Pendência PR #80 (Onda 2) | Opções avançadas não reabrem ao voltar à aba sem escolha do usuário (`frontend/js/app.js:300`) | 3 | 3 | 2 | 3 (est.) | 2.67 | G1 (intent) |
-| #46 | Player do áudio, tempos clicáveis na transcrição e remoção de `"trecho N"` (depende de backend para o áudio) | 3 | 2 | 2 | 3 (est.) | 2.33 | G1 (intent) |
+| #39 | Medidor de nível de áudio ao vivo e `"Descartar"` com peso visual menor (entregue pela #51; falta texto de medidor indisponível, CA-39.3) | 5 | 5 | 5 | 1 | 15.00 | G2 (spec) |
+| #40 | Foco de teclado visível nos dois fundos e checkbox com alvo `>= 44 px` (entregue pela #51; falta foco no banner offline, CA-40.1) | 3 | 3 | 4 | 1 | 10.00 | G2 (spec) |
+| #34 | Importar áudio como ação primária da tela | 4 | 3 | 3 | 1 | 10.00 | G2 (spec) |
+| #41 | Botão próprio em PT-BR `"Escolher arquivo de áudio"` (entregue pela #51; falta travar envio sem arquivo, CA-41.2) | 3 | 3 | 3 | 1 | 9.00 | G2 (spec) |
+| Pendência PR #80 (Onda 2) | Opções avançadas não reabrem ao voltar à aba sem escolha do usuário (`frontend/js/app.js:300`) | 3 | 3 | 2 | 1 | 8.00 | G2 (spec) |
+| #43 | Backend inacessível: ações desabilitadas com explicação e `"Tentar de novo"` (entregue pela #51; falta explicação visível e marcar botões da Onda 2, CA-43.1) | 4 | 4 | 4 | 2 | 6.00 | G2 (spec) |
+| Integração #51 (pré-requisito) | Merge `--no-ff` de `sandbox/acesso-mobile` com resolução por área, testes das duas frentes e cache `cras-atas-shell-v4` | 4 | 4 | 5 | 3 | 4.33 | G2 (spec) |
+| #31 | ETA de processamento e aviso de conclusão (notificação + destaque no Histórico; 1 coluna SQLite aditiva) | 4 | 4 | 4 | 4 | 3.00 | G2 (spec) |
+| #46 | Player do áudio, tempos clicáveis na transcrição e remoção de `"trecho N"` (rota autenticada com `Range`) | 3 | 2 | 2 | 3 | 2.33 | G2 (spec) |
 
 ### Pendências da Onda 2 registradas
 
