@@ -39,7 +39,14 @@ O download inicial requer conexão HTTPS para obter pesos e arquivos públicos d
 
 Usar somente `faster-whisper` não baixa o bundle Cohere. O operador pode deixar o download automático desabilitado e preparar os pesos manualmente. A inferência dos dois motores é local; nenhum áudio ou texto de reunião é enviado à Cohere ou ao Hugging Face pelo fluxo ASR.
 
-O servidor escuta em `127.0.0.1` por padrão. O acesso pelo celular pode usar Tailscale Serve, com HTTPS e acesso limitado à tailnet privada, além do pareamento por token. A alternativa HTTP na rede local não oferece criptografia de transporte e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis.
+O servidor escuta em `127.0.0.1` por padrão. Para acesso pelo celular, o caminho recomendado é Tailscale Serve: HTTPS e acesso limitado aos aparelhos conectados à tailnet, com pareamento. A alternativa `-ExposeLan` usa HTTP na rede local, sem criptografia de transporte, e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis. Em HTTP, o navegador móvel não libera o microfone; a alternativa é gravar no celular e importar o arquivo.
+
+### Pareamento, CORS e dados guardados no navegador
+
+- **Token e pareamento:** sempre que `CRAS_ACCESS_TOKEN` está configurado, o middleware protege as rotas privadas sob `/api/`; `/api/v1/health`, `/api/v1/auth/pair` e `/api/v1/auth/logout` são públicas. `/api/v1/auth/pair-ticket` não é pública, mas aceita uma chamada direta em loopback do próprio PC sem sessão; a rota também valida esse acesso. O conteúdo estático do app não é protegido pelo token. O ticket incluído no QR é efêmero, assinado com HMAC-SHA256, expira em cinco minutos e só pode ser usado uma vez. O QR é gerado localmente; o ticket vai no fragmento da URL e é removido da barra de endereço pelo app. O ticket não é o código permanente. Proteja o código exibido no terminal como uma senha.
+- **Cookie de sessão:** `cras_session` guarda um HMAC derivado do token, não o token bruto. É `HttpOnly` e tem validade de 180 dias. Por padrão usa `SameSite=Strict`; em conexão entre origens autorizada por HTTPS, usa `SameSite=None; Secure`.
+- **Origens diferentes (CORS):** `CRAS_CORS_ORIGINS` vem vazio, o que mantém CORS desligado. Se necessário, o operador pode autorizar origens HTTP ou HTTPS exatas, sem curinga. Isso permite que o navegador faça chamadas entre origens autorizadas, mas não autentica usuários nem cifra HTTP. Prefira a mesma origem HTTPS do Tailscale. No Safari do iPhone, cookies podem ser bloqueados em uma configuração cross-origin; o app pode voltar a pedir o código. Essa configuração não foi validada em aparelho físico.
+- **Endereço da API:** quando configurado pelo usuário, `localStorage["cras_api_base"]` guarda somente a URL-base escolhida para a API. Não guarda o código de pareamento, o ticket, áudio, transcrição, ata ou dados de participantes. A opção **Usar mesma origem (padrão)** remove a URL customizada.
 
 No modo local padrão, a equipe mantenedora não recebe os dados tratados. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria. O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
 
@@ -89,7 +96,7 @@ Os itens abaixo estão definidos na especificação da Onda 3 e descrevem o que 
 
 ## Segurança e direitos
 
-O projeto aplica controles como armazenamento local, acesso em loopback por padrão, token de pareamento quando exposto, cookies de sessão `HttpOnly` e `SameSite=Strict`, HTTPS no modo Tailscale, logs sem conteúdo de reunião e exclusão de registros relacionados. Nenhum controle elimina todos os riscos: mantenha o computador atualizado, limite o acesso a ele e não compartilhe tokens ou exportações indevidamente.
+O projeto aplica controles como armazenamento local, acesso em loopback por padrão, token de pareamento quando configurado, cookie de sessão `cras_session` `HttpOnly` com `SameSite=Strict` por padrão (ou `SameSite=None; Secure` em conexão entre origens autorizada por HTTPS), HTTPS no modo Tailscale, logs sem conteúdo de reunião e exclusão de registros relacionados. Nenhum controle elimina todos os riscos: mantenha o computador atualizado, limite o acesso a ele e não compartilhe tokens ou exportações indevidamente.
 
 Solicitações de acesso, correção, informação ou exclusão devem ser encaminhadas à pessoa ou organização que controla a instalação e decide a finalidade do tratamento. Como o modo padrão não envia os dados à equipe mantenedora, ela não tem cópia central da qual possa recuperar ou excluir uma reunião local.
 
