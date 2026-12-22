@@ -94,6 +94,10 @@
     background: #FFFFFF !important;
   }
 
+  #apoio-transcricao:not(.print-exclude) > :not(summary) {
+    padding: 0 !important;
+  }
+
   .minutes,
   .transcript {
     break-inside: auto;

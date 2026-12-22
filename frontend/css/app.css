@@ -139,6 +139,12 @@ a {
   border-top: var(--border-width) solid var(--border-light);
 }
 
+.main-content .delivery-surface {
+  border: var(--border-width) solid var(--border-light);
+  border-radius: var(--radius-surface);
+  padding: var(--space-6) var(--space-4);
+}
+
 .site-footer {
   padding: var(--space-4);
   border-top: var(--border-width) solid var(--border-light);
@@ -258,6 +264,14 @@ time {
   color: var(--ink-body);
 }
 
+.card.support-card {
+  padding: 0;
+}
+
+.card.support-card[open] > summary {
+  margin-bottom: 0;
+}
+
 .support-card > summary {
   display: flex;
   min-height: var(--target-min);
@@ -352,6 +366,12 @@ time {
   .capture-region,
   .delivery-surface {
     padding-inline: max(var(--space-6), calc((100vw - var(--content-max)) / 2));
+  }
+}
+
+@media (min-width: 431px) {
+  .main-content .delivery-surface {
+    padding-inline: var(--space-6);
   }
 }
 
