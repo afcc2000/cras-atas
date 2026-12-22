@@ -4,7 +4,7 @@
 
 **Escopo desta declaração:** versão local do MVP descrita neste repositório. O aplicativo ainda não é uma publicação da Google Play Store.
 
-**Última revisão:** 15 de dezembro de 2026
+**Última revisão:** 22 de dezembro de 2026
 
 ## Em resumo
 
@@ -19,6 +19,7 @@ Quando o usuário grava ou importa uma reunião, o aplicativo pode tratar:
 - áudio de voz e conteúdo falado pelos participantes;
 - transcrição, identificação técnica de falantes e rótulos editáveis;
 - título, data, duração, estado de processamento, ata e alterações feitas pelo usuário;
+- tempo de processamento de cada reunião concluída (usado na estimativa de tempo restante) e a marca de resultado ainda não visto;
 - horário de confirmação do aviso de gravação;
 - token local de pareamento, quando o acesso fora do computador está habilitado.
 
@@ -47,6 +48,31 @@ No modo local padrão, a equipe mantenedora não recebe os dados tratados. O apl
 O gerador padrão de atas é local. Se o operador configurar um serviço LLM externo, deve habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true` e configurar o provedor. Nesse modo, texto da transcrição e contexto necessário à geração da ata podem ser enviados ao serviço escolhido. A política de privacidade, retenção, localização e segurança desse provedor é separada e deve ser avaliada pelo operador antes de habilitar a integração. Não habilite o modo externo para dados confidenciais sem autorização e avaliação adequadas.
 
 `CRAS_LLM_API_KEY` e `CRAS_ACCESS_TOKEN` são segredos de configuração local. Não os inclua em código, issues, commits, capturas de tela ou mensagens.
+
+### Ouvir o áudio de uma reunião (`RF-09`)
+
+O áudio é lido direto do computador que hospeda a instalação, pela rota `GET /api/v1/meetings/{id}/audio`, e só com sessão válida (cookie de pareamento `cras_session` ou `X-Cras-Token`). A URL não leva token, código nem caminho do arquivo; pedido sem sessão recebe `401` sem nenhum byte do áudio.
+
+- **Sem cópia nem cache:** a resposta usa `Cache-Control: no-store` e o Service Worker não intercepta `/api/`, então o áudio não fica guardado no navegador nem no celular. O servidor não cria cópia, conversão ou arquivo temporário para tocar.
+- **Sem download nomeado:** a resposta é `Content-Disposition: inline`, sem nome de arquivo, com `X-Content-Type-Options: nosniff` e `Cross-Origin-Resource-Policy: same-origin` (outro site não incorpora o áudio).
+- **Sob demanda:** o áudio é entregue em blocos (`Range`) só quando a pessoa toca; o arquivo é aberto e fechado a cada bloco.
+- **Fora dos logs:** os logs registram só que o áudio foi aberto (`meeting_audio_opened`, com id da reunião e código HTTP) ou não estava disponível; nunca o caminho, o intervalo pedido, o conteúdo ou o token.
+- **Exclusão durante a reprodução:** excluir a reunião (`RF-10`) apaga a pasta do áudio mesmo com uma leitura em andamento; a leitura é interrompida e os pedidos seguintes recebem `404`.
+
+### Estimativa de tempo e aviso de conclusão (`RF-06`, `RF-07`)
+
+A estimativa de tempo restante usa só o histórico local do próprio computador: a duração das reuniões já processadas e o tempo que cada uma levou, sem conteúdo da reunião. Nada disso sai do computador.
+
+Quando uma reunião termina ou falha, ela fica marcada como "não vista" no banco local e o Histórico mostra um destaque com texto até a reunião ser aberta. A marca é guardada no computador, não no celular.
+
+O aviso do navegador ao terminar está definido na especificação da Onda 3 e **ainda não está disponível nesta versão**. Pelo que a especificação define:
+
+- **Só se a pessoa pedir:** o aviso existe apenas depois de um clique em "Avisar quando terminar" e da permissão concedida pelo navegador; a permissão não é pedida ao abrir o app.
+- **Sem título:** o aviso mostra só a data e a hora da reunião (por exemplo, "Ata pronta: reunião de 22/12 às 10:00"), nunca o título, para não expor o assunto na tela de bloqueio.
+- **Local:** o aviso é gerado pelo próprio app aberto no aparelho; não há push de servidor nem serviço externo de notificação.
+- **App fechado:** não há aviso; o destaque no Histórico aparece ao reabrir.
+- **iPhone e iPad:** só com o Cras Atas instalado na Tela de Início (iOS/iPadOS 16.4 ou mais novo) e enquanto o app está aberto ou recém-suspenso; no Safari comum, não há aviso.
+- **HTTP na rede local:** sem conexão segura (HTTPS), não há aviso; o destaque no Histórico continua funcionando.
 
 ## Consentimento, retenção e exclusão
 
