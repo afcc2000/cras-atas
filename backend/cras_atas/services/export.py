@@ -144,7 +144,7 @@ def render_minutes_json(
 ) -> str:
     """Renderiza uma representação JSON sem caminhos físicos ou segredos."""
     payload: dict[str, object] = {
-        "meeting": meeting.model_dump(mode="json"),
+        "meeting": meeting.model_dump(mode="json", exclude={"result_unseen"}),
         "speakers": [speaker.model_dump(mode="json") for speaker in speakers],
         "minutes": minutes.model_dump(mode="json"),
     }
