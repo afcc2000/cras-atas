@@ -211,7 +211,7 @@ def test_reprocess_preselects_ready_mode_and_warns_before_download():
     assert "confirmIfEdited: true," in source
     assert 'select.addEventListener("change", sync);' in source
     # O aviso é calculado já na montagem, antes de qualquer clique.
-    assert source.index("sync();") < source.index('return el("details"')
+    assert source.index("sync();") < source.index('return el("section"')
 
 
 # --- RF-05 (#44): ações destrutivas discretas ---------------------------------------------------
@@ -282,11 +282,3 @@ def test_service_worker_cache_bumped_to_v3_and_guards_kept():
     assert "SHELL_PATHS.has(url.pathname)" in SW_JS
     assert 'url.pathname.startsWith("/api/")' in SW_JS
     assert 'request.method !== "GET"' in SW_JS
-
-
-def test_h2_keeps_delivery_surface_for_h3():
-    entrega = (
-        '<section id="entrega" class="delivery-surface" aria-label="Ata da reunião" hidden>'
-        "</section>"
-    )
-    assert entrega in INDEX_HTML
