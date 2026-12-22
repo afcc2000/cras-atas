@@ -65,6 +65,21 @@ def test_nested_delivery_surface_uses_container_relative_padding():
     assert desktop_padding
 
 
+def test_nested_delivery_surface_is_reset_for_print():
+    nested_print_reset = re.search(
+        r"\.main-content,\s*"
+        r"\.delivery-surface,\s*"
+        r"\.main-content\s+\.delivery-surface,\s*"
+        r"article,\s*"
+        r"section\s*"
+        r"\{(?P<body>[^{}]*)\}",
+        PRINT_CSS,
+    )
+    assert nested_print_reset
+    assert re.search(r"\bpadding:\s*0;", nested_print_reset.group("body"))
+    assert re.search(r"\bborder:\s*0;", nested_print_reset.group("body"))
+
+
 def test_support_editor_and_destructive_actions_preserve_accessibility_contracts():
     assert "margin-top: var(--space-6);" in _rule(APP_CSS, ".support-section")
 
