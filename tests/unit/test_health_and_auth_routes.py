@@ -409,6 +409,62 @@ def test_pair_ticket_requires_loopback_or_session(tmp_path: Path) -> None:
     assert allowed.json()["ticket"].startswith("v1.")
 
 
+@pytest.mark.parametrize("cors_origins", ["", PHONE_ORIGIN])
+def test_pair_ticket_blocks_csrf_and_cors_from_other_pages_on_the_pc(
+    tmp_path: Path, cors_origins: str
+) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token, cors_origins=cors_origins)
+    local = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK)
+
+    attacks = [
+        {"Origin": PHONE_ORIGIN},  # origem da allowlist sem sessao
+        {"Origin": PHONE_ORIGIN, "Sec-Fetch-Site": "cross-site"},
+        {"Origin": "https://malicioso.example", "Sec-Fetch-Site": "cross-site"},  # no-cors
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Origin": "http://localhost:5173", "Sec-Fetch-Site": "same-site"},
+    ]
+    for headers in attacks:
+        response = local.post("/api/v1/auth/pair-ticket", headers=headers)
+        assert response.status_code == 401, headers
+        assert response.json()["error"]["code"] == "unauthorized"
+        assert "ticket" not in response.json()
+        assert "v1." not in response.text
+
+    same_origin = local.post(
+        "/api/v1/auth/pair-ticket",
+        headers={"Origin": LOCAL_BASE, "Sec-Fetch-Site": "same-origin"},
+    )
+    assert same_origin.status_code == 200
+    direct = local.post("/api/v1/auth/pair-ticket", headers={"Sec-Fetch-Site": "none"})
+    assert direct.status_code == 200
+
+    # A origem da allowlist continua podendo emitir ticket depois de parear com o token.
+    remote = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    origin = {"Origin": PHONE_ORIGIN, "Sec-Fetch-Site": "cross-site"}
+    assert remote.post("/api/v1/auth/pair-ticket", headers=origin).status_code == 401
+    assert remote.post(
+        "/api/v1/auth/pair", json={"token": access_token}, headers=origin
+    ).status_code == 200
+    authorized = remote.post(
+        "/api/v1/auth/pair-ticket", json={"base_url": "https://pc.example"}, headers=origin
+    )
+    assert authorized.status_code == 200
+
+
+def test_pair_ticket_base_url_too_long_for_qr_is_validation_error(tmp_path: Path) -> None:
+    app = _app(tmp_path, access_token=secrets.token_hex(32))
+    long_base = "https://" + ".".join(["a" * 60] * 4) + ".example"
+    assert 201 < len(long_base) <= 512
+    response = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK).post(
+        "/api/v1/auth/pair-ticket", json={"base_url": long_base}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+    assert "v1." not in response.text
+
+
 def test_pair_ticket_disabled_without_access_token(tmp_path: Path) -> None:
     app = _app(tmp_path)
     response = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK).post(

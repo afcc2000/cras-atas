@@ -28,6 +28,7 @@ from starlette.requests import cookie_parser
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from cras_atas.config import normalize_origin
 from cras_atas.schemas import ErrorCode, error_payload
 
 SESSION_COOKIE_NAME = "cras_session"
@@ -50,6 +51,8 @@ _MULTI_SLASH = re.compile(r"/{2,}")
 _LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1"})
 _LOOPBACK_HOSTNAMES = frozenset({"127.0.0.1", "::1", "localhost"})
 _PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded")
+_LOOPBACK_FETCH_SITES = frozenset({"same-origin", "none"})
+_HOST_PORT_SUFFIX = re.compile(r"(?::[0-9]{1,5})?")
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
 
 
@@ -140,19 +143,41 @@ def is_allowed_cross_origin_https(
 
 
 def _hostname_from_host_header(host: str) -> str:
+    """Hostname do `Host`; vazio (falha fechado) se a porta ou o literal IPv6 forem malformados."""
     value = host.strip().lower()
     if value.startswith("["):
-        return value[1 : value.find("]")] if "]" in value else ""
-    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+        end = value.find("]")
+        if end < 0 or not _HOST_PORT_SUFFIX.fullmatch(value[end + 1 :]):
+            return ""
+        return value[1:end]
+    if value.count(":") > 1:
+        return ""  # IPv6 sem colchetes nao e um `Host` valido
+    name, sep, port = value.partition(":")
+    if sep and not _HOST_PORT_SUFFIX.fullmatch(sep + port):
+        return ""
+    return name
+
+
+def _is_same_loopback_origin(origin: str, scope: Mapping[str, Any], host: str) -> bool:
+    """`Origin` igual a propria origem loopback `scheme://Host` (rejeita `null` e outras)."""
+    scheme = "https" if scope.get("scheme") in {"https", "wss"} else "http"
+    try:
+        return normalize_origin(origin) == normalize_origin(f"{scheme}://{host.strip()}")
+    except ValueError:
+        return False
 
 
 def is_direct_loopback_request(scope: Mapping[str, Any]) -> bool:
-    """Loopback real, sem proxy (MOB-SEC-03).
+    """Loopback real, sem proxy e sem navegador cross-origin (MOB-SEC-01/03).
 
-    `True` somente quando o cliente TCP e `127.0.0.1`/`::1`, nenhum cabecalho de proxy
-    (`X-Forwarded-For/Host/Proto`, `Forwarded`) esta presente e o `Host` tambem e loopback
-    (defesa contra DNS rebinding a partir de uma pagina aberta no proprio PC). O Tailscale
-    Serve sempre envia `X-Forwarded-*`, entao nunca passa como loopback direto.
+    `True` somente quando:
+    - o cliente TCP e `127.0.0.1`/`::1`;
+    - nenhum cabecalho de proxy (`X-Forwarded-For/Host/Proto`, `Forwarded`) esta presente (o
+      Tailscale Serve sempre envia `X-Forwarded-*`, entao nunca passa como loopback direto);
+    - o `Host` tambem e loopback (defesa contra DNS rebinding);
+    - `Sec-Fetch-Site`, se presente, e `same-origin` ou `none`, e `Origin`, se presente, e a
+      propria origem loopback `scheme://Host` (bloqueia CSRF/CORS de outra pagina aberta no PC,
+      inclusive `Origin: null`). Chamadas cross-origin legitimas usam sessao (`is_authorized`).
     """
     client = scope.get("client")
     if not client or client[0] not in _LOOPBACK_CLIENTS:
@@ -160,7 +185,14 @@ def is_direct_loopback_request(scope: Mapping[str, Any]) -> bool:
     headers = Headers(scope=scope)
     if any(name in headers for name in _PROXY_HEADERS):
         return False
-    return _hostname_from_host_header(headers.get("host", "")) in _LOOPBACK_HOSTNAMES
+    host = headers.get("host", "")
+    if _hostname_from_host_header(host) not in _LOOPBACK_HOSTNAMES:
+        return False
+    fetch_site = headers.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site.strip().lower() not in _LOOPBACK_FETCH_SITES:
+        return False
+    origin = headers.get("origin")
+    return origin is None or _is_same_loopback_origin(origin, scope, host)
 
 
 # --- Ticket efemero de pareamento (RF-M03) ----------------------------------------------------

@@ -845,6 +845,85 @@ def test_direct_loopback_request(
 
 
 @pytest.mark.parametrize(
+    ("headers", "scheme", "expected"),
+    [
+        # Navegador na propria origem loopback ou navegacao direta: segue loopback.
+        ({"host": "127.0.0.1:8420", "origin": "http://127.0.0.1:8420"}, "http", True),
+        ({"host": "localhost:8420", "origin": "http://LOCALHOST:8420/"}, "http", True),
+        ({"host": "[::1]:8420", "origin": "http://[::1]:8420"}, "http", True),
+        ({"host": "127.0.0.1", "origin": "http://127.0.0.1:80"}, "http", True),
+        ({"host": "127.0.0.1:8420", "sec-fetch-site": "same-origin"}, "http", True),
+        ({"host": "127.0.0.1:8420", "sec-fetch-site": "none"}, "http", True),
+        (
+            {"host": "127.0.0.1:8420", "origin": "http://127.0.0.1:8420",
+             "sec-fetch-site": "same-origin"},
+            "http",
+            True,
+        ),
+        # CSRF/CORS de outra pagina aberta no PC: nunca e loopback direto.
+        ({"host": "127.0.0.1:8420", "origin": "https://celular.example"}, "http", False),
+        ({"host": "127.0.0.1:8420", "origin": "http://localhost:5173"}, "http", False),
+        ({"host": "127.0.0.1:8420", "origin": "http://localhost:8420"}, "http", False),
+        ({"host": "127.0.0.1:8420", "origin": "http://127.0.0.1:8421"}, "http", False),
+        ({"host": "127.0.0.1:8420", "origin": "https://127.0.0.1:8420"}, "http", False),
+        ({"host": "127.0.0.1:8420", "origin": "null"}, "http", False),
+        ({"host": "127.0.0.1:8420", "origin": ""}, "http", False),
+        ({"host": "127.0.0.1:8420", "sec-fetch-site": "cross-site"}, "http", False),
+        ({"host": "127.0.0.1:8420", "sec-fetch-site": "same-site"}, "http", False),
+        ({"host": "127.0.0.1:8420", "sec-fetch-site": ""}, "http", False),
+        (
+            {"host": "127.0.0.1:8420", "origin": "http://127.0.0.1:8420",
+             "sec-fetch-site": "cross-site"},
+            "http",
+            False,
+        ),
+    ],
+)
+def test_direct_loopback_blocks_cross_origin_browser_requests(
+    headers: dict[str, str], scheme: str, expected: bool
+) -> None:
+    scope = _scope(("127.0.0.1", 1), headers, scheme=scheme)
+    assert is_direct_loopback_request(scope) is expected
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "[::1]evil.example",
+        "[::1]:8420x",
+        "[::1]:",
+        "[::1]:123456",
+        "[::1",
+        "::1",
+        "127.0.0.1:abc",
+        "127.0.0.1:",
+        "localhost:8420:1",
+        "localhost:\uff18\uff14\uff12\uff10",  # digitos full-width
+    ],
+)
+def test_direct_loopback_rejects_malformed_host(host: str) -> None:
+    assert is_direct_loopback_request(_scope(("::1", 1), {"host": host})) is False
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://celular.example?",
+        "https://celular.example#",
+        "https://celular.example\\app",
+        "https://celular.example\\",
+        "https://celular.example//",
+        "https://celular.example///",
+    ],
+)
+def test_normalize_origin_rejects_raw_separators_and_extra_slashes(raw: str) -> None:
+    with pytest.raises(ValueError, match="Origem invalida"):
+        normalize_origin(raw)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, cors_origins=raw)
+
+
+@pytest.mark.parametrize(
     ("scheme", "headers", "expected"),
     [
         ("https", {"host": "pc.example", "origin": "https://celular.example"}, True),

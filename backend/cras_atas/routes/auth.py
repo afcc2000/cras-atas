@@ -123,7 +123,10 @@ def issue_pair_ticket(
         return _validation_error(INVALID_BASE_URL_MESSAGE)
 
     ticket = create_pair_ticket(settings.access_token, ttl_sec=PAIR_TICKET_TTL_SEC)
-    qr_size, qr_svg_path = render_qr_svg_path(pair_link(link_base, ticket))
+    try:
+        qr_size, qr_svg_path = render_qr_svg_path(pair_link(link_base, ticket))
+    except ValueError:  # base valida, mas longa demais para o QR v10
+        return _validation_error(INVALID_BASE_URL_MESSAGE)
     response.headers["Cache-Control"] = "no-store"
     log_event(logger, "pair_ticket_issued", count=1)
     return PairTicketResponse(

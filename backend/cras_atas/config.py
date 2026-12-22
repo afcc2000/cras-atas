@@ -59,13 +59,19 @@ def normalize_origin(raw: str) -> str:
     """Normaliza uma origem exata `http(s)://host[:port]` (ADR-0007, MOB-SEC-04).
 
     Falha fechado (`ValueError`) para curinga, esquema fora de http/https, host ausente,
-    credenciais embutidas, path, query ou fragment. Remove a barra final e a porta padrao
+    credenciais embutidas, path, query ou fragment (inclusive `\\`, `?` e `#` brutos, que o
+    `urlsplit` trataria diferente do navegador). Remove uma unica barra final e a porta padrao
     (o navegador envia `Origin` sem ela) e deixa esquema/host em minusculas.
     """
     value = (raw or "").strip()
-    if not value or "*" in value or any(ch.isspace() for ch in value):
+    if (
+        not value
+        or "*" in value
+        or any(ch.isspace() for ch in value)
+        or any(ch in value for ch in "\\?#")
+    ):
         raise ValueError("Origem invalida.")
-    value = value.rstrip("/")
+    value = value.removesuffix("/")
     try:
         parts = urlsplit(value)
         port = parts.port
