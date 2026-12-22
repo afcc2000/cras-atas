@@ -16,7 +16,7 @@ Sem estimativa formal do Arquiteto (G2), utiliza-se esforço `3 (est.)`.
 
 > **Corte explícito de escopo (#29):** Na Onda 2 entra **apenas** ocultar o jargão técnico do motor ASR no fluxo principal (opções avançadas recolhidas por padrão + rótulos em linguagem de benefício). A *"demo interativa em 1 clique na primeira tela"* está **fora de escopo desta onda**. Itens `#27`, `#35`, `#36`, `#37`, `#48` e `#51` também permanecem fora do escopo desta rodada.
 >
-> **Estado da onda:** `G4` 100% concluído em `sandbox/hierarquia-ata-ui` (`17b253fe`); pacote de release `v0.2.2-hierarquia-ata-ui` em `release/hierarquia-ata-ui` → `sandbox/hierarquia-ata-ui`, aguardando aprovação humana de `@afcc2000` (**G5**). Ordem de promoção à `main`: **PR #16 → PR #49 → PR #66 → esta onda**.
+> **Estado da onda:** `G4` 100% concluído em `sandbox/hierarquia-ata-ui` (`17b253fe`); pacote de release `v0.2.2-hierarquia-ata-ui` em `release/hierarquia-ata-ui` → `sandbox/hierarquia-ata-ui`, aguardando aprovação humana de `@afcc2000` (**G5**). Promoção à `main`: ver **Caminhos de promoção** em `Docs/STATE.md` e `CHANGELOG.md`; recomendação **Caminho A** (merge do PR #82 na sandbox e 1 novo PR `sandbox/hierarquia-ata-ui` → `main`); alternativa **Caminho B** (um PR para `main` por sandbox, na ordem MVP → Cohere → Onda 1 → Onda 2).
 
 | item | título | valor 1–5 | urgência 1–5 | redução de risco 1–5 | esforço 1–5 | WSJF | status |
 | --- | --- | --- | --- | --- | --- | --- | --- |

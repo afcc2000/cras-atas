@@ -37,14 +37,18 @@ Entrega consolidada da **Onda 2 (`hierarquia-ata-ui`)** sobre o baseline `v0.2.1
 
 ### Riscos conhecidos, pilha de sandboxes e pontos de atenção para o Gate G5
 
-1. **Pilha acumulada de sandboxes pendentes de promoção à `main` (ordem de merge no G5):**
-   - `main` permanece no commit inicial (`e43f12bd`). Quatro entregas formam hoje uma cadeia linear aguardando decisão humana de `@afcc2000`:
-     1. `sandbox/mvp-cras-atas` (`85cbcdaa` · `v0.1.0-mvp`, Issue #1) → `main` via [PR #16](https://github.com/afcc2000/cras-atas/pull/16);
-     2. `sandbox/cohere-transcribe-asr` (`a3c1fb61` · `v0.2.0-cohere-asr`, derivada de `85cbcdaa`, Issue #17) com pacote documental em [PR #49](https://github.com/afcc2000/cras-atas/pull/49);
-     3. `sandbox/ata-confiavel` (`9489eb51` · `v0.2.1-ata-confiavel`, derivada de `a3c1fb61`, Issue #50) com pacote documental em [PR #66](https://github.com/afcc2000/cras-atas/pull/66);
-     4. `sandbox/hierarquia-ata-ui` (`17b253fe` · `v0.2.2-hierarquia-ata-ui`, derivada de `9489eb51` **antes** do merge do PR #66, Issue #69) — este pacote de release.
-   - **Conflitos documentais com o PR #66 (`release/ata-confiavel` @ `906be93e`):** `git merge-tree` aponta conflito de conteúdo em `Docs/STATE.md`, `CHANGELOG.md` e `intent/BACKLOG.md`. Como este pacote já incorpora o histórico de `v0.2.1-ata-confiavel` e `v0.2.0-cohere-asr` e mantém as entradas de `ata-confiavel` como `release (G5)`, a resolução é manter a versão desta onda nesses três arquivos (que é superset do PR #66) e conferir o diff antes de concluir. Nenhum arquivo de código conflita com o PR #66.
-   - **Conflitos com a frente paralela `sandbox/acesso-mobile` (Issue #51, SHA atual `4f6d8d78`):** `git merge-tree` aponta conflito em `Docs/STATE.md`, `frontend/index.html`, `frontend/js/app.js`, `frontend/js/views.js`, `intent/BACKLOG.md` e `tests/integration/test_fullstack_e2e.py`. As duas frentes usam o mesmo cache **`cras-atas-shell-v3`** em `frontend/sw.js`: o merge automático não acusa conflito nesse arquivo, por isso a integração deve elevar o cache para `cras-atas-shell-v4` (ou nome equivalente acordado) para evitar servir assets mistos de ondas diferentes. Resolução manual: manter os blocos de conexão/QR/offline da `acesso-mobile` e a ordem ata-primeiro/barra de ações/opções avançadas desta onda em `index.html`, `app.js` e `views.js`; preservar os dois conjuntos de testes em `test_fullstack_e2e.py`.
+1. **Pilha acumulada de sandboxes e caminhos de promoção à `main` (decisão de `@afcc2000` no G5):**
+   - `main` permanece no commit inicial (`e43f12bd`). A cadeia é linear e cada sandbox contém a anterior (`git merge-base --is-ancestor`: `main` ⊂ `sandbox/mvp-cras-atas` ⊂ `sandbox/cohere-transcribe-asr` ⊂ `sandbox/ata-confiavel` ⊂ `sandbox/hierarquia-ata-ui`):
+     1. `sandbox/mvp-cras-atas` (`85cbcdaa` · `v0.1.0-mvp`, Issue #1) → [PR #16](https://github.com/afcc2000/cras-atas/pull/16) (`sandbox/mvp-cras-atas` → `main`, único PR hoje com base `main`);
+     2. `sandbox/cohere-transcribe-asr` (`a3c1fb61` · `v0.2.0-cohere-asr`, derivada de `85cbcdaa`, Issue #17) com pacote documental em [PR #49](https://github.com/afcc2000/cras-atas/pull/49) (`release/cohere-transcribe-asr` @ `ce80047` → `sandbox/cohere-transcribe-asr`);
+     3. `sandbox/ata-confiavel` (`9489eb51` · `v0.2.1-ata-confiavel`, derivada de `a3c1fb61`, Issue #50) com pacote documental em [PR #66](https://github.com/afcc2000/cras-atas/pull/66) (`release/ata-confiavel` @ `906be93e` → `sandbox/ata-confiavel`);
+     4. `sandbox/hierarquia-ata-ui` (`17b253fe` · `v0.2.2-hierarquia-ata-ui`, derivada de `9489eb51` **antes** do merge do PR #66, Issue #69) — este pacote de release ([PR #82](https://github.com/afcc2000/cras-atas/pull/82)).
+   - **Atenção:** mergear #16, #49, #66 e #82 como estão **não** leva tudo à `main` — só o #16 tem base `main`; #49, #66 e #82 têm base nas respectivas `sandbox/*` e apenas atualizam as sandboxes. A promoção real exige escolher um dos dois caminhos abaixo (nenhum PR `sandbox/*` → `main` além do #16 foi aberto; a escolha é de `@afcc2000`):
+   - **Caminho A — promoção única (recomendado):** (1) merge do [PR #82](https://github.com/afcc2000/cras-atas/pull/82) em `sandbox/hierarquia-ata-ui` (fast-forward/limpo; `17b253fe` é ancestral deste branch); (2) abrir **um novo PR `sandbox/hierarquia-ata-ui` → `main`** (não existe ainda) e mergeá-lo no G5. `git merge-tree` de `HEAD` contra `origin/main` (`e43f12bd`) dá **0 conflito** (exit 0), pois a cadeia linear já contém MVP, Cohere, Onda 1 e Onda 2. Nesse caminho, **#16, #49 e #66 não são mergeados**: após o merge do PR único na `main`, fechar #16, #49 e #66 como superseded. O conteúdo de CHANGELOG do #49 e do #66 está integralmente preservado neste `CHANGELOG.md`: a seção `0.2.0-cohere-asr` é idêntica à do PR #49 (com o link do PR #49), e as seções `0.2.1-ata-confiavel` + `0.1.0-mvp` são idênticas às do PR #66; `Docs/STATE.md` e `intent/BACKLOG.md` também já incorporam as três ondas anteriores. Rollback: um único `git revert -m 1 <merge_do_PR_único>` na `main` volta à árvore de `e43f12bd` (testado em worktree descartável, exit 0, diff vazio).
+   - **Caminho B — promoção por entrega (um PR para a `main` por sandbox, na ordem):** (1) merge [PR #16](https://github.com/afcc2000/cras-atas/pull/16) (`sandbox/mvp-cras-atas` @ `85cbcdaa` → `main` @ `e43f12bd`): 0 conflito; (2) merge [PR #49](https://github.com/afcc2000/cras-atas/pull/49) em `sandbox/cohere-transcribe-asr` (`ce80047` sobre `a3c1fb61`, fast-forward) e abrir **novo PR `sandbox/cohere-transcribe-asr` @ `ce80047` → `main`** (agora `85cbcdaa`): 0 conflito (fast-forward; `85cbcdaa` é ancestral de `ce80047`); (3) merge [PR #66](https://github.com/afcc2000/cras-atas/pull/66) em `sandbox/ata-confiavel` (`906be93e` sobre `9489eb51`, fast-forward) e abrir **novo PR `sandbox/ata-confiavel` @ `906be93e` → `main`** (agora `ce80047`): `git merge-tree` acusa conflito de conteúdo em **`CHANGELOG.md`, `Docs/STATE.md` e `intent/BACKLOG.md`**; resolver mantendo as entradas da Onda 1 (`0.2.1` e estado/BACKLOG do PR #66) e preservando integralmente a seção `0.2.0-cohere-asr` e as linhas de `cohere-transcribe-asr` do PR #49; (4) merge [PR #82](https://github.com/afcc2000/cras-atas/pull/82) em `sandbox/hierarquia-ata-ui` (fast-forward) e abrir **novo PR `sandbox/hierarquia-ata-ui` @ `HEAD` → `main`** (agora pós-Onda 1): `git merge-tree` contra a documentação da Onda 1 (`906be93e`) acusa conflito de conteúdo em **`CHANGELOG.md`, `Docs/STATE.md` e `intent/BACKLOG.md`**; resolver mantendo a versão desta onda (superset das anteriores). Rollback por entrega: `git revert -m 1 <merge_de_cada_PR>` em ordem reversa; o rollback isolado da Onda 2 é o mesmo do Caminho A (5 reverts ou um merge revert).
+   - **Comparação curta A × B:** **A** = 1 ação de `@afcc2000` (1 PR novo `sandbox/hierarquia-ata-ui` → `main`), 0 conflitos, 1 commit de rollback total; **B** = 4 ações de `@afcc2000` (4 PRs para `main`, sendo 3 novos), conflitos documentais nos passos 3 e 4 (2 resoluções), rollback mais granular por onda (4 merges). **Recomendação: Caminho A**, pela cadeia linear, menor risco operacional e rollback mais simples; o Caminho B fica como alternativa se `@afcc2000` quiser aprovar e reverter cada onda separadamente.
+   - **Conflitos documentais com o PR #66 (`release/ata-confiavel` @ `906be93e`):** `git merge-tree` de `HEAD` contra `origin/release/ata-confiavel` acusa conflito de conteúdo em `CHANGELOG.md`, `Docs/STATE.md` e `intent/BACKLOG.md` (zero conflito em código/testes). Este pacote é superset do PR #66 (inclui integralmente o CHANGELOG do #49 e do #66); a resolução é manter a versão desta onda nesses três arquivos e conferir o diff.
+   - **Conflitos com a frente paralela `sandbox/acesso-mobile` (Issue #51, SHA atual `9f21978`):** `git merge-tree` de `HEAD` contra `origin/sandbox/acesso-mobile` acusa conflito em `Docs/STATE.md`, `frontend/index.html`, `frontend/js/app.js`, `frontend/js/views.js`, `intent/BACKLOG.md` e `tests/integration/test_fullstack_e2e.py`. As duas frentes usam o mesmo cache **`cras-atas-shell-v3`** em `frontend/sw.js`: o merge automático não acusa conflito nesse arquivo, por isso a integração deve elevar o cache para `cras-atas-shell-v4` (ou nome equivalente acordado) para evitar servir assets mistos de ondas diferentes. Resolução manual: manter os blocos de conexão/QR/offline da `acesso-mobile` e a ordem ata-primeiro/barra de ações/opções avançadas desta onda em `index.html`, `app.js` e `views.js`; preservar os dois conjuntos de testes em `test_fullstack_e2e.py`.
 2. **Pontos manuais de UI para o G5 (`@afcc2000`):**
    - **Safari/iOS físico:** validar tela da reunião, folha nativa de **Compartilhar** (`navigator.share`), fallback de cópia e **impressão/PDF** (`@media print`, incluindo `details#apoio-transcricao` e a caixa "Incluir a transcrição").
    - **Primeira tela da ata em celular real:** o QA mediu em viewport `390×844` o título do resumo em `y=694` e o texto em `y=728–877`; com a barra do navegador reduzindo a altura útil, a primeira dobra real fica menor que `844px`. Conferir em aparelho físico se o selo `"Ata pronta"`, a barra de ações e o início do resumo continuam visíveis/acessíveis na primeira tela (ajuste de CSS, se necessário, em PR `fix/*` posterior).
@@ -57,19 +61,21 @@ Entrega consolidada da **Onda 2 (`hierarquia-ata-ui`)** sobre o baseline `v0.2.1
 ### Procedimento de Rollback (`v0.2.2-hierarquia-ata-ui`)
 
 - **Sem impacto em dados ou ambiente:** zero migração SQLite, zero alteração de API/backend e zero alteração em `pyproject.toml`/`uv.lock`.
-- **Reversão integral da Onda 2 ao baseline `v0.2.1-ata-confiavel` (`9489eb51`):**
+- **Reversão integral da Onda 2 ao baseline `v0.2.1-ata-confiavel` (`9489eb51`) — testada em worktree descartável (exit 0, sem conflitos; diff vazio em `frontend/`, `backend/`, `tests/`, `scripts/`, `pyproject.toml`, `uv.lock` e `.github/`):** os commits de fatia são merge commits e precisam de `-m 1`; `git revert --no-commit 9489eb51..HEAD` **falha** com `commit 17b253fe... is a merge but no -m option was given` (exit 128). Use a sequência abaixo (ordem validada):
   ```powershell
-  git revert --no-commit 9489eb51909dd13809a7ea2bdc05e63c7c9ad34f..HEAD
+  git revert -m 1 --no-commit 17b253fe 66f4c16f 7784107e 7c67e027 09917a42
   git commit -m "revert: rollback hierarquia-ata-ui wave 2"
   ```
+  (os docs e o `intent/` da onda permanecem no histórico; apenas código e testes da Onda 2 são revertidos)
+- **Se a Onda 2 for promovida por um único merge commit sobre `9489eb51`:** `git revert -m 1 --no-edit <SHA_DO_MERGE>`; testado em worktree descartável: a árvore volta exatamente à de `9489eb51` (diff vazio, exit 0). No **Caminho A** (promoção única na `main`), `git revert -m 1 --no-edit <SHA_DO_MERGE_DA_PROMOCAO>` volta a `main` à árvore de `e43f12bd` (testado em worktree descartável, exit 0, diff vazio).
 - **Reversão individual por PR/fatia:** `git revert -m 1 <SHA_DO_MERGE_DA_FATIA> --no-edit` (PRs #73, #76, #75, #79, #80; a emenda de plano #77 é documental).
-- **Rollback só do cache PWA (se necessário em campo):** reverter `CACHE_NAME` em `frontend/sw.js` para `cras-atas-shell-v2` e republicar; o Service Worker limpa caches antigos com prefixo `cras-atas-shell-` automaticamente.
+- **Rollback só do cache PWA (isolado, sem reverter código):** reverter `CACHE_NAME` em `frontend/sw.js` de `cras-atas-shell-v3` para `cras-atas-shell-v2` e republicar. Coerência verificada por leitura estática do `sw.js`: `install` recria o cache atual buscando `APP_SHELL` com `cache: "no-store"` e `activate` apaga todos os caches com prefixo `cras-atas-shell-` diferentes do nome atual (`v3` é removido). **Não testado em navegador/Service Worker real** (apenas leitura estática do código).
 - **Nota:** como `main` permanece intacta em `e43f12bd`, antes do G5 basta não mergear o PR de promoção ou fechar o pacote.
 
 ### Checklist de Promoção Humana — Gate G5 (`@afcc2000`)
 
 - [ ] Confirmar evidência verde da bateria final sobre `17b253fe` (`uv sync --locked`; `av=None`, `torch=None`; `ruff`; `407 passed, 1 skipped` em `tests/unit` + `test_fullstack_e2e.py`; `2 passed` em `ml_e2e` real com `faster-whisper` e `Cohere Transcribe 2 Nano`; `58 checks` em `verify-frontend-static.ps1 -Stage all`; `verify-hygiene.ps1` limpo).
-- [ ] Promover na ordem: **PR #16 → PR #49 → PR #66 → esta onda** (`sandbox/hierarquia-ata-ui`), resolvendo os conflitos documentais do PR #66 conforme acima e conciliando `sandbox/acesso-mobile` (#51) com elevação do cache para `cras-atas-shell-v4`.
+- [ ] Escolher o caminho de promoção: **A (recomendado)** = merge do PR #82 na sandbox e 1 novo PR `sandbox/hierarquia-ata-ui` → `main`; **B** = PR #16 → novo `sandbox/cohere-transcribe-asr` → `main` → novo `sandbox/ata-confiavel` → `main` → novo `sandbox/hierarquia-ata-ui` → `main`, resolvendo os conflitos documentais conforme acima e conciliando `sandbox/acesso-mobile` (#51, `9f21978`) com elevação do cache para `cras-atas-shell-v4`.
 - [ ] **Manual em Safari/iOS físico:** tela da reunião, compartilhamento nativo e impressão/PDF.
 - [ ] **Manual em celular real:** primeira tela da ata com a barra do navegador reduzindo a altura (referência QA em `390×844`: título do resumo em `y=694`, texto em `728–877`).
 - [ ] Revisar as pendências conhecidas (nit do PR #80 em `app.js:300`, `error_message` do backend citando Cohere/faster-whisper, CI sem rodar nas bases sandbox) e decidir se entram em fatia/PR `ci/*` posterior.
@@ -170,9 +176,40 @@ Evolução incremental sobre o MVP `v0.1.0-mvp` (`85cbcdaa`) adicionando o **Coh
 
 - **Cache do Service Worker e higiene de repositório público:** `CACHE_NAME` atualizado para `cras-atas-shell-v2` em `frontend/sw.js` (mantendo zero cache de `/api/`); `.gitignore` e `scripts/verify-hygiene.ps1` estendidos para bloquear `*.onnx.data`, `*.bsgz`, `*.f32` e `*.safetensors`; `README.md` e `Docs/PRIVACY.md` atualizados com operação, fallback e privacidade do motor Cohere ([PR #22](https://github.com/afcc2000/cras-atas/pull/22), [PR #23](https://github.com/afcc2000/cras-atas/pull/23), [PR #26](https://github.com/afcc2000/cras-atas/pull/26)).
 
+### Riscos conhecidos e pontos de atenção (`risk:high`)
+
+1. **Origem comunitária do bundle ONNX (`whisperian/cohere-transcribe-2.0-nano-onnx`):** trata-se de conversão comunitária Apache 2.0 (não publicada diretamente pela organização Cohere). Mitigado por pin em commit SHA imutável (`0f160e8363f4febc59b4d8524a12239995f25b5f`), verificação SHA-256 dupla e de tamanho exato nos 15 arquivos, execução 100% offline pós-cache, telemetria ORT desativada e `faster-whisper` preservado como motor padrão seguro e fallback de 1 clique.
+2. **Escopo atual de `.github/workflows/ci.yml`:** o workflow de CI permanece configurado apenas para `sandbox/mvp-cras-atas` (inalterado nesta iniciativa). **Ao promover para `main` no Gate G5, convém incluir `main` nos gatilhos `push` e `pull_request` de `.github/workflows/ci.yml`.**
+3. **Primeiro download do bundle Cohere (~340 MB transferidos / ~546 MB em disco):** quando `CRAS_COHERE_AUTO_DOWNLOAD=true` e o cache local ainda não existe, a primeira reunião que selecionar `cohere_transcribe` fará download HTTPS público dos pesos (sem enviar áudio ou texto da reunião). Para operação estritamente offline, provisione antes via `scripts/download-models.ps1 -IncludeCohere` e configure `CRAS_COHERE_AUTO_DOWNLOAD=false`.
+4. **Windows 11 Smart App Control e operador `com.microsoft::MatMulNBits`:** validado sobre `onnxruntime==1.32.0` já travado em `uv.lock` (`av=None`, `torch=None`); atualizações futuras de `onnxruntime`, `imageio-ffmpeg` ou `faster-whisper` devem revalidar `ml_e2e` para ambos os motores.
+5. **Detalhes cosméticos não bloqueantes mapeados na auditoria C6:** mensagem `ASR_MODEL_UNAVAILABLE_MESSAGE` do backend sem acentuação (`"transcricao indisponivel"`) e truncamento visual do rótulo longo do `<select>` fechado em `390px` (texto completo exibido ao abrir o seletor e na dica `.field-hint`).
+6. **Controles permanentes de `risk:high` do MVP:** dados pessoais de voz/reunião permanecem exclusivos em `.\data\` local fora do Git (exclusão `RF-10` não remove cópias/backups externos), microfone mobile exige HTTPS via `Tailscale Serve` e LLM externo segue desligado por padrão.
+
 ### Procedimento de Rollback (`v0.2.0-cohere-asr`)
 
-- **Rollback lógico imediato para o motor padrão:** definir `CRAS_ASR_PROVIDER=faster_whisper` e `CRAS_COHERE_AUTO_DOWNLOAD=false` no `.env` local e reiniciar `scripts/start-local.ps1` (`meetings.asr_provider` é aditiva e retrocompatível).
+- **Rollback lógico imediato para o motor padrão (sem reverter código nem perder dados):**
+  1. No `.env` local (se alterado), definir ou manter:
+     ```dotenv
+     CRAS_ASR_PROVIDER=faster_whisper
+     CRAS_COHERE_AUTO_DOWNLOAD=false
+     ```
+  2. Reiniciar `scripts/start-local.ps1` (e, para qualquer reunião individual na PWA, reprocessar selecionando `faster-whisper`).
+  3. *(Opcional)* Remover apenas o cache local de pesos do Cohere preservando `faster-whisper` e `sherpa-onnx`:
+     ```powershell
+     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\cras-atas\models\cohere-transcribe-2.0-nano"
+     ```
+- **Compatibilidade do SQLite:** a coluna `meetings.asr_provider` (`DEFAULT 'faster_whisper'`) é estritamente aditiva e retrocompatível com `v0.1.0-mvp`.
+- **Reversão Git em `sandbox/cohere-transcribe-asr` ou pós-merge:**
+  ```powershell
+  git revert -m 1 <SHA_DO_MERGE> --no-edit
+  ```
+
+### Checklist de Promoção Humana — Gate G5 (`@afcc2000`)
+
+- [ ] Revisar evidência verde da bateria final de 6 verificações (ausência física de `av`/`torch`, `ruff`, `319 passed` em unit + full-stack E2E, `2 passed` no `ml_e2e` real de `faster-whisper` e `Cohere Transcribe 2 Nano`, `58 checks` estáticos da PWA e `verify-hygiene.ps1` limpo).
+- [ ] Coordenar ordem de promoção para `main` em conjunto com o PR #16 (`v0.1.0-mvp`), dado que `sandbox/cohere-transcribe-asr` parte diretamente do commit consolidado `85cbcdaa` do MVP.
+- [ ] Na promoção à `main` (ou PR `ci/*` imediato), adicionar `main` aos gatilhos `push` e `pull_request` de `.github/workflows/ci.yml`.
+- [ ] Validar smoke opcional no host Windows 11 (`faster-whisper` padrão + seleção `Cohere Transcribe 2 Nano` + fallback 1-clique) sem gravar nem versionar dados reais.
 
 ---
 
