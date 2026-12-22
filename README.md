@@ -90,6 +90,8 @@ O override vale para a sessão atual do PowerShell. Use somente um executável o
 
 ## Iniciar e acessar
 
+Para o passo a passo completo de acesso no celular, incluindo pareamento, instalação e solução de problemas, consulte o [Guia: Como rodar e acessar do celular](Docs/ACESSO-MOBILE.md).
+
 ### No próprio computador
 
 ```powershell
@@ -116,15 +118,27 @@ Para encerrar o encaminhamento HTTPS, pare o servidor com `Ctrl+C` e, se desejar
 tailscale serve reset
 ```
 
-### Alternativa: importar arquivo pela rede local
+### Alternativa: rede Wi-Fi local (`-ExposeLan`)
 
-Se Tailscale não estiver disponível, é possível iniciar explicitamente na interface de rede local:
+Se Tailscale não estiver disponível, inicie na interface de rede local:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -BindHost 0.0.0.0
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan
 ```
 
-Esse modo usa HTTP na LAN e requer token de pareamento. **HTTP em LAN não é seguro para transmitir áudio confidencial e não habilita gravação pelo microfone do navegador móvel**; navegadores exigem contexto seguro para essa função. Use-o somente em uma rede confiável e prefira importar um arquivo de áudio já gravado (`RF-03`). Volte ao modo padrão de loopback quando terminar. Não encaminhe a porta no roteador nem exponha o serviço à internet pública.
+O script lista endereços IPv4 ativos e exibe QR codes. `-ExposeLan` equivale a `-BindHost 0.0.0.0`; a forma antiga continua disponível. O modo LAN usa HTTP sem criptografia e não habilita gravação pelo microfone do navegador móvel. Use apenas em uma rede confiável e importe um arquivo gravado no celular. Não encaminhe a porta no roteador nem exponha o serviço à internet pública.
+
+### CORS para uma origem diferente (opcional)
+
+Por padrão, `CRAS_CORS_ORIGINS` fica vazio e CORS permanece desligado. Só configure quando a página do app e a API precisarem estar em origens diferentes: informe origens `http(s)://host[:porta]` exatas, separadas por vírgula, sem caminho ou curinga (`*`). Origens inválidas ou curinga impedem a inicialização. CORS não substitui autenticação. Para o uso normal no celular, prefira abrir diretamente a URL HTTPS do Tailscale, na mesma origem.
+
+Configure a variável no `.env` local, substituindo `app.example` pela origem HTTPS exata da página do app:
+
+```dotenv
+CRAS_CORS_ORIGINS=https://app.example
+```
+
+Veja a [Política de privacidade](Docs/PRIVACY.md) para detalhes sobre o ticket de pareamento, CORS e dados guardados no navegador.
 
 ## Testes e verificações
 

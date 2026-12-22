@@ -1,0 +1,102 @@
+# Como rodar e acessar do celular
+
+Este guia explica como abrir o Cras Atas no celular usando o computador Windows 11 como servidor. Para gravação pelo microfone do navegador, use o caminho recomendado com HTTPS via Tailscale.
+
+## Antes de começar
+
+- Tenha o Windows 11 e o repositório do Cras Atas no computador.
+- Prepare o projeto uma vez com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1`.
+- Para o caminho recomendado, instale e conecte o Tailscale no computador e no celular, usando a mesma tailnet.
+- Não use gravações reais até revisar o aviso de consentimento e a política de privacidade.
+
+## 1. Inicie no computador
+
+Abra o PowerShell na pasta do repositório. Para usar somente no próprio computador:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1
+```
+
+Deixe a janela aberta enquanto usar o aplicativo. Para acesso local, abra no próprio computador `http://127.0.0.1:8420/`. Esse modo padrão não aceita conexões de outros aparelhos.
+
+## 2. Recomendado: HTTPS pelo Tailscale
+
+O HTTPS do Tailscale permite que o navegador do celular use o microfone. O computador e o celular precisam estar conectados à mesma tailnet. A tailnet também precisa ter MagicDNS e certificados HTTPS habilitados.
+
+No computador, execute:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale
+```
+
+O script mantém o servidor local no computador e configura o Tailscale Serve. Siga a URL HTTPS e o QR code exibidos no terminal. Aponte a câmera do celular para o QR code. O ticket do QR expira em cinco minutos e só pode ser usado uma vez.
+
+Se não puder ler o QR, abra a URL HTTPS exibida e digite o código permanente mostrado no bloco **CODIGO DE PAREAMENTO** do terminal quando aparecer a tela **Parear este aparelho**. Informe-o em **Código de pareamento** e toque em **Parear**. Trate o código como senha: não o fotografe, publique ou envie a outras pessoas.
+
+Se o QR inicial expirou, no computador abra a aba **Privacidade** e use **Mostrar QR code para parear celular**. No campo **Endereço que o celular vai abrir**, use a URL HTTPS do Tailscale. Não deixe o endereço local do computador nesse campo quando o celular precisar acessar pela tailnet.
+
+Para encerrar, volte ao PowerShell e pressione `Ctrl+C`. Se também quiser remover o encaminhamento do Tailscale Serve, execute:
+
+```powershell
+tailscale serve reset
+```
+
+## 3. Alternativa: mesma rede Wi-Fi (LAN)
+
+Use esta opção somente quando o computador e o celular estiverem na mesma rede Wi-Fi confiável e não puder usar Tailscale:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan
+```
+
+O script mostra os endereços de rede encontrados e um QR code para cada endereço. Abra no celular o endereço correspondente à rede Wi-Fi atual do computador. Não tente abrir `0.0.0.0`: esse é o endereço de escuta do servidor, não um endereço para navegar.
+
+**Atenção:** LAN usa HTTP, que não cifra o tráfego e não é um contexto seguro para o navegador. Chrome e Safari bloqueiam o acesso direto ao microfone nesse modo. Para gravar, use o gravador do celular e depois importe o arquivo pelo Cras Atas com **Escolher arquivo de áudio**. Prefira Tailscale HTTPS para gravar diretamente no navegador.
+
+### Firewall do Windows 11
+
+O script não altera o Firewall. Se o celular não encontrar o computador, confirme que a rede do Windows está marcada como **Privada** e permita conexões TCP na porta usada pelo servidor somente no perfil Privado. A porta padrão é `8420`.
+
+Se preferir criar uma regra manualmente, abra o PowerShell **como administrador** e execute:
+
+```powershell
+New-NetFirewallRule -DisplayName "Cras Atas LAN TCP 8420" -Direction Inbound -Protocol TCP -LocalPort 8420 -Action Allow -Profile Private
+```
+
+Essa regra abre a porta apenas no perfil Privado. Não crie a regra no perfil Público nem encaminhe a porta no roteador para a internet. Para remover a regra criada pelo comando acima:
+
+```powershell
+Remove-NetFirewallRule -DisplayName "Cras Atas LAN TCP 8420"
+```
+
+## 4. Pareie o celular
+
+O QR code é o jeito mais simples: leia-o com a câmera do celular e abra o endereço. O ticket é temporário e de uso único. Se não usar o QR, abra o endereço exibido no terminal e informe manualmente o código de pareamento na tela **Parear este aparelho**.
+
+No Cras Atas, a aba **Privacidade** também tem a seção **Acesso pelo celular**. No computador, **Mostrar QR code para parear celular** gera outro QR. Use o endereço HTTPS do Tailscale para a conexão recomendada ou o endereço do computador na Wi-Fi para a alternativa LAN.
+
+### Limitação do Safari no iPhone em conexão entre origens
+
+No iPhone, abra o Cras Atas diretamente pelo endereço HTTPS do Tailscale. Assim, a página e o computador usam o mesmo endereço e o cookie de sessão funciona no fluxo previsto.
+
+Se a página do aplicativo estiver aberta em um endereço e o computador/API em outro (*cross-origin*), o Safari pode bloquear o cookie de sessão. O pareamento pode parecer concluído e, depois, o aplicativo pode voltar a pedir o código. O comportamento cross-origin no Safari iOS não foi validado em aparelho físico. Para evitar esse cenário, abra a URL HTTPS do Tailscale diretamente e deixe **Endereço do PC** sem configuração separada. Se necessário, use **Usar mesma origem (padrão)** na tela **Conexão com o PC**.
+
+## 5. Adicione à tela inicial
+
+Instalar o atalho não instala um aplicativo da loja. Ele abre o Cras Atas no navegador do celular.
+
+- **Android (Chrome):** abra o Cras Atas pelo endereço HTTPS do Tailscale. No menu do Chrome, escolha **Adicionar à tela inicial** e confirme.
+- **iPhone (Safari):** abra o Cras Atas pelo endereço HTTPS do Tailscale. Toque em **Compartilhar**, escolha **Adicionar à Tela de Início** e confirme.
+
+Os nomes e a posição dos comandos do navegador podem variar entre versões. Para gravação pelo microfone, mantenha o acesso HTTPS.
+
+## 6. Se o celular não conectar
+
+1. **Confira o computador:** a janela do PowerShell ainda deve estar aberta, com o servidor em execução.
+2. **Confira a rede:** no Tailscale, os dois aparelhos devem estar conectados à mesma tailnet. Na LAN, ambos devem estar na mesma rede Wi-Fi.
+3. **Confira o endereço:** no Wi-Fi, use o endereço da interface de rede ativa mostrado pelo script; no Tailscale, use a URL HTTPS exibida. Não use `0.0.0.0`.
+4. **Confira o Firewall:** para LAN, use o perfil **Privado** e libere TCP na porta `8420` apenas nesse perfil.
+5. **Confira o pareamento:** o ticket do QR expira em cinco minutos e só funciona uma vez. Gere outro QR no computador ou digite novamente o código de pareamento.
+6. **Tente novamente:** na faixa de conexão indisponível, toque em **Tentar de novo**. O aplicativo testa o servidor sem recarregar a página. Para corrigir ou restaurar o endereço, toque em **Configurar conexão**; a tela **Conexão com o PC** tem **Testar e salvar** e **Usar mesma origem (padrão)**.
+
+Para desconectar a sessão deste celular, abra **Privacidade** e toque em **Desconectar este aparelho**.

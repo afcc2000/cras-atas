@@ -4,7 +4,7 @@
 
 **Escopo desta declaração:** versão local do MVP descrita neste repositório. O aplicativo ainda não é uma publicação da Google Play Store.
 
-**Última revisão:** 15 de dezembro de 2026
+**Última revisão:** 22 de dezembro de 2026
 
 ## Em resumo
 
@@ -38,7 +38,13 @@ O download inicial requer conexão HTTPS para obter pesos e arquivos públicos d
 
 Usar somente `faster-whisper` não baixa o bundle Cohere. O operador pode deixar o download automático desabilitado e preparar os pesos manualmente. A inferência dos dois motores é local; nenhum áudio ou texto de reunião é enviado à Cohere ou ao Hugging Face pelo fluxo ASR.
 
-O servidor escuta em `127.0.0.1` por padrão. O acesso pelo celular pode usar Tailscale Serve, com HTTPS e acesso limitado à tailnet privada, além do pareamento por token. A alternativa HTTP na rede local não oferece criptografia de transporte e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis.
+O servidor escuta em `127.0.0.1` por padrão. Para acesso pelo celular, o caminho recomendado é Tailscale Serve: HTTPS e acesso limitado aos aparelhos conectados à tailnet, com pareamento. A alternativa `-ExposeLan` usa HTTP na rede local, sem criptografia de transporte, e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis. Em HTTP, o navegador móvel não libera o microfone; a alternativa é gravar no celular e importar o arquivo.
+
+### Pareamento, CORS e dados guardados no navegador
+
+- **Código e ticket:** em modo remoto, `CRAS_ACCESS_TOKEN` protege o acesso ao servidor. O ticket incluído no QR é efêmero, assinado com HMAC-SHA256, expira em cinco minutos e só pode ser usado uma vez. O QR é gerado localmente; o ticket vai no fragmento da URL e é removido da barra de endereço pelo app. O ticket não é o código permanente. Proteja o código exibido no terminal como uma senha.
+- **Origens diferentes (CORS):** `CRAS_CORS_ORIGINS` vem vazio, o que mantém CORS desligado. Se necessário, o operador pode autorizar origens HTTP ou HTTPS exatas, sem curinga. Isso permite que o navegador faça chamadas entre origens autorizadas, mas não autentica usuários nem cifra HTTP. Prefira a mesma origem HTTPS do Tailscale. No Safari do iPhone, cookies podem ser bloqueados em uma configuração cross-origin; o app pode voltar a pedir o código. Essa configuração não foi validada em aparelho físico.
+- **Endereço da API:** quando configurado pelo usuário, `localStorage["cras_api_base"]` guarda somente a URL-base escolhida para a API. Não guarda o código de pareamento, o ticket, áudio, transcrição, ata ou dados de participantes. A opção **Usar mesma origem (padrão)** remove a URL customizada.
 
 No modo local padrão, a equipe mantenedora não recebe os dados tratados. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria. O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
 
