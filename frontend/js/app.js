@@ -498,6 +498,15 @@ function closeConnectionDialog({ restoreFocus = true } = {}) {
   }
 }
 
+// Formato mínimo de GET /api/v1/health do cras.atas (HealthResponse).
+function isCrasHealthPayload(payload) {
+  return Boolean(payload)
+    && typeof payload === "object"
+    && (payload.status === "ok" || payload.status === "degraded")
+    && typeof payload.auth_required === "boolean"
+    && typeof payload.version === "string";
+}
+
 async function saveConnection(event) {
   event.preventDefault();
   if (state.connectionController) {
@@ -526,7 +535,13 @@ async function saveConnection(event) {
   dom.connectionSave.disabled = true;
   dom.connectionStatus.textContent = "Testando conexão…";
   try {
-    await api.checkHealthAt(base, { signal: controller.signal });
+    const payload = await api.checkHealthAt(base, { signal: controller.signal });
+    if (!isCrasHealthPayload(payload)) {
+      // Outro serviço respondendo 200 em JSON não pode ser salvo como o PC.
+      throw new api.ApiError("O endereço respondeu, mas não parece ser o cras.atas.", {
+        code: "not_cras_health",
+      });
+    }
     api.setApiBase(base);
     closeConnectionDialog();
     announce("Endereço do PC salvo.");
@@ -567,7 +582,9 @@ function bindConnection() {
     await retryConnection();
   });
   window.addEventListener("online", () => retryConnection({ announceFailure: false }));
-  window.addEventListener("offline", () => setBackendStatus("offline"));
+  // `offline` do navegador só diz que a rede caiu, não que o PC parou: em 127.0.0.1 o servidor
+  // segue respondendo sem internet. Confirma com /health, que só bloqueia em falha de rede (RF-M04).
+  window.addEventListener("offline", () => refreshHealth());
 }
 
 // --- QR code de pareamento (RF-M03) ----------------------------------------------------------
@@ -685,23 +702,41 @@ async function redeemPairTicket(ticket) {
   } catch (error) {
     noteBackendResult(error);
     if (error.status === 401) {
-      showAlert("Link de pareamento expirado ou já usado. Gere um novo QR code no PC.");
+      showAlert("Link de pareamento expirado ou já usado. Gere um novo QR code no PC.", "pair-ticket");
     } else if (isNetworkError(error)) {
-      showAlert("Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo.");
+      showAlert(
+        "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo.",
+        "pair-ticket",
+      );
     } else {
-      showAlert(errorMessage(error, "Não foi possível parear este aparelho."));
+      showAlert(errorMessage(error, "Não foi possível parear este aparelho."), "pair-ticket");
     }
   }
   refreshAuthUi();
   return paired;
 }
 
+// Resgata o ticket do QR. Se ele falhar (expirado, já usado, sem rede), o aparelho ainda pode
+// ter um cookie válido: confere a sessão sem abrir o pedido de pareamento e só mantém o aviso
+// do ticket quando a sessão também não vale.
+async function pairWithTicket(ticket) {
+  if (await redeemPairTicket(ticket)) {
+    await ensurePaired();
+    return;
+  }
+  await ensurePaired({ quiet: true });
+  if (state.paired && !dom.alert.hidden && dom.alert.dataset.source === "pair-ticket") {
+    clearAlert();
+    announce("Este aparelho já está pareado com o PC.");
+  }
+}
+
 // QR lido com o app já aberto nesta aba: o hash muda sem recarregar a página.
 async function handlePairHashChange() {
   const ticket = takePairTicketFromUrl();
   applyRoute();
-  if (ticket && (await redeemPairTicket(ticket))) {
-    await ensurePaired();
+  if (ticket) {
+    await pairWithTicket(ticket);
   }
 }
 
@@ -743,15 +778,26 @@ function bindAsrSelect(select, hint) {
   });
 }
 
-async function ensurePaired() {
+// `quiet`: só confere a sessão (cookie), sem abrir o pedido de pareamento nem trocar o aviso
+// que já está na tela (usado após um ticket de QR recusado).
+async function ensurePaired({ quiet = false } = {}) {
   if (!state.health || !state.health.auth_required) {
     return;
   }
   try {
-    await callApi(() => api.listMeetings({ limit: 1 }));
+    if (quiet) {
+      await api.listMeetings({ limit: 1 });
+      noteBackendResult();
+    } else {
+      await callApi(() => api.listMeetings({ limit: 1 }));
+    }
     state.paired = true;
   } catch (error) {
-    if (error.status === 401) {
+    if (quiet) {
+      if (!isAbort(error)) {
+        noteBackendResult(error);
+      }
+    } else if (error.status === 401) {
       showAlert("Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC.");
     }
   }
@@ -1883,8 +1929,8 @@ async function init() {
   applyRoute();
   registerServiceWorker();
   await refreshHealth();
-  if (pairTicket && !(await redeemPairTicket(pairTicket))) {
-    // O aviso do ticket (expirado, já usado, sem rede) fica na tela em vez do pedido genérico.
+  if (pairTicket) {
+    await pairWithTicket(pairTicket);
     return;
   }
   await ensurePaired();

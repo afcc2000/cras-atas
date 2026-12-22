@@ -590,6 +590,79 @@ def test_fullstack_pwa_ships_mobile_ui(tmp_path: Path, live_server_factory: Any)
     _stop_server(live)
 
 
+def _js_function(source: str, name: str) -> str:
+    """Corpo de `function name(...)` (ou `async function`) em JS, casando as chaves."""
+    match = re.search(rf"(?:async\s+)?function\s+{re.escape(name)}\s*\(", source)
+    assert match, f"função {name} ausente"
+    start = source.index("{", source.index(")", match.end()))
+    depth = 0
+    for index in range(start, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[match.start():index + 1]
+    raise AssertionError(f"função {name} sem fechamento")
+
+
+def test_fullstack_pwa_offline_event_and_pairing_review_fixes(
+    tmp_path: Path, live_server_factory: Any,
+) -> None:
+    """RF-M04/RF-M03: `offline` do navegador confirma com /health antes de bloquear; ticket
+    recusado ainda confere a sessão; só um /health no formato do cras.atas vira endereço do PC."""
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data-net",
+                        models_dir=str(tmp_path / "models"))
+    upload = _tone_fallback(tmp_path)
+    live = live_server_factory(create_app(settings, asr=ScriptedASR(upload.turns),
+                                          diarizer=ScriptedDiarizer(upload.turns)))
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as client:
+        health = client.get(f"{API}/health").json()
+        app_js = client.get("/js/app.js").text
+    _stop_server(live)
+
+    # Sem internet, o PC em 127.0.0.1 segue respondendo: o evento `offline` não pode bloquear
+    # gravar/enviar sozinho; ele refaz /health, que só marca offline em falha de rede.
+    offline_lines = [line for line in app_js.splitlines() if 'addEventListener("offline"' in line]
+    assert len(offline_lines) == 1, offline_lines
+    assert "refreshHealth()" in offline_lines[0], offline_lines[0]
+    assert 'setBackendStatus("offline")' not in offline_lines[0], offline_lines[0]
+    refresh = _js_function(app_js, "refreshHealth")
+    network_check = refresh.index("if (isNetworkError(error))")
+    assert network_check < refresh.index('setBackendStatus("offline")')
+    assert refresh.index('setBackendStatus("online")') < network_check
+    retry = _js_function(app_js, "retryConnection")
+    assert "await refreshHealth()" in retry and "isOffline()" in retry
+
+    # Ticket recusado num aparelho já pareado: confere a sessão sem abrir o pedido de pareamento
+    # e só mantém o aviso do ticket se a sessão também não valer.
+    init = _js_function(app_js, "init")
+    assert "await pairWithTicket(pairTicket)" in init
+    assert "redeemPairTicket" not in init
+    pair_with_ticket = _js_function(app_js, "pairWithTicket")
+    assert "await ensurePaired({ quiet: true })" in pair_with_ticket
+    assert 'dom.alert.dataset.source === "pair-ticket"' in pair_with_ticket
+    assert "clearAlert()" in pair_with_ticket
+    assert "await pairWithTicket(ticket)" in _js_function(app_js, "handlePairHashChange")
+    ensure = _js_function(app_js, "ensurePaired")
+    quiet_branch = ensure[ensure.index("if (quiet) {"):ensure.index("} else {")]
+    assert "api.listMeetings" in quiet_branch and "callApi" not in quiet_branch
+    assert "requestPairing" not in ensure
+    assert app_js.count('"pair-ticket"') >= 4
+
+    # Outro serviço com 200 em JSON não vira "PC": o payload precisa do formato de /health.
+    contract = _js_function(app_js, "isCrasHealthPayload")
+    for marker in ('payload.status === "ok"', 'payload.status === "degraded"',
+                   'typeof payload.auth_required === "boolean"',
+                   'typeof payload.version === "string"'):
+        assert marker in contract, marker
+    assert health["status"] in {"ok", "degraded"}
+    assert isinstance(health["auth_required"], bool)
+    assert isinstance(health["version"], str)
+    save = _js_function(app_js, "saveConnection")
+    assert save.index("isCrasHealthPayload(payload)") < save.index("api.setApiBase(base)")
+
+
 # --- Motor Cohere: seleção, falha isolada e fallback 1-clique (C6) --------------------------
 
 
