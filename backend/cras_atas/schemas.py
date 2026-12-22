@@ -72,6 +72,7 @@ class ExportFormat(StrEnum):
 
 class ErrorCode(StrEnum):
     UNAUTHORIZED = "unauthorized"
+    RATE_LIMITED = "rate_limited"
     NOT_FOUND = "not_found"
     VALIDATION_ERROR = "validation_error"
     CONSENT_REQUIRED = "consent_required"

@@ -23,6 +23,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from cras_atas import __version__
+from cras_atas import auth as auth_module
 from cras_atas import config as config_module
 from cras_atas.auth import (
     PAIR_TICKET_MAX_FUTURE_SEC,
@@ -467,6 +468,7 @@ def test_schema_contract_constants_and_validation() -> None:
     )
     assert ErrorCode.ASR_MODEL_UNAVAILABLE.value == "asr_model_unavailable"
     assert ErrorCode.ASR_FAILED.value == "asr_failed"
+    assert ErrorCode.RATE_LIMITED.value == "rate_limited"
     assert ReprocessRequest().asr_provider is None
     assert ReprocessRequest(asr_provider="cohere_transcribe").asr_provider is (
         ASRProvider.COHERE_TRANSCRIBE
@@ -767,6 +769,59 @@ def test_pair_ticket_store_purges_expired_and_fails_closed_when_full(token: str)
     assert len(store) == 1
     with pytest.raises(ValueError, match="max_entries"):
         PairingTicketStore(max_entries=0)
+
+
+def test_pairing_rate_limiter_uses_bounded_sliding_windows() -> None:
+    limiter = auth_module.PairingRateLimiter()
+
+    for now in range(100, 110):
+        assert limiter.check_pair("192.0.2.10", now=now) == 0
+        limiter.record_pair_failure("192.0.2.10", now=now)
+
+    assert limiter.check_pair("192.0.2.10", now=110) == 50
+    assert limiter.check_pair("192.0.2.10", now=160) == 0
+
+    global_limiter = auth_module.PairingRateLimiter()
+    for index in range(30):
+        client_ip = f"192.0.2.{index + 1}"
+        now = 200 + index
+        assert global_limiter.check_pair(client_ip, now=now) == 0
+        global_limiter.record_pair_failure(client_ip, now=now)
+
+    assert global_limiter.check_pair("198.51.100.1", now=229) == 31
+    assert global_limiter.check_pair("198.51.100.1", now=260) == 0
+
+
+def test_pairing_rate_limiter_limits_ticket_issuance_and_key_cardinality() -> None:
+    limiter = auth_module.PairingRateLimiter(max_keys=2)
+
+    for now in range(100, 110):
+        assert limiter.check_and_record_pair_ticket("192.0.2.10", now=now) == 0
+    assert limiter.check_and_record_pair_ticket("192.0.2.10", now=110) == 50
+    assert limiter.check_and_record_pair_ticket("192.0.2.10", now=160) == 0
+
+    assert limiter.check_and_record_pair_ticket("198.51.100.1", now=160) == 0
+    assert limiter.check_and_record_pair_ticket("203.0.113.1", now=161) == 60
+    assert len(limiter) == 2
+    assert limiter.check_and_record_pair_ticket("203.0.113.1", now=220) == 0
+    assert len(limiter) == 1
+
+    with pytest.raises(ValueError, match="max_keys"):
+        auth_module.PairingRateLimiter(max_keys=0)
+
+
+def test_rate_limited_response_has_retry_and_no_store_headers() -> None:
+    response = auth_module.rate_limited_response(0)
+
+    assert response.status_code == 429
+    assert json.loads(response.body) == {
+        "error": {
+            "code": "rate_limited",
+            "message": "Muitas tentativas em pouco tempo. Aguarde antes de tentar novamente.",
+        }
+    }
+    assert response.headers["retry-after"] == "1"
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_pair_ticket_concurrent_consumption_accepts_exactly_once(token: str) -> None:

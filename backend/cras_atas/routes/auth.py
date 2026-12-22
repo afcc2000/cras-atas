@@ -11,12 +11,14 @@ from fastapi.responses import JSONResponse
 from cras_atas.auth import (
     PAIR_TICKET_TTL_SEC,
     SESSION_COOKIE_NAME,
+    PairingRateLimiter,
     PairingTicketStore,
     create_pair_ticket,
     is_allowed_cross_origin_https,
     is_authorized,
     is_direct_loopback_request,
     is_https_request,
+    rate_limited_response,
     session_cookie_params,
     session_cookie_value,
     unauthorized_response,
@@ -53,6 +55,18 @@ def _pairing_store(request: Request) -> PairingTicketStore:
     return store
 
 
+def _pairing_rate_limiter(request: Request) -> PairingRateLimiter:
+    limiter = getattr(request.app.state, "pairing_rate_limiter", None)
+    if limiter is None:
+        limiter = PairingRateLimiter()
+        request.app.state.pairing_rate_limiter = limiter
+    return limiter
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 def _cookie_params(request: Request, settings: Settings) -> dict[str, Any]:
     return session_cookie_params(
         secure=is_https_request(request.scope),
@@ -75,6 +89,19 @@ def pair_device(
     """Troca o token (ou um ticket efemero de uso unico) por um cookie de sessao HMAC."""
     settings = _settings_for(request)
     method = "ticket" if payload.ticket is not None else "token"
+    limiter = _pairing_rate_limiter(request)
+    client_ip = _client_ip(request)
+    retry_after = limiter.check_pair(client_ip)
+    if retry_after:
+        log_event(
+            logger,
+            "pair_rate_limited",
+            logging.WARNING,
+            pair_method=method,
+            status_code=429,
+        )
+        return rate_limited_response(retry_after)
+
     if payload.ticket is not None:
         accepted = bool(settings.access_token) and _pairing_store(request).consume(
             payload.ticket, settings.access_token
@@ -83,6 +110,7 @@ def pair_device(
         accepted = verify_token(payload.token, settings.access_token)
     if not accepted:
         log_event(logger, "pair_failed", logging.WARNING, pair_method=method, status_code=401)
+        limiter.record_pair_failure(client_ip)
         return unauthorized_response()
 
     response.set_cookie(
@@ -112,6 +140,19 @@ def issue_pair_ticket(
         or is_authorized(request.scope, settings.access_token)
     ):
         return unauthorized_response()
+
+    retry_after = _pairing_rate_limiter(request).check_and_record_pair_ticket(
+        _client_ip(request)
+    )
+    if retry_after:
+        log_event(
+            logger,
+            "pair_rate_limited",
+            logging.WARNING,
+            pair_method="ticket",
+            status_code=429,
+        )
+        return rate_limited_response(retry_after)
 
     raw_base = payload.base_url if payload is not None else ""
     if not raw_base:

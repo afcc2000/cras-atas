@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import re
 import secrets
 import threading
 import time
+from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
@@ -43,6 +45,12 @@ PAIR_TICKET_PATH = "/api/v1/auth/pair-ticket"
 PAIR_TICKET_TTL_SEC = 300
 PAIR_TICKET_MAX_FUTURE_SEC = 600
 PAIR_TICKET_STORE_MAX_ENTRIES = 4096
+PAIR_RATE_WINDOW_SEC = 60
+PAIR_FAIL_LIMIT_PER_IP = 10
+PAIR_FAIL_LIMIT_GLOBAL = 30
+PAIR_TICKET_LIMIT_PER_IP = 10
+PAIR_RATE_MAX_KEYS = 4096
+RATE_LIMITED_MESSAGE = "Muitas tentativas em pouco tempo. Aguarde antes de tentar novamente."
 
 _SESSION_CONTEXT = b"cras-session-v1"
 _PAIR_TICKET_CONTEXT = "cras-pair-v1"
@@ -263,6 +271,100 @@ class PairingTicketStore:
             del self._used[nonce]
 
 
+class PairingRateLimiter:
+    """Rate limits em janelas deslizantes, com estado limitado e operações thread-safe."""
+
+    def __init__(self, max_keys: int = PAIR_RATE_MAX_KEYS) -> None:
+        if max_keys < 1:
+            raise ValueError("max_keys deve ser >= 1.")
+        self._max_keys = max_keys
+        self._pair_failures: dict[str, deque[float]] = {}
+        self._global_pair_failures: deque[float] = deque()
+        self._ticket_issuances: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._tracked_keys())
+
+    def check_pair(self, client_ip: str, *, now: float | None = None) -> int:
+        current = time.monotonic() if now is None else float(now)
+        with self._lock:
+            self._purge(current)
+            retry_after = self._retry_after(
+                self._global_pair_failures, PAIR_FAIL_LIMIT_GLOBAL, current
+            )
+            if retry_after:
+                return retry_after
+            failures = self._pair_failures.get(client_ip)
+            if failures is not None:
+                retry_after = self._retry_after(failures, PAIR_FAIL_LIMIT_PER_IP, current)
+                if retry_after:
+                    return retry_after
+            elif not self._has_capacity(client_ip):
+                # Sem espaço para acompanhar um host novo, negar sem ampliar o estado.
+                return PAIR_RATE_WINDOW_SEC
+            return 0
+
+    def record_pair_failure(self, client_ip: str, *, now: float | None = None) -> None:
+        current = time.monotonic() if now is None else float(now)
+        with self._lock:
+            self._purge(current)
+            self._global_pair_failures.append(current)
+            failures = self._pair_failures.get(client_ip)
+            if failures is None:
+                if not self._has_capacity(client_ip):
+                    return
+                failures = self._pair_failures[client_ip] = deque()
+            failures.append(current)
+
+    def check_and_record_pair_ticket(
+        self, client_ip: str, *, now: float | None = None
+    ) -> int:
+        current = time.monotonic() if now is None else float(now)
+        with self._lock:
+            self._purge(current)
+            issuances = self._ticket_issuances.get(client_ip)
+            if issuances is not None:
+                retry_after = self._retry_after(
+                    issuances, PAIR_TICKET_LIMIT_PER_IP, current
+                )
+                if retry_after:
+                    return retry_after
+            elif not self._has_capacity(client_ip):
+                return PAIR_RATE_WINDOW_SEC
+            if issuances is None:
+                issuances = self._ticket_issuances[client_ip] = deque()
+            issuances.append(current)
+            return 0
+
+    def _tracked_keys(self) -> set[str]:
+        return self._pair_failures.keys() | self._ticket_issuances.keys()
+
+    def _has_capacity(self, client_ip: str) -> bool:
+        return client_ip in self._tracked_keys() or len(self._tracked_keys()) < self._max_keys
+
+    def _purge(self, now: float) -> None:
+        cutoff = now - PAIR_RATE_WINDOW_SEC
+        self._purge_queue(self._global_pair_failures, cutoff)
+        for buckets in (self._pair_failures, self._ticket_issuances):
+            for client_ip, events in list(buckets.items()):
+                self._purge_queue(events, cutoff)
+                if not events:
+                    del buckets[client_ip]
+
+    @staticmethod
+    def _purge_queue(events: deque[float], cutoff: float) -> None:
+        while events and events[0] <= cutoff:
+            events.popleft()
+
+    @staticmethod
+    def _retry_after(events: deque[float], limit: int, now: float) -> int:
+        if len(events) < limit:
+            return 0
+        return max(1, math.ceil(events[0] + PAIR_RATE_WINDOW_SEC - now))
+
+
 def is_authorized(scope: Scope, access_token: str) -> bool:
     if not access_token:
         return True
@@ -278,6 +380,17 @@ def unauthorized_response() -> JSONResponse:
         error_payload(ErrorCode.UNAUTHORIZED, UNAUTHORIZED_MESSAGE),
         status_code=401,
         headers={"Cache-Control": "no-store"},
+    )
+
+
+def rate_limited_response(retry_after_sec: int) -> JSONResponse:
+    return JSONResponse(
+        error_payload(ErrorCode.RATE_LIMITED, RATE_LIMITED_MESSAGE),
+        status_code=429,
+        headers={
+            "Retry-After": str(max(1, int(retry_after_sec))),
+            "Cache-Control": "no-store",
+        },
     )
 
 

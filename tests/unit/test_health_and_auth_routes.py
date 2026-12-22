@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cras_atas import __version__
+from cras_atas import auth as auth_module
 from cras_atas import config as config_module
 from cras_atas.auth import (
     PAIR_TICKET_TTL_SEC,
@@ -628,3 +629,98 @@ def test_cross_origin_https_pair_uses_samesite_none_and_logout_matches(tmp_path:
 def test_create_app_has_pairing_store(tmp_path: Path) -> None:
     app = _app(tmp_path, access_token=secrets.token_hex(32))
     assert isinstance(app.state.pairing_store, PairingTicketStore)
+    assert isinstance(app.state.pairing_rate_limiter, auth_module.PairingRateLimiter)
+
+
+def test_pair_rate_limiter_returns_429_without_trusting_forwarded_for(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    access_token = secrets.token_hex(32)
+    invalid_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token)
+    client = TestClient(app, base_url="https://pc.example", client=REMOTE)
+
+    with caplog.at_level(logging.WARNING, logger="cras_atas.auth"):
+        for attempt in range(9):
+            response = client.post(
+                "/api/v1/auth/pair",
+                json={"token": invalid_token},
+                headers={"X-Forwarded-For": f"198.51.100.{attempt + 1}"},
+            )
+            assert response.status_code == 401
+
+        paired = client.post(
+            "/api/v1/auth/pair",
+            json={"token": access_token},
+            headers={"X-Forwarded-For": "198.51.100.200"},
+        )
+        assert paired.status_code == 200
+
+        tenth_failure = client.post(
+            "/api/v1/auth/pair",
+            json={"token": invalid_token},
+            headers={"X-Forwarded-For": "198.51.100.201"},
+        )
+        assert tenth_failure.status_code == 401
+
+        blocked = client.post(
+            "/api/v1/auth/pair",
+            json={"token": access_token},
+            headers={"X-Forwarded-For": "198.51.100.202"},
+        )
+
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "rate_limited"
+    assert blocked.headers["retry-after"].isdigit()
+    assert int(blocked.headers["retry-after"]) >= 1
+    assert blocked.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in blocked.headers
+    limited_events = [
+        record for record in caplog.records if record.getMessage() == "pair_rate_limited"
+    ]
+    assert len(limited_events) == 1
+    assert limited_events[0].cras_fields == {
+        "pair_method": "token",
+        "status_code": 429,
+    }
+    assert access_token not in caplog.text
+    assert invalid_token not in caplog.text
+
+
+def test_pair_ticket_rate_limiter_returns_429_for_authorized_host(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    access_token = secrets.token_hex(32)
+    app = _app(tmp_path, access_token=access_token)
+    client = TestClient(app, base_url="https://pc.example", client=REMOTE)
+    paired = client.post("/api/v1/auth/pair", json={"token": access_token})
+    assert paired.status_code == 200
+    issued_tickets: list[str] = []
+
+    with caplog.at_level(logging.WARNING, logger="cras_atas.auth"):
+        for attempt in range(10):
+            response = client.post(
+                "/api/v1/auth/pair-ticket",
+                json={"base_url": "https://pc.example"},
+                headers={"X-Forwarded-For": f"203.0.113.{attempt + 1}"},
+            )
+            assert response.status_code == 200, response.text
+            issued_tickets.append(response.json()["ticket"])
+
+        blocked = client.post(
+            "/api/v1/auth/pair-ticket",
+            json={"base_url": "https://pc.example"},
+            headers={"X-Forwarded-For": "203.0.113.200"},
+        )
+
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "rate_limited"
+    assert blocked.headers["retry-after"].isdigit()
+    assert int(blocked.headers["retry-after"]) >= 1
+    assert blocked.headers["cache-control"] == "no-store"
+    assert "ticket" not in blocked.json()
+    assert len(
+        [record for record in caplog.records if record.getMessage() == "pair_rate_limited"]
+    ) == 1
+    assert access_token not in caplog.text
+    assert all(ticket not in caplog.text for ticket in issued_tickets)
