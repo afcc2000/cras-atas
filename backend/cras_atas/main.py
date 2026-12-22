@@ -24,7 +24,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from cras_atas import __version__
-from cras_atas.auth import TOKEN_HEADER_NAME, LocalTokenAuthMiddleware, PairingTicketStore
+from cras_atas.auth import (
+    TOKEN_HEADER_NAME,
+    LocalTokenAuthMiddleware,
+    PairingRateLimiter,
+    PairingTicketStore,
+)
 from cras_atas.config import Settings, get_settings
 from cras_atas.db import Database
 from cras_atas.logging_utils import (
@@ -210,6 +215,7 @@ def create_app(
     app.state.db = db
     app.state.worker = worker
     app.state.pairing_store = PairingTicketStore()
+    app.state.pairing_rate_limiter = PairingRateLimiter()
 
     _register_error_handlers(app)
     app.include_router(health_router)
