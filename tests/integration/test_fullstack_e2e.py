@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import threading
@@ -469,6 +470,126 @@ def test_fullstack_pairing_contract_used_by_pwa(
     assert token not in log_text
 
 
+# --- Acesso pelo celular: QR de pareamento, CORS e UI mobile (M4) ---------------------------
+
+PAIR_TICKET_PATTERN = r"^v1\.\d{1,12}\.[0-9a-f]{16}\.[0-9a-f]{32}$"
+
+
+def test_fullstack_pair_ticket_qr_flow_used_by_pwa(
+    tmp_path: Path, live_server_factory: Any
+) -> None:
+    """RF-M03: o PC emite ticket + QR; o celular troca o ticket (uso único) por cookie."""
+    token = secrets.token_urlsafe(32)
+    protected = Settings(_env_file=None, data_dir=tmp_path / "data-ticket",
+                         models_dir=str(tmp_path / "models"), access_token=token)
+    upload = _tone_fallback(tmp_path)
+    live = live_server_factory(create_app(protected, asr=ScriptedASR(upload.turns),
+                                          diarizer=ScriptedDiarizer(upload.turns)))
+    tickets: list[str] = []
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as pc:
+        for body in ({}, {"base_url": "https://pc-da-equipe.example"}):
+            issued = pc.post(f"{API}/auth/pair-ticket", json=body)
+            assert issued.status_code == 200, issued.text
+            assert "no-store" in issued.headers.get("cache-control", "")
+            payload = issued.json()
+            assert re.fullmatch(PAIR_TICKET_PATTERN, payload["ticket"])
+            assert payload["expires_in_sec"] == 300
+            assert payload["qr_size"] > 21
+            assert payload["qr_svg_path"].startswith("M")
+            assert token not in issued.text
+            tickets.append(payload["ticket"])
+        _error(pc.post(f"{API}/auth/pair-ticket",
+                       json={"base_url": "https://pc.example/caminho"}), 400, "validation_error")
+        # Atrás de proxy (Tailscale Serve envia X-Forwarded-*) e sem sessão: não é o próprio PC.
+        _error(pc.post(f"{API}/auth/pair-ticket", json={},
+                       headers={"X-Forwarded-For": "203.0.113.7"}), 401, "unauthorized")
+
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as phone:
+        _error(phone.get(f"{API}/meetings"), 401, "unauthorized")
+        paired = phone.post(f"{API}/auth/pair", json={"ticket": tickets[0]})
+        assert paired.status_code == 200
+        assert "httponly" in paired.headers.get("set-cookie", "").lower()
+        assert "no-store" in paired.headers.get("cache-control", "")
+        assert phone.get(f"{API}/meetings").status_code == 200
+
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as replay:
+        _error(replay.post(f"{API}/auth/pair", json={"ticket": tickets[0]}), 401, "unauthorized")
+        assert replay.post(f"{API}/auth/pair", json={"ticket": tickets[1]}).status_code == 200
+    _stop_server(live)
+    log_text = (protected.logs_dir / "app.log").read_text(encoding="utf-8")
+    assert token not in log_text
+    for ticket in tickets:
+        assert ticket not in log_text
+
+
+def test_fullstack_cors_opt_in_for_pwa_on_other_origin(
+    tmp_path: Path, live_server_factory: Any
+) -> None:
+    """RF-M02: com `CRAS_CORS_ORIGINS`, só a origem listada recebe CORS com credenciais."""
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data-cors",
+                        models_dir=str(tmp_path / "models"), cors_origins="https://pwa.example")
+    upload = _tone_fallback(tmp_path)
+    live = live_server_factory(create_app(settings, asr=ScriptedASR(upload.turns),
+                                          diarizer=ScriptedDiarizer(upload.turns)))
+    preflight_headers = {"Access-Control-Request-Method": "GET"}
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as client:
+        allowed = client.options(f"{API}/health",
+                                 headers={"Origin": "https://pwa.example", **preflight_headers})
+        assert allowed.status_code == 200
+        assert allowed.headers.get("access-control-allow-origin") == "https://pwa.example"
+        assert allowed.headers.get("access-control-allow-credentials") == "true"
+
+        health = client.get(f"{API}/health", headers={"Origin": "https://pwa.example"})
+        assert health.status_code == 200
+        assert health.headers.get("access-control-allow-origin") == "https://pwa.example"
+
+        denied = client.options(f"{API}/health",
+                                headers={"Origin": "https://evil.example", **preflight_headers})
+        assert "access-control-allow-origin" not in denied.headers
+        other = client.get(f"{API}/health", headers={"Origin": "https://evil.example"})
+        assert "access-control-allow-origin" not in other.headers
+    _stop_server(live)
+
+
+def test_fullstack_pwa_ships_mobile_ui(tmp_path: Path, live_server_factory: Any) -> None:
+    """RF-M04..M07: a PWA servida traz entrega-primeiro, QR, offline e seletor de arquivo."""
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data-ui",
+                        models_dir=str(tmp_path / "models"))
+    upload = _tone_fallback(tmp_path)
+    live = live_server_factory(create_app(settings, asr=ScriptedASR(upload.turns),
+                                          diarizer=ScriptedDiarizer(upload.turns)))
+    with httpx.Client(base_url=live.base_url, timeout=30.0) as client:
+        shell = client.get("/").text
+        for marker in ('id="offline-banner"', 'id="btn-retry-connection"',
+                       'id="btn-open-connection"', 'id="connection-dialog"',
+                       'id="connection-url"', 'id="audio-meter"', 'id="audio-silence-alert"',
+                       'id="btn-choose-file"', 'id="import-file-name"', 'id="btn-show-qr"',
+                       'id="qr-panel"', 'id="qr-svg-host"', 'id="qr-countdown"',
+                       'class="support-section"', 'id="btn-save-recording"',
+                       '<button type="button" id="health-status"',
+                       "Escolher arquivo de áudio", "Tentar de novo"):
+            assert marker in shell, marker
+        assert shell.index('id="entrega"') < shell.index('id="meeting-support"')
+
+        views_js = client.get("/js/views.js").text
+        for marker in ("Ata pronta", "Compartilhar", "Copiar texto", "Editar ata",
+                       "Baixar arquivo de texto", "Imprimir ou salvar PDF",
+                       "Baixar ~340 MB e reprocessar", "delivery-actions-bar",
+                       "editor-sticky-bar", "support-card", "btn-tertiary-danger",
+                       "createElementNS", "export function renderMeetingSupport"):
+            assert marker in views_js, marker
+        assert "Baixar .md" not in views_js
+
+        app_js = client.get("/js/app.js").text
+        for marker in ('startsWith("#pair=")', "history.replaceState", "retryConnection",
+                       "api.requestPairTicket", "api.checkHealthAt", "api.setApiBase",
+                       "navigator.share", 'addEventListener("level"',
+                       "Conecte ao PC local para gravar ou enviar"):
+            assert marker in app_js, marker
+        assert "location.reload" not in app_js
+    _stop_server(live)
+
+
 # --- Motor Cohere: seleção, falha isolada e fallback 1-clique (C6) --------------------------
 
 
@@ -526,13 +647,13 @@ def _stored_audio_hashes(settings: Settings, meeting_id: str) -> set[str]:
 
 
 def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
-    """A PWA servida já traz seletores, fallback 1-clique, `preparing_model` e o SW v2."""
+    """A PWA servida já traz seletores, fallback 1-clique, `preparing_model` e o SW v3."""
     shell = client.get("/").text
     for marker in ('id="import-asr-provider"', 'id="import-asr-hint"',
                    'id="consent-asr-provider"', 'id="consent-asr-hint"',
                    'value="faster_whisper" selected', 'value="cohere_transcribe"'):
         assert marker in shell, marker
-    assert 'const CACHE_NAME = "cras-atas-shell-v2"' in client.get("/sw.js").text
+    assert 'const CACHE_NAME = "cras-atas-shell-v3"' in client.get("/sw.js").text
     views_js = client.get("/js/views.js").text
     for marker in ('"preparing_model"', "Processar com faster-whisper (padrão)",
                    "Tentar novamente com Cohere", "Reprocessar com outro motor de transcrição",
