@@ -40,6 +40,7 @@ from cras_atas.logging_utils import (
 )
 from cras_atas.routes.auth import router as auth_router
 from cras_atas.routes.health import router as health_router
+from cras_atas.routes.meeting_audio import router as meeting_audio_router
 from cras_atas.routes.meetings import ApiError
 from cras_atas.routes.meetings import router as meetings_router
 from cras_atas.schemas import ErrorCode, error_payload
@@ -221,6 +222,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(meetings_router)
+    app.include_router(meeting_audio_router)
 
     @app.get(ASSETLINKS_ROUTE, include_in_schema=False)
     def assetlinks() -> Response:
