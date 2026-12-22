@@ -8,8 +8,9 @@ Sem estimativa formal do Arquiteto (G2), utiliza-se esforço `3 (est.)`.
 | ata-confiavel | Onda 1 — Confiabilidade da ata extrativa e eliminação de bugs silenciosos (#28, #33, #30, #32) | 5 | 5 | 4 | 2 | 7.00 | release (G5) |
 | hierarquia-ata-ui | Onda 2 — Hierarquia da ata no topo, padrões seguros e UI sem jargão ASR (#38, #45, #47, #42, #44, #29 parcial) | 5 | 4 | 4 | 2 | 6.50 | release (G5) |
 | cohere-transcribe-asr | Motor ASR alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) selecionável em PT-BR | 4 | 3 | 3 | 3 | 3.33 | release (G5) |
+| acesso-mobile | Prontidão para uso mobile — UI responsiva, conexões celular ↔ PC local e guia de acesso pelo celular | 5 | 4 | 4 | 4 | 3.25 | build (G4) · integrada na Onda 3 pela `O0` (em revisão) |
 | mvp-cras-atas | Cras Atas — MVP de reuniões presenciais em PT-BR com diarização open-source e geração de atas | 5 | 4 | 4 | 4 | 3.25 | release (G5) |
-| confianca-e-ergonomia-ui | Onda 3 — Confiança na captação e processamento, ergonomia e acessibilidade da UI (integração da #51 + #39, #31, #43, #34, #40, #41, #46 e pendência da Onda 2) | 4 | 4 | 4 | 4 | 3.00 | G3 (plan) |
+| confianca-e-ergonomia-ui | Onda 3 — Confiança na captação e processamento, ergonomia e acessibilidade da UI (integração da #51 + #39, #31, #43, #34, #40, #41, #46 e pendência da Onda 2) | 4 | 4 | 4 | 4 | 3.00 | build (G4) · G3 concluído (PR #86, `41c5fc0c`); `O0` em revisão |
 
 > **Justificativa de ordenação (Onda 3 — `confianca-e-ergonomia-ui`):** Com a estimativa formal do Arquiteto no G2 (`esforço = 4`, `risk:high`), a onda passa de `4.00` para `WSJF = 3.00` e fica abaixo das entregas já em fila de promoção G5 (`cohere-transcribe-asr`, `3.33`; `mvp-cras-atas`, `3.25`). O esforço subiu porque a onda agora carrega a integração de `sandbox/acesso-mobile` (#51, decisão do Maestro), uma rota nova de áudio (#46) e ETA/aviso com migração SQLite aditiva (#31). A ordem de execução não segue só o WSJF: a integração da #51 é pré-requisito de todas as fatias, e a onda só vai à `main` junto com a #51 ou depois dela (e depois da Onda 2). `#39` é `P0` e continua puxando a urgência.
 

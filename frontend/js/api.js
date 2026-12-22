@@ -1,9 +1,5 @@
-const configuredApiBase = globalThis.CRAS_API_BASE;
-
-export const API_BASE =
-  typeof configuredApiBase === "string" ? configuredApiBase.replace(/\/+$/, "") : "";
-
 const API_PREFIX = "/api/v1";
+const API_BASE_STORAGE_KEY = "cras_api_base";
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = "request_failed", payload = null, cause } = {}) {
@@ -18,6 +14,113 @@ export class ApiError extends Error {
   }
 }
 
+function invalidApiBase() {
+  return new ApiError(
+    "Informe uma URL http:// ou https:// válida, sem usuário, senha ou caminho adicional.",
+    { code: "invalid_api_base" },
+  );
+}
+
+export function normalizeApiBase(raw) {
+  if (raw === null || raw === undefined || raw === "") {
+    return "";
+  }
+  if (typeof raw !== "string" || raw !== raw.trim() || /\s/.test(raw)) {
+    throw invalidApiBase();
+  }
+
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw invalidApiBase();
+  }
+
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw invalidApiBase();
+  }
+
+  let pathname = url.pathname.replace(/\/+$/, "");
+  if (pathname.endsWith(API_PREFIX)) {
+    pathname = pathname.slice(0, -API_PREFIX.length);
+  }
+  if (pathname) {
+    throw invalidApiBase();
+  }
+  return url.origin;
+}
+
+function readStoredApiBase() {
+  try {
+    const raw = globalThis.localStorage?.getItem(API_BASE_STORAGE_KEY);
+    if (raw === null || raw === undefined) {
+      return null;
+    }
+    return normalizeApiBase(raw);
+  } catch {
+    return null;
+  }
+}
+
+function configuredGlobalApiBase() {
+  try {
+    return normalizeApiBase(globalThis.CRAS_API_BASE);
+  } catch {
+    return "";
+  }
+}
+
+let volatileApiBase = null;
+
+export function getApiBase() {
+  const stored = readStoredApiBase();
+  if (stored !== null) {
+    return stored;
+  }
+  if (volatileApiBase !== null) {
+    return volatileApiBase;
+  }
+  return configuredGlobalApiBase();
+}
+
+export function setApiBase(raw) {
+  const base = normalizeApiBase(raw);
+  volatileApiBase = base;
+  try {
+    if (base) {
+      globalThis.localStorage?.setItem(API_BASE_STORAGE_KEY, base);
+    } else {
+      globalThis.localStorage?.removeItem(API_BASE_STORAGE_KEY);
+    }
+  } catch {
+    // Keep the selected base for this page when browser storage is unavailable.
+  }
+  return base;
+}
+
+export function resetApiBase() {
+  volatileApiBase = null;
+  try {
+    globalThis.localStorage?.removeItem(API_BASE_STORAGE_KEY);
+  } catch {
+    // Reset remains safe when browser storage is unavailable.
+  }
+}
+
+export function isCrossOrigin(baseUrl = getApiBase()) {
+  const base = normalizeApiBase(baseUrl);
+  const currentOrigin = globalThis.location?.origin;
+  return Boolean(base && currentOrigin && new URL(base).origin !== currentOrigin);
+}
+
+export const API_BASE = getApiBase();
 function isFormData(value) {
   return typeof FormData !== "undefined" && value instanceof FormData;
 }
@@ -31,7 +134,7 @@ function isNativeBody(value) {
   );
 }
 
-function buildUrl(path, query) {
+function buildUrl(path, query, base = getApiBase()) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null) {
@@ -39,7 +142,7 @@ function buildUrl(path, query) {
     }
   }
   const suffix = search.toString();
-  return `${API_BASE}${API_PREFIX}${path}${suffix ? `?${suffix}` : ""}`;
+  return `${base}${API_PREFIX}${path}${suffix ? `?${suffix}` : ""}`;
 }
 
 async function readPayload(response) {
@@ -76,8 +179,10 @@ async function request(
     signal,
     responseType = "json",
     headers = {},
+    apiBase,
   } = {},
 ) {
+  const base = apiBase === undefined ? getApiBase() : normalizeApiBase(apiBase);
   const requestHeaders = new Headers(headers);
   requestHeaders.set("Accept", responseType === "text" ? "text/markdown" : "application/json");
 
@@ -89,11 +194,13 @@ async function request(
 
   let response;
   try {
-    response = await fetch(buildUrl(path, query), {
+    // Same-origin requests retain credentials: "same-origin"; cross-origin
+    // requests opt into cookies only when the configured backend differs.
+    response = await fetch(buildUrl(path, query, base), {
       method,
       headers: requestHeaders,
       body: requestBody,
-      credentials: "same-origin",
+      credentials: isCrossOrigin(base) ? "include" : "same-origin",
       cache: "no-store",
       signal,
     });
@@ -135,10 +242,32 @@ export function getHealth({ signal } = {}) {
   return request("/health", { signal });
 }
 
+export function checkHealthAt(baseUrl, { signal } = {}) {
+  const base = normalizeApiBase(baseUrl);
+  return request("/health", { signal, apiBase: base });
+}
+
 export function pairToken(token, { signal } = {}) {
   return request("/auth/pair", {
     method: "POST",
     body: { token },
+    signal,
+  });
+}
+
+export function pairTicket(ticket, { signal } = {}) {
+  return request("/auth/pair", {
+    method: "POST",
+    body: { ticket },
+    signal,
+  });
+}
+
+export function requestPairTicket({ baseUrl = "", signal } = {}) {
+  const normalizedBaseUrl = normalizeApiBase(baseUrl);
+  return request("/auth/pair-ticket", {
+    method: "POST",
+    body: { base_url: normalizedBaseUrl },
     signal,
   });
 }
