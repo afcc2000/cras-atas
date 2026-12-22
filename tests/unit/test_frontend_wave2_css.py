@@ -50,6 +50,21 @@ def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy()
     )
 
 
+def test_nested_delivery_surface_uses_container_relative_padding():
+    nested_surface = _rule(APP_CSS, ".main-content .delivery-surface")
+    assert "border: var(--border-width) solid var(--border-light);" in nested_surface
+    assert "border-radius: var(--radius-surface);" in nested_surface
+    assert "padding: var(--space-6) var(--space-4);" in nested_surface
+
+    desktop_padding = re.search(
+        r"@media\s*\(min-width:\s*431px\)\s*\{\s*"
+        r"\.main-content\s+\.delivery-surface\s*\{"
+        r"[^}]*padding-inline:\s*var\(--space-6\);",
+        APP_CSS,
+    )
+    assert desktop_padding
+
+
 def test_support_editor_and_destructive_actions_preserve_accessibility_contracts():
     assert "margin-top: var(--space-6);" in _rule(APP_CSS, ".support-section")
 
