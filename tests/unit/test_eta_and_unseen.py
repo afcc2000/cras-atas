@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
 import statistics
 import threading
 import time
@@ -728,6 +729,47 @@ def test_eta_learning_is_logged_once_without_pii(
     assert entry["asr_model"] == model
     assert entry["job_id"] == _job_ids(db, first.id)[0]
     for forbidden in ("Sigilos", "Maria", "Joao", "Bom dia", "Decidimos", "[REDACTED]"):
+        assert forbidden not in raw
+
+
+def test_eta_samples_db_error_keeps_job_running_in_learning(
+    settings: Settings, db: Database, make_meeting: MakeMeeting, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Falha ao ler as amostras do ETA (ex.: banco travado) nao derruba o job: segue em
+    `learning`, conclui e registra um aviso so com ids e modelo."""
+    _seed_samples(db, make_meeting, settings.effective_asr_model(), 0.5)
+    meeting = make_meeting(title="Reuniao da Maria Sigilosa")
+    clock = FakeClock()
+    asr = HookASR()
+    seen: list[Any] = []
+    worker = _worker(settings, db, clock, {meeting.id: 120.0}, asr=asr)
+    asr.on_transcribe = lambda: seen.append(worker.eta_for(meeting.id, MeetingStatus.TRANSCRIBING))
+
+    def locked(*_args: Any, **_kwargs: Any) -> list[float]:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db, "recent_processing_ratios", locked)
+    with _logging(settings):
+        _run(worker, meeting.id)
+
+    status = db.get_meeting_status(meeting.id)
+    assert status is not None
+    assert status.status == MeetingStatus.COMPLETED
+    assert _job_rows(db, meeting.id)[0][0] == "completed"
+    assert [eta.state for eta in seen] == [EtaState.LEARNING]
+    assert seen[0].remaining_sec is None
+
+    raw = (settings.logs_dir / LOG_FILE_NAME).read_text(encoding="utf-8")
+    warnings = [e for e in _log_lines(settings)
+                if e["event"] == "processing_eta_samples_unavailable"]
+    assert len(warnings) == 1
+    entry = warnings[0]
+    assert entry["level"] == "WARNING"
+    assert set(entry) - {"ts", "level", "logger", "event"} == {"meeting_id", "job_id", "asr_model"}
+    assert entry["meeting_id"] == meeting.id
+    assert entry["job_id"] == _job_ids(db, meeting.id)[0]
+    assert not [e for e in _log_lines(settings) if e["event"] == "meeting_failed"]
+    for forbidden in ("Sigilos", "Maria", "database is locked", "Traceback", "[REDACTED]"):
         assert forbidden not in raw
 
 
