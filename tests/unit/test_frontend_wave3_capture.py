@@ -257,15 +257,21 @@ SHELL_HINTS = {
     "consent-offline-hint": ("consent-form", "consent-start"),
 }
 VIEW_HINTS = {
-    # id da dica: (função de views.js que monta o grupo, botão do grupo)
+    # id da dica: (função de views.js que monta o grupo, botão do grupo, bloco `{...}` que
+    # precisa conter os dois, ou None para a função inteira)
     "processing-offline-hint": (
-        "export function renderProcessingCard(", 'text: "Processar novamente"'
+        "export function renderProcessingCard(", 'text: "Processar novamente"', None
     ),
-    "speakers-offline-hint": ("function speakersForm(", 'text: "Salvar nomes"'),
-    "advanced-offline-hint": ("export function renderMeetingMain(", 'text: "Gerar ata novamente"'),
-    "editor-offline-hint": ("function minutesEditor(", 'id: "btn-save-minutes"'),
-    "delivery-offline-hint": ("function deliveryActionsBar(", 'exportButton("Compartilhar"'),
-    "minutes-offline-hint": ("function renderDelivery(", 'text: "Gerar ata"'),
+    "speakers-offline-hint": ("function speakersForm(", 'text: "Salvar nomes"', None),
+    "advanced-offline-hint": (
+        "export function renderMeetingMain(", 'text: "Gerar ata novamente"', None
+    ),
+    "editor-offline-hint": ("function minutesEditor(", 'id: "btn-save-minutes"', None),
+    "delivery-offline-hint": (
+        "function deliveryActionsBar(", 'exportButton("Compartilhar"', None
+    ),
+    # Nit 1 do review do PR #92: a dica de "Gerar ata" vive no ramo sem ata, não em outro.
+    "minutes-offline-hint": ("function renderDelivery(", 'text: "Gerar ata"', "if (!minutes) {"),
 }
 
 
@@ -283,8 +289,10 @@ def test_offline_hints_are_visible_and_linked():
     # Tela da reunião: cada grupo com botão travado traz a própria dica (ids sem colisão).
     helper = _function_source(VIEWS_JS, "function offlineHint(")
     assert 'el("p", { className: "offline-action-hint screen-only", attrs: { id } })' in helper
-    for hint_id, (signature, marker) in VIEW_HINTS.items():
+    for hint_id, (signature, marker, block) in VIEW_HINTS.items():
         body = _function_source(VIEWS_JS, signature)
+        if block is not None:
+            body = _balanced(body, body.index(block) + len(block) - 1)
         assert f'offlineHint("{hint_id}")' in body, hint_id
         assert marker in body, hint_id
         assert f'id="{hint_id}"' not in INDEX_HTML, hint_id
