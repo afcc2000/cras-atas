@@ -38,10 +38,10 @@ Se o QR inicial expirou, no computador abra a aba **Privacidade** e use **Mostra
 Para encerrar, volte ao PowerShell e pressione `Ctrl+C`. Para também desativar o HTTPS do Tailscale Serve na porta 443, execute:
 
 ```powershell
-tailscale serve --https=443 off
+tailscale serve --https=443 --set-path=/ off
 ```
 
-Esse comando desativa o serviço HTTPS na porta 443; outros caminhos publicados nessa mesma porta também deixam de funcionar. Ele não redefine a configuração das outras portas do Tailscale Serve.
+Esse comando remove apenas o caminho `/` da porta HTTPS 443, usado pelo Cras Atas. Outros caminhos dessa porta e as configurações de outras portas permanecem ativos.
 
 ## 3. Alternativa: mesma rede Wi-Fi (LAN)
 
