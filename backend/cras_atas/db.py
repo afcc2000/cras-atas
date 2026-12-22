@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS meetings (
     error_message TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    asr_provider TEXT NOT NULL DEFAULT 'faster_whisper'
+    asr_provider TEXT NOT NULL DEFAULT 'faster_whisper',
+    result_unseen INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS speakers (
     id TEXT PRIMARY KEY,
@@ -121,6 +122,11 @@ TABLES: tuple[str, ...] = ("meetings", "speakers", "segments", "minutes", "proce
 
 SERVER_RESTARTED_MESSAGE = (
     "O servidor foi reiniciado durante o processamento. Toque em reprocessar para continuar."
+)
+
+# Estados que encerram um job; so neles `result_unseen` vale (RF-07).
+_TERMINAL_STATUSES: frozenset[MeetingStatus] = frozenset(
+    {MeetingStatus.COMPLETED, MeetingStatus.FAILED}
 )
 
 _BR_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")
@@ -224,11 +230,18 @@ class Database:
                     "ALTER TABLE meetings ADD COLUMN asr_provider TEXT NOT NULL "
                     "DEFAULT 'faster_whisper'"
                 )
+            # Onda 3 (RF-07, ADR-0011): `result_unseen` entra depois de `asr_provider`, de novo
+            # como ultima coluna. Sem backfill: reunioes antigas nao ganham a marca "nova".
+            if "result_unseen" not in columns:
+                conn.execute(
+                    "ALTER TABLE meetings ADD COLUMN result_unseen INTEGER NOT NULL DEFAULT 0"
+                )
 
     # --- Conversores ---------------------------------------------------------------------
 
     @staticmethod
     def _meeting_out(row: sqlite3.Row) -> MeetingSummaryOut:
+        status = MeetingStatus(row["status"])
         return MeetingSummaryOut(
             id=row["id"],
             title=row["title"],
@@ -238,7 +251,7 @@ class Database:
             duration_sec=row["duration_sec"],
             expected_speakers=row["expected_speakers"],
             consent_confirmed_at=row["consent_confirmed_at"],
-            status=MeetingStatus(row["status"]),
+            status=status,
             progress_pct=row["progress_pct"],
             stage_label=stage_label(row["status"]),
             error_code=row["error_code"],
@@ -246,6 +259,7 @@ class Database:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             asr_provider=ASRProvider(row["asr_provider"]),
+            result_unseen=bool(row["result_unseen"]) and status in _TERMINAL_STATUSES,
         )
 
     @staticmethod
@@ -463,7 +477,10 @@ class Database:
         error_message: str | None = None,
         duration_sec: float | None = None,
     ) -> bool:
-        """Retorna `False` se a reuniao foi excluida durante o processamento."""
+        """Retorna `False` se a reuniao foi excluida durante o processamento.
+
+        Estado terminal grava `result_unseen = 1` no mesmo UPDATE (RF-07): nao ha janela em
+        que a reuniao aparece concluida sem a marca "nova"."""
         status = MeetingStatus(status)
         progress = max(0, min(int(progress_pct), 100))
         with self._transaction() as conn:
@@ -471,7 +488,8 @@ class Database:
                 """
                 UPDATE meetings
                    SET status = ?, progress_pct = ?, error_code = ?, error_message = ?,
-                       duration_sec = COALESCE(?, duration_sec), updated_at = ?
+                       duration_sec = COALESCE(?, duration_sec), updated_at = ?,
+                       result_unseen = CASE WHEN ? THEN 1 ELSE result_unseen END
                  WHERE id = ?
                 """,
                 (
@@ -481,6 +499,7 @@ class Database:
                     error_message,
                     duration_sec,
                     now_iso(),
+                    int(status in _TERMINAL_STATUSES),
                     meeting_id,
                 ),
             )
@@ -506,7 +525,7 @@ class Database:
                     UPDATE meetings
                        SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
                            expected_speakers = NULL, asr_provider = COALESCE(?, asr_provider),
-                           updated_at = ?
+                           updated_at = ?, result_unseen = 0
                      WHERE id = ?
                     """,
                     (str(MeetingStatus.RECEIVED), provider, now_iso(), meeting_id),
@@ -518,7 +537,7 @@ class Database:
                        SET status = ?, progress_pct = 0, error_code = NULL, error_message = NULL,
                            expected_speakers = COALESCE(?, expected_speakers),
                            asr_provider = COALESCE(?, asr_provider),
-                           updated_at = ?
+                           updated_at = ?, result_unseen = 0
                      WHERE id = ?
                     """,
                     (
@@ -533,6 +552,23 @@ class Database:
                 return None
             row = self._meeting_row(conn, meeting_id)
         return self._meeting_out(row) if row is not None else None
+
+    def clear_result_unseen(self, meeting_id: str) -> bool | None:
+        """Zera `result_unseen`. `None` se a reuniao nao existe; `True` se mudou de 1 para 0;
+        `False` se ja estava em 0. Nao altera `updated_at` (abrir nao e editar)."""
+        with self._transaction() as conn:
+            cur = conn.execute(
+                "UPDATE meetings SET result_unseen = 0 WHERE id = ? AND result_unseen != 0",
+                (meeting_id,),
+            )
+            if cur.rowcount > 0:
+                return True
+            exists = conn.execute("SELECT 1 FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+        return False if exists is not None else None
+
+    def mark_meeting_seen(self, meeting_id: str) -> bool:
+        """RF-07: `False` so se a reuniao nao existe. Idempotente; nao altera `updated_at`."""
+        return self.clear_result_unseen(meeting_id) is not None
 
     def clear_pipeline_result(self, meeting_id: str) -> bool:
         """Remove ata, segmentos e falantes de uma reuniao existente."""
@@ -774,6 +810,29 @@ class Database:
                 (str(job_status), max(0, int(duration_ms)), now_iso(), job_id),
             )
 
+    def recent_processing_ratios(
+        self, asr_model: str, *, limit: int = 10, min_duration_sec: float = 60.0
+    ) -> list[float]:
+        """Amostras do ETA (RF-06): `duration_ms / 1000 / duration_sec` dos ultimos `limit`
+        jobs concluidos com o mesmo `asr_model`, audio de pelo menos `min_duration_sec`.
+
+        Mais recente primeiro. A ordem de `rowid` e a ordem de conclusao porque o worker
+        processa um job por vez (`max_workers=1`)."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT j.duration_ms AS duration_ms, m.duration_sec AS duration_sec
+                  FROM processing_jobs j
+                  JOIN meetings m ON m.id = j.meeting_id
+                 WHERE j.status = ? AND j.asr_model = ? AND j.duration_ms > 0
+                   AND m.duration_sec >= ?
+                 ORDER BY j.rowid DESC
+                 LIMIT ?
+                """,
+                (str(JobStatus.COMPLETED), asr_model, float(min_duration_sec), max(0, int(limit))),
+            ).fetchall()
+        return [row["duration_ms"] / 1000.0 / row["duration_sec"] for row in rows]
+
     def recover_interrupted_jobs(self) -> int:
         """No startup: reunioes em estado ativo viram `failed` (`server_restarted`)."""
         active = sorted(str(s) for s in ACTIVE_STATUSES)
@@ -782,7 +841,7 @@ class Database:
         with self._transaction() as conn:
             cur = conn.execute(
                 f"UPDATE meetings SET status = ?, error_code = ?, error_message = ?, "  # noqa: S608
-                f"updated_at = ? WHERE status IN ({marks})",
+                f"updated_at = ?, result_unseen = 1 WHERE status IN ({marks})",
                 [str(MeetingStatus.FAILED), "server_restarted", SERVER_RESTARTED_MESSAGE, ts,
                  *active],
             )
