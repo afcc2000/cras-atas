@@ -8,20 +8,32 @@ from __future__ import annotations
 
 import logging
 import re
+import sqlite3
+import threading
+import time
 import unicodedata
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Body, File, Form, Query, Request, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from cras_atas.config import Settings, get_settings
-from cras_atas.db import Database, DatabaseError, MinutesNotReadyError, UnknownSpeakerError
+from cras_atas.db import (
+    AiEpochChangedError,
+    Database,
+    DatabaseError,
+    MinutesChangedError,
+    MinutesNotReadyError,
+    UnknownSpeakerError,
+)
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.schemas import (
     ACTIVE_STATUSES,
+    AI_HTTP_ERRORS,
+    AIStatus,
     ASRProvider,
     ErrorCode,
     ExportFormat,
@@ -31,8 +43,10 @@ from cras_atas.schemas import (
     MeetingStatus,
     MeetingStatusOut,
     MeetingSummaryOut,
+    MinutesOut,
     MinutesPatchRequest,
     MinutesPatchResponse,
+    MinutesProvider,
     MinutesRegenerateRequest,
     MinutesRegenerateResponse,
     ReprocessRequest,
@@ -40,6 +54,8 @@ from cras_atas.schemas import (
     SpeakersPatchRequest,
     SpeakersPatchResponse,
 )
+from cras_atas.services.ai.contracts import AiBusyError, AiCancelledError, ConnectorError
+from cras_atas.services.ai.runtime import AiRuntime
 from cras_atas.services.audio import AudioValidationError, save_uploaded_audio
 from cras_atas.services.export import (
     render_minutes_json,
@@ -65,6 +81,8 @@ MINUTES_EDITED_MESSAGE = (
     "A ata tem edicoes manuais. Confirme a regeneracao para substituir as edicoes."
 )
 MINUTES_NOT_READY_MESSAGE = "A ata ainda nao esta pronta para esta reuniao."
+# Regeneracao (plano 4.7): a reuniao excluida e conferida no banco no maximo a cada 0,2 s.
+DELETION_POLL_SEC = 0.2
 
 
 class ApiError(Exception):
@@ -90,6 +108,10 @@ def _db(request: Request) -> Database:
 
 def _worker(request: Request) -> MeetingWorker:
     return request.app.state.worker
+
+
+def _ai_runtime(request: Request) -> AiRuntime | None:
+    return getattr(request.app.state, "ai_runtime", None)
 
 
 def _not_found() -> ApiError:
@@ -181,7 +203,7 @@ async def create_meeting(
         worker.remove_audio_dir(meeting_id)
         raise
 
-    worker.submit(meeting_id)
+    worker.submit(meeting_id, ai_runtime=_ai_runtime(request))
     log_event(logger, "meeting_created", meeting_id=meeting_id, audio_bytes=audio_bytes,
               audio_mime=audio_mime, status=str(meeting.status),
               asr_provider=str(resolved_provider))
@@ -268,7 +290,7 @@ def reprocess_meeting(
         )
         if meeting is None:
             raise _not_found()
-        worker.submit(meeting_id)
+        worker.submit(meeting_id, ai_runtime=_ai_runtime(request))
     log_event(logger, "meeting_reprocess_requested", meeting_id=meeting_id,
               status=str(meeting.status), asr_provider=str(meeting.asr_provider))
     _no_store(response)
@@ -323,11 +345,66 @@ def regenerate_minutes(
     response: Response,
     payload: Annotated[MinutesRegenerateRequest | None, Body()] = None,
 ) -> MinutesRegenerateResponse:
-    """RF-08: regenera a ata da transcricao existente; `409` se houver edicoes sem `force`."""
+    """RF-08: regenera a ata da transcricao existente; `409` se houver edicoes sem `force`.
+
+    Plano 4.7 (B2): as checagens de hoje vem primeiro, na mesma ordem. Depois, nesta ordem:
+    motor e `epoch` (`engine: "active"`), impressao da ata e so entao a leitura dos dados que
+    vao para o gerador. A gravacao confere a impressao (`409 minutes_changed`) e, com IA, o
+    `epoch` (IA desligada no meio segue a linha "Falhou" com `turned_off`)."""
     db = _db(request)
     worker = _worker(request)
     force = payload.force if payload is not None else False
-    detail = db.get_meeting_detail(meeting_id)
+    engine = payload.engine if payload is not None else "active"
+    _check_regenerable(db.get_meeting_detail(meeting_id), worker, meeting_id, force)
+
+    runtime = _ai_runtime(request)
+    ai = worker.ai_engine(runtime) if engine == "active" else None
+    fingerprint = db.get_minutes_fingerprint(meeting_id)
+    if fingerprint is None:
+        raise _not_found()
+    detail = _check_regenerable(db.get_meeting_detail(meeting_id), worker, meeting_id, force)
+
+    outcome: Literal["replaced", "kept"] = "replaced"
+    ai_error: AIStatus | None = None
+    if ai is None or runtime is None:
+        generator = worker.local_minutes_generator if engine == "local" else (
+            worker.minutes_generator
+        )
+        generated = generator.generate(detail.meeting, detail.speakers, detail.segments)
+        minutes = _replace_minutes(db, meeting_id, generated, fingerprint)
+    else:
+        provider, epoch = ai
+        result = _regenerate_with_ai(db, runtime, meeting_id, detail, provider, epoch, fingerprint)
+        if isinstance(result, MinutesOut):
+            minutes = result
+        else:
+            ai_error = result
+            current = detail.minutes
+            if current is not None and (
+                current.is_edited or current.provider != MinutesProvider.LOCAL_EXTRACTIVE
+            ):
+                # Ata de IA ou editada: a falha nao troca o texto. Nada e gravado.
+                outcome, minutes = "kept", current
+            else:
+                local = worker.local_minutes_generator.generate(
+                    detail.meeting, detail.speakers, detail.segments
+                )
+                fallback = local.model_copy(
+                    update={"requested_provider": provider, "fallback_reason": ai_error}
+                )
+                minutes = _replace_minutes(db, meeting_id, fallback, fingerprint)
+    log_event(logger, "minutes_regenerated", meeting_id=meeting_id,
+              provider=str(minutes.provider), status=outcome,
+              error_code=str(ai_error) if ai_error is not None else None)
+    _no_store(response)
+    return MinutesRegenerateResponse(minutes=minutes, outcome=outcome, ai_error=ai_error)
+
+
+def _check_regenerable(
+    detail: MeetingDetailResponse | None, worker: MeetingWorker, meeting_id: str, force: bool
+) -> MeetingDetailResponse:
+    """Checagens de hoje, na mesma ordem: `404`, `already_processing`, `minutes_not_ready` e
+    `minutes_edited` sem `force`."""
     if detail is None:
         raise _not_found()
     if detail.meeting.status in ACTIVE_STATUSES or worker.is_active(meeting_id):
@@ -336,15 +413,100 @@ def regenerate_minutes(
         raise ApiError(409, ErrorCode.MINUTES_NOT_READY, MINUTES_NOT_READY_MESSAGE)
     if detail.minutes is not None and detail.minutes.is_edited and not force:
         raise ApiError(409, ErrorCode.MINUTES_EDITED, MINUTES_EDITED_MESSAGE)
+    return detail
 
-    generated = worker.minutes_generator.generate(detail.meeting, detail.speakers, detail.segments)
-    minutes = db.replace_minutes(meeting_id, generated)
-    if minutes is None:
+
+def _regenerate_with_ai(
+    db: Database,
+    runtime: AiRuntime,
+    meeting_id: str,
+    detail: MeetingDetailResponse,
+    provider: MinutesProvider,
+    epoch: int,
+    fingerprint: str,
+) -> MinutesOut | AIStatus:
+    """Uma chamada a IA, sem esperar a vaga. Devolve a ata gravada ou o codigo da falha.
+    Ocupada: `409 ai_busy`. Reuniao excluida: `404`, sem gravar nada."""
+    try:
+        generated = runtime.generate(
+            provider=provider,
+            epoch=epoch,
+            meeting=detail.meeting,
+            speakers=detail.speakers,
+            segments=detail.segments,
+            cancelled=_DeletionWatch(db, meeting_id),
+            wait=False,
+        )
+    except AiBusyError:
+        status_code, message = AI_HTTP_ERRORS[ErrorCode.AI_BUSY]
+        raise ApiError(status_code, ErrorCode.AI_BUSY, message) from None
+    except AiCancelledError:
+        raise _not_found() from None
+    except ConnectorError as exc:
+        return exc.code
+    except Exception:
+        # Erro inesperado da IA nunca vira 500: segue a linha "Falhou". So codigos no log.
+        log_event(logger, "minutes_ai_unexpected_error", logging.WARNING, meeting_id=meeting_id,
+                  provider=str(provider), error_code=str(AIStatus.UNAVAILABLE))
+        return AIStatus.UNAVAILABLE
+    try:
+        return _replace_minutes(db, meeting_id, generated, fingerprint, expected_ai_epoch=epoch)
+    except AiEpochChangedError:
+        return AIStatus.TURNED_OFF
+
+
+def _replace_minutes(
+    db: Database,
+    meeting_id: str,
+    minutes: MinutesOut,
+    fingerprint: str,
+    *,
+    expected_ai_epoch: int | None = None,
+) -> MinutesOut:
+    """Grava so se a ata, o estado e os nomes nao mudaram desde a impressao."""
+    try:
+        saved = db.replace_minutes(
+            meeting_id,
+            minutes,
+            expected_fingerprint=fingerprint,
+            expected_ai_epoch=expected_ai_epoch,
+        )
+    except MinutesChangedError:
+        status_code, message = AI_HTTP_ERRORS[ErrorCode.MINUTES_CHANGED]
+        raise ApiError(status_code, ErrorCode.MINUTES_CHANGED, message) from None
+    if saved is None:
         raise _not_found()
-    log_event(logger, "minutes_regenerated", meeting_id=meeting_id,
-              provider=str(minutes.provider))
-    _no_store(response)
-    return MinutesRegenerateResponse(minutes=minutes)
+    return saved
+
+
+class _DeletionWatch:
+    """`cancelled` da regeneracao: `True` quando a reuniao foi excluida.
+
+    `cancel_meeting` so alcanca a chamada ja registrada; este teste cobre o intervalo antes do
+    registro (o runtime o consulta antes de pegar a vaga). Le o banco no maximo a cada
+    `DELETION_POLL_SEC`; depois de ver a exclusao, fica `True`. Erro de leitura: `False` (a
+    gravacao reconfere a reuniao)."""
+
+    def __init__(self, db: Database, meeting_id: str) -> None:
+        self._db = db
+        self._meeting_id = meeting_id
+        self._lock = threading.Lock()
+        self._gone = False
+        self._next_read = 0.0
+
+    def __call__(self) -> bool:
+        with self._lock:
+            if self._gone:
+                return True
+            now = time.monotonic()
+            if now < self._next_read:
+                return False
+            self._next_read = now + DELETION_POLL_SEC
+            try:
+                self._gone = self._db.get_meeting_record(self._meeting_id) is None
+            except (sqlite3.Error, DatabaseError):
+                return False
+            return self._gone
 
 
 # --- Exportacao ------------------------------------------------------------------------------
@@ -395,8 +557,13 @@ def delete_meeting(meeting_id: str, request: Request) -> Response:
     worker = _worker(request)
     if db.get_meeting_status(meeting_id) is None:
         raise _not_found()
+    runtime = _ai_runtime(request)
     with worker.submission_lock:
         job_cancelled = worker.cancel(meeting_id)
+        # Plano 4.7: a chamada de IA da reuniao e encerrada antes de apagar. A que ainda nao
+        # se registrou ve a exclusao pelo `cancelled` (`_DeletionWatch`) ou pelo `_checkpoint`.
+        if runtime is not None:
+            runtime.cancel_meeting(meeting_id)
         deleted, _audio_path = db.delete_meeting_hard(meeting_id)
     if not deleted:
         raise _not_found()
