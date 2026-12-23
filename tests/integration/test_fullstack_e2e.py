@@ -1449,8 +1449,9 @@ def test_fullstack_wave3_delete_while_audio_is_streaming(
     for server_logger in server_loggers:
         server_logger.addHandler(server_log)
     # Canário no mesmo logger e nível que o uvicorn usa em "Exception in ASGI application"
-    # (`uvicorn.error`, `.error`): com `log_level="warning"` uma rodada limpa não registra
-    # nada, então ele prova que a captura funciona antes das asserções negativas.
+    # (`uvicorn.error`, `.error`): prova que a captura funciona antes das asserções negativas.
+    # Sem ele a captura também não fica vazia (nesta rodada o uvicorn registra
+    # "ASGI callable returned without completing response."), mas só o canário é garantido.
     canary = f"e2e-canary-{uuid.uuid4().hex[:8]}"
     logging.getLogger("uvicorn.error").error(canary)
     marker = uuid.uuid4().hex[:10]
