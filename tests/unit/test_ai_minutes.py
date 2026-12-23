@@ -1253,6 +1253,33 @@ def test_owner_label_with_digits_is_refused(
         _refused(answer, "V3", segments=segments)
 
 
+# A2c: \uFE70 vira espaco ao tirar o acento; no meio da palavra, ela continua uma palavra so.
+# Na A2b, os dois casos de `Ana B C` levantavam IndexError.
+_INNER_SPACE = "Fica com Ana B\ufe70c"
+
+
+@pytest.mark.parametrize(
+    ("speeches", "label", "accepted"),
+    [
+        ([_INNER_SPACE], "Ana B C", False),
+        ([_INNER_SPACE], "Ana B", False),
+        ([_INNER_SPACE], "Ana B\ufe70c", True),
+        ([f"{_INNER_SPACE} e com Ana B."], "Ana B", True),
+        ([_INNER_SPACE, "Quem leva é Ana B C."], "Ana B C", True),
+    ],
+)
+def test_owner_word_with_inner_space_is_one_word(
+    speeches: list[str], label: str, accepted: bool
+) -> None:
+    segments = _segments([("SPEAKER_01", speech) for speech in speeches])
+    answer = _owner_answer(label, ids=[f"s{index + 1}" for index in range(len(speeches))])
+    if accepted:
+        result, _ = _run(answer, segments=segments)
+        assert result.action_items[0].owner_label == label
+    else:
+        _refused(answer, "V3", segments=segments)
+
+
 # --- Listas fechadas iguais as do plano ------------------------------------------------------
 
 SPEC_KIT = ROOT / "intent" / "ata-ia-assinatura" / "spec-kit.yaml"
@@ -1498,6 +1525,10 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
             _said_at_the_end("B B B B B B B B B B b ", _SHOUT_11_TO_40),
         ),
         (_owner_items(_B_AND_E), _said_at_the_end("b e ", _B_AND_E)),
+        (
+            _owner_items(_repeated_to_200(_SHOUT_2_TO_40)),
+            "B\ufe70b " + _said_at_the_end("b ", _SHOUT_2_TO_40),
+        ),
     ],
     ids=[
         "mesmo-apelido-500x-em-200-itens",
@@ -1509,6 +1540,7 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
         "responsavel-2-a-40-B-sobre-b",
         "responsavel-11-a-40-B-sobre-dez-B-e-um-b",
         "200-responsaveis-B-e-E-sobre-b-e",
+        "responsavel-2-a-40-B-sobre-b-com-letra-que-vira-espaco",
     ],
 )
 def test_validation_worst_cases_stay_under_limit(answer: dict[str, object], speech: str) -> None:

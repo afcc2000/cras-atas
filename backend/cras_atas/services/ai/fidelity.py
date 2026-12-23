@@ -867,10 +867,9 @@ class _SpeechBits:
     capitalized: int  # palavras com maiuscula
     joined: int  # palavras ligadas a anterior
     frequent: dict[str, int]  # posicoes das palavras com mais de _FREQUENT_WORD ocorrencias
-    spaced: bool  # alguma palavra tem espaco na forma sem acento
 
     def __repr__(self) -> str:  # nunca expor o texto da fala
-        return f"_SpeechBits(frequent={len(self.frequent)}, spaced={self.spaced})"
+        return f"_SpeechBits(frequent={len(self.frequent)})"
 
 
 class _SpeechCache:
@@ -885,7 +884,6 @@ class _SpeechCache:
         "_folded",
         "_numbers",
         "_owners",
-        "_prepared",
         "_words",
     )
 
@@ -897,7 +895,6 @@ class _SpeechCache:
         self._words: dict[str, tuple[list[_Word], dict[str, list[int]]]] = {}
         self._contacts: frozenset[str] | None = None
         self._cases: dict[str, tuple[bool, bool]] | None = None
-        self._prepared: dict[str, tuple[str, dict[int, int]]] = {}
         self._owners: dict[tuple[tuple[tuple[str, bool], ...], str], tuple[bool, bool]] = {}
 
     def __repr__(self) -> str:
@@ -947,27 +944,8 @@ class _SpeechCache:
                     for folded, positions in where.items()
                     if len(positions) > _FREQUENT_WORD
                 },
-                spaced=any(" " in folded for folded in where),
             )
         return self._bits[alias]
-
-    def prepared(self, alias: str) -> tuple[str, dict[int, int]]:
-        """A fala como palavras sem caixa e acento: espaco entre palavras ligadas, quebra
-        de linha entre as que nao estao ligadas; e onde cada palavra comeca (A2b). So para
-        palavra cuja forma sem acento tem espaco (A2c)."""
-        if alias not in self._prepared:
-            parts: list[str] = []
-            starts: dict[int, int] = {}
-            size = 0
-            for position, word in enumerate(self.words(alias)[0]):
-                if position:
-                    parts.append(" " if word.joined else "\n")
-                    size += 1
-                starts[size] = position
-                parts.append(word.folded)
-                size += len(word.folded)
-            self._prepared[alias] = ("".join(parts), starts)
-        return self._prepared[alias]
 
     def owner_in_speech(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
         """(achado, so no comeco da frase) do rotulo nesta fala. Cada par (rotulo, fala)
@@ -991,12 +969,12 @@ class _SpeechCache:
                     return True, False
             return found, True
         bits = self.bits(alias)
-        if bits.spaced or any(" " in word.folded for word in label):
-            return self._find_owner_by_text(label, alias)
         # Duas ou mais (A2c): a palavra `k` do rotulo vale nas posicoes dela, so com
         # maiuscula se o rotulo tem maiuscula, so ligada se `k > 0`; deslocada `k` bits, todas
         # se cruzam. O menor bit que sobra e a primeira ocorrencia. O tempo depende do
         # tamanho da fala, nao de quantas vezes o trecho se repete com a caixa errada.
+        # Palavra com letra que vira espaco ao tirar o acento (17 letras, plan.md 4.5)
+        # continua uma palavra so, uma posicao so.
         found_at = -1  # todos os bits ligados
         for offset, wanted in enumerate(label):
             mask = bits.frequent.get(wanted.folded)
@@ -1011,29 +989,6 @@ class _SpeechCache:
                 return False, True
         first = (found_at & -found_at).bit_length() - 1
         return True, words[first].starts
-
-    def _find_owner_by_text(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
-        """Busca da A2b, para palavra cuja forma sem acento tem espaco: ai a palavra nao e
-        uma posicao so, e a busca por bits poderia mudar o resultado."""
-        words = self.words(alias)[0]
-        text, starts = self.prepared(alias)
-        needle = " ".join(word.folded for word in label)
-        position = text.find(needle)
-        while position != -1:
-            end = position + len(needle)
-            if text[position - 1 : position] in ("", " ", "\n") and text[end : end + 1] in (
-                "",
-                " ",
-                "\n",
-            ):
-                first = starts.get(position)
-                if first is not None and all(
-                    not wanted.capitalized or words[first + offset].capitalized
-                    for offset, wanted in enumerate(label)
-                ):
-                    return True, words[first].starts
-            position = text.find(needle, position + 1)
-        return False, True
 
     def contacts(self) -> frozenset[str]:
         """Contatos de todas as falas, cada fala pela mesma funcao da resposta (V7)."""
