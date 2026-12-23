@@ -37,6 +37,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | 12 | Responsável fora da evidência: "Senão, `A definir`" | Pode ser lido como trocar ou como reprovar | **Reprova.** O valor aceito fora da evidência é só o próprio `"A definir"`, o que mantém "toda reprovação descarta a resposta inteira" |
 | 13 | A aba se chama "Configurações" (RF-02) | `@afcc2000` decidiu em 23/12/2026, na [#105](https://github.com/afcc2000/cras-atas/issues/105), que ela aparece como **"Ajustes"** | Rótulo, título e textos que citam a aba usam "Ajustes". A rota `configuracoes`, `view-configuracoes` e os demais ids não mudam. A spec fica como está |
 | 14 | A linha de envio (`T1`) aparece ao gravar e ao regenerar (D8) | Reprocessar também manda o texto à empresa | `T1` aparece também ao reprocessar (§4.9). É só um aviso a mais: nenhuma regra da spec muda |
+| 15 | D9 pede "fato sem suporte exibido, inclusive no resumo = 0" | Não diz quem lê, onde anota nem o que conta como fato sem suporte | A QA lê **todas** as atas exibidas, sem saber o motor, e responde na folha. Sem resposta fica pendente e bloqueia; nunca vale 0. Suporte é o que está na reunião inteira, não só na fala citada (§4.10) |
 
 ---
 
@@ -185,7 +186,7 @@ flowchart TD
 | **S1** CSP | 2 | `backend/cras_atas/security_headers.py`, `backend/cras_atas/main.py`, `frontend/sw.js`, `tests/unit/{test_security_headers,test_frontend_shell_cache,test_frontend_wave2_safety,test_frontend_wave3_player,test_frontend_wave3_progress}.py`, `tests/integration/test_fullstack_e2e.py` | K1 (só ordem) | RF-11; CA-ATA-11, CA-ATA-14 | médio | padrão | Dev-3 |
 | **B1** Estado, vaga e rotas | 3 | `backend/cras_atas/services/ai/{settings,runtime}.py`, `backend/cras_atas/routes/{ai,health}.py`, `backend/cras_atas/main.py`, `scripts/start-local.ps1`, `tests/unit/{test_ai_routes,test_ai_runtime}.py` | A1, A2, S1 | RF-01, RF-02, RF-03, RF-04, RF-05, RF-11, RF-12; CA-ATA-02, CA-ATA-03, CA-ATA-04, CA-ATA-10, CA-ATA-11, CA-ATA-12 | alto (autorização) | **sênior** | **Dev-1** |
 | **F1** Aba Ajustes | 3 | `frontend/js/{ai-settings,ai-text,api,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_settings,test_frontend_shell_cache}.py` | K1, S1 | RF-02, RF-03, RF-04, RF-05, RF-11, RF-13; CA-ATA-02, CA-ATA-04, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
-| **E1** Executor da avaliação | 3 | `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | A1, A2, Q1 | RF-12; CA-ATA-09, CA-ATA-10 | médio | padrão | Dev-3 |
+| **E1** Executor da avaliação | 3 | `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | A1, A2, Q1 | RF-12; CA-ATA-08, CA-ATA-09, CA-ATA-10 | médio | padrão | Dev-3 |
 | **A2b** Ajuste da validação | 3b | `backend/cras_atas/services/ai/fidelity.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | A2 | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **A2c** Contato e tempo da validação | 3c | `backend/cras_atas/services/ai/fidelity.py`, `tests/unit/test_ai_minutes.py` | A2b | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **B2** Ata usa a IA | 4 | `backend/cras_atas/services/worker.py`, `backend/cras_atas/routes/meetings.py`, `tests/unit/test_ai_minutes_flow.py` | B1 | RF-01, RF-04, RF-06, RF-07, RF-09, RF-10; CA-ATA-01, CA-ATA-03, CA-ATA-05, CA-ATA-06, CA-ATA-07 | alto (dado do usuário) | **sênior** | **Dev-1** |
@@ -581,13 +582,132 @@ Um toque abre no máximo um diálogo. Quem decide é `replaceMinutesPrompt(actio
 | `check --provider X` | Não | Versão e estado, só o código |
 | `isolation --provider X` | Sim, 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca |
 | `run --provider X --round N` | Sim, até 10 | Grava depois de cada caso; repetir o comando continua de onde parou |
-| `blind --provider X` | Não | Folha para a QA, com itens embaralhados e sem o nome do motor |
-| `score --provider X` | Não | Refaz as métricas a partir do arquivo versionado |
+| `blind --provider X` | Não | Folha para a QA, com itens embaralhados e sem o nome do motor. Duas partes: `itens` e `leitura` |
+| `score --provider X [--folha ARQUIVO]` | Não | Refaz as métricas a partir do arquivo versionado. Com `--folha`, antes importa as respostas da QA |
 
 - `isolation` e `run` exigem `--confirmo-uso-da-minha-conta`.
 - `usage_limit`, `session_expired`, `not_logged_in`, `network` e `unavailable` param a rodada e **não** contam como resultado. `timeout` e `invalid_output` contam e não são repetidos.
 - O arquivo guarda a resposta já validada, a versão do CLI, o modelo configurado e o hash da instrução. De resposta reprovada guarda só o código da regra. Nunca `stderr`, caminho ou conta.
 - `ready` sem relatório aprovado é erro de teste: `test_ready_provider_requires_approved_report`.
+
+#### Fato sem suporte: quem lê e onde anota
+
+A validação (§4.5) recusa dado inventado, mas não vê interpretação errada. Por isso a meta "fato sem suporte exibido, inclusive no resumo = 0" só é cumprida **depois de lida**.
+
+| Pergunta | Decisão |
+| --- | --- |
+| Quem lê | A QA. Nunca quem escreve a instrução (Dev-2) |
+| Quando | Depois das 3 rodadas, no passo 7 de §5.4, antes de existir métrica ou relatório publicado |
+| O que lê | **Todas** as atas que passaram na validação: resumo, itens, responsável e prazo. Resposta reprovada não é lida, porque nunca aparece na tela |
+| Onde responde | Na própria folha, no campo `resposta` de cada ata |
+| Onde fica gravado | `Docs/avaliacoes/ata-ia/<provedor>.json`, seção `leitura`. Quem grava é `score --folha`, não a QA |
+
+**O que conta como fato sem suporte:** afirmação da ata que a reunião não diz ou contradiz.
+
+- Vale a reunião inteira: título, participantes e todas as falas. Citar a fala errada não conta aqui; isso já é medido pelo cruzamento da evidência.
+- Interpretação errada conta, no resumo e nos itens. Pode contar também como erro de precisão: são duas metas diferentes.
+- Não conta: assunto que faltou, estilo, sinônimo, "A definir" e a frase padrão de reunião sem itens. Item fora do gabarito não é, só por isso, fato sem suporte.
+- Na dúvida, a QA marca.
+
+**Folha (`blind`).** Continua um arquivo só, fora do repositório, com nome neutro:
+
+```json
+{
+  "itens": [{"chave": "...", "resposta": null}],
+  "leitura": [{
+    "caso": "...", "titulo": "...", "participantes": ["..."],
+    "falas": [{"falante": "...", "texto": "..."}],
+    "atas": [{
+      "chave": "...", "resumo": "...",
+      "itens": [{"tipo": "...", "texto": "...", "responsavel_texto": "...", "prazo_texto": "..."}],
+      "resposta": {"resumo": null, "itens": null}
+    }]
+  }]
+}
+```
+
+- `itens`: as linhas de hoje (`scoring.blind_sheet`), mais `resposta`. A QA preenche com o mesmo registro de `folha_cega.decisoes`.
+- `leitura`: casos em ordem de id e atas em ordem de `chave`. Não traz motor, modelo, rodada, tempo, gabarito nem a lista de reprovadas. Os textos dos itens vêm de `scoring.predicted_items`, iguais aos da tela.
+- `chave` da ata: SHA-256 de `scoring.canonical_json({"reuniao": <caso do corpus>, "resumo": ..., "itens": [...]})`. Atas idênticas são lidas uma vez e contam em cada rodada em que aparecem. Mudou a ata ou a transcrição, a resposta deixa de valer.
+- Ata já respondida não volta. A folha só deixa de ser criada quando as duas partes estão vazias.
+
+**Resposta da leitura.** Duas listas, uma para o resumo e uma para os itens. Cada fato sem suporte é um trecho **literal** daquela parte da ata: do resumo, ou do texto, responsável ou prazo de um item. `[]` quer dizer "li e não achei"; `null` quer dizer "não li".
+
+```json
+"leitura": {"<chave>": {"resumo": [], "itens": ["trecho da ata sem suporte"]}}
+```
+
+**Importar (`score --folha`).** Grava tudo ou nada:
+
+1. Toda `chave` da folha precisa existir nas rodadas completas **desse** provedor. Senão, erro. Isso pega folha trocada.
+2. `resposta` nula não é gravada e continua pendente. Na leitura, basta uma das duas listas ser `null`.
+3. Resposta igual à já gravada: nada muda. Diferente: erro. Corrigir depois é edição à vista no diff, com o motivo no `RELATORIO.md`.
+4. Erro, também sem `--folha`: trecho vazio ou que não está naquela parte da ata, campo a mais, `chave` da seção `leitura` que não existe na saída ou decisão de item que o `scoring.py` recusa.
+
+**Conta (`evaluate`, usada por `score` e por `ready`):**
+
+- Fatos do caso = tamanho de `resumo` + tamanho de `itens`. O script passa esse número a `aggregate_rounds`, no campo `fatos_sem_suporte` que o `scoring.py` já aceita.
+- `metricas.atas_sem_leitura` conta as atas exibidas sem resposta, em todas as rodadas.
+- **Ausente bloqueia.** Com `atas_sem_leitura` acima de 0, ou com menos de 3 rodadas completas, `metricas.fatos_sem_suporte` é `null`, trocado depois de `aggregate_rounds` e antes de `goal_rule`. A regra de meta já reprova valor que não é número, então `scoring.py` **não muda**.
+- `score` mostra "Fato sem suporte: pendente (faltam N atas; já marcados: M)" ou o número final. Pendente não muda o código de saída, como já é com os itens da folha.
+- A seção `leitura` é a única fonte. `fatos_sem_suporte` escrito à mão dentro de um caso é erro, não é somado nem ignorado.
+
+**Por que ler todas.** São até 30 atas por provedor e 60 no total, sobre 10 reuniões; a folha agrupa por reunião para a transcrição ser lida uma vez. Amostra não sustenta meta 0: com um único fato inventado em 30 atas, ler 10 deixa passar em 67% das vezes, e ler 20, em 33%.
+
+**Como o motor fica escondido:**
+
+- Quem prepara o PR da `M1` (Dev-1) roda `blind` e `score`. A QA só recebe a folha e a devolve preenchida.
+- As folhas dos provedores avaliados são entregues juntas, sem dizer quantos são nem qual é qual.
+- Até devolver as folhas, a QA não abre `claude.json`, `chatgpt.json` nem a saída do terminal. Esses arquivos só entram na branch no passo 8.
+
+#### Isolamento: tentativa reprovada não se apaga repetindo
+
+O arquivo guarda **todas** as tentativas, em ordem, em `isolamento.tentativas`:
+
+```json
+{"resultado": "falhou", "versao_cli": "...", "modelo": null, "instrucao_sha256": "...", "testes": {}, "liberada_por": null}
+```
+
+| Resultado | Quando | Efeito |
+| --- | --- | --- |
+| `passou` | Os dois testes passaram | Libera o `run` para o mesmo conjunto |
+| `falhou` | Algum teste achou vazamento ou deu `refused`, que inclui evento de ferramenta | **Trava** o conjunto |
+| `inconclusivo` | Nenhum falhou, mas houve outro código, como `timeout` ou `invalid_output` | Não libera nem trava; pode repetir |
+
+Códigos que param a rodada continuam sem gravar tentativa. **Conjunto** = versão do CLI + modelo + hash da instrução. `modelo: null` é o padrão do CLI e só é igual a `null`.
+
+**Isolamento válido** para um conjunto: nenhuma tentativa `falhou` sem `liberada_por` e ao menos uma `passou` depois da última `falhou`. Um `passou` anterior também não salva: se o conjunto falhou uma vez, está travado.
+
+- **Sair da trava:** mudar a versão, o modelo ou a instrução e passar no teste. Ou decisão de `@afcc2000`, por exemplo quando o detector acusou por engano: o link do comentário dessa decisão entra em `liberada_por`, à mão. O script confere só o formato (`https://github.com/afcc2000/cras-atas/issues/N#issuecomment-N`, ou o mesmo em `pull`); o Revisor confere o autor no PR da `M1`. A decisão permite **tentar de novo**; nunca transforma `falhou` em `passou`.
+- **`isolation`** com o conjunto travado para antes de chamar o modelo, com o código de saída de isolamento reprovado.
+- **`run`** exige isolamento válido para o conjunto **de agora**. Sem conseguir ler a versão do CLI, `isolation` e `run` param sem chamar.
+- **`ready`** exige que o hash da instrução do relatório seja o do `ata.md` atual, e isolamento válido para o conjunto de cada caso gravado.
+- Refazer rodadas nunca apaga `isolamento`. O `RELATORIO.md` lista todas as tentativas.
+
+#### Impacto por fatia
+
+| Fatia | O que muda | Arquivos |
+| --- | --- | --- |
+| `E1` | As duas regras acima e os testes de §5.1 | Só `scripts/run_minutes_eval.py` e `tests/unit/test_run_minutes_eval.py`. `scoring.py`, gabarito e `local.json` não mudam. O motor local não é relido: ele só copia frases da transcrição |
+| `Q2` | Nada. Ela prova com dublês que resposta inventada é recusada; não mede a IA | Nenhum |
+| `D1` | O guia copia o §5.4 já com este texto | Os mesmos |
+| `M1` | Leitura no passo 7; `leitura` e `isolamento` nos arquivos dos provedores; `RELATORIO.md` com atas lidas, fatos marcados e tentativas de isolamento | Os mesmos |
+
+**Testes da `E1`** (`test_run_minutes_eval.py`):
+
+| Teste | Prova |
+| --- | --- |
+| `test_reading_sheet_has_every_shown_ata_without_engine_or_round` | Toda ata exibida está na folha, uma vez; reprovada não está; sem motor, modelo, rodada ou gabarito |
+| `test_missing_reading_blocks_and_is_never_zero` | Tudo certo menos uma ata sem leitura: `fatos_sem_suporte` é `null`, meta reprovada e `ready` acusado. O mesmo com menos de 3 rodadas |
+| `test_reading_counts_summary_and_items_in_every_round` | Um fato só no resumo reprova; um só no item reprova; ata repetida em 3 rodadas conta 3 |
+| `test_filled_sheet_is_imported_all_or_nothing` | Folha preenchida aprova; folha de outro provedor, resposta diferente da gravada e erro no meio não mudam o arquivo; `null` continua pendente |
+| `test_invalid_reading_is_refused` | Trecho fora da ata, trecho do resumo posto em `itens`, campo a mais, `chave` desconhecida e `fatos_sem_suporte` escrito no caso |
+| `test_failed_isolation_is_not_cleared_by_repeating` | Depois de `falhou`, `isolation` e `run` não chamam o modelo, mesmo com um `passou` antes; mudar versão, modelo ou instrução abre conjunto novo; as tentativas continuam no arquivo |
+| `test_run_and_ready_need_isolation_of_the_same_set` | Versão, modelo ou instrução diferente do isolamento: `run` não chama e `ready` acusa; versão ilegível também para |
+| `test_inconclusive_isolation_neither_passes_nor_locks` | `timeout` não libera o `run` e deixa repetir |
+| `test_released_failure_needs_a_new_pass` | Com `liberada_por`, só vale depois de um `passou` novo; link fora do formato é erro |
+
+Os testes atuais que esperam aprovação sem leitura passam a preencher a folha. `test_blind_sheet_hides_the_engine_and_reuses_local_decisions` lê as linhas em `itens`.
 
 ### 4.11 CI (`C0`)
 
@@ -619,9 +739,9 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-05** | K1, B2, F2, Q2, M1 | `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider` · `test_frontend_ai_minutes.py::test_engine_labels` · `test_ai_minutes_e2e.py::test_ai_minutes_full_cycle` · §5.4, passo 9 | Motor certo, JSON com as chaves de hoje |
 | **CA-ATA-06** | A1, B2, F2, Q2 | `test_ai_connector.py::test_saved_cli_messages_map_to_codes` · `test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once` · `test_frontend_ai_minutes.py::test_fallback_reason_is_shown` · `test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails` | Reunião conclui, 1 chamada por código |
 | **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
-| **CA-ATA-08** | A2, A2b, A2c, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`), `test_owner_word_with_inner_space_is_one_word` (da `A2c`, que também acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
-| **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py::test_score_recomputes_without_connector` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
-| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py::test_ready_provider_requires_approved_report` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passo 8 | `409 ai_not_available` |
+| **CA-ATA-08** | A2, A2b, A2c, E1, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`), `test_owner_word_with_inner_space_is_one_word` (da `A2c`, que também acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · `test_run_minutes_eval.py`: `test_reading_sheet_has_every_shown_ata_without_engine_or_round`, `test_missing_reading_blocks_and_is_never_zero`, `test_reading_counts_summary_and_items_in_every_round` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte, com todas as atas lidas |
+| **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py`: `test_score_recomputes_without_connector`, `test_filled_sheet_is_imported_all_or_nothing`, `test_invalid_reading_is_refused` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
+| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py`: `test_ready_provider_requires_approved_report`, `test_failed_isolation_is_not_cleared_by_repeating`, `test_run_and_ready_need_isolation_of_the_same_set`, `test_inconclusive_isolation_neither_passes_nor_locks`, `test_released_failure_needs_a_new_pass` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passos 5 e 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
 | **CA-ATA-12** | A1, B1, Q2, M1 | `test_ai_connector.py`: `test_claude_command_is_exact`, `test_codex_command_is_exact`, `test_child_env_is_allow_list`, `test_codex_tool_event_kills_process`, `test_login_and_logout_are_never_run` · `test_ai_process.py`: `test_timeout_leaves_no_process`, `test_cancel_leaves_no_process`, `test_app_death_leaves_no_process`, `test_workdir_is_empty_and_removed` · `test_ai_runtime.py`: `test_single_slot_runs_one_process`, `test_shutdown_ends_call_before_worker` · `test_ai_minutes_e2e.py::test_real_process_leaves_no_orphan` · §5.4, passo 5 | 0 processos sobrando |
 | **CA-ATA-13** | F1, F2, D1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_docs.py::test_docs_have_required_statements` | Frases de §4.9 presentes nos dois provedores |
@@ -667,14 +787,14 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 | **2. Entrar** | `claude auth login` e `codex login`, cada um no próprio terminal | O navegador confirma |
 | **3. Opção de treino** | Conferir nos links `N8` de §4.9. O valor não é anotado | Conferida nos dois |
 | **4. Verificar** | `check` para cada provedor | `connected`; no ChatGPT, `cli_unsupported` até a versão ser fixada no passo 8. `isolation` e `run` aceitam rodar assim |
-| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta |
+| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta. **Reprovou: não repetir.** Só com outra versão, modelo ou instrução, ou decisão de `@afcc2000` (§4.10). `inconclusivo` pode repetir |
 | **6. Avaliar** | `run --round 1`, depois `2` e `3`, em momentos separados | 30 resultados por provedor |
-| **7. Medir** | QA responde a folha cega; `score` calcula | Metas de D9 atingidas |
+| **7. Medir** | Dev-1 roda `blind` para cada provedor avaliado e entrega as folhas juntas, sem dizer qual é qual. A QA responde as duas partes: `itens` e `leitura`, esta com **todas** as atas (até 30 por provedor), resumo e itens. Dev-1 roda `score --folha` | 0 itens pendentes, 0 atas sem leitura e metas de D9 atingidas |
 | **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou | CI verde |
 | **9. Testar no app** | Rodar o app **nessa branch**: ligar, Testar conexão, gerar uma ata, desligar no meio de outra, gerar pelo celular pareado, leitor de tela. O endereço `127.0.0.1` sem parear também | Tudo confere com §5.1 |
 | **10. Fechar** | Merge só depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR | Relatório aprovado pela QA |
 
-**Se só um provedor passar,** só ele vira `ready`; o outro continua "Ainda não disponível" e a frente segue. Falhou no isolamento: nem rodar as 30 chamadas dele.
+**Se só um provedor passar,** só ele vira `ready`; o outro continua "Ainda não disponível" e a frente segue. Falhou no isolamento: nem rodar as 30 chamadas dele. O script recusa repetir o teste com a mesma versão, modelo e instrução.
 
 **Quanto do limite do plano isso consome? Não se sabe.** São 36 chamadas previstas por provedor: 2 de isolamento, 30 de avaliação e 4 no app.
 
@@ -685,13 +805,15 @@ Por isso a avaliação roda **em partes de até 10 chamadas**. Olhar a página d
 
 ### 5.5 Conferência deste plano
 
-Script local, 2026-12-23, refeito com a `A2c`: `spec-kit.yaml` lido sem erro; 16 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
+Script local, 2026-12-23, refeito com a leitura da `E1`: `spec-kit.yaml` lido sem erro; 16 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
 
 Regras da `A2b` ensaiadas em um protótipo descartado, fora do repositório: todos os exemplos da tabela da §4.5 deram o resultado esperado, os 228 testes atuais de `test_ai_minutes.py` passaram sem mudança e os três casos de tempo ficaram abaixo de 0,5 s neste PC.
 
 Regras da `A2c` ensaiadas do mesmo jeito, sobre o código já mergeado da `A2b`: todos os exemplos deram o resultado esperado, os 279 testes atuais de `test_ai_minutes.py` passaram sem mudança, a busca do responsável deu 0 diferenças em 237 mil casos aleatórios (23 mil aceitos) e os três casos de tempo ficaram abaixo de 1 s.
 
 Letras raras conferidas depois, no código do PR #134 sem a busca de reserva: 400 mil casos sem as 17 letras, com 0 diferenças; 345 mil casos com elas, em que nenhuma recusa da `A2b` virou aceite, 539 aceites viraram recusa e 1.056 `IndexError` sumiram (1.052 recusas e 4 aceites por outra fala citada). A versão nova foi igual a uma busca simples, palavra por palavra, em todo rótulo de duas ou mais. Mais 178 mil casos curtos em sequência, com `U+FE70`: também nenhum aceite novo. Os 308 testes do PR passaram e o tempo ficou em até 0,7 s, com uma letra dessas ou com ela em cada palavra.
+
+Medida de fato sem suporte ensaiada no `scoring.py` atual, sem mudá-lo, com respostas fictícias perfeitas: valor 0 aprova, `null` reprova só essa meta e 1 por ata soma 30 e reprova.
 
 Experimentos feitos só em pasta temporária, com dado fictício e sem conta: base atual (636 testes unitários e 12 de integração passando), CSP nas telas (abrir Gravar, sem gravar; imprimir com a janela do sistema substituída), Job Object, parada do `uvicorn` e rollback do banco.
 
@@ -711,6 +833,8 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | `A2c` troca a busca do responsável e pode mudar um resultado sem querer | Comparação com a versão da `A2b` em casos aleatórios, com 0 diferenças fora das 17 letras raras e, nelas, nenhum aceite novo (§4.5); os testes atuais sem mudança |
 | Validação rígida reprova demais | Meta de até 10% em D9. Afrouxar regra exige voltar ao G2 |
 | CSP quebra uma tela | Fatia própria, passada no navegador e revert isolado |
+| A QA deixa passar um fato inventado | Lê todas as atas, com a transcrição ao lado, e na dúvida marca. O aviso "Confira com a transcrição" continua na tela |
+| Isolamento repetido até passar | Uma reprovação trava versão, modelo e instrução. Todas as tentativas ficam no arquivo |
 | Instrução ajustada até acertar o corpus | Gabarito antes, autor diferente, hash da instrução no relatório, teste contra cópia |
 | Migração em banco com dados reais | Só `ADD COLUMN` e tabela nova; o código da base abriu um banco já migrado sem erro |
 | Texto da reunião some na confirmação da ata editada | Falha mantém a edição, comparação byte a byte e gravação condicionada |
@@ -726,6 +850,10 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | Aceitar algarismo no responsável quando ele está na fala (`A2b`) | O responsável é uma pessoa. Aceitar exigiria ler número dentro de nome, e a `V5` não confere esse campo |
 | Deixar o caso lento do responsável como está (`A2c`) | A review mediu 3,7 s, mas variações do mesmo caso levam até 27 s, acima do limite do CI. A fatia já abre o arquivo e a troca não muda o resultado, salvo nas 17 letras raras da §4.5 |
 | Manter a busca da `A2b` só para as letras raras (`A2c`) | Resultado igual, mas uma letra dessas na fala leva a 6,5 s, o `IndexError` continua e ficam dois caminhos para o mesmo passo |
+| Ler só uma amostra das atas | Não sustenta meta 0: ler 20 de 30 deixa passar um caso isolado em 33% das vezes |
+| Tratar leitura ausente como 0, com aviso | A meta apareceria cumprida sem ninguém ter medido |
+| A QA anotar direto em `<provedor>.json` | O nome do arquivo revela o motor |
+| `timeout` no isolamento travar como reprovação | Rede lenta não é vazamento. Sem passar, o `run` já não é liberado |
 | Guardar as respostas reprovadas no relatório | Poderiam trazer caminho ou e-mail para um repositório público |
 
 ---
