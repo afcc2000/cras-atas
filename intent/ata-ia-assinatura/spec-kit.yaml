@@ -18,7 +18,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T17:12:06-03:00"
+locked_at: "2026-12-23T17:38:56-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -248,7 +248,7 @@ prompt_and_validation_contract:
   rules:
     - { id: V1, rule: "schema fechado, nos limites atuais; resumo sem nenhuma letra e recusado, com ou sem itens; listas vazias sao validas; RESPONSE_SCHEMA.summary com minLength 1" }
     - { id: V2, rule: "todo item cita ao menos um apelido existente (s1, s2...)" }
-    - { id: V3, rule: "responsavel e participante conhecido ou nome dito na evidencia, com inicial maiuscula na fala (plan.md 4.5); nome exibido vale antes do rotulo padrao; chave de homonimo so fica se ele for o unico homonimo que fala nos trechos citados, senao grava null; o unico outro valor aceito e 'A definir'; o resto reprova; A2b: rotulo de quem nao e participante com caractere numerico (str.isnumeric) e recusado" }
+    - { id: V3, rule: "responsavel e participante conhecido ou nome dito na evidencia, com inicial maiuscula na fala (plan.md 4.5); nome exibido vale antes do rotulo padrao; chave de homonimo so fica se ele for o unico homonimo que fala nos trechos citados, senao grava null; o unico outro valor aceito e 'A definir'; o resto reprova; A2b: rotulo de quem nao e participante com caractere numerico (str.isnumeric) e recusado; A2c: palavra com letra que vira espaco ao tirar o acento (17 letras, plan.md 4.5) e uma palavra so" }
     - { id: V4, rule: "prazo e trecho literal da evidencia, sem diferenca de caixa, acento e espaco; sem letra nem algarismo vira null" }
     - { id: V5, rule: "numero, valor e data existem na evidencia do item; no resumo, na transcricao; por extenso equivale a algarismo ate trilhao, com composicao completa e so pelo total (plan.md 4.5); mi, bi e k valem logo depois de algarismo; expoente e unidade de area ou volume nao sao numero" }
     - { id: V6, rule: "nome proprio existe na transcricao, no titulo ou nos participantes; no comeco da frase sai so a primeira palavra, se estiver em closed_lists.sentence_starters; nome depois de tratamento ou abreviacao e sempre conferido; A2b: contato aceito pela V7 vira uma palavra comum em minuscula antes desta regra; a V5 continua lendo o texto inteiro" }
@@ -269,7 +269,7 @@ prompt_and_validation_contract:
     contact_cut: ["<", ">", "\"", "'", "`", "“", "”", "„", "‘", "’", "‚", "«", "»", "‹", "›", "…", "—", "–"]
     contact_trailing: [".", ",", ";", ":", "!", "?", ")", "]", "}", "*"]
     contact_tail_openers: ["/", "\\", "?", "#", "&", "=", "%", ":", "@"]
-  max_validation_seconds: { pc: 2, ci_test_limit: 5, cases: "3 piores casos do review e, na A2b, 3 casos de responsavel repetido, e na A2c, 3 casos de responsavel com a caixa errada na fala, plan.md 4.5" }
+  max_validation_seconds: { pc: 2, ci_test_limit: 5, cases: "3 piores casos do review e, na A2b, 3 casos de responsavel repetido, e na A2c, 3 casos de responsavel com a caixa errada na fala, mais o primeiro deles com U+FE70 na fala, plan.md 4.5" }
   decisions: ["https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8002923858", "https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8003418684", "https://github.com/afcc2000/cras-atas/pull/116#pullrequestreview-6485000078", "https://github.com/afcc2000/cras-atas/pull/129#pullrequestreview-6485964185"]
   instruction_file: "backend/cras_atas/services/ai/instructions/ata.md"
   instruction_rule: "nenhuma sequencia de 8 palavras em comum com o corpus"
@@ -907,7 +907,8 @@ slices:
     files:
       - { path: "backend/cras_atas/services/ai/fidelity.py", action: alterado }
       - { path: "tests/unit/test_ai_minutes.py", action: alterado }
-    unchanged: ["assinatura de generate e validate_response", "ids V1 a V7", "codigos de erro", "closed_lists", "resultado da V3"]
+    unchanged: ["assinatura de generate e validate_response", "ids V1 a V7", "codigos de erro", "closed_lists", "resultado da V3 fora das 17 letras que viram espaco (plan.md 4.5)"]
+    random_comparison: { without_letters: "0 diferencas", with_letters: "nenhum aceite que a A2b recusava", a2b_index_error: "recusa V3, ou aceite por outra fala citada" }
     covers_rfs: [RF-08]
     covers_cas: [CA-ATA-08]
     test_commands: *std
@@ -1134,6 +1135,7 @@ acceptance_criteria:
       - "tests/unit/test_ai_minutes.py::test_validation_worst_cases_stay_under_limit"
       - "tests/unit/test_ai_minutes.py::test_accepted_contact_leaves_the_name_check"
       - "tests/unit/test_ai_minutes.py::test_glued_rest_is_part_of_the_contact"
+      - "tests/unit/test_ai_minutes.py::test_owner_word_with_inner_space_is_one_word"
       - "tests/unit/test_ai_minutes.py::test_contact_edge_punctuation_is_ignored"
       - "tests/unit/test_ai_minutes.py::test_owner_label_with_digits_is_refused"
       - "tests/integration/test_ai_minutes_e2e.py::test_invented_answer_is_never_shown"

@@ -383,11 +383,20 @@ Com nome que não é de participante, chave `null` e:
 
 **(`A2b`)** O caso da review entra no mesmo teto. Medido neste PC, na `A2`: 200 ações com o mesmo responsável, sobre fala de 380 mil caracteres que só repete essa palavra, levam 6,5 s com rótulo de 1 palavra e 52 s com 16. Viram três entradas novas de `test_validation_worst_cases_stay_under_limit`: rótulo de 1 palavra repetido 200 vezes; rótulo de 16 palavras repetido 200 vezes; 200 rótulos **diferentes** de até 80 caracteres, todos começando pela palavra repetida e só achados no fim da fala. A regra é de custo, não de resultado: cada par (rótulo, fala) é resolvido uma vez, rótulo de duas ou mais palavras usa busca de texto na fala já preparada, e rótulo de uma palavra para na primeira ocorrência que não abre frase. Só guardar o resultado não basta: o terceiro caso ainda levou 56 s em ensaio. Com a busca de texto, os três ficaram abaixo de 0,5 s.
 
-**(`A2c`)** Resta um custo na busca do rótulo de duas ou mais palavras: ela para em cada trecho com as mesmas letras e só então confere a maiúscula. A review mediu 3,7 s; variações do mesmo caso chegaram a 27 s neste PC, acima do limite do CI. Regra: o tempo de cada rótulo depende do tamanho da fala, não de quantas vezes o trecho se repete com a caixa errada. **O resultado não muda.** Forma ensaiada, no lugar de `prepared` e do laço com `find`:
+**(`A2c`)** Resta um custo na busca do rótulo de duas ou mais palavras: ela para em cada trecho com as mesmas letras e só então confere a maiúscula. A review mediu 3,7 s; variações do mesmo caso chegaram a 27 s neste PC, acima do limite do CI. Regra: o tempo de cada rótulo depende do tamanho da fala, não de quantas vezes o trecho se repete com a caixa errada. **O resultado não muda**, salvo nas 17 letras raras descritas abaixo. Forma ensaiada, no lugar de `prepared` e do laço com `find`:
 
 1. Cada palavra da fala tem uma posição. Um inteiro com o bit `p` ligado marca as posições de uma palavra (sem caixa e sem acento); outro, as que têm maiúscula; outro, as ligadas à anterior (`joined`).
 2. Para a palavra `k` do rótulo (a partir de 0): pegar as posições dela; se ela tem maiúscula no rótulo, manter só as com maiúscula na fala; se `k > 0`, manter só as ligadas; deslocar `k` bits para a direita; fazer `&` com o acumulado. Zerou: não achou.
 3. O menor bit que sobrar é a primeira ocorrência. Montar cada inteiro com `bytearray` e `int.from_bytes`, não com soma de bits um a um. Guardar os de maiúscula e de ligação, e só os das palavras com mais de 1.000 ocorrências na fala, para não gastar memória.
+
+**Letras raras: a busca por posições vale sempre, sem voltar à busca da `A2b`.** Ao tirar o acento, 17 letras viram espaço: `U+037A`, `U+FC5E` a `U+FC63`, `U+FDFA`, `U+FDFB` e os pares de `U+FE70` a `U+FE7E`. No meio de uma palavra, elas a partem em duas no texto preparado da `A2b`, e ali "o resultado não muda" e "o tempo depende do tamanho da fala" não cabem juntos. Vale o tempo. Motivos:
+
+- **Só recusa a mais.** Se todas as palavras do rótulo batem, em posições seguidas e ligadas, o texto preparado da `A2b` também contém o rótulo. O contrário não vale: a `A2b` aceita `Ana B` quando a fala traz `Ana B\uFE70c`, em que a segunda palavra é outra.
+- **O tempo vale em toda fala.** Com a busca da `A2b` de reserva, uma só dessas letras leva a 6,5 s neste PC. Sem ela, 0,6 s.
+- **Some um erro da `A2b`.** Fala "Fica com Ana B\uFE70c" com rótulo `Ana B C` levanta `IndexError`; passa a ser recusa da `V3`.
+- Essas letras não são de fala em português, e sai um caminho de código: `prepared` e a busca por texto deixam de existir.
+
+`U+FF9E` e `U+FF9F` não entram na lista: elas somem, sem deixar espaço, e o resultado não muda.
 
 Rótulo de uma palavra não muda. Três entradas novas em `test_validation_worst_cases_stay_under_limit`, com 200 ações, fala de cerca de 380 mil caracteres e todos os rótulos ditos no fim, separados por ponto:
 
@@ -396,6 +405,8 @@ Rótulo de uma palavra não muda. Três entradas novas em `test_validation_worst
 | De 2 a 40 vezes `B` ("B B", "B B B"…), repetidos até dar 200 | `b` | 7,5 s | 0,7 s |
 | De 11 a 40 vezes `B`, repetidos até dar 200 | dez `B` e um `b` | 12,9 s | 0,8 s |
 | 200 diferentes: nove `B` separados por `e` ou `E` ("B e B E B…") | `b e` | 26,9 s | 0,9 s |
+
+Uma quarta entrada: a primeira da tabela, com `B\uFE70b ` antes da fala. Limite igual, 5 s.
 
 **Instrução (`ata.md`).** Pede texto corrido sem rótulo com dois-pontos; maiúscula só no começo da frase e em nomes; artigo antes do nome; "A definir" quando a fala não traz o nome com maiúscula; `null` na chave se houver nomes iguais e dúvida; `null` sem prazo; "mil", "milhão" e "bilhão" por inteiro; nenhum contato que não esteja igual nas falas. **(`A2b`)** Acrescentar: responsável que não é participante vai sem número; se a fala só diz "Equipe 2", usar "A definir".
 
@@ -433,7 +444,20 @@ Todos viram teste, como casos novos de `test_glued_rest_is_part_of_the_contact`.
 | Ponto antes da sobra, em e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid.`; `bia@exemplo.invalid./` | `bia@exemplo.invalid./senha` |
 | Ponto antes da sobra, na fala | `exemplo.org./mapa` | `exemplo.org./mapa`; `https://exemplo.org./mapa` | `exemplo.org`; `exemplo.org/mapa` |
 
-- **Tempo:** antes de trocar a busca do responsável, comparar a versão da `A2b` com a nova em casos aleatórios (maiúscula, começo de frase, tratamento, pontuação no meio, duas falas) e pôr o número no PR. Esperado: 0 diferenças.
+- **Comparação aleatória:** antes de trocar a busca do responsável, comparar a versão da `A2b` com a nova em casos aleatórios (maiúscula, começo de frase, tratamento, pontuação no meio, duas falas) e pôr os números no PR, em dois grupos:
+  - **Sem as 17 letras** na fala e no rótulo: 0 diferenças. `U+FF9E` e `U+FF9F` ficam neste grupo.
+  - **Com alguma delas:** nenhum aceite que a `A2b` recusava. Pôr a letra em boa parte das palavras, não em 0,2%, e contar os aceites que viram recusa.
+  - **Onde a `A2b` levanta `IndexError`,** ela não decidiu nada. A versão nova recusa, ou aceita se outra fala citada traz o rótulo inteiro. Conferir com uma busca simples, palavra por palavra.
+- **Letras raras no responsável:** a tabela abaixo vira `test_owner_word_with_inner_space_is_one_word`. No código do teste, escrever a letra como `\uFE70`, nunca o caractere.
+
+| Falas citadas | Rótulo | `A2b` | `A2c` |
+| --- | --- | --- | --- |
+| "Fica com Ana B\uFE70c" | `Ana B C` | `IndexError` | Recusa (`V3`) |
+| "Fica com Ana B\uFE70c" | `Ana B` | Aceita | Recusa (`V3`) |
+| "Fica com Ana B\uFE70c" | `Ana B\uFE70c` | Aceita | Aceita |
+| "Fica com Ana B\uFE70c e com Ana B." | `Ana B` | Aceita | Aceita |
+| "Fica com Ana B\uFE70c" e "Quem leva é Ana B C." | `Ana B C` | `IndexError` | Aceita, pela segunda fala |
+
 - **Testes que já existem** continuam passando sem mudar o resultado esperado. Se algum contradisser a tabela, pare e devolva ao Maestro.
 
 ### 4.6 Runtime e rotas (`B1`)
@@ -595,7 +619,7 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-05** | K1, B2, F2, Q2, M1 | `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider` · `test_frontend_ai_minutes.py::test_engine_labels` · `test_ai_minutes_e2e.py::test_ai_minutes_full_cycle` · §5.4, passo 9 | Motor certo, JSON com as chaves de hoje |
 | **CA-ATA-06** | A1, B2, F2, Q2 | `test_ai_connector.py::test_saved_cli_messages_map_to_codes` · `test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once` · `test_frontend_ai_minutes.py::test_fallback_reason_is_shown` · `test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails` | Reunião conclui, 1 chamada por código |
 | **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
-| **CA-ATA-08** | A2, A2b, A2c, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`; a `A2c` acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
+| **CA-ATA-08** | A2, A2b, A2c, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`), `test_owner_word_with_inner_space_is_one_word` (da `A2c`, que também acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
 | **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py::test_score_recomputes_without_connector` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
 | **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py::test_ready_provider_requires_approved_report` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passo 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
@@ -667,6 +691,8 @@ Regras da `A2b` ensaiadas em um protótipo descartado, fora do repositório: tod
 
 Regras da `A2c` ensaiadas do mesmo jeito, sobre o código já mergeado da `A2b`: todos os exemplos deram o resultado esperado, os 279 testes atuais de `test_ai_minutes.py` passaram sem mudança, a busca do responsável deu 0 diferenças em 237 mil casos aleatórios (23 mil aceitos) e os três casos de tempo ficaram abaixo de 1 s.
 
+Letras raras conferidas depois, no código do PR #134 sem a busca de reserva: 400 mil casos sem as 17 letras, com 0 diferenças; 345 mil casos com elas, em que nenhuma recusa da `A2b` virou aceite, 539 aceites viraram recusa e 1.056 `IndexError` sumiram (1.052 recusas e 4 aceites por outra fala citada). A versão nova foi igual a uma busca simples, palavra por palavra, em todo rótulo de duas ou mais. Mais 178 mil casos curtos em sequência, com `U+FE70`: também nenhum aceite novo. Os 308 testes do PR passaram e o tempo ficou em até 0,7 s, com uma letra dessas ou com ela em cada palavra.
+
 Experimentos feitos só em pasta temporária, com dado fictício e sem conta: base atual (636 testes unitários e 12 de integração passando), CSP nas telas (abrir Gravar, sem gravar; imprimir com a janela do sistema substituída), Job Object, parada do `uvicorn` e rollback do banco.
 
 ---
@@ -682,7 +708,7 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | CLI se atualiza sozinho e sai da faixa testada | `cli_unsupported`, ata local, e nova verificação por PR pequeno em `PROVIDER_PROFILES` |
 | Política do provedor muda ou a conta é limitada | Risco aceito pelo dono da conta em 23/12/2026. A troca fica restrita ao conector. O app nunca diz que o uso é permitido |
 | `A2b` muda o que passa e o que não passa na validação | Exemplos dos dois lados viram teste. Entra antes da `Q2` e da `M1`, que medem já com ela. Responsável como "Equipe 2" passa a reprovar: a instrução pede "A definir" |
-| `A2c` troca a busca do responsável e pode mudar um resultado sem querer | Comparação com a versão da `A2b` em casos aleatórios, com 0 diferenças, e os testes atuais sem mudança |
+| `A2c` troca a busca do responsável e pode mudar um resultado sem querer | Comparação com a versão da `A2b` em casos aleatórios, com 0 diferenças fora das 17 letras raras e, nelas, nenhum aceite novo (§4.5); os testes atuais sem mudança |
 | Validação rígida reprova demais | Meta de até 10% em D9. Afrouxar regra exige voltar ao G2 |
 | CSP quebra uma tela | Fatia própria, passada no navegador e revert isolado |
 | Instrução ajustada até acertar o corpus | Gabarito antes, autor diferente, hash da instrução no relatório, teste contra cópia |
@@ -698,7 +724,8 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | `availability` no `.env` | Qualquer pessoa ligaria um provedor reprovado |
 | `taskkill /T` em vez de Job Object | Só mata a árvore que ainda existe na hora; se o app cair, sobra processo |
 | Aceitar algarismo no responsável quando ele está na fala (`A2b`) | O responsável é uma pessoa. Aceitar exigiria ler número dentro de nome, e a `V5` não confere esse campo |
-| Deixar o caso lento do responsável como está (`A2c`) | A review mediu 3,7 s, mas variações do mesmo caso levam até 27 s, acima do limite do CI. A fatia já abre o arquivo e a troca não muda o resultado |
+| Deixar o caso lento do responsável como está (`A2c`) | A review mediu 3,7 s, mas variações do mesmo caso levam até 27 s, acima do limite do CI. A fatia já abre o arquivo e a troca não muda o resultado, salvo nas 17 letras raras da §4.5 |
+| Manter a busca da `A2b` só para as letras raras (`A2c`) | Resultado igual, mas uma letra dessas na fala leva a 6,5 s, o `IndexError` continua e ficam dois caminhos para o mesmo passo |
 | Guardar as respostas reprovadas no relatório | Poderiam trazer caminho ou e-mail para um repositório público |
 
 ---
