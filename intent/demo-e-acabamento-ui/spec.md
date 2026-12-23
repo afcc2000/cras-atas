@@ -297,7 +297,7 @@ A `D7` já exige confirmação para ata editada. Esta regra a amplia para a ata 
 
 ## Critérios ajustados
 
-Aceitos pelo André em 23/12/2026, junto das demais recomendações desta spec. O escopo não muda.
+Aprovados pelo Maestro no G2, em modo autônomo, em 23/12/2026. O escopo não muda.
 
 | CA | Texto do intent | Passa a valer |
 | --- | --- | --- |
@@ -365,7 +365,7 @@ Aceitos pelo André em 23/12/2026, junto das demais recomendações desta spec. 
 ## Pontos de atenção
 
 1. **Auditoria de e-mail contra licença da Cinzel: decidido.** A auditoria barra qualquer e-mail, e a OFL obriga a manter o aviso de copyright, que traz um. **Decisão do André em 23/12/2026:** a Cinzel Decorative entra, com exceção restrita ao arquivo `frontend/fonts/OFL-CinzelDecorative.txt` e só àquele endereço (D3.2). É um contato publicado pelo próprio autor na licença, não dado de usuário. `CA-36.3` prova que qualquer outro caso continua barrado.
-2. **Mensagem de diarização ainda cita um script.** `DIARIZATION_FAILED_MESSAGE` diz `"scripts/download-models.ps1"` e não tem acentos; as de áudio e de falha inesperada também não têm. Estão fora de `RF-O4-02`. **Encaminhamento:** item pequeno no BACKLOG, fora desta onda, como recomendado e aceito em 23/12/2026.
+2. **Mensagem de diarização ainda cita um script.** `DIARIZATION_FAILED_MESSAGE` diz `"scripts/download-models.ps1"` e não tem acentos; as de áudio e de falha inesperada também não têm. Estão fora de `RF-O4-02`. **Encaminhamento:** item pequeno no BACKLOG, fora desta onda, como recomendado. Aprovado pelo Maestro no G2, em modo autônomo, em 23/12/2026.
 3. **Contagem automática pode errar.** `4+` sem número depende do limiar atual. Melhorar isso é a `#48`.
 4. **Reuniões já gravadas** mantêm o número antigo ao reprocessar.
 5. **Tipo MIME.** Neste PC, o Python não reconhece `.woff2` nem `.ttf` e pode servi-los com tipo genérico. Navegadores aceitam fontes assim; `CA-36.2` comprova. Não mudar o backend por isso.
@@ -386,7 +386,7 @@ Aceitos pelo André em 23/12/2026, junto das demais recomendações desta spec. 
 | 6 | 401 em `quiet` | **Respondida (D6):** sugestão do PR #74 confirmada; `pairWithTicket` não muda e `noteBackendResult` permanece. | Usar `callApi` no ramo `quiet` (abriria o pareamento sobre o aviso) |
 | 7 | `start-local.ps1` | **Respondida (D6):** só o cabeçalho. Não há verificador de AST hoje; prova por comando. | Criar verificador novo |
 
-**Decisões abertas para o gate:** nenhuma. As aprovações do André em 23/12/2026 fecharam a exceção da Cinzel, os três critérios ajustados e a entrada do `DC-17`.
+**Decisões abertas para o gate:** nenhuma. Em 23/12/2026, o André aprovou a Cinzel com a exceção e a entrada do `DC-17`. O Maestro aprovou no G2, em modo autônomo, `CA-37.1`, `CA-37.2`, `CA-100.1` e o encaminhamento da mensagem de diarização ao BACKLOG.
 
 ## Rollback e cache
 
