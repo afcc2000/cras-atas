@@ -1448,6 +1448,11 @@ def test_fullstack_wave3_delete_while_audio_is_streaming(
     server_loggers = [logging.getLogger(name) for name in ("uvicorn", "uvicorn.error")]
     for server_logger in server_loggers:
         server_logger.addHandler(server_log)
+    # Canário no mesmo logger e nível que o uvicorn usa em "Exception in ASGI application"
+    # (`uvicorn.error`, `.error`): com `log_level="warning"` uma rodada limpa não registra
+    # nada, então ele prova que a captura funciona antes das asserções negativas.
+    canary = f"e2e-canary-{uuid.uuid4().hex[:8]}"
+    logging.getLogger("uvicorn.error").error(canary)
     marker = uuid.uuid4().hex[:10]
     title = f"Reunião sintética longa {marker}"
 
@@ -1502,6 +1507,9 @@ def test_fullstack_wave3_delete_while_audio_is_streaming(
     log_text = (settings.logs_dir / "app.log").read_text(encoding="utf-8")
     assert "deleted_audio_cleanup_pending" not in log_text
     assert token not in log_text
+    assert server_log.records, "captura do uvicorn vazia: as asserções negativas não provariam nada"
+    assert any(r.name == "uvicorn.error" and r.getMessage() == canary
+               for r in server_log.records)
     assert not [r for r in server_log.records if r.exc_info]
     server_text = "\n".join(r.getMessage() for r in server_log.records)
     for needle in ("Traceback", "Exception in ASGI application", meeting_id,
