@@ -428,7 +428,7 @@ Todos viram teste, como casos novos de `test_glued_rest_is_part_of_the_contact`.
 | --- | --- | --- | --- |
 | `www.` antes de e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid`; `mailto:bia@exemplo.invalid` | `www.bia@exemplo.invalid`; `WWW.bia@exemplo.invalid`; `mailto:www.bia@exemplo.invalid` |
 | `www.` que faz parte do e-mail | `www.bia@exemplo.invalid` | `www.bia@exemplo.invalid` | `bia@exemplo.invalid` |
-| `www.` antes de site | `exemplo.org`; `exemplo.org/@bia` | `www.exemplo.org`; `https://www.exemplo.org/`; `www.exemplo.org/@bia` | `www.bia@exemplo.org` |
+| `www.` antes de site | `exemplo.invalid`; `exemplo.invalid/@bia` | `www.exemplo.invalid`; `https://www.exemplo.invalid/`; `www.exemplo.invalid/@bia` | `www.bia@exemplo.invalid` |
 | Ponto antes da sobra | `exemplo.org` | `exemplo.org.`; `exemplo.org./`; `exemplo.org...`; `exemplo.org.)` | `exemplo.org./apagar`; `exemplo.org../apagar`; `exemplo.org.#x`; `exemplo.org.:8080` |
 | Ponto antes da sobra, em e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid.`; `bia@exemplo.invalid./` | `bia@exemplo.invalid./senha` |
 | Ponto antes da sobra, na fala | `exemplo.org./mapa` | `exemplo.org./mapa`; `https://exemplo.org./mapa` | `exemplo.org`; `exemplo.org/mapa` |
