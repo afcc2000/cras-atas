@@ -205,6 +205,31 @@ def test_saved_cli_messages_map_to_codes(tmp_path: Path) -> None:
         assert _error(_connector(tmp_path, provider, fake), prompt).code == code, call
 
 
+# Trechos soltos nao decidem (Revisor, PR #114): sem certeza, `unavailable`.
+AMBIGUOUS_MESSAGES: list[tuple[str, AIStatus]] = [
+    ("certificate has expired", AIStatus.UNAVAILABLE),
+    ("refused to connect", AIStatus.NETWORK),
+    (
+        "No connection could be made because the target machine actively refused it. "
+        "(os error 10061)",
+        AIStatus.NETWORK,
+    ),
+    ("request id req_8a4295 failed: invalid model", AIStatus.UNAVAILABLE),
+    ("2026-12-23T10:00:00.429000Z error sending request", AIStatus.NETWORK),
+    ("2026-12-23T10:00:00.429Z falha 1429 x5030 502.5", AIStatus.UNAVAILABLE),
+    ("last status: 429.", AIStatus.USAGE_LIMIT),
+    ('{"type":"rate_limit_error"}', AIStatus.USAGE_LIMIT),
+    ("Session expired", AIStatus.SESSION_EXPIRED),
+    ("refusal_reason: nenhum", AIStatus.UNAVAILABLE),
+]
+
+
+def test_ambiguous_messages_do_not_pick_a_wrong_code() -> None:
+    for message, code in AMBIGUOUS_MESSAGES:
+        assert classify_message(message) == code, message
+        assert classify_message(message.upper()) == code, message
+
+
 def test_success_returns_only_the_answer(tmp_path: Path) -> None:
     prompt = _prompt(tmp_path)
     answer = {"resumo": "Resumo ficticio."}
@@ -254,6 +279,20 @@ def _assert_clean(error: BaseException, baits: dict[str, str]) -> None:
     for text in texts:
         for name, bait in baits.items():
             assert bait not in text, (name, text)
+
+
+def test_answer_with_nonzero_exit_is_not_success(tmp_path: Path) -> None:
+    """D2: sucesso exige exit 0, mesmo com resposta valida na saida."""
+    prompt = _prompt(tmp_path)
+    answer = {"resumo": "Resumo ficticio."}
+    fake = _fake(
+        tmp_path, "claude", call={"stdout": _claude_result(structured_output=answer), "exit": 1}
+    )
+    assert _error(_connector(tmp_path, "claude", fake), prompt).code == AIStatus.UNAVAILABLE
+
+    lines = _codex_lines({"type": "turn.started"}, _agent_message(json.dumps(answer)))
+    fake = _fake(tmp_path, "chatgpt", call={"lines": lines, "exit": 1})
+    assert _error(_connector(tmp_path, "chatgpt", fake), prompt).code == AIStatus.UNAVAILABLE
 
 
 def test_connector_error_has_no_payload(
@@ -609,7 +648,7 @@ def test_codex_tool_event_kills_process(tmp_path: Path) -> None:
         def cancelled(fake: FakeCli = fake, spy: dict[str, ProcessWatch] = spy) -> bool:
             pids = fake.pids()
             if "watch" not in spy and pids:
-                spy["watch"] = ProcessWatch(pids)
+                spy["watch"] = ProcessWatch(pids, fake.created(), missing_ok=True)
             return False
 
         started = time.monotonic()
@@ -623,9 +662,8 @@ def test_codex_tool_event_kills_process(tmp_path: Path) -> None:
         if watch is None:  # o evento chegou antes da primeira consulta: confere pelos pids
             pids = fake.pids()
             assert pids is not None
-            with pytest.raises(OSError, match="terminado"):
-                ProcessWatch({"grandchild": pids["grandchild"]})
-            continue
+            # O handle pode ainda abrir logo apos o fim; o que vale e terminar no limite.
+            watch = ProcessWatch(pids, fake.created(), missing_ok=True)
         try:
             assert watch.wait_dead(5.0) == []
         finally:
@@ -636,6 +674,49 @@ def test_codex_tool_event_kills_process(tmp_path: Path) -> None:
     started = time.monotonic()
     assert _error(_connector(tmp_path, "chatgpt", fake), prompt).code == AIStatus.INVALID_OUTPUT
     assert time.monotonic() - started < 30.0
+
+
+PARTIAL_CODEX_LINE = '{"type":"item.completed","item":{"type":"agent'
+
+
+def test_cancel_and_timeout_win_over_partial_codex_line(tmp_path: Path) -> None:
+    """O encerramento corta a ultima linha do Codex; o vigia reclama dela, mas o codigo
+    devolvido e o do motivo do encerramento: cancelamento ou prazo."""
+    prompt = _prompt(tmp_path)
+
+    def partial_call(fake: FakeCli) -> dict[str, object]:
+        return {
+            "lines": _codex_lines({"type": "turn.started"}),
+            "stdout": PARTIAL_CODEX_LINE,  # sem quebra de linha: so sai no fim do pipe
+            "ready_file": str(fake.folder / "pronto"),
+            "hang": True,
+        }
+
+    fake = _fake(tmp_path, "chatgpt")
+    fake.set(
+        status={"stderr": CODEX_OK},
+        version={"stdout": "codex-cli 0.200.0\n"},
+        call=partial_call(fake),
+    )
+    ready = fake.folder / "pronto"
+    with pytest.raises(AiCancelledError):
+        _connector(tmp_path, "chatgpt", fake).complete(
+            prompt, deadline=time.monotonic() + 60, cancelled=ready.exists
+        )
+    assert ready.exists()
+
+    fake = _fake(tmp_path, "chatgpt")
+    fake.set(
+        status={"stderr": CODEX_OK},
+        version={"stdout": "codex-cli 0.200.0\n"},
+        call=partial_call(fake),
+    )
+    ready = fake.folder / "pronto"
+    with pytest.raises(ConnectorError) as info:
+        _complete(_connector(tmp_path, "chatgpt", fake), prompt, seconds=6.0)
+    assert info.value.code == AIStatus.TIMEOUT
+    assert ready.exists()  # a linha parcial ja estava no pipe antes do prazo
+    assert list((tmp_path / "work").iterdir()) == []
 
 
 # --- Regras 1, 7 e 8: preflight, versao e plataforma ----------------------------------------
@@ -687,6 +768,7 @@ def test_preflight_runs_inside_every_call(tmp_path: Path) -> None:
         ({"stdout": '{"authMethod": "none"}'}, AIStatus.NOT_LOGGED_IN),
         ({"stdout": '{"authMethod": "api_key"}'}, AIStatus.AUTH_METHOD_MISMATCH),
         ({"stdout": '{"authMethod": "oauth_token"}'}, AIStatus.AUTH_METHOD_MISMATCH),
+        ({"stdout": '{"authMethod": "metodo_novo"}'}, AIStatus.AUTH_METHOD_MISMATCH),
         ({"stderr": "OAuth token has expired", "exit": 1}, AIStatus.SESSION_EXPIRED),
         ({"stdout": "nao e json"}, AIStatus.UNAVAILABLE),
     ):
@@ -736,8 +818,14 @@ def test_untested_version_is_unsupported(tmp_path: Path) -> None:
     fake = _fake(tmp_path, "claude", version={"stdout": "2.1.259 (Claude Code)"}, call=ok)
     assert _connector(tmp_path, "claude", fake).check() == AIStatus.CONNECTED
 
-    fake = _fake(tmp_path, "claude", version={"stdout": "9.0.0", "exit": 1}, call=ok)
-    assert _connector(tmp_path, "claude", fake).check() == AIStatus.CLI_UNSUPPORTED
+    # Versao dentro da faixa, mas `--version` com exit != 0: nao vale.
+    fake = _fake(
+        tmp_path, "claude", version={"stdout": "2.1.300 (Claude Code)", "exit": 1}, call=ok
+    )
+    connector = _connector(tmp_path, "claude", fake)
+    assert connector.check() == AIStatus.CLI_UNSUPPORTED
+    assert _error(connector, prompt).code == AIStatus.CLI_UNSUPPORTED
+    assert "call" not in fake.kinds()
 
     # Codex sem versao minima fixada (G4): nada passa sem allow_untested_version.
     lines = {"lines": _codex_lines(_agent_message("{}"))}
@@ -791,6 +879,24 @@ def test_check_returns_codes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert _error(connector, _prompt(tmp_path)).code == AIStatus.CLI_MISSING
     assert fake.records() == []
     assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_check_deadline_is_10_seconds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`check()` da ate 10 s para versao e login juntos (4.4)."""
+    left: list[float] = []
+    original = conn._process.run_isolated
+
+    def spy(argv: list[str], **kwargs: object) -> object:
+        left.append(float(kwargs["deadline"]) - time.monotonic())  # type: ignore[arg-type]
+        return original(argv, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(conn._process, "run_isolated", spy)
+    started = time.monotonic()
+    fake = _fake(tmp_path, "claude")
+    assert _connector(tmp_path, "claude", fake).check() == AIStatus.CONNECTED
+    assert len(left) == 2  # versao e login
+    assert all(0.0 < value <= 10.0 for value in left), left
+    assert left[0] > 10.0 - (time.monotonic() - started) - 0.5, left
 
 
 def test_output_limits_map_to_codes(tmp_path: Path) -> None:

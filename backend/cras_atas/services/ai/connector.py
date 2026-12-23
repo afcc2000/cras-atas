@@ -88,88 +88,94 @@ _CODEX_ALLOWED_ITEMS = frozenset({"reasoning", "agent_message"})
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
-# Mensagens dos CLIs -> codigo. Comparacao em minusculas, por trecho; a primeira linha que
-# casar vence. O texto e descartado logo depois. Desconhecida: `unavailable`.
+# Mensagens dos CLIs -> codigo. Regex em minusculas, com limite de palavra: trecho solto
+# (`expired`, `refus`, `429` dentro de um horario) nao decide. A primeira linha que casar
+# vence; o texto e descartado logo depois. Sem certeza: `unavailable`. Mensagens reais: M1.
 MESSAGE_TABLE: tuple[tuple[AIStatus, tuple[str, ...]], ...] = (
     (
         AIStatus.SESSION_EXPIRED,
         (
-            "expired",
-            "refresh token",
-            "sign in again",
-            "log in again",
-            "login again",
-            "log out and sign in",
-            "re-authenticate",
-            "reauthenticate",
+            r"\b(?:token|session) (?:has |is )?expired\b",
+            r"\bexpired (?:oauth |access |refresh )?(?:token|session)\b",
+            r"\brefresh token (?:was |has been )?(?:already used|revoked)\b",
+            r"\bsign in again\b",
+            r"\blog ?in again\b",
+            r"\blog out and sign in\b",
+            r"\bre-?authenticate\b",
         ),
     ),
     (
         AIStatus.NOT_LOGGED_IN,
         (
-            "not logged in",
-            "/login",
-            "please log in",
-            "please login",
-            "not authenticated",
-            "unauthorized",
-            "invalid api key",
+            r"\bnot logged in\b",
+            r"\brun /login\b",
+            r"\bplease log ?in\b",
+            r"\bnot authenticated\b",
+            r"\bunauthorized\b",
+            r"\binvalid api key\b",
         ),
     ),
     (
         AIStatus.USAGE_LIMIT,
         (
-            "usage limit",
-            "rate limit",
-            "limit reached",
-            "too many requests",
-            "429",
-            "quota",
-            "credit balance",
+            r"\busage limit\b",
+            r"\brate[-_ ]limit",
+            r"\blimit reached\b",
+            r"\btoo many requests\b",
+            r"\b429\b(?![.:]\d)",
+            r"quota",
+            r"\bcredit balance\b",
         ),
     ),
     (
         AIStatus.NETWORK,
         (
-            "connection error",
-            "connection refused",
-            "connection reset",
-            "network",
-            "enotfound",
-            "econnrefused",
-            "econnreset",
-            "etimedout",
-            "getaddrinfo",
-            "error sending request",
-            "could not resolve",
-            "dns",
-            "offline",
+            r"\bconnection (?:error|refused|reset)\b",
+            r"\brefused to connect\b",
+            r"\bactively refused\b",
+            r"\bnetwork (?:error|is unreachable|unreachable)\b",
+            r"\be(?:notfound|connrefused|connreset|timedout)\b",
+            r"\bgetaddrinfo\b",
+            r"\berror sending request\b",
+            r"\bcould not resolve\b",
+            r"\bdns\b",
+            r"\boffline\b",
         ),
     ),
     (
         AIStatus.REFUSED,
-        ("refus", "content policy", "usage policy", "policy violation", "safety system"),
+        (
+            r"\brefused to (?:answer|respond|help|comply)\b",
+            r"\brequest (?:was )?refused\b",
+            r"\bcontent policy\b",
+            r"\busage policy\b",
+            r"\bpolicy violation\b",
+            r"\bsafety system\b",
+        ),
     ),
     (
         AIStatus.UNAVAILABLE,
         (
-            "overloaded",
-            "529",
-            "503",
-            "502",
-            "service unavailable",
-            "internal server error",
-            "bad gateway",
+            r"\boverloaded",
+            r"\b(?:502|503|529)\b(?![.:]\d)",
+            r"\bservice unavailable\b",
+            r"\binternal server error\b",
+            r"\bbad gateway\b",
         ),
     ),
+)
+
+_MESSAGE_PATTERNS: tuple[tuple[AIStatus, re.Pattern[str]], ...] = tuple(
+    (code, re.compile("|".join(f"(?:{pattern})" for pattern in patterns)))
+    for code, patterns in MESSAGE_TABLE
 )
 
 
 def classify_message(text: str) -> AIStatus:
     """Codigo de uma mensagem de erro do CLI. Nunca devolve o texto."""
     lowered = text.lower()
-    for code, needles in MESSAGE_TABLE:
-        if any(needle in lowered for needle in needles):
+    for code, pattern in _MESSAGE_PATTERNS:
+        if pattern.search(lowered):
             return code
     return AIStatus.UNAVAILABLE
 

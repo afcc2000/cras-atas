@@ -13,7 +13,8 @@ Cenario (JSON), uma entrada por tipo de execucao (`version`, `status`, `call`):
     {"record": "...", "version": {"stdout": "2.1.300 (Claude Code)"},
      "status": {"stdout": "...", "stderr": "...", "exit": 0},
      "call": {"lines": ["..."], "stdout": "...", "stderr": "...", "stderr_repeat": 0,
-              "stdout_repeat": 0, "exit": 0, "pid_file": "...", "hang": false}}
+              "stdout_repeat": 0, "exit": 0, "pid_file": "...", "ready_file": "...",
+              "hang": false}}
 """
 
 from __future__ import annotations
@@ -71,9 +72,11 @@ def _spawn_grandchild(pid_file: str) -> None:
         stdout=sys.stdout.buffer,  # o neto segura o pipe, como um CLI real faria
         stderr=sys.stderr.buffer,
     )
+    # Pid + hora de criacao identificam o processo: pid reaproveitado nao confunde o teste.
+    created = {"child": _creation_time(None), "grandchild": _creation_time(int(grandchild._handle))}
     tmp = pid_file + ".tmp"
     with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump({"child": os.getpid(), "grandchild": grandchild.pid}, handle)
+        json.dump({"child": os.getpid(), "grandchild": grandchild.pid, "created": created}, handle)
     os.replace(tmp, pid_file)
 
 
@@ -112,6 +115,8 @@ def main(argv: list[str]) -> int:
     if spec.get("stderr_repeat"):
         err.write(b"y" * int(spec["stderr_repeat"]))
     err.flush()
+    if spec.get("ready_file"):  # avisa o teste: toda a saida do cenario ja foi escrita
+        Path(spec["ready_file"]).write_text("ok", encoding="utf-8")
     if spec.get("hang"):
         _hang()
     return int(spec.get("exit", 0))
@@ -156,11 +161,22 @@ class FakeCli:
     def kinds(self) -> list[str]:
         return [str(entry["kind"]) for entry in self.records()]
 
-    def pids(self) -> dict[str, int] | None:
+    def _pid_data(self) -> dict[str, dict[str, int] | int] | None:
         try:
             return json.loads(self.pid_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+
+    def pids(self) -> dict[str, int] | None:
+        data = self._pid_data()
+        if data is None:
+            return None
+        return {name: int(data[name]) for name in ("child", "grandchild")}  # type: ignore[arg-type]
+
+    def created(self) -> dict[str, int] | None:
+        """Hora de criacao (FILETIME) de filho e neto, gravada pelo proprio CLI falso."""
+        data = self._pid_data()
+        return None if data is None else dict(data["created"])  # type: ignore[arg-type]
 
 
 def _kernel32() -> object:
@@ -175,13 +191,42 @@ def _kernel32() -> object:
     k.TerminateProcess.restype = ctypes.c_int
     k.CloseHandle.argtypes = [ctypes.c_void_p]
     k.CloseHandle.restype = ctypes.c_int
+    k.GetCurrentProcess.argtypes = []
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    filetime = ctypes.POINTER(ctypes.c_ulonglong)
+    k.GetProcessTimes.argtypes = [ctypes.c_void_p, filetime, filetime, filetime, filetime]
+    k.GetProcessTimes.restype = ctypes.c_int
     return k
 
 
-class ProcessWatch:
-    """Handles abertos enquanto os processos vivem: o pid nao pode ser reaproveitado."""
+def _creation_time(handle: int | None) -> int:
+    """Hora de criacao do processo (FILETIME); `None` e o processo atual. 0 se falhar."""
+    import ctypes
 
-    def __init__(self, pids: dict[str, int]) -> None:
+    k = _kernel32()
+    target = k.GetCurrentProcess() if handle is None else handle  # type: ignore[attr-defined]
+    times = [ctypes.c_ulonglong() for _ in range(4)]
+    if not k.GetProcessTimes(target, *(ctypes.byref(t) for t in times)):  # type: ignore[attr-defined]
+        return 0
+    return times[0].value
+
+
+class ProcessWatch:
+    """Handles abertos enquanto os processos vivem: o pid nao pode ser reaproveitado.
+
+    Com `created`, o handle so vale se a hora de criacao bater: outro processo com o mesmo
+    pid fica de fora (nem e esperado nem encerrado). Com `missing_ok`, processo que ja
+    terminou e ignorado em vez de erro; o handle pode ainda abrir logo apos o fim, e entao
+    `wait_dead` confirma o termino.
+    """
+
+    def __init__(
+        self,
+        pids: dict[str, int],
+        created: dict[str, int] | None = None,
+        *,
+        missing_ok: bool = False,
+    ) -> None:
         self._k: object = _kernel32()
         self.pids = dict(pids)
         self.handles: dict[str, int] = {}
@@ -189,7 +234,12 @@ class ProcessWatch:
             handle = self._k.OpenProcess(  # type: ignore[attr-defined]
                 _SYNCHRONIZE | _PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_TERMINATE, False, pid
             )
+            if handle and created is not None and _creation_time(handle) != created.get(name):
+                self._k.CloseHandle(handle)  # type: ignore[attr-defined]
+                handle = None  # pid reaproveitado: o processo original ja terminou
             if not handle:
+                if missing_ok:
+                    continue
                 raise OSError(f"processo {name} ja tinha terminado")
             self.handles[name] = handle
 

@@ -18,6 +18,7 @@ import contextlib
 import ctypes
 import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -66,8 +67,9 @@ class IsolatedProcessError(Exception):
 @dataclass(frozen=True, slots=True)
 class ProcessResult:
     returncode: int
-    stdout: bytes  # ate STDOUT_LIMIT
-    stderr: bytes  # so os primeiros STDERR_LIMIT; o resto e lido e descartado
+    # Fora do repr: saida do CLI pode conter a ata; nao vai para log nem traceback.
+    stdout: bytes = field(repr=False)  # ate STDOUT_LIMIT
+    stderr: bytes = field(repr=False)  # so os primeiros STDERR_LIMIT; o resto e descartado
 
 
 # --- Windows: Job Object e retomada da thread ---------------------------------------------
@@ -278,6 +280,8 @@ def pid_is_alive(pid: int) -> bool:
 
 _active_lock = threading.Lock()
 _active_roots: set[Path] = set()
+# Formato exato de `call_workdir`: <pid>-<uuid4 hex>. A varredura nao toca em mais nada.
+_WORKDIR_PATTERN = re.compile(r"(\d+)-[0-9a-f]{32}", re.ASCII)
 
 
 def default_work_parent() -> Path:
@@ -307,10 +311,10 @@ def sweep_stale_workdirs(parent: Path | None = None) -> int:
     own_pid = os.getpid()
     removed = 0
     for entry in base.iterdir():
-        owner, _, rest = entry.name.partition("-")
-        if not owner.isdigit() or not rest or not entry.is_dir():
+        match = _WORKDIR_PATTERN.fullmatch(entry.name)
+        if match is None or not entry.is_dir():
             continue  # nao foi criada por este modulo
-        pid = int(owner)
+        pid = int(match.group(1))
         if pid == own_pid:
             with _active_lock:
                 if entry in _active_roots:
@@ -329,9 +333,15 @@ def call_workdir(parent: Path | None = None) -> Iterator[Path]:
     base.mkdir(parents=True, exist_ok=True)
     sweep_stale_workdirs(base)
     root = base / f"{os.getpid()}-{uuid.uuid4().hex}"
-    root.mkdir()
+    # Registra antes de criar: uma varredura concorrente nunca ve a pasta sem registro.
     with _active_lock:
         _active_roots.add(root)
+    try:
+        root.mkdir()
+    except BaseException:
+        with _active_lock:
+            _active_roots.discard(root)
+        raise
     try:
         (root / WORKDIR_NAME).mkdir()
         yield root
@@ -360,7 +370,9 @@ def run_isolated(
 
     `on_stdout_line` (vigia) recebe cada linha; se levantar, a arvore e encerrada e a mesma
     excecao sobe aqui. Prazo: `timeout`; `cancelled()`: `cancelled`; stdout acima do limite:
-    `stdout_too_large`; nao iniciou: `start_failed`. Em todos os casos, nenhum processo fica.
+    `stdout_too_large`; nao iniciou: `start_failed`. Cancelamento e prazo tem prioridade sobre a
+    excecao do vigia. Em todos os casos, o retorno so acontece depois de o Job encerrar a arvore
+    e de esperar (ate 5 s) que ela esvazie: 0 processos logo apos o retorno.
     """
     if sys.platform != "win32":
         raise IsolatedProcessError("start_failed")
@@ -424,10 +436,11 @@ def run_isolated(
                     with contextlib.suppress(OSError, ValueError):
                         pipe.close()
 
-    if failures:
-        raise failures[0] from None
+    # Cancelamento e prazo vencem: o encerramento pode cortar uma linha e o vigia reclamar dela.
     if reason is not None:
         raise IsolatedProcessError(reason)
+    if failures:
+        raise failures[0] from None
     assert proc is not None  # noqa: S101 - reason cobre o caso sem processo
     return ProcessResult(proc.returncode, bytes(out), bytes(err))
 

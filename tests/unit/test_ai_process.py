@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,7 @@ class _Spy:
         if self.watch is None:
             pids = self.fake.pids()
             if pids:
-                self.watch = ProcessWatch(pids)
+                self.watch = ProcessWatch(pids, self.fake.created())
         return self.cancel_when_seen and self.watch is not None
 
 
@@ -198,14 +199,108 @@ def test_stale_workdir_sweep_keeps_live_and_foreign_folders(tmp_path: Path) -> N
     parent.mkdir()
     ended = subprocess.Popen([BASE_PYTHON, "-I", "-c", "pass"], env=_env())  # noqa: S603
     ended.wait(30)  # o objeto Popen segura o handle: o pid nao e reaproveitado
-    dead = parent / f"{ended.pid}-abc"
-    live = parent / f"{os.getppid()}-abc"
-    foreign = parent / "outra-pasta"
-    for folder in (dead, live, foreign):
+    dead = parent / f"{ended.pid}-{uuid.uuid4().hex}"
+    live = parent / f"{os.getppid()}-{uuid.uuid4().hex}"
+    # So o formato exato de `call_workdir` sai; o resto, mesmo com pid morto, fica.
+    foreign = [
+        parent / "outra-pasta",
+        parent / "2026-01",
+        parent / f"{ended.pid}-01",
+        parent / f"{ended.pid}-abc",
+        parent / f"{ended.pid}-{uuid.uuid4().hex.upper()}",
+        parent / f"{ended.pid}-{uuid.uuid4().hex}-copia",
+        parent / f"x{ended.pid}-{uuid.uuid4().hex}",
+    ]
+    for folder in (dead, live, *foreign):
         (folder / process.WORKDIR_NAME).mkdir(parents=True)
 
     assert process.sweep_stale_workdirs(parent) == 1
-    assert sorted(entry.name for entry in parent.iterdir()) == sorted([live.name, foreign.name])
+    kept = sorted(entry.name for entry in parent.iterdir())
+    assert kept == sorted([live.name, *(folder.name for folder in foreign)])
+
+
+def test_sweep_keeps_the_active_folder_of_this_process(tmp_path: Path) -> None:
+    parent = tmp_path / "work"
+    with process.call_workdir(parent) as root:
+        leftover = parent / f"{os.getpid()}-{uuid.uuid4().hex}"  # mesmo pid, fora de uso
+        (leftover / process.WORKDIR_NAME).mkdir(parents=True)
+        assert process.sweep_stale_workdirs(parent) == 1
+        assert (root / process.WORKDIR_NAME).is_dir()  # a pasta da chamada em curso fica
+        assert not leftover.exists()
+    assert list(parent.iterdir()) == []
+
+
+def test_workdir_is_registered_before_mkdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "work"
+    seen: list[bool] = []
+    original_mkdir = Path.mkdir
+
+    def spying_mkdir(self: Path, *args: object, **kwargs: object) -> None:
+        if self.parent == parent and self.name.startswith(f"{os.getpid()}-"):
+            with process._active_lock:
+                seen.append(self in process._active_roots)
+        original_mkdir(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "mkdir", spying_mkdir)
+    with process.call_workdir(parent):
+        pass
+    assert seen == [True]  # uma varredura concorrente ja ve a pasta como ativa
+    monkeypatch.setattr(Path, "mkdir", original_mkdir)
+
+    fixed = uuid.UUID(int=7)
+    monkeypatch.setattr(process.uuid, "uuid4", lambda: fixed)
+    taken = parent / f"{os.getpid()}-{fixed.hex}"
+    taken.write_text("ocupa o nome", encoding="utf-8")  # arquivo: o mkdir da pasta falha
+    with process._active_lock:
+        before = set(process._active_roots)
+    with pytest.raises(FileExistsError), process.call_workdir(parent):
+        pass
+    with process._active_lock:
+        assert process._active_roots == before  # nenhum registro sobrando
+    assert taken.is_file()
+
+
+def test_process_result_repr_has_no_output() -> None:
+    result = process.ProcessResult(3, b"isca-da-saida", b"isca-do-erro")
+    text = repr(result)
+    assert "returncode=3" in text
+    assert "isca" not in text and "stdout" not in text and "stderr" not in text
+
+
+_MARKER_SCRIPT = "import sys; open(sys.argv[1], 'a').close(); sys.stdin.buffer.read()"
+
+
+def test_process_runs_only_after_it_is_in_the_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ordem do 4.4: suspenso -> Job -> retomada. Enquanto `assign` demora, nada roda."""
+    marker = tmp_path / "rodou.txt"
+    ran_before_job: list[bool] = []
+    original_assign = process._Job.assign
+
+    def slow_assign(self: process._Job, handle: int) -> None:
+        end = time.monotonic() + 3.0  # tempo de sobra para um processo solto criar o arquivo
+        while not marker.exists() and time.monotonic() < end:
+            time.sleep(0.05)
+        ran_before_job.append(marker.exists())
+        original_assign(self, handle)
+
+    monkeypatch.setattr(process._Job, "assign", slow_assign)
+    workdir = tmp_path / "vazio"
+    workdir.mkdir()
+    result = process.run_isolated(
+        [BASE_PYTHON, "-I", "-c", _MARKER_SCRIPT, str(marker)],
+        stdin_data=b"{}",
+        cwd=workdir,
+        env=_env(),
+        deadline=time.monotonic() + 30,
+        cancelled=lambda: False,
+    )
+    assert ran_before_job == [False]
+    assert result.returncode == 0
+    assert marker.exists()  # rodou depois da retomada
 
 
 def test_normal_exit_ends_grandchild_holding_the_pipe(tmp_path: Path) -> None:
@@ -225,8 +320,13 @@ def test_normal_exit_ends_grandchild_holding_the_pipe(tmp_path: Path) -> None:
     assert result.returncode == 0
     pids = fake.pids()
     assert pids is not None
-    with pytest.raises(OSError, match="terminado"):
-        ProcessWatch({"grandchild": pids["grandchild"]})  # ja nao existe
+    # O handle de um processo recem-terminado ainda pode abrir. O que vale: filho e neto
+    # terminados dentro do limite (o que ja sumiu, ou teve o pid reaproveitado, conta).
+    watch = ProcessWatch(pids, fake.created(), missing_ok=True)
+    try:
+        assert watch.wait_dead(DEAD_WITHIN) == []
+    finally:
+        watch.close()
 
 
 def test_output_limits_and_large_stdin(tmp_path: Path) -> None:
