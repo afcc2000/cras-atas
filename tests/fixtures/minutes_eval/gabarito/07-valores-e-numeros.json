@@ -22,12 +22,10 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "enviar a planilha",
         "enviar a planilha detalhada",
         "envio da planilha detalhada",
         "enviar a planilha detalhada para o financeiro",
         "encaminhar a planilha detalhada",
-        "envia a planilha",
         "envia a planilha detalhada",
         "encaminha a planilha detalhada",
         "envio a planilha detalhada",
@@ -54,10 +52,8 @@
         "confirmo o desconto de 5%",
         "confirmação do desconto de 5%",
         "confirmar o desconto de cinco por cento",
-        "garantir o desconto de 5%",
         "confirma o desconto de 5%",
-        "confirma o desconto de cinco por cento",
-        "garante o desconto de 5%"
+        "confirma o desconto de cinco por cento"
       ],
       "evidencias": [
         "s06"

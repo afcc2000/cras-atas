@@ -4,13 +4,10 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "separar as sementes",
         "separar as sementes e os vasos",
         "separar sementes e vasos",
-        "separação das sementes",
         "separação das sementes e dos vasos",
         "separo as sementes e os vasos",
-        "separa as sementes",
         "separa as sementes e os vasos",
         "separa sementes e vasos"
       ],
@@ -34,7 +31,6 @@
         "transporte dos kits para as escolas",
         "entrega dos kits",
         "entregar os kits nas escolas",
-        "levo os kits por",
         "leva os kits",
         "leva os kits para as escolas",
         "transporta os kits",

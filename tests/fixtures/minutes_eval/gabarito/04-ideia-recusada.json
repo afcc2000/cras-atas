@@ -31,10 +31,8 @@
     {
       "tipo": "decisao",
       "termos_aceitos": [
-        "manter apenas a campanha",
         "manter a campanha de doação de livros",
         "manter a campanha de livros",
-        "manter somente a campanha",
         "campanha de doação de livros mantida",
         "campanha de livros mantida",
         "manutenção da campanha de doação de livros"

@@ -20,8 +20,6 @@
         "confirmo com os voluntários",
         "confirmar com os voluntários do bairro",
         "confirmar presença com os voluntários",
-        "falar com os voluntários",
-        "contatar os voluntários",
         "confirma com os voluntários",
         "confirma com os voluntários do bairro",
         "confirma presença com os voluntários"
@@ -40,12 +38,8 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "levar os coletes",
-        "levo os coletes",
         "levar os coletes e as luvas",
         "levar coletes e luvas",
-        "levar as luvas",
-        "leva os coletes",
         "leva os coletes e as luvas",
         "leva coletes e luvas"
       ],

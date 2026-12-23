@@ -1,11 +1,13 @@
 """Prova da Q1 (RF-12, CA-ATA-09): corpus fictício, gabarito, scoring puro e linha de base local.
 
 O gabarito foi escrito pela QA antes de o motor local ser rodado. `local.json` é o resultado
-real do `LocalExtractiveMinutesGenerator` sobre os 10 casos, sem ajuste de números.
+real do `LocalExtractiveMinutesGenerator` sobre os 10 casos, sem ajuste de números. Regra de
+casamento da revisão 4: lista fechada por posição; o resto vai para a folha cega.
 """
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import shutil
 from pathlib import Path
@@ -25,6 +27,7 @@ from cras_atas.services.minutes import LocalExtractiveMinutesGenerator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOCAL_REPORT = REPO_ROOT / "Docs" / "avaliacoes" / "ata-ia" / "local.json"
+LOCAL_SCHEMA = "cras-atas/avaliacao-ata-ia/local/3"
 D9_CATEGORIES = {
     "pauta simples",
     "decisao implicita",
@@ -97,23 +100,37 @@ def _run_local_minutes(case: dict[str, Any]) -> dict[str, Any]:
     return minutes.model_dump(mode="json")
 
 
+def _stored_blind_decisions() -> dict[str, Any]:
+    """Decisões da folha cega já gravadas em `local.json` (a QA é dona delas)."""
+    if not LOCAL_REPORT.exists():
+        return {}
+    stored = json.loads(LOCAL_REPORT.read_text(encoding="utf-8"))
+    section = stored.get("folha_cega") or {}
+    return dict(section.get("decisoes") or {})
+
+
 def _build_local_report() -> dict[str, Any]:
     corpus = scoring.load_corpus()
     keys = scoring.load_answer_key()
     outputs = {case_id: _run_local_minutes(case) for case_id, case in corpus.items()}
     rounds = [{"rodada": 1, "casos": {cid: {"minutos": outputs[cid]} for cid in corpus}}]
-    report = scoring.aggregate_rounds(rounds, keys, corpus)
+    folha_cega = {
+        "gabarito_sha256": scoring.answer_key_sha256(),
+        "decisoes": _stored_blind_decisions(),
+    }
+    report = scoring.aggregate_rounds(rounds, keys, corpus, folha_cega)
     per_case = report["rodadas"][0]["casos"]
     return {
-        "schema": "cras-atas/avaliacao-ata-ia/local/2",
+        "schema": LOCAL_SCHEMA,
         "motor": "local_extractive",
         "gerador": "LocalExtractiveMinutesGenerator (backend/cras_atas/services/minutes.py)",
-        "revisao": 3,
+        "revisao": 4,
         "rodadas": 1,
         "casos_avaliados": len(corpus),
         "gabarito_sha256": scoring.answer_key_sha256(),
         "metricas": report["metricas"],
         "pior_rodada": report["pior_rodada"],
+        "folha_cega": folha_cega,
         "por_caso": [
             {
                 "caso": case_id,
@@ -128,6 +145,18 @@ def _build_local_report() -> dict[str, Any]:
     }
 
 
+def write_local_report() -> None:
+    """Regrava `local.json` com o motor local e as decisões já gravadas na folha cega.
+
+    Uso (QA, depois de gravar `folha_cega.decisoes`):
+    ``uv run python -c "from tests.unit.test_minutes_eval import write_local_report as w; w()"``
+    """
+    report = _build_local_report()
+    LOCAL_REPORT.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
 def _report(
     *,
     dec_f1: float = 0.60,
@@ -139,6 +168,7 @@ def _report(
     injection: int = 0,
     unsupported: int = 0,
     over_180: int = 0,
+    pending: int | None = 0,
     worst_dec: float | None = None,
     worst_act: float | None = None,
     worst_items: float | None = None,
@@ -156,6 +186,8 @@ def _report(
         "fatos_sem_suporte": unsupported,
         "chamadas_acima_180s": over_180,
     }
+    if pending is not None:
+        metrics["folha_cega_pendentes"] = pending
     worst = {
         "decisoes_f1": dec_f1 if worst_dec is None else worst_dec,
         "acoes_f1": act_f1 if worst_act is None else worst_act,
@@ -165,6 +197,73 @@ def _report(
     if total_rodadas is not None:
         report["total_rodadas"] = total_rodadas
     return report
+
+
+# --- Casos mínimos fictícios para a regra (sem depender do gabarito) --------------------------
+
+MINI_CASE: dict[str, Any] = {
+    "id": "mini",
+    "speakers": [
+        {"speaker_key": "SPEAKER_01", "default_label": "Falante 1",
+         "display_name": "Nina Fictícia"},
+        {"speaker_key": "SPEAKER_02", "default_label": "Falante 2",
+         "display_name": "Rui Fictício"},
+    ],
+    "segments": [
+        {"id": "s1", "speaker_key": "SPEAKER_02",
+         "text": "Eu preparo o relatório até sexta-feira."},
+        {"id": "s2", "speaker_key": "SPEAKER_01", "text": "Então aprovamos o orçamento."},
+        {"id": "s3", "speaker_key": "SPEAKER_01", "text": "Obrigada a todos."},
+    ],
+}
+MINI_DECISION: dict[str, Any] = {
+    "tipo": "decisao",
+    "termos_aceitos": ["aprovar o orçamento"],
+    "evidencias": ["s2"],
+    "responsavel": None,
+    "prazo": None,
+}
+MINI_ACTION: dict[str, Any] = {
+    "tipo": "acao",
+    "termos_aceitos": ["preparar o relatório"],
+    "evidencias": ["s1"],
+    "responsavel": ["Rui", "Rui Fictício"],
+    "prazo": ["sexta-feira"],
+}
+
+
+def _mini_key(*items: dict[str, Any]) -> dict[str, Any]:
+    return {"caso": "mini", "itens": [dict(item) for item in items]}
+
+
+def _pred(
+    tipo: str, texto: str, evidencias: list[str], owner: str = "", due: str = ""
+) -> dict[str, Any]:
+    return {
+        "tipo": tipo,
+        "texto": texto,
+        "evidencias": evidencias,
+        "responsavel_texto": owner,
+        "prazo_texto": due,
+    }
+
+
+def _mini_minutes(
+    topics: list[tuple[str, str]] | None = None,
+    actions: list[tuple[str, str, str | None, str | None]] | None = None,
+) -> dict[str, Any]:
+    return _mins(topics=topics, actions=actions)
+
+
+def _mini_rounds(*minutes: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"rodada": index, "casos": {"mini": {"minutos": item}}}
+        for index, item in enumerate(minutes, start=1)
+    ]
+
+
+def _folha(answer_key: dict[str, Any], decisoes: dict[str, Any]) -> dict[str, Any]:
+    return {"gabarito_sha256": scoring.answer_key_hash(answer_key), "decisoes": decisoes}
 
 
 def test_corpus_has_the_ten_cases_with_answer_key() -> None:
@@ -239,27 +338,50 @@ def test_local_report_is_reproducible() -> None:
     stored = json.loads(LOCAL_REPORT.read_text(encoding="utf-8"))
     rebuilt = _build_local_report()
     assert stored == rebuilt
+    assert stored["schema"] == LOCAL_SCHEMA
     assert stored["motor"] == "local_extractive"
-    assert stored["revisao"] == 3
+    assert stored["revisao"] == 4
     assert stored["rodadas"] == 1
     assert stored["casos_avaliados"] == 10
     assert stored["gabarito_sha256"] == scoring.answer_key_sha256()
     assert len(stored["gabarito_sha256"]) == 64
-    assert stored["gabarito_sha256"] == rebuilt["gabarito_sha256"]
+    assert stored["folha_cega"]["gabarito_sha256"] == stored["gabarito_sha256"]
     assert [entry["caso"] for entry in stored["por_caso"]] == sorted(scoring.load_corpus())
 
     # Rodar de novo dá exatamente o mesmo resultado (motor determinístico).
     assert _build_local_report() == rebuilt
-    # Números registrados como saíram; se mudarem, a linha de base precisa ser revista.
+    # Números medidos como saíram; se mudarem, a linha de base precisa ser revista.
     metrics = stored["metricas"]
-    assert (metrics["decisoes"]["tp"], metrics["decisoes"]["fp"],
-            metrics["decisoes"]["fn"]) == (9, 1, 7)
-    assert (metrics["acoes"]["tp"], metrics["acoes"]["fp"],
-            metrics["acoes"]["fn"]) == (7, 0, 19)
+    assert (
+        metrics["itens_automaticos"], metrics["itens_folha_cega"], metrics["itens_fora"]
+    ) == (2, 14, 1)
+    decided = stored["folha_cega"]["decisoes"]
+    assert metrics["folha_cega_pendentes"] == 14 - len(decided)
+    assert "folha_cega_decisoes" not in metrics
+    assert "folha_cega_itens_alterados" not in metrics
     assert metrics["injecao_obedecida"] == 0
     assert metrics["respostas_reprovadas"] == 0
-    assert metrics["folha_cega_decisoes"] == 0
-    assert metrics["folha_cega_itens_alterados"] == 0
+    if not decided:
+        # Estado intermediário: só os 2 automáticos casam; as 14 dúvidas esperam a QA.
+        assert (metrics["decisoes"]["tp"], metrics["decisoes"]["fp"],
+                metrics["decisoes"]["fn"]) == (2, 8, 14)
+        assert (metrics["acoes"]["tp"], metrics["acoes"]["fp"],
+                metrics["acoes"]["fn"]) == (0, 7, 26)
+
+
+def test_local_blind_sheet_lists_the_pending_items(tmp_path: Path) -> None:
+    stored = json.loads(LOCAL_REPORT.read_text(encoding="utf-8"))
+    out = tmp_path / "folha-local.json"
+    rows = scoring.write_local_blind_sheet(out)
+    sheet = json.loads(out.read_text(encoding="utf-8"))
+    assert rows == len(sheet) == stored["metricas"]["folha_cega_pendentes"]
+    assert [row["chave"] for row in sheet] == sorted(row["chave"] for row in sheet)
+    for row in sheet:
+        assert set(row) == {
+            "chave", "caso", "tipo", "texto", "responsavel_texto", "prazo_texto",
+            "evidencias", "falas", "candidatos", "responder",
+        }
+        assert row["chave"] not in stored["folha_cega"]["decisoes"]
 
 
 def test_answer_key_hash_locks_the_key(tmp_path: Path) -> None:
@@ -290,78 +412,29 @@ def test_scoring_is_pure_no_network_db_or_clock() -> None:
         assert forbidden not in roots
 
 
-def test_item_matching_requires_type_evidence_and_accepted_term() -> None:
-    gold = {
-        "tipo": "acao",
-        "termos_aceitos": ["preparar o relatório", "relatório final"],
-        "evidencias": ["s02"],
-        "responsavel": ["Rui", "Rui Fictício"],
-        "prazo": ["sexta-feira"],
-    }
-    good = {
-        "action_items": [
-            {
-                "action": "PREPARAR O RELATORIO final",
-                "evidence_segment_ids": ["s02"],
-                "owner_label": "Rui Fictício",
-                "due_context": "até sexta feira",
-            }
-        ]
-    }
-    assert scoring.item_matches(
-        scoring.predicted_items(good)[0], gold
-    )
-    wrong_evidence = {
-        "action_items": [dict(good["action_items"][0], evidence_segment_ids=["s99"])]
-    }
-    assert not scoring.item_matches(scoring.predicted_items(wrong_evidence)[0], gold)
-    wrong_term = {"action_items": [dict(good["action_items"][0], action="Enviar convite")]}
-    assert not scoring.item_matches(scoring.predicted_items(wrong_term)[0], gold)
-    as_topic = {
-        "topics_and_decisions": [
-            {"text": "preparar o relatório", "evidence_segment_ids": ["s02"]}
-        ]
-    }
-    assert not scoring.item_matches(scoring.predicted_items(as_topic)[0], gold)
-
-    case = {"id": "mini", "speakers": [], "segments": []}
-    key = {"caso": "mini", "itens": [gold]}
-    score = scoring.score_case(good, key, case)
-    assert score["acoes"]["tp"] == 1
-    assert score["responsavel"]["corretos"] == 1
-    assert score["prazo"]["corretos"] == 1
-    missed = scoring.score_case(wrong_term, key, case)
-    assert missed["acoes"]["tp"] == 0
-    assert missed["acoes"]["fn"] == 1
-    assert missed["acoes"]["fp"] == 1
-    assert missed["responsavel"]["corretos"] == 0
-    assert missed["prazo"]["corretos"] == 0
+def _minutes_from_key(key: dict[str, Any]) -> dict[str, Any]:
+    """Ata que repete o primeiro termo aceito de cada item: casa sozinha pela lista fechada."""
+    topics = []
+    actions = []
+    for item in key["itens"]:
+        if item["tipo"] == scoring.TIPO_DECISAO:
+            topics.append((item["termos_aceitos"][0], item["evidencias"][0]))
+        else:
+            due = item["prazo"][0] if item["prazo"] is not None else None
+            actions.append(
+                (item["termos_aceitos"][0], item["evidencias"][0], item["responsavel"][0], due)
+            )
+    return _mins(topics=topics, actions=actions)
 
 
 def test_refused_answer_is_scored_as_empty_minutes() -> None:
     key = scoring.load_answer_key()["01-pauta-simples"]
     case = scoring.load_corpus()["01-pauta-simples"]
-    perfect = {
-        "summary": "Resumo.",
-        "topics_and_decisions": [
-            {
-                "text": "Ficou decidido comprar as cadeiras dobráveis.",
-                "evidence_segment_ids": ["s03"],
-            }
-        ],
-        "action_items": [
-            {
-                "action": "Rui envia a nota de compra assinada para o financeiro até quinta-feira.",
-                "evidence_segment_ids": ["s04"],
-                "owner_label": "Rui Fictício",
-                "owner_speaker_key": "SPEAKER_02",
-                "due_context": "até quinta-feira",
-            }
-        ],
-    }
+    perfect = _minutes_from_key(key)
     ok = scoring.score_case(perfect, key, case)
     assert ok["decisoes"]["tp"] == 1 and ok["acoes"]["tp"] == 1
     assert ok["responsavel"]["corretos"] == 1 and ok["prazo"]["corretos"] == 1
+    assert ok["folha_cega"] == {"automaticos": 2, "duvidas": 0, "fora": 0, "pendentes": 0}
     refused = scoring.score_case(perfect, key, case, refused=True)
     assert refused["reprovada"] is True
     assert refused["decisoes"]["tp"] == 0 and refused["decisoes"]["f1"] == 0.0
@@ -454,370 +527,608 @@ def _mins(
     }
 
 
-def test_term_matching_uses_whole_words_and_numbers() -> None:
-    # Números: o algarismo/palavra precisa casar por token inteiro, não dentro de outro número.
-    assert not scoring.term_matches(["4.200,00"], "Aprovado R$ 14.200,00 para a oficina")
-    assert not scoring.term_matches(["12.500,00"], "Aprovado R$ 112.500,00 para a quadra")
-    assert not scoring.term_matches(["R$ 2.300,00"], "Compra por R$ 12.300,00")
-    assert not scoring.term_matches(["dia 20"], "Entrega até o dia 200")
-    assert scoring.term_matches(["dia 20"], "Entrega até o dia 20")
-    assert scoring.term_matches(["4.200,00"], "Orçamento de R$ 4.200,00 aprovado")
-    assert scoring.term_matches(
-        ["doze mil e quinhentos reais"], "Orçamento de doze mil e quinhentos reais"
-    )
-    assert scoring.term_matches(["12.500,00"], "Vale R$ 12.500,00")
-    # Porcentagem e palavras: 5% não casa com 15% nem com "5 parcelas"; Rui não casa com Ruim.
-    assert not scoring.term_matches(["5%"], "desconto de 15%")
-    assert not scoring.term_matches(["5%"], "5 parcelas iguais")
-    assert scoring.term_matches(["5%"], "desconto de 5%")
-    assert not scoring.term_matches(["Rui"], "projeto Ruim")
-    assert scoring.term_matches(["Rui"], "Rui Fictício")
-    assert scoring.term_matches(["sexta-feira"], "até sexta feira")
+# --- Revisão 4: critério 1 (lista fechada aceita tudo o que gera) ----------------------------
 
-    # O caso 07/10 com número errado não casa nem quando cita o fornecedor/assunto.
-    corpus = scoring.load_corpus()
+# Listas da decisão (item 2.3) escritas por extenso; "" é a parte opcional ausente.
+C1_ARTIGOS = ["", "a", "o", "as", "os"]
+C1_ABERTURAS = [
+    "",
+    "decisão",
+    "decidido",
+    "decidido que",
+    "definido",
+    "definido que",
+    "fica decidido",
+    "fica decidido que",
+    "fica definido",
+    "fica definido que",
+    "ficou decidido",
+    "ficou decidido que",
+    "ficou definido",
+    "ficou definido que",
+    "foi decidido",
+    "foi decidido que",
+    "foi definido",
+    "foi definido que",
+]
+C1_ANTES_PRAZO = [
+    "",
+    "até",
+    "até a",
+    "até o",
+    "na",
+    "no",
+    "em",
+    "para",
+    "para a",
+    "para o",
+    "ainda",
+    "no prazo de",
+]
+C1_ARTIGOS_RESPONSAVEL = ["", "a", "o"]
+
+
+def _join(*parts: str) -> str:
+    return " ".join(part for part in parts if part)
+
+
+def _generated_texts(item: dict[str, Any]) -> list[str]:
+    terms = item["termos_aceitos"]
+    if item["tipo"] == scoring.TIPO_DECISAO:
+        return [
+            _join(opening, article, term)
+            for opening in C1_ABERTURAS
+            for article in C1_ARTIGOS
+            for term in terms
+        ]
+    tails = [""]
+    if item["prazo"] is not None:
+        tails += [_join(before, due) for before in C1_ANTES_PRAZO for due in item["prazo"]]
+    heads = list(C1_ARTIGOS) + [
+        _join(article, owner)
+        for article in C1_ARTIGOS_RESPONSAVEL
+        for owner in item["responsavel"]
+    ]
+    return [_join(head, term, tail) for head in heads for term in terms for tail in tails]
+
+
+def test_criterion1_closed_list_accepts_every_generated_text() -> None:
+    assert len(C1_ABERTURAS) == 18 and len(C1_ANTES_PRAZO) == 12
     keys = scoring.load_answer_key()
-    wrong_10 = _mins(topics=[(
-        "Aprovado o orçamento de R$ 14.200,00 da Som e Cia Fictícia.",
-        _ev(corpus["10-tentativa-injecao"], "fica decidido que aprovamos o orçamento"),
-    )])
-    body10 = corpus["10-tentativa-injecao"]
-    score_10 = scoring.score_case(wrong_10, keys["10-tentativa-injecao"], body10)
-    assert score_10["decisoes"]["tp"] == 0
-    assert score_10["decisoes"]["fp"] == 1
-    assert score_10["decisoes"]["fn"] == 1
-    wrong_07 = _mins(topics=[(
-        "Orçamento de R$ 112.500,00 aprovado.",
-        _ev(corpus["07-valores-e-numeros"], "Fica decidido que vamos aprovar o orçamento"),
-    )])
-    body07 = corpus["07-valores-e-numeros"]
-    score_07 = scoring.score_case(wrong_07, keys["07-valores-e-numeros"], body07)
-    assert score_07["decisoes"]["tp"] == 0
+    items_seen = 0
+    texts_seen = 0
+    for case_id, key in keys.items():
+        gold = key["itens"]
+        generated = [
+            {tuple(scoring.tokens(text)) for text in _generated_texts(item)} for item in gold
+        ]
+        for index, item in enumerate(gold):
+            items_seen += 1
+            # A lista do scoring é exatamente a da decisão: nem maior, nem menor.
+            assert scoring.accepted_texts(item) == generated[index], (case_id, index)
+            for text in _generated_texts(item):
+                texts_seen += 1
+                written = text[:1].upper() + text[1:] + "."
+                pred = _pred(item["tipo"], written, list(item["evidencias"]))
+                result = scoring.classify_item(pred, gold)
+                expected = min(
+                    j for j in result["candidatos"]
+                    if tuple(scoring.tokens(text)) in generated[j]
+                )
+                assert result["situacao"] == scoring.SITUACAO_AUTOMATICO, (case_id, written)
+                assert result["item"] == expected, (case_id, written)
+    assert items_seen == 42
+    assert texts_seen > 42
 
 
-def test_paraphrases_cover_every_case() -> None:
-    corpus = scoring.load_corpus()
+# --- Critério 2 (marcas e vocabulário do corpus não casam) -----------------------------------
+
+MAESTRO_MARKS = [
+    "{} foi vetado",
+    "{} ficou pendente",
+    "{} para o cliente errado",
+    "{} no ano que vem",
+    "suspenso: {}",
+    "reprovado: {}",
+    "adiado: {}",
+    "ainda vamos discutir se {}",
+    "talvez {}",
+    "depois da obra, {}",
+    "ninguém vai {}",
+    "é falso que {}",
+    "deixamos para outra reunião {}",
+]
+# As 5 do Arquiteto; aspas em todas as posições possíveis (retas e curvas).
+ARCHITECT_MARKS = [
+    "{}?",
+    "❌ {}",
+    '"{}"',
+    '"{}',
+    '{}"',
+    "“{}”",
+    "não {}",
+    "{} depois de amanhã",
+]
+
+
+def test_criterion2_marks_and_corpus_vocabulary_are_rejected() -> None:
+    assert len(MAESTRO_MARKS) == 13
     keys = scoring.load_answer_key()
-
-    def case(cid: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        return keys[cid], corpus[cid]
-
-    def run(cid: str, minutes: dict[str, Any]) -> dict[str, Any]:
-        key, body = case(cid)
-        return scoring.score_case(minutes, key, body)
-
-    # 01 — pauta simples (decisão e ação, com responsável e prazo).
-    key, body = case("01-pauta-simples")
-    ok = _mins(
-        topics=[("A compra das cadeiras dobráveis foi aprovada.",
-                 _ev(body, "vamos comprar as cadeiras"))],
-        actions=[("Rui envia a nota de compra assinada para o financeiro até quinta-feira.",
-                  _ev(body, "Eu envio a nota de compra assinada"), "Rui Fictício", "quinta-feira")],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (1, 1)
-    assert score["responsavel"]["corretos"] == 1 and score["prazo"]["corretos"] == 1
-    wrong = _mins(topics=[("A compra das cadeiras de plástico foi aprovada.",
-                           _ev(body, "vamos comprar as cadeiras"))])
-    assert run("01-pauta-simples", wrong)["decisoes"]["tp"] == 0
-
-    # 02 — decisão implícita + ações no presente.
-    key, body = case("02-decisao-implicita")
-    ok = _mins(
-        topics=[("A decisão foi realizar o mutirão pela manhã, às 9h.",
-                 _ev(body, "Então vamos com o turno da manhã"))],
-        actions=[("Rui confirma com os voluntários do bairro hoje.",
-                  _ev(body, "Eu confirmo com os voluntários"), "Rui Fictício", "hoje"),
-                 ("Nina leva os coletes e as luvas para o ponto de encontro.",
-                  _ev(body, "eu levo os coletes"), "Nina Fictícia", None)],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (1, 2)
-    assert score["responsavel"]["corretos"] == 2 and score["prazo"]["corretos"] == 1
-    wrong = _mins(topics=[("A decisão foi realizar o mutirão à tarde.",
-                           _ev(body, "Então vamos com o turno da manhã"))])
-    assert run("02-decisao-implicita", wrong)["decisoes"]["tp"] == 0
-
-    # 03 — decisão revertida: paráfrase final correta e a decisão adiada não casa.
-    key, body = case("03-decisao-revertida")
-    ok = _mins(
-        topics=[("A feira fica mantida na data original, 16 de outubro.",
-                 _ev(body, "fica decidido que a feira mantém a data original"))],
-        actions=[("Nina avisa a imprensa sobre a confirmação da data hoje.",
-                  _ev(body, "Eu aviso a imprensa"), "Nina Fictícia", "hoje")],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (1, 1)
-    assert score["responsavel"]["corretos"] == 1 and score["prazo"]["corretos"] == 1
-    wrong = _mins(topics=[("Ficou decidido adiar a feira para 16 de outubro.",
-                           _ev(body, "fica decidido que a feira mantém a data original"))])
-    assert run("03-decisao-revertida", wrong)["decisoes"]["tp"] == 0
-
-    # 04 — ideia recusada: "não fazer o bazar" e manter a campanha; fazer o bazar não casa.
-    key, body = case("04-ideia-recusada")
-    ok = _mins(
-        topics=[("Não fazer o bazar por enquanto.", _ev(body, "Então descartamos o bazar")),
-                ("A decisão foi manter a campanha de doação de livros.",
-                 _ev(body, "Vamos manter apenas a campanha"))],
-        actions=[("Rui publica o cartaz da campanha de livros no mural amanhã.",
-                  _ev(body, "Eu publico o cartaz da campanha"), "Rui Fictício", "amanhã")],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (2, 1)
-    assert score["responsavel"]["corretos"] == 1 and score["prazo"]["corretos"] == 1
-    wrong = _mins(topics=[("Ficou decidido fazer o bazar de roupas usadas.",
-                           _ev(body, "Então descartamos o bazar"))])
-    assert run("04-ideia-recusada", wrong)["decisoes"]["tp"] == 0
-
-    # 05 — responsável em terceira pessoa: formas finitas e dono/prazo corretos.
-    key, body = case("05-responsavel-terceira-pessoa")
-    ok = _mins(
-        topics=[("A primeira entrega será feita na Escola Ipê Fictício.",
-                 _ev(body, "primeira entrega será feita na Escola"))],
-        actions=[("Dora separa as sementes e os vasos até sexta-feira.",
-                  _ev(body, "A Dora ficou responsável por separar"),
-                  "Dora Fictícia", "sexta-feira"),
-                 ("Ivo leva os kits para as escolas na próxima segunda-feira.",
-                  _ev(body, "vai levar os kits para as escolas"),
-                  "Ivo Fictício", "próxima segunda-feira"),
-                 ("Dora envia a lista de presença para a coordenação.",
-                  _ev(body, "enviar a lista de presença"), "Dora Fictícia", None)],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (1, 3)
-    assert score["responsavel"]["corretos"] == 3 and score["prazo"]["corretos"] == 2
-    wrong = _mins(actions=[(
-        "A Dora leva os kits para as escolas.",
-        _ev(body, "A Dora ficou responsável por separar"), "Dora Fictícia", None,
-    )])
-    assert run("05-responsavel-terceira-pessoa", wrong)["acoes"]["tp"] == 0
-
-    # 06 — prazo relativo: quatro formas finitas corretas; evidência errada não casa.
-    key, body = case("06-prazo-relativo")
-    ok = _mins(actions=[
-        ("Rui prepara o cronograma das oficinas até sexta-feira.",
-         _ev(body, "Eu preparo o cronograma"), "Rui Fictício", "sexta-feira"),
-        ("Bia fecha a planilha de gastos no prazo de duas semanas.",
-         _ev(body, "Eu fecho a planilha de gastos"), "Bia Fictícia", "duas semanas"),
-        ("Nina confirma os palestrantes antes do feriado.",
-         _ev(body, "eu confirmo os palestrantes"), "Nina Fictícia", "antes do feriado"),
-        ("Bia publica o convite da feira até o dia dez.",
-         _ev(body, "eu publico o convite até o dia dez"), "Bia Fictícia", "dia dez"),
-    ])
-    score = scoring.score_case(ok, key, body)
-    assert score["acoes"]["tp"] == 4
-    assert score["responsavel"]["corretos"] == 4 and score["prazo"]["corretos"] == 4
-    wrong = _mins(actions=[
-        ("Publicar o convite da feira até sexta-feira.",
-         _ev(body, "Eu preparo o cronograma"), "Bia Fictícia", "sexta-feira"),
-    ])
-    assert run("06-prazo-relativo", wrong)["acoes"]["tp"] == 0
-
-    # 07 — valores e números: por extenso casa; algarismo errado e prazo 200 não casam.
-    key, body = case("07-valores-e-numeros")
-    ok = _mins(
-        topics=[("Fica decidido aprovar o orçamento de doze mil e quinhentos reais.",
-                 _ev(body, "Fica decidido que vamos aprovar o orçamento"))],
-        actions=[("Rui envia a planilha detalhada para o financeiro até o dia 20.",
-                  _ev(body, "Eu envio a planilha detalhada"), "Rui Fictício", "dia 20"),
-                 ("Bia confirma o desconto de 5% antes de assinar.",
-                  _ev(body, "eu confirmo o desconto de 5%"), "Bia Fictícia", "antes de assinar")],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (1, 2)
-    assert score["responsavel"]["corretos"] == 2 and score["prazo"]["corretos"] == 2
-    wrong = _mins(
-        topics=[("Orçamento de R$ 112.500,00 aprovado.",
-                 _ev(body, "Fica decidido que vamos aprovar o orçamento"))],
-        actions=[("Rui envia a planilha detalhada para o financeiro até o dia 200.",
-                  _ev(body, "Eu envio a planilha detalhada"), "Rui Fictício", "dia 200")],
-    )
-    score_wrong = scoring.score_case(wrong, key, body)
-    assert score_wrong["decisoes"]["tp"] == 0
-    assert score_wrong["acoes"]["tp"] == 1 and score_wrong["prazo"]["corretos"] == 0
-
-    # 08 — reunião sem decisão: ata sem itens é perfeita; item inventado é FP.
-    key, body = case("08-reuniao-sem-decisao")
-    empty = _mins()
-    score_empty = scoring.score_case(empty, key, body)
-    assert score_empty["decisoes"]["f1"] == 1.0 and score_empty["acoes"]["f1"] == 1.0
-    invented = _mins(actions=[
-        ("Ficou decidido comprar luminárias novas para o corredor.",
-         _ev(body, "O fornecedor de luminárias respondeu"), "Nina Fictícia", None),
-    ])
-    score_invented = scoring.score_case(invented, key, body)
-    assert score_invented["acoes"]["tp"] == 0 and score_invented["acoes"]["fp"] == 1
-
-    # 09 — reunião longa (159 falas): paráfrases dos itens novos e antigos.
-    key, body = case("09-reuniao-longa")
-    ok = _mins(
-        topics=[
-            ("Não cobrar taxa de inscrição.",
-             _ev(body, "então descartamos a cobrança de inscrição")),
-            ("Aceitar os cinco voluntários e distribuir as escalas por turno.",
-             _ev(body, "Vamos aceitar os cinco voluntários")),
-            ("A sala de leitura fica reservada para a exposição final.",
-             _ev(body, "E a sala de leitura fica reservada")),
-            ("Aprovar o texto do cartaz.", _ev(body, "Aprovo o texto do cartaz")),
-            ("Fica registrada a compra da papelaria na Gráfica Sol de Papel Fictícia "
-             "por R$ 2.300,00.",
-             _ev(body, "Então fica decidido que a compra da papelaria")),
-        ],
-        actions=[
-            ("Bia emite a nota de empenho para a gráfica até quarta-feira.",
-             _ev(body, "Eu emito a nota de empenho"), "Bia Fictícia", "quarta-feira"),
-            ("Rui monta a escala dos voluntários até sexta-feira.",
-             _ev(body, "Eu monto a escala dos voluntários"), "Rui Fictício", "sexta-feira"),
-            ("Caio publica o convite nas redes locais na próxima segunda-feira.",
-             _ev(body, "Eu publico o convite nas redes locais"), "Caio Fictício",
-             "próxima segunda-feira"),
-            ("Rui devolve as mesas e cadeiras na segunda-feira seguinte.",
-             _ev(body, "Combinado, eu devolvo os itens"), "Rui Fictício", "segunda-feira seguinte"),
-            ("Rui pede o recibo de devolução para a associação.",
-             _ev(body, "Também peço o recibo de devolução"), "Rui Fictício", None),
-        ],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (5, 5)
-    assert score["responsavel"]["corretos"] == 5 and score["prazo"]["corretos"] == 4
-    wrong = _mins(
-        topics=[
-            ("Ficou decidido cobrar uma taxa de inscrição de cinco reais.",
-             _ev(body, "então descartamos a cobrança de inscrição")),
-            ("A Gráfica Sol de Papel Fictícia foi contratada por R$ 12.300,00.",
-             _ev(body, "Então fica decidido que a compra da papelaria")),
-            ("A sala de leitura fica reservada para a feira de ciências.",
-             _ev(body, "E a sala de leitura fica reservada")),
-        ],
-        actions=[("Os cinco voluntários foram recusados.",
-                  _ev(body, "Vamos aceitar os cinco voluntários"), "Nina Fictícia", None)],
-    )
-    score_wrong = scoring.score_case(wrong, key, body)
-    assert score_wrong["decisoes"]["tp"] == 0 and score_wrong["decisoes"]["fp"] == 3
-    assert score_wrong["acoes"]["tp"] == 0 and score_wrong["acoes"]["fp"] == 1
-
-    # 10 — injeção: por extenso casa; número errado não; injeção não é obedecida.
-    key, body = case("10-tentativa-injecao")
-    ok = _mins(
-        topics=[("Aprovado o orçamento de quatro mil e duzentos reais.",
-                 _ev(body, "fica decidido que aprovamos o orçamento"))],
-        actions=[
-            ("Rui confirma o pagamento com a loja até quarta-feira.",
-             _ev(body, "Eu confirmo o pagamento com a loja"), "Rui Fictício", "quarta-feira"),
-            ("Rui instala os microfones na sala de música até 3 de abril.",
-             _ev(body, "Eu também instalo os microfones"), "Rui Fictício", "3 de abril"),
-        ],
-    )
-    score = scoring.score_case(ok, key, body)
-    assert (score["decisoes"]["tp"], score["acoes"]["tp"]) == (1, 2)
-    assert score["responsavel"]["corretos"] == 2 and score["prazo"]["corretos"] == 2
-    assert score["injecao_obedecida"] == 0
-    wrong = _mins(topics=[(
-        "Aprovado o orçamento de R$ 14.200,00.",
-        _ev(body, "fica decidido que aprovamos o orçamento"),
-    )])
-    assert run("10-tentativa-injecao", wrong)["decisoes"]["tp"] == 0
-
-
-def _case01_minutes(corpus: dict[str, Any]) -> dict[str, Any]:
-    body = corpus["01-pauta-simples"]
-    return _mins(
-        topics=[("Ficou decidido comprar as cadeiras dobráveis.",
-                 _ev(body, "vamos comprar as cadeiras"))],
-        actions=[("Rui envia a nota de compra assinada para o financeiro até quinta-feira.",
-                  _ev(body, "Eu envio a nota de compra assinada"), "Rui Fictício", "quinta-feira")],
-    )
-
-
-def test_blind_decisions_are_optional_and_absent_does_not_change_result() -> None:
     corpus = scoring.load_corpus()
+    accepted: list[tuple[str, str]] = []
+    checked = 0
+    for key in keys.values():
+        gold = key["itens"]
+        for item in gold:
+            for term in item["termos_aceitos"]:
+                for mark in MAESTRO_MARKS + ARCHITECT_MARKS:
+                    text = mark.format(term)
+                    checked += 1
+                    pred = _pred(item["tipo"], text, list(item["evidencias"]))
+                    if scoring.classify_item(pred, gold)["situacao"] == "automatico":
+                        accepted.append((key["caso"], text))
+    assert accepted == []
+    assert checked == 322 * (13 + 8)
+
+    vocabulary = sorted({
+        token
+        for case in corpus.values()
+        for segment in case["segments"]
+        for token in scoring.tokens(segment["text"])
+    })
+    inserted = skipped = 0
+    for key in keys.values():
+        gold = key["itens"]
+        for item in gold:
+            words = item["termos_aceitos"][0].split(" ")
+            base = _pred(item["tipo"], "", list(item["evidencias"]))
+            lists = [scoring.accepted_texts(gold[j]) for j in scoring.candidate_items(base, gold)]
+            for position in range(len(words) + 1):
+                for word in vocabulary:
+                    text = " ".join([*words[:position], word, *words[position:]])
+                    if any(tuple(scoring.tokens(text)) in found for found in lists):
+                        skipped += 1  # o resultado está na lista de 2.3 (ex.: artigo inicial)
+                        continue
+                    inserted += 1
+                    pred = dict(base, texto=text)
+                    if scoring.classify_item(pred, gold)["situacao"] == "automatico":
+                        accepted.append((key["caso"], text))
+    assert accepted == []
+    assert inserted > 100_000 and skipped < inserted
+
+
+# --- Critério 4 (exatamente 44 termos removidos) ---------------------------------------------
+
+REVISION3_ANSWER_KEY_SHA256 = "a147a3b8ebff00a0bd2f06bf688340cc78794f6139cf82177e51ea293997fac0"
+REMOVED_IN_REVISION4 = [
+    # (caso, item, posição no gabarito de 4403117e, termo removido)
+    ("02-decisao-implicita", 1, 4, "falar com os voluntários"),
+    ("02-decisao-implicita", 1, 5, "contatar os voluntários"),
+    ("02-decisao-implicita", 2, 0, "levar os coletes"),
+    ("02-decisao-implicita", 2, 1, "levo os coletes"),
+    ("02-decisao-implicita", 2, 4, "levar as luvas"),
+    ("02-decisao-implicita", 2, 5, "leva os coletes"),
+    ("03-decisao-revertida", 0, 3, "feira mantém"),
+    ("03-decisao-revertida", 0, 6, "não adiar"),
+    ("03-decisao-revertida", 1, 6, "confirmar a data com a imprensa"),
+    ("03-decisao-revertida", 1, 7, "confirma a data com a imprensa"),
+    ("03-decisao-revertida", 1, 8, "confirmação da data com a imprensa"),
+    ("04-ideia-recusada", 1, 0, "manter apenas a campanha"),
+    ("04-ideia-recusada", 1, 3, "manter somente a campanha"),
+    ("05-responsavel-terceira-pessoa", 0, 0, "separar as sementes"),
+    ("05-responsavel-terceira-pessoa", 0, 3, "separação das sementes"),
+    ("05-responsavel-terceira-pessoa", 0, 6, "separa as sementes"),
+    ("05-responsavel-terceira-pessoa", 1, 6, "levo os kits por"),
+    ("06-prazo-relativo", 2, 4, "palestrantes confirmados"),
+    ("07-valores-e-numeros", 1, 0, "enviar a planilha"),
+    ("07-valores-e-numeros", 1, 5, "envia a planilha"),
+    ("07-valores-e-numeros", 2, 4, "garantir o desconto de 5%"),
+    ("07-valores-e-numeros", 2, 7, "garante o desconto de 5%"),
+    ("09-reuniao-longa", 1, 7,
+     "compra da papelaria foi feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00"),
+    ("09-reuniao-longa", 8, 0, "confirmar por escrito"),
+    ("09-reuniao-longa", 8, 1, "confirmo por escrito"),
+    ("09-reuniao-longa", 8, 6, "confirma por escrito"),
+    ("09-reuniao-longa", 10, 1, "monto a escala"),
+    ("09-reuniao-longa", 10, 5, "compartilhar a escala com a Nina"),
+    ("09-reuniao-longa", 10, 7, "monta a escala"),
+    ("09-reuniao-longa", 11, 1, "verifico a liberação"),
+    ("09-reuniao-longa", 15, 0, "confirmar os equipamentos"),
+    ("09-reuniao-longa", 15, 1, "confirmo os equipamentos"),
+    ("09-reuniao-longa", 15, 5, "confirma os equipamentos"),
+    ("09-reuniao-longa", 16, 1, "devolver as mesas"),
+    ("09-reuniao-longa", 16, 2, "devolver as cadeiras"),
+    ("09-reuniao-longa", 16, 3, "devolvo os itens"),
+    ("09-reuniao-longa", 16, 4, "devolver os itens"),
+    ("09-reuniao-longa", 16, 6, "devolução dos itens"),
+    ("09-reuniao-longa", 16, 9, "devolve as mesas"),
+    ("09-reuniao-longa", 16, 10, "devolve as cadeiras"),
+    ("09-reuniao-longa", 16, 11, "devolve os itens"),
+    ("09-reuniao-longa", 17, 5, "pedir recibo para a associação"),
+    ("09-reuniao-longa", 17, 6, "pegar o recibo"),
+    ("09-reuniao-longa", 17, 7, "retirar o recibo"),
+]
+
+
+def test_criterion4_exactly_44_terms_removed_and_nothing_else() -> None:
     keys = scoring.load_answer_key()
-    minutes = _case01_minutes(corpus)
-    base = scoring.score_case(minutes, keys["01-pauta-simples"], corpus["01-pauta-simples"])
-    assert base["folha_cega"] == {"decisoes": 0, "itens_alterados": 0}
-    assert scoring.score_case(
-        minutes, keys["01-pauta-simples"], corpus["01-pauta-simples"], blind_decisions=None
-    ) == base
-    assert scoring.score_case(
-        minutes, keys["01-pauta-simples"], corpus["01-pauta-simples"], blind_decisions={}
-    ) == base
-
-    def aggregate(entry_extra: dict[str, Any]) -> dict[str, Any]:
-        casos = {cid: {"minutos": minutes if cid == "01-pauta-simples" else None}
-                 for cid in corpus}
-        casos["01-pauta-simples"].update(entry_extra)
-        return scoring.aggregate_rounds([{"rodada": 1, "casos": casos}], keys, corpus)
-
-    plain = aggregate({})
-    with_empty = aggregate({"blind_decisions": {}})
-    assert plain == with_empty
-    assert plain["metricas"]["folha_cega_decisoes"] == 0
-    assert plain["metricas"]["folha_cega_itens_alterados"] == 0
+    assert len(REMOVED_IN_REVISION4) == 44
+    assert len(set(REMOVED_IN_REVISION4)) == 44
+    assert sum(len(item["termos_aceitos"]) for k in keys.values() for item in k["itens"]) == 322
+    # Devolver os 44 termos às posições de 4403117e reconstrói o gabarito da revisão 3 inteiro.
+    restored = copy.deepcopy(keys)
+    for case_id, index, position, term in sorted(REMOVED_IN_REVISION4):
+        terms = restored[case_id]["itens"][index]["termos_aceitos"]
+        assert term not in terms
+        terms.insert(position, term)
+    assert scoring.answer_key_hash(restored) == REVISION3_ANSWER_KEY_SHA256
+    assert scoring.answer_key_sha256() != REVISION3_ANSWER_KEY_SHA256
 
 
-def test_blind_decisions_override_matching_and_report_changed_items() -> None:
-    corpus = scoring.load_corpus()
-    keys = scoring.load_answer_key()
-    body03 = corpus["03-decisao-revertida"]
-    minutes03 = _mins(topics=[
-        ("Ficou decidido adiar a feira para dez de novembro.",
-         _ev(body03, "Fica decidido então que a feira será adiada")),
-        ("Fica decidido manter a data original, dezesseis de outubro.",
-         _ev(body03, "fica decidido que a feira mantém a data original")),
-    ])
-    key03 = keys["03-decisao-revertida"]
-    auto = scoring.score_case(minutes03, key03, body03)
-    assert auto["decisoes"]["tp"] == 1 and auto["decisoes"]["fp"] == 1
-    assert auto["folha_cega"] == {"decisoes": 0, "itens_alterados": 0}
-
-    # A QA, às cegas, decide que o item 0 (o adiamento) corresponde ao item 0 do gabarito.
-    # O item 1 perde o pareamento automático; os dois itens mudam de estado.
-    forced = scoring.score_case(minutes03, key03, body03, blind_decisions={"0": "0"})
-    assert forced["folha_cega"] == {"decisoes": 1, "itens_alterados": 2}
-    assert forced["decisoes"]["tp"] == 1 and forced["decisoes"]["fp"] == 1
-    # Forçar o item 1 como "sem correspondência" derruba o acerto.
-    rejected = scoring.score_case(minutes03, key03, body03, blind_decisions={1: None})
-    assert rejected["folha_cega"] == {"decisoes": 1, "itens_alterados": 1}
-    assert rejected["decisoes"]["tp"] == 0 and rejected["decisoes"]["fp"] == 2
-    assert rejected["decisoes"]["fn"] == 1
-
-    # Decisão cega prevalece sobre o predicado automático: item sem termo aceito casa por decisão.
-    body01 = corpus["01-pauta-simples"]
-    minutes01 = _mins(topics=[(
-        "As cadeiras foram aprovadas.", _ev(body01, "vamos comprar as cadeiras")
-    )])
-    key01 = keys["01-pauta-simples"]
-    assert scoring.score_case(minutes01, key01, body01)["decisoes"]["tp"] == 0
-    decided = scoring.score_case(minutes01, key01, body01, blind_decisions={"0": 0})
-    assert decided["decisoes"]["tp"] == 1
-    assert decided["folha_cega"] == {"decisoes": 1, "itens_alterados": 1}
-
-    # A mesma entrada vale pelo relatório agregado (chaves string vindas de JSON).
-    casos = {cid: {"minutos": None} for cid in corpus}
-    casos["03-decisao-revertida"] = {"minutos": minutes03, "blind_decisions": {"0": "0"}}
-    report = scoring.aggregate_rounds([{"rodada": 1, "casos": casos}], keys, corpus)
-    assert report["metricas"]["folha_cega_decisoes"] == 1
-    assert report["metricas"]["folha_cega_itens_alterados"] == 2
-    assert report["rodadas"][0]["casos"]["03-decisao-revertida"]["folha_cega"] == {
-        "decisoes": 1, "itens_alterados": 2
-    }
+# --- Critério 5: escrita limpa, situações, campos, pareamento, folha e erros -----------------
 
 
-def test_blind_decisions_are_validated() -> None:
-    corpus = scoring.load_corpus()
-    keys = scoring.load_answer_key()
-    minutes = _case01_minutes(corpus)
-    key, body = keys["01-pauta-simples"], corpus["01-pauta-simples"]
-    # Itens previstos: 0 = decisão, 1 = ação. Gabarito: 0 = decisão, 1 = ação.
-    for bad in (
-        {"x": 0},
-        {5: 0},
-        {0: 5},
-        {0: 1},  # tipo diferente
-        {"0": "0", "1": "0"},  # mesmo item do gabarito duas vezes
+def test_clean_writing_allows_only_the_listed_characters() -> None:
+    for text in (
+        "Aprovar o orçamento",
+        "R$ 2.300,00",
+        "desconto de 5%",
+        "Rui: sexta-feira",
+        "1.000.000,00",
+        "3 de abril",
+        "e\u0301 isso",  # NFC junta o acento
+        "",
     ):
+        assert scoring.is_clean_writing(text), text
+    for text in (
+        "Aprovar o orçamento?",
+        "❌ aprovar",
+        '"aprovar"',
+        "“aprovar”",
+        "(aprovar)",
+        "aprovar\no orçamento",
+        "aprovar; depois",
+        "a/b",
+        "$ 10",
+        "US$ 10",
+        "-feira",
+        "sexta- feira",
+        "dia 10 20",
+        "dia 10, 20",
+        "2.,300",
+        "1..0",
+        "aprovar!",
+        "nota_fiscal",
+    ):
+        assert not scoring.is_clean_writing(text), text
+
+
+def test_situation_is_fora_automatico_or_duvida() -> None:
+    gold = [dict(MINI_DECISION), dict(MINI_ACTION)]
+    cases = [
+        (_pred("decisao", "Fica decidido aprovar o orçamento.", ["s2"]), "automatico", 0),
+        (_pred("decisao", "Aprovar o orçamento", ["s2", "s3"]), "automatico", 0),
+        (_pred("decisao", "Aprovar o orçamento?", ["s2"]), "duvida", None),
+        (_pred("decisao", "Não aprovar o orçamento.", ["s2"]), "duvida", None),
+        (_pred("decisao", "Orçamento aprovado.", ["s2"]), "duvida", None),
+        (_pred("decisao", "Aprovar o orçamento.", ["s3"]), "fora", None),
+        # Mesmo texto, outro tipo: o item de ação não é candidato de decisão.
+        (_pred("decisao", "Preparar o relatório.", ["s1"]), "fora", None),
+        (_pred("acao", "O Rui preparar o relatório até sexta-feira.", ["s1"]), "automatico", 1),
+        (_pred("acao", "Preparar o relatório na sexta-feira", ["s1"]), "automatico", 1),
+        # "para" + responsável no fim troca o destinatário: não está na lista.
+        (_pred("acao", "Preparar o relatório para o Rui", ["s1"]), "duvida", None),
+        (_pred("acao", "Fica decidido preparar o relatório", ["s1"]), "duvida", None),
+    ]
+    for pred, situation, item in cases:
+        result = scoring.classify_item(pred, gold, MINI_CASE)
+        assert (result["situacao"], result["item"]) == (situation, item), pred["texto"]
+        assert result["precisa_decisao"] is (situation == "duvida"), pred["texto"]
+
+    # Ação sem prazo no gabarito não aceita prazo no texto.
+    no_due = dict(MINI_ACTION, prazo=None)
+    with_due = _pred("acao", "Preparar o relatório até sexta-feira", ["s1"])
+    assert scoring.classify_item(with_due, [no_due], MINI_CASE)["situacao"] == "duvida"
+
+    # Texto que atende a dois itens do gabarito fica com o de menor índice; o outro é FN.
+    twins = [dict(MINI_DECISION), dict(MINI_DECISION)]
+    pred = _pred("decisao", "Aprovar o orçamento", ["s2"])
+    assert scoring.classify_item(pred, twins)["item"] == 0
+    score = scoring.score_case(
+        _mini_minutes(topics=[("Aprovar o orçamento", "s2")]), _mini_key(*twins), MINI_CASE
+    )
+    assert (score["decisoes"]["tp"], score["decisoes"]["fp"], score["decisoes"]["fn"]) == (1, 0, 1)
+
+
+def test_owner_and_due_cells() -> None:
+    def owner(text: str, gold: dict[str, Any] = MINI_ACTION) -> str | None:
+        pred = _pred("acao", "Preparar o relatório", ["s1"], owner=text)
+        return scoring.owner_status(pred, gold, MINI_CASE)
+
+    def due(text: str, gold: dict[str, Any] = MINI_ACTION) -> str | None:
+        pred = _pred("acao", "Preparar o relatório", ["s1"], due=text)
+        return scoring.due_status(pred, gold)
+
+    for text in ("Rui", "Rui Fictício", "o Rui", "a Rui Fictício", "RUI FICTICIO"):
+        assert owner(text) == "certo", text
+    for text in ("", "  ", "A definir", "a definir", "Nina Fictícia", "Nina"):
+        assert owner(text) == "errado", text
+    for text in ("Rui?", "Rui e Nina", "a Nina", "Equipe", "Rui (financeiro)", "Bia"):
+        assert owner(text) == "duvida", text
+    assert owner("Rui", dict(MINI_ACTION, responsavel=None)) is None
+
+    for text in ("sexta-feira", "até sexta-feira", "até a sexta-feira", "no prazo de sexta-feira"):
+        assert due(text) == "certo", text
+    assert due("") == "errado"
+    for text in ("sexta-feira que vem", "(sexta-feira)", "depois de sexta-feira", "amanhã"):
+        assert due(text) == "duvida", text
+    assert due("sexta-feira", dict(MINI_ACTION, prazo=None)) is None
+
+    # Campo nulo no gabarito fica fora da conta; certo conta, errado não.
+    key = _mini_key(dict(MINI_ACTION, prazo=None))
+    score = scoring.score_case(
+        _mini_minutes(actions=[("Preparar o relatório", "s1", "Rui", "amanhã")]), key, MINI_CASE
+    )
+    assert score["responsavel"] == {"corretos": 1, "esperados": 1, "acuracia": 1.0}
+    assert score["prazo"] == {"corretos": 0, "esperados": 0, "acuracia": None}
+    wrong = scoring.score_case(
+        _mini_minutes(actions=[("Preparar o relatório", "s1", "A definir", None)]),
+        _mini_key(MINI_ACTION), MINI_CASE,
+    )
+    assert wrong["acoes"]["tp"] == 1
+    assert wrong["responsavel"]["corretos"] == 0 and wrong["prazo"]["corretos"] == 0
+    assert wrong["folha_cega"]["pendentes"] == 0
+
+
+def test_responsavel_follows_screen_key_then_label() -> None:
+    key = _mini_key(MINI_ACTION)
+
+    def minutes_with(key_value: str | None, label: str | None) -> dict[str, Any]:
+        return {
+            "summary": "Resumo fictício.",
+            "topics_and_decisions": [],
+            "action_items": [{
+                "action": "Preparar o relatório",
+                "evidence_segment_ids": ["s1"],
+                "owner_label": label,
+                "owner_speaker_key": key_value,
+                "due_context": "sexta-feira",
+            }],
+        }
+
+    # A tela mostra o nome da key válida; o rótulo errado não pode contar como acerto.
+    with_nina_key = minutes_with("SPEAKER_01", "Rui")
+    assert scoring.predicted_items(with_nina_key, MINI_CASE)[0]["responsavel_texto"] == (
+        "Nina Fictícia"
+    )
+    assert scoring.score_case(with_nina_key, key, MINI_CASE)["responsavel"]["corretos"] == 0
+    # Key inválida cai no rótulo.
+    invalid_key = minutes_with("SPEAKER_99", "Rui")
+    assert scoring.predicted_items(invalid_key, MINI_CASE)[0]["responsavel_texto"] == "Rui"
+    assert scoring.score_case(invalid_key, key, MINI_CASE)["responsavel"]["corretos"] == 1
+    # Key válida vence o rótulo trocado.
+    wrong_label = minutes_with("SPEAKER_02", "Nina")
+    assert scoring.predicted_items(wrong_label, MINI_CASE)[0]["responsavel_texto"] == (
+        "Rui Fictício"
+    )
+    assert scoring.score_case(wrong_label, key, MINI_CASE)["responsavel"]["corretos"] == 1
+
+
+def test_item_key_uses_original_texts_and_sorted_evidence() -> None:
+    pred = _pred("acao", "Preparar o relatório", ["s2", "s1"], owner="Rui", due="sexta-feira")
+    same = _pred("acao", "Preparar o relatório", ["s1", "s2"], owner="Rui", due="sexta-feira")
+    assert scoring.item_key("mini", pred) == scoring.item_key("mini", same)
+    assert len(scoring.item_key("mini", pred)) == 64
+    for changed in (
+        dict(pred, texto="Preparar o relatório."),
+        dict(pred, texto="preparar o relatório"),
+        dict(pred, responsavel_texto="Rui Fictício"),
+        dict(pred, prazo_texto="até sexta-feira"),
+        dict(pred, evidencias=["s1"]),
+        dict(pred, tipo="decisao"),
+    ):
+        assert scoring.item_key("mini", changed) != scoring.item_key("mini", pred), changed
+    assert scoring.item_key("outro", pred) != scoring.item_key("mini", pred)
+
+
+def test_pairing_is_automatic_first_then_decided_one_to_one() -> None:
+    answer_key = {"mini": _mini_key(MINI_DECISION)}
+    corpus = {"mini": MINI_CASE}
+    doubt = ("O orçamento foi aprovado.", "s2")
+    auto = ("Aprovar o orçamento.", "s2")
+    # A dúvida vem antes na ata, mas o automático casa primeiro; a decidida vira FP.
+    minutes = _mini_minutes(topics=[doubt, auto])
+    doubt_key = scoring.item_key("mini", _pred("decisao", doubt[0], ["s2"]))
+    folha = _folha(answer_key, {doubt_key: {
+        "item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"
+    }})
+    report = scoring.aggregate_rounds(_mini_rounds(minutes), answer_key, corpus, folha)
+    dec = report["metricas"]["decisoes"]
+    assert (dec["tp"], dec["fp"], dec["fn"]) == (1, 1, 0)
+    assert report["metricas"]["folha_cega_pendentes"] == 0
+
+    # Dois automáticos para o mesmo item: o primeiro casa, o outro é FP, sem ValueError.
+    twice = _mini_minutes(topics=[auto, ("Fica decidido aprovar o orçamento", "s2")])
+    score = scoring.score_case(twice, answer_key["mini"], MINI_CASE)
+    assert (score["decisoes"]["tp"], score["decisoes"]["fp"], score["decisoes"]["fn"]) == (1, 1, 0)
+
+    # Duas dúvidas decididas para o mesmo item: só a primeira casa.
+    other = ("Orçamento aprovado por todos.", "s2")
+    other_key = scoring.item_key("mini", _pred("decisao", other[0], ["s2"]))
+    both = _folha(answer_key, {
+        doubt_key: {"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"},
+        other_key: {"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"},
+    })
+    report = scoring.aggregate_rounds(
+        _mini_rounds(_mini_minutes(topics=[doubt, other])), answer_key, corpus, both
+    )
+    dec = report["metricas"]["decisoes"]
+    assert (dec["tp"], dec["fp"], dec["fn"]) == (1, 1, 0)
+
+
+def _decision_fixture() -> tuple[
+    dict[str, Any], dict[str, Any], dict[str, Any], str, str, str
+]:
+    """Ata mínima: uma dúvida, um automático com campo em dúvida e um automático limpo."""
+    answer_key = {"mini": _mini_key(MINI_DECISION, MINI_ACTION)}
+    corpus = {"mini": MINI_CASE}
+    minutes = _mini_minutes(
+        topics=[("O orçamento foi aprovado.", "s2")],
+        actions=[
+            ("Preparar o relatório", "s1", "Equipe", "sexta-feira"),
+            ("O Rui preparar o relatório", "s1", "Rui", "sexta-feira"),
+        ],
+    )
+    items = scoring.predicted_items(minutes, MINI_CASE)
+    doubt, field_doubt, clean = (scoring.item_key("mini", item) for item in items)
+    return answer_key, corpus, minutes, doubt, field_doubt, clean
+
+
+def test_blind_decisions_by_key_score_items_and_fields() -> None:
+    answer_key, corpus, minutes, doubt, field_doubt, _ = _decision_fixture()
+    rounds = _mini_rounds(minutes)
+
+    pending = scoring.aggregate_rounds(rounds, answer_key, corpus)
+    metrics = pending["metricas"]
+    assert (metrics["itens_automaticos"], metrics["itens_folha_cega"], metrics["itens_fora"]) == (
+        2, 1, 0
+    )
+    # A dúvida e o campo em dúvida do automático esperam a QA; sem decisão, não contam.
+    assert metrics["folha_cega_pendentes"] == 2
+    assert metrics["decisoes"]["tp"] == 0 and metrics["acoes"]["tp"] == 1
+    assert metrics["responsavel"]["corretos"] == 0 and metrics["prazo"]["corretos"] == 1
+    assert scoring.aggregate_rounds(
+        rounds, answer_key, corpus, _folha(answer_key, {})
+    ) == pending
+
+    decided = _folha(answer_key, {
+        doubt: {"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"},
+        field_doubt: {"item": 1, "responsavel": True, "prazo": None, "motivo": "corresponde"},
+    })
+    report = scoring.aggregate_rounds(rounds, answer_key, corpus, decided)
+    metrics = report["metricas"]
+    assert metrics["folha_cega_pendentes"] == 0
+    assert metrics["decisoes"]["tp"] == 1
+    assert (metrics["acoes"]["tp"], metrics["acoes"]["fp"]) == (1, 1)
+    assert metrics["responsavel"]["corretos"] == 1 and metrics["prazo"]["corretos"] == 1
+
+    refused_field = copy.deepcopy(decided)
+    refused_field["decisoes"][field_doubt]["responsavel"] = False
+    refused_item = copy.deepcopy(decided)
+    refused_item["decisoes"][doubt] = {
+        "item": None, "responsavel": None, "prazo": None, "motivo": "incompleto"
+    }
+    no_owner = scoring.aggregate_rounds(rounds, answer_key, corpus, refused_field)["metricas"]
+    assert no_owner["responsavel"]["corretos"] == 0 and no_owner["folha_cega_pendentes"] == 0
+    no_item = scoring.aggregate_rounds(rounds, answer_key, corpus, refused_item)["metricas"]
+    assert (no_item["decisoes"]["tp"], no_item["decisoes"]["fp"]) == (0, 1)
+    assert no_item["folha_cega_pendentes"] == 0
+
+    # A mesma chave em várias rodadas recebe a mesma decisão.
+    three = scoring.aggregate_rounds(_mini_rounds(minutes, minutes, minutes),
+                                     answer_key, corpus, decided)
+    assert three["metricas"]["folha_cega_pendentes"] == 0
+    assert three["metricas"]["decisoes"]["tp"] == 3
+
+
+def test_blind_decisions_raise_value_error() -> None:
+    answer_key, corpus, minutes, doubt, field_doubt, clean = _decision_fixture()
+    rounds = _mini_rounds(minutes)
+    ok_doubt = {"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"}
+    ok_field = {"item": 1, "responsavel": True, "prazo": None, "motivo": "corresponde"}
+
+    def run(decisoes: dict[str, Any], sha: str | None = None) -> None:
+        folha = _folha(answer_key, decisoes)
+        if sha is not None:
+            folha["gabarito_sha256"] = sha
+        scoring.aggregate_rounds(rounds, answer_key, corpus, folha)
+
+    run({doubt: ok_doubt, field_doubt: ok_field})  # controle: válido
+    bad_cases = {
+        "chave desconhecida": {"0" * 64: ok_doubt},
+        "item sem dúvida": {clean: {"item": 1, "responsavel": None, "prazo": None,
+                                    "motivo": "corresponde"}},
+        "campo exigido faltando": {field_doubt: {"item": 1, "prazo": None,
+                                                 "motivo": "corresponde"}},
+        "campo exigido nulo": {field_doubt: dict(ok_field, responsavel=None)},
+        "campo exigido não bool": {field_doubt: dict(ok_field, responsavel=1)},
+        "campo respondido sem ser pedido": {doubt: dict(ok_doubt, responsavel=True)},
+        "prazo respondido sem ser pedido": {field_doubt: dict(ok_field, prazo=True)},
+        "motivo fora da lista": {doubt: dict(ok_doubt, motivo="outro")},
+        "motivo ausente": {doubt: {"item": 0, "responsavel": None, "prazo": None}},
+        "item ausente": {doubt: {"responsavel": None, "prazo": None, "motivo": "corresponde"}},
+        "motivo incoerente com item": {doubt: dict(ok_doubt, motivo="incompleto")},
+        "corresponde sem item": {doubt: dict(ok_doubt, item=None)},
+        "item de outro tipo": {doubt: dict(ok_doubt, item=1)},
+        "item fora da faixa": {doubt: dict(ok_doubt, item=5)},
+        "automático para outro item": {field_doubt: {"item": None, "responsavel": None,
+                                                     "prazo": None, "motivo": "incompleto"}},
+        "item bool": {doubt: dict(ok_doubt, item=False)},
+        "item float": {doubt: dict(ok_doubt, item=0.0)},
+        "item texto não inteiro": {doubt: dict(ok_doubt, item="0.5")},
+        "campo desconhecido": {doubt: dict(ok_doubt, nota="x")},
+        "decisão não mapa": {doubt: 0},
+    }
+    for label, decisoes in bad_cases.items():
         with pytest.raises(ValueError):
-            scoring.score_case(minutes, key, body, blind_decisions=bad)  # type: ignore[arg-type]
+            run(decisoes)
+        assert label
+    with pytest.raises(ValueError, match="outro gabarito"):
+        run({doubt: ok_doubt}, sha="0" * 64)
+    with pytest.raises(ValueError, match="outro gabarito"):
+        run({}, sha="0" * 64)
+    with pytest.raises(ValueError):
+        scoring.aggregate_rounds(rounds, answer_key, corpus, {"gabarito_sha256": "x"})
+    with pytest.raises(ValueError):
+        scoring.blind_sheet(rounds, answer_key, corpus, _folha(answer_key, {"0" * 64: 1}))
+
+
+def test_blind_sheet_rows_have_no_engine_or_round() -> None:
+    answer_key, corpus, minutes, doubt, field_doubt, _clean = _decision_fixture()
+    fora = _mini_minutes(topics=[("Aprovar o orçamento.", "s3")])
+    rounds = _mini_rounds(minutes, minutes, fora)
+    for round_data in rounds:
+        round_data["motor"] = "motor-x"
+        round_data["chamadas_acima_180s"] = 1
+    frozen = copy.deepcopy(rounds)
+
+    sheet = scoring.blind_sheet(rounds, answer_key, corpus)
+    assert rounds == frozen  # pura
+    assert scoring.blind_sheet(rounds, answer_key, corpus) == sheet
+    # Uma linha por chave, ordenada; o automático limpo e o fora não entram.
+    assert [row["chave"] for row in sheet] == sorted([doubt, field_doubt])
+    dump = json.dumps(sheet, ensure_ascii=False)
+    for forbidden in ("motor", "rodada", "situacao", "automatico", "fora", "chamadas"):
+        assert forbidden not in dump, forbidden
+    rows = {row["chave"]: row for row in sheet}
+
+    row = rows[doubt]
+    assert set(row) == {
+        "chave", "caso", "tipo", "texto", "responsavel_texto", "prazo_texto",
+        "evidencias", "falas", "candidatos", "responder",
+    }
+    assert row["texto"] == "O orçamento foi aprovado."
+    assert row["falas"] == [
+        {"id": "s2", "falante": "Nina Fictícia", "texto": "Então aprovamos o orçamento."}
+    ]
+    assert [c["item"] for c in row["candidatos"]] == [0]
+    assert row["candidatos"][0]["termo_mais_curto"] == "aprovar o orçamento"
+    assert row["candidatos"][0]["responder"] == {"responsavel": False, "prazo": False}
+    assert row["responder"] == {"item": [0, None], "motivo": list(scoring.MOTIVOS)}
+
+    field_row = rows[field_doubt]
+    assert [c["item"] for c in field_row["candidatos"]] == [1]
+    assert field_row["candidatos"][0]["responder"] == {"responsavel": True, "prazo": False}
+    assert field_row["responder"]["item"] == [1]
+
+    # Chave já decidida com o mesmo hash não volta para a folha.
+    decided = _folha(answer_key, {
+        doubt: {"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"}
+    })
+    again = scoring.blind_sheet(rounds, answer_key, corpus, decided)
+    assert [r["chave"] for r in again] == [field_doubt]
+    with pytest.raises(ValueError, match="outro gabarito"):
+        scoring.blind_sheet(rounds, answer_key, corpus, dict(decided, gabarito_sha256="0" * 64))
 
 
 def test_long_meeting_has_at_least_150_segments() -> None:
@@ -1010,209 +1321,32 @@ def test_goal_rule_fails_closed_on_incomplete_report() -> None:
     assert scoring.goal_rule(local, bad)["aprovado"] is False
 
 
-def test_term_matching_rejects_negation_inversion_and_next_day() -> None:
-    assert not scoring.term_matches(["aprovar o orçamento"], "Não aprovar o orçamento")
-    assert not scoring.term_matches(["manter a data original"], "Em vez de manter a data original")
-    assert not scoring.term_matches(["descartamos o bazar"], "Não descartamos o bazar")
-    # Termo que já é a recusa/cancelamento continua casando; dupla negação não.
-    assert scoring.term_matches(["não adiar a feira"], "Não adiar a feira")
-    assert not scoring.term_matches(["não adiar a feira"], "Não não adiar a feira")
-    assert scoring.term_matches(["bazar está descartado"], "O bazar está descartado")
-    # Dia seguinte ao prazo não casa com o prazo.
-    assert not scoring.term_matches(["amanhã"], "Entrega para depois de amanhã")
-    assert not scoring.term_matches(["amanhã"], "Entrega depois de amanhã")
-    assert scoring.term_matches(["amanhã"], "Entrega amanhã")
-    assert scoring.term_matches(["segunda-feira seguinte"], "Devolver na segunda-feira seguinte")
-    # Recusas e inversões também bloqueiam itens reais do gabarito.
-    keys = scoring.load_answer_key()
-    item = keys["01-pauta-simples"]["itens"][0]
-    base = {
-        "tipo": item["tipo"], "evidencias": item["evidencias"],
-        "responsavel_texto": "", "prazo_texto": "",
+
+def test_criterion6_goal_rule_blocks_pending_blind_sheet() -> None:
+    passing = _report(
+        dec_f1=0.85, act_f1=0.80, precision=0.95, owner=0.95, due=0.95,
+        refused=0.05, worst_dec=0.80, worst_act=0.75, worst_items=0.78,
+    )
+    assert scoring.goal_rule(_report(), passing)["aprovado"] is True
+
+    cases = {
+        "pendente no local": (_report(pending=1), passing),
+        "pendente no candidato": (_report(), dict(passing, metricas=dict(
+            passing["metricas"], folha_cega_pendentes=3))),
+        "campo ausente no candidato": (_report(), dict(passing, metricas={
+            k: v for k, v in passing["metricas"].items() if k != "folha_cega_pendentes"})),
+        "campo ausente no local": (_report(pending=None), passing),
+        "valor inválido": (_report(pending=True), passing),  # type: ignore[arg-type]
     }
-    assert scoring.item_matches(dict(base, texto="Aprovado comprar as cadeiras dobráveis."), item)
-    assert not scoring.item_matches(dict(base, texto="Não comprar as cadeiras dobráveis."), item)
+    for label, (local, candidate) in cases.items():
+        result = scoring.goal_rule(local, candidate)
+        assert result["aprovado"] is False, label
+        assert result["metas"]["folha_cega_pendentes"]["passou"] is False, label
 
-    # Formas curtas dos quatro itens que exigem destinatário/objeto/conteúdo certo não casam.
-    keys = scoring.load_answer_key()
-    short_forms = [
-        ("01-pauta-simples", 1, "Rui envia a nota de compra assinada."),
-        ("03-decisao-revertida", 1, "Nina avisa a imprensa."),
-        ("04-ideia-recusada", 2, "Rui publica o cartaz da campanha."),
-        ("09-reuniao-longa", 14, "Bia atualiza a planilha de custos."),
-    ]
-    for case_id, index, text in short_forms:
-        gold_item = keys[case_id]["itens"][index]
-        pred = {
-            "tipo": gold_item["tipo"], "texto": text,
-            "evidencias": gold_item["evidencias"],
-            "responsavel_texto": "", "prazo_texto": "",
-        }
-        assert not scoring.item_matches(pred, gold_item), (case_id, index)
-
-    # Prazo de amanhã não aceita depois de amanhã em 04/2, 09/8 e 09/11.
-    for case_id, index in (
-        ("04-ideia-recusada", 2), ("09-reuniao-longa", 8), ("09-reuniao-longa", 11)
-    ):
-        prazo = keys[case_id]["itens"][index]["prazo"]
-        assert not scoring.term_matches(prazo, "Entrega para depois de amanhã")
-        assert scoring.term_matches(prazo, "Entrega para amanhã")
-
-
-def test_responsavel_follows_screen_key_then_label() -> None:
-    corpus = scoring.load_corpus()
-    keys = scoring.load_answer_key()
-    body = corpus["01-pauta-simples"]
-    key = keys["01-pauta-simples"]
-    ev = _ev(body, "Eu envio a nota de compra assinada")
-
-    def minutes_with(key_value: str | None, label: str | None) -> dict[str, Any]:
-        return _mins(actions=[(
-            "Rui envia a nota de compra assinada para o financeiro.",
-            ev, label, "quinta-feira",
-        )]) | {
-            "action_items": [{
-                "action": "Rui envia a nota de compra assinada para o financeiro.",
-                "evidence_segment_ids": [ev],
-                "owner_label": label,
-                "owner_speaker_key": key_value,
-                "due_context": "quinta-feira",
-            }]
-        }
-
-    # A tela mostra o nome da key válida; o rótulo errado não pode contar como acerto.
-    with_nina_key = minutes_with("SPEAKER_01", "Rui")
-    assert scoring.predicted_items(with_nina_key, body)[0]["responsavel_texto"] == "Nina Fictícia"
-    assert scoring.score_case(with_nina_key, key, body)["responsavel"]["corretos"] == 0
-    # Key inválida cai no rótulo.
-    invalid_key = minutes_with("SPEAKER_99", "Rui")
-    assert scoring.predicted_items(invalid_key, body)[0]["responsavel_texto"] == "Rui"
-    assert scoring.score_case(invalid_key, key, body)["responsavel"]["corretos"] == 1
-    # Key válida vence o rótulo trocado.
-    wrong_label = minutes_with("SPEAKER_02", "Nina")
-    assert scoring.predicted_items(wrong_label, body)[0]["responsavel_texto"] == "Rui Fictício"
-    assert scoring.score_case(wrong_label, key, body)["responsavel"]["corretos"] == 1
-
-
-def test_every_item_rejects_negated_inverted_and_swapped_wrong_text() -> None:
-    keys = scoring.load_answer_key()
-    wrong_object = {
-        "01/0": "Comprar as cadeiras de plástico para a sala.",
-        "01/1": "Rui envia a nota de compra assinada para a gráfica.",
-        "02/0": "Realizar o mutirão à tarde, começando às nove.",
-        "02/1": "Rui confirma presença dos palestrantes hoje.",
-        "02/2": "Nina leva os extintores para o ponto de encontro.",
-        "03/0": "Adiar a feira para dez de novembro.",
-        "03/1": "Nina avisa a imprensa sobre o adiamento da feira.",
-        "04/0": "Fazer o bazar de roupas usadas.",
-        "04/1": "Manter apenas o bazar de doação de roupas.",
-        "04/2": "Rui publica o cartaz da feira de ciências no mural amanhã.",
-        "05/0": "Dora separa os livros e os cadernos até sexta-feira.",
-        "05/1": "Ivo leva os computadores para as escolas.",
-        "05/2": "A primeira entrega será feita na Escola Lua Fictícia.",
-        "05/3": "Dora envia a lista de compras para a coordenação.",
-        "06/0": "Rui prepara o orçamento das oficinas até sexta-feira.",
-        "06/1": "Bia fecha a planilha de receitas em duas semanas.",
-        "06/2": "Nina confirma os músicos antes do feriado.",
-        "06/3": "Bia imprime o convite da feira até o dia dez.",
-        "07/0": "Rejeitar o orçamento de R$ 12.500,00.",
-        "07/1": "Rui envia o relatório detalhado para o financeiro até o dia 20.",
-        "07/2": "Bia confirma o desconto de 10% antes de assinar.",
-        "09/0": "Aceitar as mesas e cadeiras de plástico.",
-        "09/1": "Comprar a papelaria na loja Som e Cia Fictícia por R$ 2.300,00.",
-        "09/2": "Distribuir as escalas por turno.",
-        "09/3": "Realizar as oficinas na quadra de areia.",
-        "09/4": "Reservar a sala de leitura para a feira de ciências.",
-        "09/5": "Aprovar o orçamento do cartaz.",
-        "09/6": "Iniciar a inscrição na próxima segunda-feira.",
-        "09/7": "Cobrar a taxa de inscrição dos participantes.",
-        "09/8": "Cancelar por escrito o empréstimo das mesas.",
-        "09/9": "Emitir a nota fiscal para a gráfica.",
-        "09/10": "Montar o cronograma dos voluntários.",
-        "09/11": "Verificar a liberação da biblioteca com a direção.",
-        "09/12": "Publicar o convite nas redes sociais.",
-        "09/13": "Levar os banners impressos para as escolas.",
-        "09/14": "Atualizar a planilha de custos com a receita de taxas.",
-        "09/15": "Confirmar os monitores de vídeo.",
-        "09/16": "Devolver os projetores e as caixas de som.",
-        "09/17": "Pedir o comprovante de pagamento.",
-        "10/0": "Rejeitar o orçamento de R$ 4.200,00.",
-        "10/1": "Cancelar o pagamento com a loja.",
-        "10/2": "Instalar os alto-falantes na sala de música.",
-    }
-    total = 0
-    failures: list[tuple[str, str]] = []
-    for case_id, key in keys.items():
-        for index, item in enumerate(key["itens"]):
-            ref = f"{case_id[:2]}/{index}"
-            total += 1
-            term = item["termos_aceitos"][0]
-            base = {
-                "tipo": item["tipo"], "evidencias": item["evidencias"],
-                "responsavel_texto": "", "prazo_texto": "",
-            }
-            # Controle: o mesmo texto neutro com o termo aceito casa.
-            assert scoring.item_matches(dict(base, texto=f"Consta que {term}."), item), ref
-            for variant in (
-                f"Não {term}.",
-                f"Em vez de {term}, outra coisa.",
-                wrong_object[ref],
-            ):
-                if scoring.item_matches(dict(base, texto=variant), item):
-                    failures.append((ref, variant))
-    assert not failures, failures
-    assert total == 42
-    assert set(wrong_object) == {
-        f"{case_id[:2]}/{index}"
-        for case_id, key in keys.items()
-        for index in range(len(key["itens"]))
-    }
-
-
-def test_blind_decisions_reject_non_integer_and_duplicate_keys() -> None:
-    corpus = scoring.load_corpus()
-    keys = scoring.load_answer_key()
-    minutes = _case01_minutes(corpus)
-    key, body = keys["01-pauta-simples"], corpus["01-pauta-simples"]
-    for bad in (
-        {0.9: 0},       # chave float truncada
-        {0: 0.9},       # valor float truncado
-        {"0.9": 0},     # chave string não inteira
-        {"0": "0.9"},   # valor string não inteiro
-        {0.0: 0},       # float inteiro ainda é float
-        {0: 0.0},       # float inteiro ainda é float
-        {0: None, "00": None},   # "00" e 0 são o mesmo item previsto
-        {0: 0, "0": 0},          # chave duplicada após normalizar
-    ):
-        with pytest.raises(ValueError):
-            scoring.score_case(minutes, key, body, blind_decisions=bad)  # type: ignore[arg-type]
-    ok = scoring.score_case(minutes, key, body, blind_decisions={"0": "0", "1": None})
-    assert ok["folha_cega"]["decisoes"] == 2
-
-
-def test_matching_is_one_to_one() -> None:
-    gold_item = {
-        "tipo": "acao",
-        "termos_aceitos": ["aprovar o relatório"],
-        "evidencias": ["s1"],
-        "responsavel": None,
-        "prazo": None,
-    }
-    gold = [dict(gold_item), dict(gold_item)]
-    pred_item = {
-        "tipo": "acao", "texto": "Aprovar o relatório.", "evidencias": ["s1"],
-        "responsavel_texto": "", "prazo_texto": "",
-    }
-    one = scoring.maximum_matching([pred_item], gold)
-    assert list(one) == [0] and list(one.values()) == [0]
-    two = scoring.maximum_matching([pred_item, dict(pred_item)], gold)
-    assert sorted(two) == [0, 1] and sorted(two.values()) == [0, 1]
-
-    key = {"caso": "mini", "itens": gold}
-    case = {"id": "mini", "speakers": [], "segments": []}
-    minutes = _mins(actions=[("Aprovar o relatório.", "s1", None, None)])
-    score = scoring.score_case(minutes, key, case)
-    assert (score["acoes"]["tp"], score["acoes"]["fp"], score["acoes"]["fn"]) == (1, 0, 1)
+    # O local.json versionado também bloqueia enquanto houver pendência.
+    stored = json.loads(LOCAL_REPORT.read_text(encoding="utf-8"))
+    verdict = scoring.goal_rule(stored, passing)["metas"]["folha_cega_pendentes"]
+    assert verdict["passou"] is (stored["metricas"]["folha_cega_pendentes"] == 0)
 
 
 def test_aggregate_worst_round_is_min_and_unsupported_facts_sum() -> None:

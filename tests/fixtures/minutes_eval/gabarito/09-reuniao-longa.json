@@ -30,7 +30,6 @@
         "compra da papelaria por R$ 2.300,00",
         "compra da papelaria será feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
         "compra da papelaria é feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
-        "compra da papelaria foi feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
         "compra da papelaria na Gráfica Sol de Papel Fictícia por dois mil e trezentos reais"
       ],
       "evidencias": [
@@ -147,13 +146,10 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "confirmar por escrito",
-        "confirmo por escrito",
         "confirmar por escrito o empréstimo das mesas",
         "confirmação por escrito do empréstimo das mesas",
         "formalizar por escrito o empréstimo das mesas",
         "confirmar o empréstimo das mesas por escrito",
-        "confirma por escrito",
         "confirma por escrito o empréstimo das mesas"
       ],
       "evidencias": [
@@ -192,13 +188,10 @@
       "tipo": "acao",
       "termos_aceitos": [
         "montar a escala dos voluntários",
-        "monto a escala",
         "montagem da escala dos voluntários",
         "elaborar a escala dos voluntários",
         "organizar a escala dos voluntários",
-        "compartilhar a escala com a Nina",
         "monta a escala dos voluntários",
-        "monta a escala",
         "organiza a escala dos voluntários"
       ],
       "evidencias": [
@@ -216,7 +209,6 @@
       "tipo": "acao",
       "termos_aceitos": [
         "verificar a liberação da quadra",
-        "verifico a liberação",
         "verificação da liberação da quadra",
         "confirmar a liberação da quadra com a direção",
         "verifica a liberação da quadra",
@@ -308,12 +300,9 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "confirmar os equipamentos",
-        "confirmo os equipamentos",
         "confirmar os equipamentos de som e projetor",
         "confirmação dos equipamentos de som e projetor",
         "confirmar o som e o projetor",
-        "confirma os equipamentos",
         "confirma os equipamentos de som e projetor",
         "confirma o som e o projetor"
       ],
@@ -332,17 +321,9 @@
       "tipo": "acao",
       "termos_aceitos": [
         "devolver as mesas e cadeiras",
-        "devolver as mesas",
-        "devolver as cadeiras",
-        "devolvo os itens",
-        "devolver os itens",
         "devolução das mesas e cadeiras",
-        "devolução dos itens",
         "retornar as mesas e cadeiras",
-        "devolve as mesas e cadeiras",
-        "devolve as mesas",
-        "devolve as cadeiras",
-        "devolve os itens"
+        "devolve as mesas e cadeiras"
       ],
       "evidencias": [
         "s120",
@@ -366,9 +347,6 @@
         "pedir o recibo de devolução",
         "solicitar o recibo",
         "solicitação do recibo",
-        "pedir recibo para a associação",
-        "pegar o recibo",
-        "retirar o recibo",
         "pede o recibo",
         "pede o recibo de devolução",
         "solicita o recibo",

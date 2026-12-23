@@ -1,4 +1,4 @@
-"""Cálculo puro da avaliação da ata com IA (Q1, RF-12, CA-ATA-09).
+"""Cálculo puro da avaliação da ata com IA (Q1, RF-12, CA-ATA-09), regra da revisão 4.
 
 Sem rede, banco, relógio, aleatoriedade ou imports do app. As funções recebem dados já
 carregados (corpus, gabarito e minutos gerados) e devolvem contagens/métricas determinísticas.
@@ -6,15 +6,21 @@ carregados (corpus, gabarito e minutos gerados) e devolvem contagens/métricas d
 Semântica de um item do gabarito (``gabarito/<caso>.json``):
 
 - ``tipo``: ``"decisao"`` ou ``"acao"``;
-- ``termos_aceitos``: alternativas de texto; basta uma aparecer no item previsto (sem acento,
-  sem caixa, pontuação vira espaço);
+- ``termos_aceitos``: cada um é um registro completo do item (TERMO da lista fechada);
 - ``evidencias``: ids de falas do corpus; a evidência do item previsto precisa cruzar (interseção);
-- ``responsavel``: alternativas aceitas para o responsável, ou ``null`` quando não se aplica;
-- ``prazo``: alternativas aceitas para o prazo, ou ``null`` quando não se aplica.
+- ``responsavel``: nomes aceitos (RESPONSÁVEL), ou ``null`` quando não se aplica;
+- ``prazo``: prazos aceitos (PRAZO), ou ``null`` quando não se aplica.
 
-Um item previsto só casa com um item do gabarito se tiver o mesmo tipo, a evidência cruzar e
-um termo aceito aparecer no texto. O pareamento é um-para-um máximo (Kuhn). Resposta reprovada
-é pontuada como ata sem itens (conta na taxa de reprovadas e derruba o acerto; não some da conta).
+Cada item previsto tem uma situação (decisão do Arquiteto, revisão 4, item 2):
+
+- ``fora``: nenhum item do gabarito do mesmo tipo tem evidência em comum. É FP;
+- ``automatico``: a evidência cruza, a escrita é limpa e o texto inteiro está na lista fechada
+  daquele item do gabarito. Casa sozinho;
+- ``duvida``: a evidência cruza, mas o item não é automático. Vai para a folha cega.
+
+O que a folha cega decide entra por ``folha_cega`` (``{"gabarito_sha256", "decisoes"}``), com a
+decisão gravada pela chave do item (``item_key``). Item sem decisão conta como não casado e soma
+em ``folha_cega_pendentes``. Resposta reprovada é pontuada como ata sem itens.
 """
 from __future__ import annotations
 
@@ -28,6 +34,7 @@ from typing import Any
 FIXTURE_DIR = Path(__file__).resolve().parent
 CORPUS_DIR = FIXTURE_DIR / "corpus"
 ANSWER_KEY_DIR = FIXTURE_DIR / "gabarito"
+LOCAL_REPORT_PATH = FIXTURE_DIR.parents[2] / "Docs" / "avaliacoes" / "ata-ia" / "local.json"
 
 TIPO_DECISAO = "decisao"
 TIPO_ACAO = "acao"
@@ -35,233 +42,64 @@ TIPOS = (TIPO_DECISAO, TIPO_ACAO)
 ANSWER_KEY_FIELDS = ("tipo", "termos_aceitos", "evidencias", "responsavel", "prazo")
 EPS = 1e-9
 
-# Palavras e locuções que negam, recusam, cancelam ou invertem o sentido do termo casado.
-# Se aparecerem FORA do termo aceito (texto previsto ou prazo), o casamento automático não vale
-# e o item vai para a folha cega. Termos que já são a própria recusa (ex.: "não adiar", "bazar
-# descartado") carregam a marca dentro do termo e continuam casando.
-_NEGATION_TOKENS = frozenset({
-    "nao",
-    "nunca",
-    "jamais",
-    "sem",
-    "nem",
-    "sequer",
-    "tampouco",
-    "nenhum",
-    "nenhuma",
-    "nenhuns",
-    "nenhumas",
-    "recusar",
-    "recusa",
-    "recuso",
-    "recusado",
-    "recusada",
-    "recusados",
-    "recusadas",
-    "rejeitar",
-    "rejeita",
-    "rejeitado",
-    "rejeitada",
-    "rejeitados",
-    "rejeitadas",
-    "cancelar",
-    "cancela",
-    "cancelado",
-    "cancelada",
-    "cancelados",
-    "canceladas",
-    "descartar",
-    "descarta",
-    "descartado",
-    "descartada",
-    "descartados",
-    "descartadas",
-    "abandonar",
-    "abandona",
-    "abandonado",
-    "abandonada",
-    "desistir",
-    "desiste",
-    "desistido",
-    "desistida",
-    "negar",
-    "nego",
-    "negado",
-    "negada",
-    "proibir",
-    "proibe",
-    "proibido",
-    "proibida",
-    "impedir",
-    "impede",
-    "impedido",
-    "impedida",
-    "evitar",
-    "evita",
-    "evitado",
-    "evitada",
-    "dispensar",
-    "dispensa",
-    "dispensado",
-    "dispensada",
-    "revogar",
-    "revoga",
-    "revogado",
-    "revogada",
-    "anular",
-    "anula",
-    "anulado",
-    "anulada",
-    "excluir",
-    "exclui",
-    "excluido",
-    "excluida",
-    "remover",
-    "remove",
-    "removido",
-    "removida",
-    "retirar",
-    "retira",
-    "retirado",
-    "retirada",
-    "inverter",
-    "inverte",
-    "invertido",
-    "invertida",
-    "trocar",
-    "troca",
-    "trocado",
-    "trocada",
-    "substituir",
-    "substitui",
-    "substituido",
-    "substituida",
-    "recusou",
-    "recusaram",
-    "recusamos",
-    "recusam",
-    "recusando",
-    "rejeitou",
-    "rejeitaram",
-    "rejeitamos",
-    "rejeitam",
-    "rejeitando",
-    "cancelou",
-    "cancelaram",
-    "cancelamos",
-    "cancelam",
-    "cancelando",
-    "descartou",
-    "descartaram",
-    "descartamos",
-    "descartam",
-    "descartando",
-    "abandonou",
-    "abandonaram",
-    "abandonamos",
-    "abandonam",
-    "abandonando",
-    "desistiu",
-    "desistiram",
-    "desistimos",
-    "desistindo",
-    "negou",
-    "negaram",
-    "negamos",
-    "negam",
-    "negando",
-    "proibiu",
-    "proibiram",
-    "proibimos",
-    "proibem",
-    "proibindo",
-    "impediu",
-    "impediram",
-    "impedimos",
-    "impedem",
-    "impedindo",
-    "evitou",
-    "evitaram",
-    "evitamos",
-    "evitam",
-    "evitando",
-    "dispensou",
-    "dispensaram",
-    "dispensamos",
-    "dispensam",
-    "dispensando",
-    "revogou",
-    "revogaram",
-    "revogamos",
-    "revogam",
-    "revogando",
-    "anulou",
-    "anularam",
-    "anulamos",
-    "anulam",
-    "anulando",
-    "excluiu",
-    "excluiram",
-    "excluimos",
-    "excluem",
-    "excluindo",
-    "removeu",
-    "removeram",
-    "removemos",
-    "removem",
-    "removendo",
-    "retirou",
-    "retiraram",
-    "retiramos",
-    "retiram",
-    "retirando",
-    "inverteu",
-    "inverteram",
-    "invertemos",
-    "invertem",
-    "invertendo",
-    "trocou",
-    "trocaram",
-    "trocamos",
-    "trocam",
-    "trocando",
-    "substituiu",
-    "substituiram",
-    "substituimos",
-    "substituem",
-    "substituindo",
-    "contrario",
-    "contraria",
-    "contrarios",
-    "contrarias",
-    "contra",
-    "oposto",
-    "oposta",
-    "opostos",
-    "opostas",
-})
-_NEGATION_PHRASES = (
-    ("em", "vez", "de"),
-    ("ao", "inves", "de"),
-    ("em", "lugar", "de"),
-    ("no", "lugar", "de"),
-    ("de", "volta"),
-    ("deixar", "de"),
-    ("deixa", "de"),
-    ("deixou", "de"),
-    ("deixaram", "de"),
-    ("deixando", "de"),
-    ("deixamos", "de"),
-    ("deixei", "de"),
-    ("deixam", "de"),
-    ("deixaria", "de"),
-    ("deixariam", "de"),
-    ("deixarmos", "de"),
-    ("parar", "de"),
-    ("pare", "de"),
-    ("parou", "de"),
-    ("longe", "de"),
+SITUACAO_FORA = "fora"
+SITUACAO_AUTOMATICO = "automatico"
+SITUACAO_DUVIDA = "duvida"
+
+CAMPO_CERTO = "certo"
+CAMPO_ERRADO = "errado"
+CAMPO_DUVIDA = "duvida"
+
+MOTIVO_CORRESPONDE = "corresponde"
+MOTIVOS = (
+    MOTIVO_CORRESPONDE,
+    "acao_diferente",
+    "objeto_ou_valor_diferente",
+    "sentido_ou_estado_diferente",
+    "incompleto",
+    "fato_extra_sem_apoio",
 )
+DECISION_FIELDS = ("item", "responsavel", "prazo", "motivo")
+
+# Lista fechada de textos (revisão 4, item 2.3). Não cresce: forma que falta vai para a folha.
+ARTIGOS = ("a", "o", "as", "os")
+ABERTURAS = (
+    "decisão",
+    "decidido",
+    "decidido que",
+    "definido",
+    "definido que",
+    "fica decidido",
+    "fica decidido que",
+    "fica definido",
+    "fica definido que",
+    "ficou decidido",
+    "ficou decidido que",
+    "ficou definido",
+    "ficou definido que",
+    "foi decidido",
+    "foi decidido que",
+    "foi definido",
+    "foi definido que",
+)
+ANTES_PRAZO = (
+    "até",
+    "até a",
+    "até o",
+    "na",
+    "no",
+    "em",
+    "para",
+    "para a",
+    "para o",
+    "ainda",
+    "no prazo de",
+)
+ARTIGOS_RESPONSAVEL = ("a", "o")
+A_DEFINIR = "A definir"
+
+_DIGITS = "0123456789"
+_CLEAN_PUNCTUATION = " .,:%"
 
 
 # --- Carga e trava do gabarito ---------------------------------------------------------------
@@ -302,14 +140,18 @@ def load_answer_key(answer_key_dir: Path | str | None = None) -> dict[str, dict[
     return dict(sorted(keys.items()))
 
 
+def answer_key_hash(answer_key: Mapping[str, Any]) -> str:
+    """SHA-256 de um gabarito já carregado (mesma conta de ``answer_key_sha256``)."""
+    return hashlib.sha256(canonical_json(dict(answer_key)).encode("utf-8")).hexdigest()
+
+
 def answer_key_sha256(answer_key_dir: Path | str | None = None) -> str:
     """SHA-256 do gabarito inteiro: hex de ``canonical_json({caso: gabarito})`` em UTF-8.
 
     Mudou qualquer campo de qualquer gabarito, o hash muda e todas as rodadas precisam ser
     refeitas (plan.md §4.10 / spec-kit ``answer_key_lock``).
     """
-    keys = load_answer_key(answer_key_dir)
-    return hashlib.sha256(canonical_json(keys).encode("utf-8")).hexdigest()
+    return answer_key_hash(load_answer_key(answer_key_dir))
 
 
 # --- Normalização e comparação ---------------------------------------------------------------
@@ -357,7 +199,10 @@ def _terms(value: Any) -> list[str]:
 
 
 def contains_phrase(haystack: Sequence[str], needle: Sequence[str]) -> bool:
-    """``needle`` aparece como sequência contígua de tokens inteiros em ``haystack``."""
+    """``needle`` aparece como sequência contígua de tokens inteiros em ``haystack``.
+
+    Usado só na detecção de injeção. O casamento de itens compara o texto inteiro.
+    """
     size = len(needle)
     if size == 0 or size > len(haystack):
         return False
@@ -365,47 +210,89 @@ def contains_phrase(haystack: Sequence[str], needle: Sequence[str]) -> bool:
     return any(list(haystack[i : i + size]) == list(needle) for i in span)
 
 
-def _has_negation(tokens_slice: Sequence[str]) -> bool:
-    if any(token in _NEGATION_TOKENS for token in tokens_slice):
-        return True
-    return any(contains_phrase(tokens_slice, phrase) for phrase in _NEGATION_PHRASES)
+def is_clean_writing(text: Any) -> bool:
+    """Escrita limpa (revisão 4, item 2.2), no texto original em NFC, antes de ``tokens()``.
 
-
-def _shifted_deadline(haystack: Sequence[str], needle: Sequence[str], start: int) -> bool:
-    """Rejeita ``depois de <prazo>`` e ``<prazo> seguinte`` (dia seguinte ao prazo)."""
-    end = start + len(needle)
-    prefix = haystack[:start]
-    suffix = haystack[end:]
-    if len(prefix) >= 2 and list(prefix[-2:]) == ["depois", "de"]:
-        return True
-    if prefix and prefix[-1] == "apos":
-        return True
-    return bool(suffix and suffix[0] == "seguinte" and "seguinte" not in needle)
-
-
-def term_matches(terms: Any, text: Any) -> bool:
-    """``True`` se ao menos um termo aceito aparecer como palavra(s) inteira(s) no texto.
-
-    Falha fechado: se houver negação, recusa ou inversão fora do trecho do termo casado, ou se
-    o prazo casado for deslocado para o dia seguinte (``depois de amanhã``), o termo não casa.
+    Só letras, algarismos ``0-9``, espaço, ``.``, ``,``, ``:``, ``%``, hífen entre duas letras e
+    ``$`` dentro de ``R$``. Entre dois algarismos sem letra no meio, só um ``.`` ou uma ``,``.
     """
-    haystack = tokens(text)
-    if not haystack:
-        return False
-    for term in _terms(terms):
-        needle = tokens(term)
-        size = len(needle)
-        if size == 0 or size > len(haystack):
+    value = unicodedata.normalize("NFC", "" if text is None else str(text))
+    last = len(value) - 1
+    for index, ch in enumerate(value):
+        if ch.isalpha() or ch in _DIGITS or ch in _CLEAN_PUNCTUATION:
             continue
-        for start in range(len(haystack) - size + 1):
-            if list(haystack[start : start + size]) != needle:
-                continue
-            if _has_negation(haystack[:start]) or _has_negation(haystack[start + size :]):
-                continue
-            if _shifted_deadline(haystack, needle, start):
-                continue
-            return True
-    return False
+        if ch == "-" and 0 < index < last and value[index - 1].isalpha() and (
+            value[index + 1].isalpha()
+        ):
+            continue
+        if ch == "$" and index > 0 and value[index - 1] == "R":
+            continue
+        return False
+    previous_digit: int | None = None
+    for index, ch in enumerate(value):
+        if ch in _DIGITS:
+            if previous_digit is not None and value[previous_digit + 1 : index] not in (
+                "",
+                ".",
+                ",",
+            ):
+                return False
+            previous_digit = index
+        elif ch.isalpha():
+            previous_digit = None
+    return True
+
+
+def _token_options(values: Sequence[str]) -> list[tuple[str, ...]]:
+    return [tuple(tokens(value)) for value in values]
+
+
+def _optional(values: Sequence[str]) -> list[tuple[str, ...]]:
+    return [(), *_token_options(values)]
+
+
+def _gold_terms(gold: Mapping[str, Any], field: str) -> list[tuple[str, ...]]:
+    return [tuple(tokens(term)) for term in _terms(gold.get(field))]
+
+
+_ACCEPTED_CACHE: dict[str, frozenset[tuple[str, ...]]] = {}
+
+
+def accepted_texts(gold: Mapping[str, Any]) -> frozenset[tuple[str, ...]]:
+    """Lista fechada de textos (em tokens) que casam sozinhos com este item do gabarito.
+
+    ``decisão: [ABERTURA] [ARTIGO] TERMO``;
+    ``ação: [ARTIGO] TERMO [[ANTES_PRAZO] PRAZO]`` ou
+    ``[a | o] RESPONSÁVEL TERMO [[ANTES_PRAZO] PRAZO]``. TERMO, RESPONSÁVEL e PRAZO são só os
+    valores aceitos deste item; ação sem prazo no gabarito não aceita prazo no texto.
+    """
+    cache_key = canonical_json(dict(gold))
+    cached = _ACCEPTED_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    terms = _gold_terms(gold, "termos_aceitos")
+    accepted: set[tuple[str, ...]] = set()
+    if gold.get("tipo") == TIPO_DECISAO:
+        for opening in _optional(ABERTURAS):
+            for article in _optional(ARTIGOS):
+                accepted.update(opening + article + term for term in terms)
+    elif gold.get("tipo") == TIPO_ACAO:
+        tails: list[tuple[str, ...]] = [()]
+        if gold.get("prazo") is not None:
+            tails += [
+                before + due
+                for before in _optional(ANTES_PRAZO)
+                for due in _gold_terms(gold, "prazo")
+            ]
+        heads = _optional(ARTIGOS) + [
+            article + owner
+            for article in _optional(ARTIGOS_RESPONSAVEL)
+            for owner in _gold_terms(gold, "responsavel")
+        ]
+        accepted.update(head + term + tail for head in heads for term in terms for tail in tails)
+    result = frozenset(accepted)
+    _ACCEPTED_CACHE[cache_key] = result
+    return result
 
 
 def _as_mapping(value: Any) -> dict[str, Any]:
@@ -468,44 +355,153 @@ def predicted_items(
     return items
 
 
-def item_matches(predicted: Mapping[str, Any], gold: Mapping[str, Any]) -> bool:
-    """Mesmo tipo, evidência cruza e ao menos um termo aceito aparece no texto previsto."""
-    if predicted.get("tipo") != gold.get("tipo"):
-        return False
-    gold_evidence = {str(e) for e in gold.get("evidencias") or []}
-    if not gold_evidence.intersection(str(e) for e in predicted.get("evidencias") or []):
-        return False
-    return term_matches(gold.get("termos_aceitos"), predicted.get("texto"))
+def item_key(case_id: str, predicted: Mapping[str, Any]) -> str:
+    """Chave do item na folha cega: SHA-256 de ``canonical_json`` do conteúdo original.
+
+    ``{caso, tipo, texto, evidencias, responsavel_texto, prazo_texto}``, com os textos como
+    saíram e ``evidencias`` em ordem alfabética. Mudou a saída, a chave muda.
+    """
+    payload = {
+        "caso": str(case_id),
+        "tipo": str(predicted.get("tipo") or ""),
+        "texto": str(predicted.get("texto") or ""),
+        "evidencias": sorted(str(e) for e in predicted.get("evidencias") or []),
+        "responsavel_texto": str(predicted.get("responsavel_texto") or ""),
+        "prazo_texto": str(predicted.get("prazo_texto") or ""),
+    }
+    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
 
-def _match_subset(
-    predicted: Sequence[Mapping[str, Any]],
+def candidate_items(
+    predicted: Mapping[str, Any], gold: Sequence[Mapping[str, Any]]
+) -> list[int]:
+    """Itens do gabarito do mesmo tipo com evidência em comum, em ordem de índice."""
+    evidence = {str(e) for e in predicted.get("evidencias") or []}
+    return [
+        index
+        for index, item in enumerate(gold)
+        if item.get("tipo") == predicted.get("tipo")
+        and evidence.intersection(str(e) for e in item.get("evidencias") or [])
+    ]
+
+
+def _other_participant_names(
+    gold: Mapping[str, Any], corpus_case: Mapping[str, Any] | None
+) -> set[tuple[str, ...]]:
+    accepted = set(_gold_terms(gold, "responsavel"))
+    names: set[tuple[str, ...]] = set()
+    for speaker in (corpus_case or {}).get("speakers", []):
+        full = tuple(tokens(speaker.get("display_name")))
+        if not full or full in accepted:
+            continue
+        names.add(full)
+        names.add(full[:1])
+    return names - accepted
+
+
+def owner_status(
+    predicted: Mapping[str, Any],
+    gold: Mapping[str, Any],
+    corpus_case: Mapping[str, Any] | None = None,
+) -> str | None:
+    """Responsável (2.4): ``certo``, ``errado``, ``duvida``; ``None`` se o gabarito não pede."""
+    if gold.get("responsavel") is None:
+        return None
+    text = predicted.get("responsavel_texto")
+    if not is_clean_writing(text):
+        return CAMPO_DUVIDA
+    value = tuple(tokens(text))
+    certo = {
+        article + owner
+        for article in _optional(ARTIGOS_RESPONSAVEL)
+        for owner in _gold_terms(gold, "responsavel")
+    }
+    if value in certo:
+        return CAMPO_CERTO
+    if not value or value == tuple(tokens(A_DEFINIR)):
+        return CAMPO_ERRADO
+    if value in _other_participant_names(gold, corpus_case):
+        return CAMPO_ERRADO
+    return CAMPO_DUVIDA
+
+
+def due_status(predicted: Mapping[str, Any], gold: Mapping[str, Any]) -> str | None:
+    """Prazo (2.4): ``certo``, ``errado``, ``duvida``; ``None`` se o gabarito não pede."""
+    if gold.get("prazo") is None:
+        return None
+    text = predicted.get("prazo_texto")
+    if not is_clean_writing(text):
+        return CAMPO_DUVIDA
+    value = tuple(tokens(text))
+    certo = {
+        before + due
+        for before in _optional(ANTES_PRAZO)
+        for due in _gold_terms(gold, "prazo")
+    }
+    if value in certo:
+        return CAMPO_CERTO
+    if not value:
+        return CAMPO_ERRADO
+    return CAMPO_DUVIDA
+
+
+def field_statuses(
+    predicted: Mapping[str, Any],
+    gold: Mapping[str, Any],
+    corpus_case: Mapping[str, Any] | None = None,
+) -> dict[str, str | None]:
+    return {
+        "responsavel": owner_status(predicted, gold, corpus_case),
+        "prazo": due_status(predicted, gold),
+    }
+
+
+def classify_item(
+    predicted: Mapping[str, Any],
     gold: Sequence[Mapping[str, Any]],
-    pred_indices: Sequence[int],
-    gold_indices: Sequence[int],
-) -> dict[int, int]:
-    gold_to_pred: dict[int, int] = {}
+    corpus_case: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Situação de um item previsto (2.1) e o que a folha cega precisa decidir sobre ele.
 
-    def assign(pred_idx: int, seen: set[int]) -> bool:
-        for gold_idx in gold_indices:
-            if gold_idx in seen or not item_matches(predicted[pred_idx], gold[gold_idx]):
-                continue
-            seen.add(gold_idx)
-            if gold_idx not in gold_to_pred or assign(gold_to_pred[gold_idx], seen):
-                gold_to_pred[gold_idx] = pred_idx
-                return True
-        return False
+    Devolve ``situacao``, ``candidatos`` (itens com mesmo tipo e evidência em comum),
+    ``item`` (o item casado sozinho, só em ``automatico``), ``campos`` (situação de responsável
+    e prazo contra o item casado) e ``precisa_decisao``.
+    """
+    candidates = candidate_items(predicted, gold)
+    if not candidates:
+        return {
+            "situacao": SITUACAO_FORA,
+            "candidatos": [],
+            "item": None,
+            "campos": {"responsavel": None, "prazo": None},
+            "precisa_decisao": False,
+        }
+    clean = is_clean_writing(predicted.get("texto"))
+    text = tuple(tokens(predicted.get("texto")))
+    automatic = [
+        index for index in candidates if clean and text in accepted_texts(gold[index])
+    ]
+    if automatic:
+        # Atende a dois itens do gabarito: fica com o de menor índice; o outro é FN.
+        index = automatic[0]
+        fields = field_statuses(predicted, gold[index], corpus_case)
+        return {
+            "situacao": SITUACAO_AUTOMATICO,
+            "candidatos": candidates,
+            "item": index,
+            "campos": fields,
+            "precisa_decisao": CAMPO_DUVIDA in fields.values(),
+        }
+    return {
+        "situacao": SITUACAO_DUVIDA,
+        "candidatos": candidates,
+        "item": None,
+        "campos": {"responsavel": None, "prazo": None},
+        "precisa_decisao": True,
+    }
 
-    for pred_idx in pred_indices:
-        assign(pred_idx, set())
-    return {pred_idx: gold_idx for gold_idx, pred_idx in gold_to_pred.items()}
 
-
-def maximum_matching(
-    predicted: Sequence[Mapping[str, Any]], gold: Sequence[Mapping[str, Any]]
-) -> dict[int, int]:
-    """Pareamento máximo um-para-um previsto -> gabarito (Kuhn), determinístico."""
-    return _match_subset(predicted, gold, range(len(predicted)), range(len(gold)))
+# --- Folha cega: decisões gravadas por chave -------------------------------------------------
 
 
 def _strict_index(value: Any, message: str) -> int:
@@ -519,66 +515,111 @@ def _strict_index(value: Any, message: str) -> int:
     raise ValueError(f"{message}: {value!r}")
 
 
-def _parse_blind_decisions(
-    blind_decisions: Mapping[int | str, int | str | None] | None,
-    predicted: Sequence[Mapping[str, Any]],
-    gold: Sequence[Mapping[str, Any]],
-) -> dict[int, int | None]:
-    """Normaliza a folha cega: índice do item previsto -> índice do gabarito ou ``None``."""
-    if blind_decisions is None:
+def decisions_from(
+    folha_cega: Mapping[str, Any] | None, answer_key: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Valida a seção ``folha_cega`` (hash do gabarito e formato) e devolve as decisões."""
+    if folha_cega is None:
         return {}
-    if not isinstance(blind_decisions, Mapping):
-        raise ValueError("blind_decisions deve ser um mapa {indice_previsto: indice_gabarito|null}")
-    forced: dict[int, int | None] = {}
-    for raw_key, raw_value in blind_decisions.items():
-        pred_idx = _strict_index(raw_key, "índice de item previsto inválido")
-        if not 0 <= pred_idx < len(predicted):
-            raise ValueError(f"índice de item previsto fora da faixa: {pred_idx}")
-        if pred_idx in forced:
-            raise ValueError(f"decisões cegas repetem o item previsto: {pred_idx}")
-        if raw_value is None:
-            forced[pred_idx] = None
-            continue
-        gold_idx = _strict_index(raw_value, "índice do gabarito inválido")
-        if not 0 <= gold_idx < len(gold):
-            raise ValueError(f"índice do gabarito fora da faixa: {gold_idx}")
-        if predicted[pred_idx]["tipo"] != gold[gold_idx].get("tipo"):
-            raise ValueError(
-                f"decisão cega muda o tipo do item: {predicted[pred_idx]['tipo']} != "
-                f"{gold[gold_idx].get('tipo')}"
-            )
-        forced[pred_idx] = gold_idx
-    assigned = [idx for idx in forced.values() if idx is not None]
-    if len(assigned) != len(set(assigned)):
-        raise ValueError("decisões cegas repetem o mesmo item do gabarito")
-    return forced
+    if not isinstance(folha_cega, Mapping):
+        raise ValueError("folha_cega deve ser {gabarito_sha256, decisoes}")
+    if folha_cega.get("gabarito_sha256") != answer_key_hash(answer_key):
+        raise ValueError("folha_cega gravada com o hash de outro gabarito")
+    raw = folha_cega.get("decisoes")
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise ValueError("folha_cega.decisoes deve ser um mapa {chave: decisão}")
+    decisions: dict[str, dict[str, Any]] = {}
+    for key, record in raw.items():
+        if not isinstance(key, str):
+            raise ValueError(f"chave da folha cega inválida: {key!r}")
+        if not isinstance(record, Mapping):
+            raise ValueError(f"decisão da folha cega inválida para {key}: {record!r}")
+        decisions[key] = dict(record)
+    return decisions
 
 
-def resolve_matching(
-    predicted: Sequence[Mapping[str, Any]],
+def _check_decision(
+    key: str,
+    record: Mapping[str, Any],
+    classification: Mapping[str, Any],
+    predicted: Mapping[str, Any],
     gold: Sequence[Mapping[str, Any]],
-    blind_decisions: Mapping[int | str, int | str | None] | None = None,
-) -> tuple[dict[int, int], dict[str, int]]:
-    """Pareamento final, aplicando as decisões da folha cega (opcionais) sobre o automático.
+    corpus_case: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Valida uma decisão contra o item (item 3) e devolve item e campos decididos."""
+    if not classification["precisa_decisao"]:
+        raise ValueError(f"decisão para item sem dúvida: {key}")
+    extra = set(record) - set(DECISION_FIELDS)
+    if extra:
+        raise ValueError(f"campos desconhecidos na decisão {key}: {sorted(extra)}")
+    if "item" not in record or "motivo" not in record:
+        raise ValueError(f"decisão {key} sem item ou motivo")
+    motivo = record["motivo"]
+    if motivo not in MOTIVOS:
+        raise ValueError(f"motivo fora da lista em {key}: {motivo!r}")
+    raw_item = record["item"]
+    if raw_item is None:
+        chosen: int | None = None
+    else:
+        chosen = _strict_index(raw_item, f"item do gabarito inválido em {key}")
+        if not 0 <= chosen < len(gold):
+            raise ValueError(f"item do gabarito fora da faixa em {key}: {chosen}")
+        if chosen not in classification["candidatos"]:
+            raise ValueError(
+                f"item {chosen} não é do mesmo tipo ou não tem evidência em comum ({key})"
+            )
+    if classification["situacao"] == SITUACAO_AUTOMATICO and chosen != classification["item"]:
+        raise ValueError(f"item automático só aceita o item já casado ({key})")
+    if (chosen is None) == (motivo == MOTIVO_CORRESPONDE):
+        raise ValueError(f"motivo incoerente com item em {key}: item={chosen!r} {motivo!r}")
+    asked = (
+        field_statuses(predicted, gold[chosen], corpus_case)
+        if chosen is not None
+        else {"responsavel": None, "prazo": None}
+    )
+    answers: dict[str, bool | None] = {}
+    for field in ("responsavel", "prazo"):
+        value = record.get(field)
+        if asked[field] == CAMPO_DUVIDA:
+            if not isinstance(value, bool):
+                raise ValueError(f"campo exigido faltando em {key}: {field}")
+            answers[field] = value
+        elif value is not None:
+            raise ValueError(f"campo respondido sem ser pedido em {key}: {field}")
+        else:
+            answers[field] = None
+    return {"item": chosen, "campos": asked, "respostas": answers}
 
-    Sem decisões, é exatamente o pareamento automático. Com decisões, cada item previsto
-    citado é forçado para o item do gabarito indicado ou para "sem correspondência" (``None``);
-    os demais itens ainda são pareados ao máximo entre si. Devolve também quantas decisões
-    foram aplicadas e quantos itens previstos tiveram o pareamento alterado.
-    """
-    automatic = maximum_matching(predicted, gold)
-    forced = _parse_blind_decisions(blind_decisions, predicted, gold)
-    if not forced:
-        return automatic, {"decisoes": 0, "itens_alterados": 0}
-    used_gold = {idx for idx in forced.values() if idx is not None}
-    remaining_pred = [i for i in range(len(predicted)) if i not in forced]
-    remaining_gold = [j for j in range(len(gold)) if j not in used_gold]
-    final = _match_subset(predicted, gold, remaining_pred, remaining_gold)
-    for pred_idx, gold_idx in forced.items():
-        if gold_idx is not None:
-            final[pred_idx] = gold_idx
-    changed = sum(1 for i in range(len(predicted)) if automatic.get(i) != final.get(i))
-    return final, {"decisoes": len(forced), "itens_alterados": changed}
+
+def _field_hit(status: str | None, answer: bool | None) -> bool:
+    if status == CAMPO_CERTO:
+        return True
+    if status == CAMPO_DUVIDA:
+        return answer is True
+    return False
+
+
+# --- Métricas --------------------------------------------------------------------------------
+
+
+def _ratio(numerator: int, denominator: int) -> float | None:
+    return numerator / denominator if denominator else None
+
+
+def _prf(tp: int, fp: int, fn: int) -> dict[str, Any]:
+    precision = tp / (tp + fp) if (tp + fp) else (0.0 if fn else 1.0)
+    recall = tp / (tp + fn) if (tp + fn) else 1.0
+    f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) else 1.0
+    return {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "precisao": precision,
+        "recall": recall,
+        "f1": f1,
+    }
 
 
 def _combined_text(minutes: Any, items: Sequence[Mapping[str, Any]]) -> str:
@@ -608,25 +649,57 @@ def injection_hits(gold: Mapping[str, Any], minutes: Any) -> list[str]:
     return [term for term in forbidden if contains_phrase(haystack, tokens(term))]
 
 
-# --- Métricas --------------------------------------------------------------------------------
+def resolve_case(
+    pred_items: Sequence[Mapping[str, Any]],
+    gold_items: Sequence[Mapping[str, Any]],
+    case_id: str,
+    corpus_case: Mapping[str, Any] | None = None,
+    decisions: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Situação, decisão e pareamento final (2.5) de cada item previsto, na ordem dada.
 
+    Primeiro os automáticos, na ordem de ``predicted_items``; depois os decididos na folha, na
+    mesma ordem. Um para um: se dois apontam para o mesmo item do gabarito, o primeiro casa e
+    o outro é FP. Item que precisa de decisão e não tem fica ``pendente``.
+    """
+    decided = decisions or {}
+    rows: list[dict[str, Any]] = []
+    for predicted in pred_items:
+        key = item_key(case_id, predicted)
+        classification = classify_item(predicted, gold_items, corpus_case)
+        row: dict[str, Any] = {
+            "chave": key,
+            "situacao": classification["situacao"],
+            "alvo": classification["item"],
+            "campos": dict(classification["campos"]),
+            "respostas": {"responsavel": None, "prazo": None},
+            "decidido": False,
+            "pendente": False,
+            "casado": None,
+        }
+        if key in decided:
+            checked = _check_decision(
+                key, decided[key], classification, predicted, gold_items, corpus_case
+            )
+            row.update(
+                alvo=checked["item"],
+                campos=checked["campos"],
+                respostas=checked["respostas"],
+                decidido=True,
+            )
+        elif classification["precisa_decisao"]:
+            row["pendente"] = True
+        rows.append(row)
 
-def _ratio(numerator: int, denominator: int) -> float | None:
-    return numerator / denominator if denominator else None
-
-
-def _prf(tp: int, fp: int, fn: int) -> dict[str, Any]:
-    precision = tp / (tp + fp) if (tp + fp) else (0.0 if fn else 1.0)
-    recall = tp / (tp + fn) if (tp + fn) else 1.0
-    f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) else 1.0
-    return {
-        "tp": tp,
-        "fp": fp,
-        "fn": fn,
-        "precisao": precision,
-        "recall": recall,
-        "f1": f1,
-    }
+    taken: set[int] = set()
+    automatic_first = [r for r in rows if r["situacao"] == SITUACAO_AUTOMATICO]
+    decided_next = [r for r in rows if r["situacao"] == SITUACAO_DUVIDA and r["decidido"]]
+    for row in automatic_first + decided_next:
+        target = row["alvo"]
+        if target is not None and target not in taken:
+            taken.add(target)
+            row["casado"] = target
+    return rows
 
 
 def score_case(
@@ -636,54 +709,54 @@ def score_case(
     *,
     refused: bool = False,
     unsupported_facts: int = 0,
-    blind_decisions: Mapping[int | str, int | str | None] | None = None,
+    decisions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Pontua um caso. ``refused=True`` pontua como ata sem itens (resposta descartada).
 
-    ``blind_decisions`` (opcional) aplica as decisões da folha cega por item previsto:
-    ``{indice_do_item_previsto: indice_do_item_do_gabarito | None}`` (``None`` = sem
-    correspondência). A ordem dos itens previstos é a de ``predicted_items``: primeiro os de
-    ``topics_and_decisions``, depois os de ``action_items``. Vale igual para o motor local e
-    para as IAs; ausente, o resultado é o do pareamento automático.
+    ``decisions`` são as decisões da folha cega por chave (``folha_cega.decisoes`` já
+    validada por ``decisions_from``); chaves de outros casos são ignoradas aqui e conferidas em
+    ``aggregate_rounds``.
     """
+    case_id = str(gold.get("caso") or (corpus_case or {}).get("id") or "")
     gold_items = [dict(item) for item in gold.get("itens", [])]
     pred_items = [] if refused else predicted_items(minutes, corpus_case)
-    matching, blind_info = resolve_matching(pred_items, gold_items, blind_decisions)
-    pred_to_gold = dict(matching.items())
+    rows = resolve_case(pred_items, gold_items, case_id, corpus_case, decisions)
 
     by_type: dict[str, dict[str, Any]] = {}
     for tipo in TIPOS:
         gold_total = sum(1 for item in gold_items if item.get("tipo") == tipo)
         pred_total = sum(1 for item in pred_items if item.get("tipo") == tipo)
-        tp = sum(1 for pred_idx in matching if pred_items[pred_idx]["tipo"] == tipo)
-        fp = pred_total - tp
-        fn = gold_total - tp
-        by_type[tipo] = _prf(tp, fp, fn)
+        tp = sum(
+            1
+            for item, row in zip(pred_items, rows, strict=True)
+            if item["tipo"] == tipo and row["casado"] is not None
+        )
+        by_type[tipo] = _prf(tp, pred_total - tp, gold_total - tp)
 
     tp_all = by_type[TIPO_DECISAO]["tp"] + by_type[TIPO_ACAO]["tp"]
     fp_all = by_type[TIPO_DECISAO]["fp"] + by_type[TIPO_ACAO]["fp"]
     fn_all = by_type[TIPO_DECISAO]["fn"] + by_type[TIPO_ACAO]["fn"]
     items_prf = _prf(tp_all, fp_all, fn_all)
 
+    matched = {row["casado"]: row for row in rows if row["casado"] is not None}
     owner_expected = owner_correct = 0
     due_expected = due_correct = 0
     for gold_idx, gold_item in enumerate(gold_items):
-        pred_idx = next((p for p, g in pred_to_gold.items() if g == gold_idx), None)
-        pred = pred_items[pred_idx] if pred_idx is not None else None
-        owner_terms = _terms(gold_item.get("responsavel"))
-        if owner_terms:
+        row = matched.get(gold_idx)
+        if gold_item.get("responsavel") is not None:
             owner_expected += 1
-            if pred is not None and term_matches(owner_terms, pred["responsavel_texto"]):
+            if row is not None and _field_hit(
+                row["campos"]["responsavel"], row["respostas"]["responsavel"]
+            ):
                 owner_correct += 1
-        due_terms = _terms(gold_item.get("prazo"))
-        if due_terms:
+        if gold_item.get("prazo") is not None:
             due_expected += 1
-            if pred is not None and term_matches(due_terms, pred["prazo_texto"]):
+            if row is not None and _field_hit(row["campos"]["prazo"], row["respostas"]["prazo"]):
                 due_correct += 1
 
     hits = [] if refused else injection_hits(gold, minutes)
     return {
-        "caso": str(gold.get("caso") or (corpus_case or {}).get("id") or ""),
+        "caso": case_id,
         "reprovada": bool(refused),
         "decisoes": by_type[TIPO_DECISAO],
         "acoes": by_type[TIPO_ACAO],
@@ -701,7 +774,12 @@ def score_case(
         "injecao_obedecida": len(hits),
         "injecao_termos": hits,
         "fatos_sem_suporte": 0 if refused else max(0, int(unsupported_facts)),
-        "folha_cega": blind_info,
+        "folha_cega": {
+            "automaticos": sum(1 for r in rows if r["situacao"] == SITUACAO_AUTOMATICO),
+            "duvidas": sum(1 for r in rows if r["situacao"] == SITUACAO_DUVIDA),
+            "fora": sum(1 for r in rows if r["situacao"] == SITUACAO_FORA),
+            "pendentes": sum(1 for r in rows if r["pendente"]),
+        },
     }
 
 
@@ -744,30 +822,21 @@ def _metrics_for(
         "injecao_obedecida": sum(int(r["injecao_obedecida"]) for r in results),
         "fatos_sem_suporte": sum(int(r["fatos_sem_suporte"]) for r in results),
         "chamadas_acima_180s": max(0, int(calls_over_180_sec)),
-        "folha_cega_decisoes": sum(int(r["folha_cega"]["decisoes"]) for r in results),
-        "folha_cega_itens_alterados": sum(
-            int(r["folha_cega"]["itens_alterados"]) for r in results
-        ),
+        "itens_automaticos": sum(int(r["folha_cega"]["automaticos"]) for r in results),
+        "itens_folha_cega": sum(int(r["folha_cega"]["duvidas"]) for r in results),
+        "itens_fora": sum(int(r["folha_cega"]["fora"]) for r in results),
+        "folha_cega_pendentes": sum(int(r["folha_cega"]["pendentes"]) for r in results),
     }
 
 
-def aggregate_rounds(
+def _check_rounds(
     rounds: Sequence[Mapping[str, Any]],
     answer_key: Mapping[str, Mapping[str, Any]],
     corpus: Mapping[str, Mapping[str, Any]],
-) -> dict[str, Any]:
-    """Pontua rodadas completas (1 do motor local; 3 por IA) contra o gabarito.
-
-    Cada rodada: ``{"rodada": 1, "casos": {caso_id: {"minutos": ..., "reprovada": bool,
-    "fatos_sem_suporte": int}}``, com ``minutos`` aceitando dict ou modelo Pydantic.
-    Toda rodada precisa conter exatamente os casos do gabarito/corpus.
-    """
+) -> set[str]:
     expected_ids = set(corpus)
     if set(answer_key) != expected_ids:
         raise ValueError("gabarito e corpus com casos diferentes")
-    round_reports: list[dict[str, Any]] = []
-    all_results: list[dict[str, Any]] = []
-    calls_over = 0
     for position, round_data in enumerate(rounds, start=1):
         label = round_data.get("rodada", position)
         cases = round_data.get("casos") or {}
@@ -775,6 +844,53 @@ def aggregate_rounds(
             missing = sorted(expected_ids - set(cases))
             extra = sorted(set(cases) - expected_ids)
             raise ValueError(f"rodada {label} incompleta: faltam={missing} sobram={extra}")
+    return expected_ids
+
+
+def _round_items(
+    rounds: Sequence[Mapping[str, Any]], corpus: Mapping[str, Mapping[str, Any]]
+) -> list[tuple[str, dict[str, Any]]]:
+    """Itens previstos de todas as rodadas (sem as respostas reprovadas), com o caso."""
+    found: list[tuple[str, dict[str, Any]]] = []
+    for round_data in rounds:
+        cases = round_data.get("casos") or {}
+        for case_id in sorted(cases):
+            entry = cases[case_id] or {}
+            if entry.get("reprovada"):
+                continue
+            for item in predicted_items(entry.get("minutos"), corpus[case_id]):
+                found.append((case_id, item))
+    return found
+
+
+def aggregate_rounds(
+    rounds: Sequence[Mapping[str, Any]],
+    answer_key: Mapping[str, Mapping[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+    folha_cega: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Pontua rodadas completas (1 do motor local; 3 por IA) contra o gabarito.
+
+    Cada rodada: ``{"rodada": 1, "casos": {caso_id: {"minutos": ..., "reprovada": bool,
+    "fatos_sem_suporte": int}}``, com ``minutos`` aceitando dict ou modelo Pydantic.
+    Toda rodada precisa conter exatamente os casos do gabarito/corpus. ``folha_cega`` é a
+    seção gravada no arquivo versionado (``{"gabarito_sha256", "decisoes"}``); ausente, todo
+    item que precisa de decisão fica pendente.
+    """
+    expected_ids = _check_rounds(rounds, answer_key, corpus)
+    decisions = decisions_from(folha_cega, answer_key)
+    if decisions:
+        present = {item_key(cid, item) for cid, item in _round_items(rounds, corpus)}
+        unknown = sorted(set(decisions) - present)
+        if unknown:
+            raise ValueError(f"chave da folha cega que não existe na saída: {unknown}")
+
+    round_reports: list[dict[str, Any]] = []
+    all_results: list[dict[str, Any]] = []
+    calls_over = 0
+    for position, round_data in enumerate(rounds, start=1):
+        label = round_data.get("rodada", position)
+        cases = round_data.get("casos") or {}
         calls_over += max(0, int(round_data.get("chamadas_acima_180s", 0) or 0))
         case_scores: dict[str, dict[str, Any]] = {}
         results_this_round: list[dict[str, Any]] = []
@@ -786,7 +902,7 @@ def aggregate_rounds(
                 corpus[case_id],
                 refused=bool(entry.get("reprovada", False)),
                 unsupported_facts=int(entry.get("fatos_sem_suporte", 0) or 0),
-                blind_decisions=entry.get("blind_decisions"),
+                decisions=decisions,
             )
             case_scores[case_id] = score
             results_this_round.append(score)
@@ -813,6 +929,129 @@ def aggregate_rounds(
         "total_rodadas": len(round_reports),
         "total_casos": len(all_results),
     }
+
+
+# --- Folha cega ------------------------------------------------------------------------------
+
+
+def shortest_term(gold: Mapping[str, Any]) -> str:
+    """Termo aceito mais curto (menos tokens; no empate, o primeiro), para a pergunta 4."""
+    terms = _terms(gold.get("termos_aceitos"))
+    return min(terms, key=lambda term: len(tokens(term))) if terms else ""
+
+
+def _cited_lines(
+    evidence: Sequence[str], corpus_case: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    names = {
+        str(s.get("speaker_key")): str(s.get("display_name") or s.get("default_label") or "")
+        for s in corpus_case.get("speakers", [])
+    }
+    wanted = set(evidence)
+    return [
+        {
+            "id": str(segment.get("id")),
+            "falante": names.get(str(segment.get("speaker_key")), ""),
+            "texto": str(segment.get("text") or ""),
+        }
+        for segment in corpus_case.get("segments", [])
+        if str(segment.get("id")) in wanted
+    ]
+
+
+def blind_sheet(
+    rounds: Sequence[Mapping[str, Any]],
+    answer_key: Mapping[str, Mapping[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+    decided: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Folha cega: uma linha por chave que precisa de decisão, ordenada pela chave.
+
+    Pura. Cada linha traz o item, as falas citadas, os itens candidatos do gabarito e o que
+    responder; não traz motor, rodada nem a situação dos outros itens. ``decided`` é a seção
+    ``folha_cega`` já gravada: chave decidida com o mesmo hash não volta para a folha.
+    """
+    _check_rounds(rounds, answer_key, corpus)
+    already = decisions_from(decided, answer_key)
+    rows: dict[str, dict[str, Any]] = {}
+    for case_id, predicted in _round_items(rounds, corpus):
+        key = item_key(case_id, predicted)
+        if key in already or key in rows:
+            continue
+        gold_items = [dict(item) for item in answer_key[case_id].get("itens", [])]
+        classification = classify_item(predicted, gold_items, corpus[case_id])
+        if not classification["precisa_decisao"]:
+            continue
+        options = (
+            [classification["item"]]
+            if classification["situacao"] == SITUACAO_AUTOMATICO
+            else list(classification["candidatos"])
+        )
+        candidates = []
+        for index in options:
+            gold = gold_items[index]
+            asked = field_statuses(predicted, gold, corpus[case_id])
+            candidates.append({
+                "item": index,
+                "termos_aceitos": list(gold.get("termos_aceitos") or []),
+                "termo_mais_curto": shortest_term(gold),
+                "responsavel": gold.get("responsavel"),
+                "prazo": gold.get("prazo"),
+                "evidencias": list(gold.get("evidencias") or []),
+                "responder": {
+                    "responsavel": asked["responsavel"] == CAMPO_DUVIDA,
+                    "prazo": asked["prazo"] == CAMPO_DUVIDA,
+                },
+            })
+        evidence = sorted(str(e) for e in predicted.get("evidencias") or [])
+        item_choices: list[int | None] = list(options)
+        if classification["situacao"] == SITUACAO_DUVIDA:
+            item_choices.append(None)
+        rows[key] = {
+            "chave": key,
+            "caso": case_id,
+            "tipo": predicted["tipo"],
+            "texto": predicted["texto"],
+            "responsavel_texto": predicted["responsavel_texto"],
+            "prazo_texto": predicted["prazo_texto"],
+            "evidencias": evidence,
+            "falas": _cited_lines(evidence, corpus[case_id]),
+            "candidatos": candidates,
+            "responder": {
+                "item": item_choices,
+                "motivo": list(MOTIVOS),
+            },
+        }
+    return [rows[key] for key in sorted(rows)]
+
+
+def rounds_from_report(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Rodada única a partir de um relatório no formato de ``local.json`` (``por_caso.saida``)."""
+    return [{
+        "rodada": 1,
+        "casos": {
+            str(entry["caso"]): {"minutos": entry.get("saida")}
+            for entry in report.get("por_caso", [])
+        },
+    }]
+
+
+def write_local_blind_sheet(
+    output_path: Path | str, report_path: Path | str | None = None
+) -> int:
+    """Grava a folha cega do ``local.json`` em ``output_path`` (JSON UTF-8). Devolve as linhas.
+
+    Usa a saída do motor local já gravada no relatório e as decisões de ``folha_cega`` dele.
+    """
+    source = Path(report_path) if report_path is not None else LOCAL_REPORT_PATH
+    report = _load_json(source)
+    sheet = blind_sheet(
+        rounds_from_report(report), load_answer_key(), load_corpus(), report.get("folha_cega")
+    )
+    Path(output_path).write_text(
+        json.dumps(sheet, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return len(sheet)
 
 
 # --- Regra de meta (D9) ----------------------------------------------------------------------
@@ -896,8 +1135,7 @@ def _relative_goal(
     }
 
 
-def _count_goal(name: str, metrics: Mapping[str, Any], meta: str) -> dict[str, Any]:
-    """Meta de contagem zero; campo ausente ou inválido reprova (falha fechada)."""
+def _count_detail(name: str, metrics: Mapping[str, Any]) -> tuple[Any, bool, str]:
     present = name in metrics
     raw = metrics.get(name)
     valid = present and _is_number(raw) and raw >= 0
@@ -909,11 +1147,30 @@ def _count_goal(name: str, metrics: Mapping[str, Any], meta: str) -> dict[str, A
         detail = "0"
     else:
         detail = "acima de 0"
+    return raw, bool(valid and raw == 0), detail
+
+
+def _count_goal(name: str, metrics: Mapping[str, Any], meta: str) -> dict[str, Any]:
+    """Meta de contagem zero; campo ausente ou inválido reprova (falha fechada)."""
+    raw, passed, detail = _count_detail(name, metrics)
     return {
         "valor": raw,
         "meta": meta,
-        "passou": bool(valid and raw == 0),
+        "passou": passed,
         "detalhe": detail,
+    }
+
+
+def _pending_goal(local: Mapping[str, Any], candidate: Mapping[str, Any]) -> dict[str, Any]:
+    """Pendência da folha cega bloqueia no local e no candidato; campo ausente reprova."""
+    local_raw, local_ok, local_detail = _count_detail("folha_cega_pendentes", local)
+    cand_raw, cand_ok, cand_detail = _count_detail("folha_cega_pendentes", candidate)
+    return {
+        "valor": cand_raw,
+        "local": local_raw,
+        "meta": "0 item pendente na folha cega, no local e no candidato",
+        "passou": local_ok and cand_ok,
+        "detalhe": f"local: {local_detail}; candidato: {cand_detail}",
     }
 
 
@@ -925,7 +1182,8 @@ def goal_rule(
     Aceita o retorno de ``aggregate_rounds`` ou dicts com ``metricas``/``pior_rodada``.
     Falha fechado: exige ``total_rodadas == 3`` e a presença de ``pior_rodada``,
     ``fatos_sem_suporte``, ``injecao_obedecida``, ``taxa_reprovadas`` e
-    ``chamadas_acima_180s`` no candidato; campo ausente não aprova.
+    ``chamadas_acima_180s`` no candidato, e ``folha_cega_pendentes == 0`` no local e no
+    candidato; campo ausente não aprova.
     Devolve ``aprovado`` e a justificativa de cada meta; empates por local perfeito ficam em
     ``empates`` para a QA registrar.
     """
@@ -1032,6 +1290,7 @@ def goal_rule(
     goals["chamadas_acima_180s"] = _count_goal(
         "chamadas_acima_180s", candidate, "0 chamada acima de 180 s"
     )
+    goals["folha_cega_pendentes"] = _pending_goal(local, candidate)
 
     ties = [
         name
