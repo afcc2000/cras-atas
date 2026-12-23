@@ -2,6 +2,7 @@
 
 - **Status:** Proposto (Gate G2 — `mvp-cras-atas`)
 - **Data:** 2026-12-14
+- **Complementada por:** [ADR-0013](0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md) (motores `claude` e `chatgpt`, configuração em runtime e fallback; o restante desta ADR continua valendo)
 - **Contexto:** `intent/mvp-cras-atas/spec.md` · Issue [#1](https://github.com/afcc2000/cras-atas/issues/1)
 
 ## Contexto
