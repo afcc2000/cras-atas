@@ -52,7 +52,7 @@ CRAS_COHERE_TRANSCRIPT_MODE=verbatim
 CRAS_COHERE_AUTO_DOWNLOAD=true
 ```
 
-`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; o restante do processamento permanece local. Quando a seleção por reunião estiver disponível na PWA, ela poderá substituir o padrão do servidor para aquela reunião.
+`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; o restante do processamento permanece local. Na PWA, **Opções avançadas de transcrição** > **Modo de transcrição** começa no padrão do servidor e permite escolher outro motor só para aquela reunião, ao importar ou gravar.
 
 ### Baixar o modelo antecipadamente
 
@@ -90,6 +90,8 @@ O override vale para a sessão atual do PowerShell. Use somente um executável o
 
 ## Iniciar e acessar
 
+Para o passo a passo completo de acesso no celular, incluindo pareamento, instalação e solução de problemas, consulte o [Guia: Como rodar e acessar do celular](Docs/ACESSO-MOBILE.md).
+
 ### No próprio computador
 
 ```powershell
@@ -110,21 +112,35 @@ O script mantém o backend em loopback e configura Tailscale Serve para oferecer
 
 O modo de exposição exige pareamento. O script cria ou reutiliza `CRAS_ACCESS_TOKEN` em `.env` local, arquivo ignorado pelo Git, e mostra o código no terminal para parear o celular. Trate-o como senha: não o publique, não o inclua em capturas de tela e não o envie a terceiros. As rotas da API exigem autenticação quando o token está configurado.
 
-Para encerrar o encaminhamento HTTPS, pare o servidor com `Ctrl+C` e, se desejar remover o Serve, execute:
+`Ctrl+C` para o servidor, mas não remove uma publicação do Tailscale Serve já configurada; ela continua ativa após reiniciar o PC. Se você voltar a iniciar o servidor na porta encaminhada, inclusive pelo modo padrão, ele poderá ser acessado pela tailnet e continuará exigindo pareamento. Se você não quiser mais permitir esse acesso, pare o servidor e remova o caminho HTTPS deste app:
 
 ```powershell
-tailscale serve reset
+tailscale serve --https=443 --set-path=/ off
 ```
 
-### Alternativa: importar arquivo pela rede local
+Esse comando remove somente o caminho `/` da porta HTTPS 443, usado pelo Cras Atas. Outros caminhos publicados nessa porta e as configurações de outras portas permanecem ativos.
 
-Se Tailscale não estiver disponível, é possível iniciar explicitamente na interface de rede local:
+### Alternativa: rede Wi-Fi local (`-ExposeLan`)
+
+Se Tailscale não estiver disponível, inicie na interface de rede local:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -BindHost 0.0.0.0
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan
 ```
 
-Esse modo usa HTTP na LAN e requer token de pareamento. **HTTP em LAN não é seguro para transmitir áudio confidencial e não habilita gravação pelo microfone do navegador móvel**; navegadores exigem contexto seguro para essa função. Use-o somente em uma rede confiável e prefira importar um arquivo de áudio já gravado (`RF-03`). Volte ao modo padrão de loopback quando terminar. Não encaminhe a porta no roteador nem exponha o serviço à internet pública.
+O script lista endereços IPv4 ativos e exibe QR codes. `-ExposeLan` equivale a `-BindHost 0.0.0.0`; a forma antiga continua disponível. O modo LAN usa HTTP sem criptografia e não habilita gravação pelo microfone do navegador móvel. Use apenas em uma rede confiável e importe um arquivo gravado no celular. Não encaminhe a porta no roteador nem exponha o serviço à internet pública.
+
+### CORS para uma origem diferente (opcional)
+
+Por padrão, `CRAS_CORS_ORIGINS` fica vazio e CORS permanece desligado. Só configure quando a página do app e a API precisarem estar em origens diferentes: informe origens `http(s)://host[:porta]` exatas, separadas por vírgula, sem caminho ou curinga (`*`). Origens inválidas ou curinga impedem a inicialização. CORS não substitui autenticação. Para o uso normal no celular, prefira abrir diretamente a URL HTTPS do Tailscale, na mesma origem.
+
+Configure a variável no `.env` local, substituindo `app.example` pela origem HTTPS exata da página do app:
+
+```dotenv
+CRAS_CORS_ORIGINS=https://app.example
+```
+
+Veja a [Política de privacidade](Docs/PRIVACY.md) para detalhes sobre o ticket de pareamento, CORS e dados guardados no navegador.
 
 ## Testes e verificações
 
@@ -158,11 +174,13 @@ Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10
 ## Rollback e remoção local
 
 1. Pare o servidor com `Ctrl+C`.
-2. Se Tailscale Serve foi habilitado, remova o encaminhamento:
+2. Se Tailscale Serve foi habilitado, remova o caminho HTTPS do Cras Atas:
 
    ```powershell
-   tailscale serve reset
+   tailscale serve --https=443 --set-path=/ off
    ```
+
+   Esse comando remove somente o caminho `/` da porta HTTPS 443, usado pelo Cras Atas. Outros caminhos publicados nessa porta e as configurações de outras portas permanecem ativos.
 
 3. Para remover os dados, ambiente virtual, ferramentas locais e configuração do projeto (operação irreversível para os dados em `.\data\`), execute na raiz:
 
