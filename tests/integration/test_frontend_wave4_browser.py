@@ -160,9 +160,8 @@ GROUPS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-RUN_CASES = r"""
+COMMON_JS = r"""
 const VIEWPORT = __VIEWPORT__;
-const CASES = __CASES__;
 const REPLACE = /\/(reprocess|minutes\/regenerate)$/;
 const replaceRequests = (items) => items
   .filter((item) => item.method === "POST" && REPLACE.test(item.path))
@@ -188,6 +187,24 @@ async function quiet() {
   }
 }
 
+const meetingScreen = (doc) => doc.querySelector("[data-meeting-title]")
+  && doc.querySelector("#entrega, #processamento");
+
+async function pressButton(doc, target) {
+  const button = await waitFor(() => {
+    const node = findTarget(doc, target);
+    return node && !node.disabled ? node : null;
+  }, `botão ${target.text || target.selector}`);
+  const details = button.closest("details");
+  if (details) details.open = true;
+  button.click();
+  return button;
+}
+"""
+
+RUN_CASES = COMMON_JS + r"""
+const CASES = __CASES__;
+
 async function runCase(spec) {
   await step(`${spec.name}: configura`);
   await configure(spec.config);
@@ -195,9 +212,7 @@ async function runCase(spec) {
   const doc = appDocument();
   await step("abriu");
   win.focus();
-  const meetingScreen = () => doc.querySelector("[data-meeting-title]")
-    && doc.querySelector("#entrega, #processamento");
-  await waitFor(meetingScreen, "tela da reunião");
+  await waitFor(() => meetingScreen(doc), "tela da reunião");
   const playerLabel = () => doc.querySelector(".audio-player-toggle").textContent.trim();
   for (const step of spec.prep) {
     if (step === "play") {
@@ -367,4 +382,269 @@ def test_existing_minutes_are_never_replaced_without_confirmation(browser: Path)
                         ran += 1
                         failures.extend(_mismatches(viewport, spec, got))
     assert ran == 2 * sum(len(specs) for specs in GROUPS.values())
+    assert not failures, "\n".join(failures)
+
+
+# --- Respostas atrasadas (review do PR #128) ---------------------------------------------------
+
+OTHER_ID = "reuniao-ficticia-2"
+OTHER_TITLE = "Outra reunião fictícia"
+REGENERATE_PATH = f"/meetings/{MEETING_ID}/minutes/regenerate"
+REPROCESS_PATH = f"/meetings/{MEETING_ID}/reprocess"
+DELETE_DIALOG = {
+    "title": "Excluir definitivamente?",
+    "message": (
+        "“Reunião fictícia de teste” será apagada do PC: áudio, transcrição e ata. Não há "
+        "lixeira e não é possível desfazer."
+    ),
+    "ok": "Excluir definitivamente",
+}
+
+OVERLAP_JS = COMMON_JS + r"""
+const SPECS = __SPECS__;
+const dialogText = (dialog) => ({
+  title: dialog.querySelector("[data-confirm-title]").textContent,
+  message: dialog.querySelector("[data-confirm-message]").textContent,
+  ok: dialog.querySelector("[data-confirm-ok]").textContent,
+});
+
+// Gerar ata novamente em andamento, "Excluir definitivamente" aberto, chega o 409.
+async function runOverlap(spec) {
+  await step(`${spec.name}: configura`);
+  await configure(spec.config);
+  const win = await openApp(`#/reuniao/${spec.meeting}`, VIEWPORT);
+  const doc = appDocument();
+  win.focus();
+  await waitFor(() => meetingScreen(doc), "tela da reunião");
+  await quiet();
+  const baseline = (await apiRequests()).length;
+  const sent = async () => (await apiRequests()).slice(baseline);
+  const dialog = doc.getElementById("confirm-dialog");
+
+  await pressButton(doc, { text: "Gerar ata novamente" });
+  await waitFor(() => dialog.open, "diálogo de gerar a ata");
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(
+    async () => (await sent()).some((item) => item.path === spec.hold),
+    "pedido retido",
+  );
+  await waitFor(() => !dialog.open, "diálogo de gerar fechado");
+  await step("gerar em andamento");
+
+  await pressButton(doc, { text: "Excluir definitivamente" });
+  await waitFor(() => dialog.open, "diálogo de excluir");
+  const before = dialogText(dialog);
+  await release(spec.hold);
+  // Tratado o 409, o app libera de novo o botão de gerar (antes e depois da correção).
+  await waitFor(() => {
+    const node = findTarget(doc, { text: "Gerar ata novamente" });
+    return node && !node.disabled;
+  }, "resposta 409 tratada");
+  await sleep(300);
+  await quiet();
+  const after = { ...dialogText(dialog), open: dialog.open };
+  await step(`diálogo de excluir: ${spec.answer}`);
+  if (spec.answer === "confirm") {
+    dialog.querySelector("[data-confirm-ok]").click();
+  } else {
+    dialog.querySelector("[data-confirm-cancel]").click();
+  }
+  await sleep(300);
+  await quiet();
+  const items = await sent();
+  return {
+    name: spec.name,
+    before,
+    after,
+    regenerate: items
+      .filter((item) => item.method === "POST" && item.path === spec.hold)
+      .map((item) => Boolean(item.body && item.body.force)),
+    deletes: items.filter((item) => item.method === "DELETE").length,
+    dialog_open_at_end: dialog.open,
+  };
+}
+
+const results = [];
+for (const spec of SPECS) {
+  try {
+    results.push(await runOverlap(spec));
+  } catch (error) {
+    results.push({ name: spec.name, error: String((error && error.message) || error) });
+  }
+}
+return results;
+"""
+
+CROSS_JS = COMMON_JS + r"""
+const SPECS = __SPECS__;
+
+// Pedido da reunião A em andamento; a pessoa abre a B e começa a editar a ata; chega a resposta.
+async function runCross(spec) {
+  await step(`${spec.name}: configura`);
+  await configure(spec.config);
+  const win = await openApp(`#/reuniao/${spec.meeting}`, VIEWPORT);
+  const doc = appDocument();
+  win.focus();
+  await waitFor(() => meetingScreen(doc), "tela da reunião A");
+  await quiet();
+  const baseline = (await apiRequests()).length;
+  const sent = async () => (await apiRequests()).slice(baseline);
+  const dialog = doc.getElementById("confirm-dialog");
+
+  await pressButton(doc, spec.target);
+  await waitFor(() => dialog.open, "diálogo da reunião A");
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(
+    async () => (await sent()).some((item) => item.path === spec.hold),
+    "pedido retido",
+  );
+  await waitFor(() => !dialog.open, "diálogo fechado");
+  await step("pedido de A em andamento");
+
+  win.location.hash = `#/reuniao/${spec.other}`;
+  const title = () => {
+    const node = doc.querySelector("[data-meeting-title]");
+    return node ? node.textContent.trim() : null;
+  };
+  await waitFor(() => meetingScreen(doc) && title() === spec.other_title, "tela da reunião B");
+  await pressButton(doc, { text: "Editar ata" });
+  await waitFor(() => doc.querySelector("#btn-save-minutes"), "editor da B aberto");
+  await quiet();
+  await step("editando a B");
+
+  let opens = 0;
+  const observer = new win.MutationObserver(() => { if (dialog.open) opens += 1; });
+  observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+  await release(spec.hold);
+  await sleep(600);
+  await quiet();
+  observer.disconnect();
+  const leftOpen = dialog.open;
+  if (leftOpen) dialog.querySelector("[data-confirm-cancel]").click();
+  const items = await sent();
+  return {
+    name: spec.name,
+    hash: win.location.hash,
+    title: title(),
+    editor_open: Boolean(doc.querySelector("#btn-save-minutes")),
+    loading: doc.body.textContent.includes("Carregando reunião"),
+    dialogs_after_response: opens,
+    dialog_left_open: leftOpen,
+    regenerate: items
+      .filter((item) => item.method === "POST" && item.path.endsWith("/minutes/regenerate"))
+      .map((item) => Boolean(item.body && item.body.force)),
+  };
+}
+
+const results = [];
+for (const spec of SPECS) {
+  try {
+    results.push(await runCross(spec));
+  } catch (error) {
+    results.push({ name: spec.name, error: String((error && error.message) || error) });
+  }
+}
+return results;
+"""
+
+
+def _run_each_viewport(browser: Path, script: str, specs: list[dict[str, Any]]
+                       ) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    runs = []
+    with browser_harness(browser) as harness:
+        for viewport, (width, height) in VIEWPORTS.items():
+            page = (script
+                    .replace("__VIEWPORT__", json.dumps({"width": width, "height": height}))
+                    .replace("__SPECS__", json.dumps(specs)))
+            results = harness.run(page)
+            assert [item["name"] for item in results] == [spec["name"] for spec in specs]
+            runs.extend((viewport, spec, got) for spec, got in zip(specs, results, strict=True))
+    return runs
+
+
+def test_second_confirmation_never_takes_over_an_open_dialog(browser: Path) -> None:
+    """Um diálogo aberto vale até a resposta da pessoa; o pedido que chega depois não confirma.
+
+    Review do PR #128 (views.js): com "Gerar ata novamente" em andamento e "Excluir
+    definitivamente" aberto, o ``409`` trocava o texto do diálogo e um toque mandava ``DELETE`` e
+    ``regenerate force:true`` juntos.
+    """
+    config = {
+        "meetings": [meeting_detail(MEETING_ID)],
+        "regenerate_conflicts": {MEETING_ID: 1},
+        "hold": [REGENERATE_PATH],
+    }
+    MeetingDetailResponse.model_validate(config["meetings"][0])
+    specs = [
+        {"name": "excluir aberto, chega o 409, Cancelar", "meeting": MEETING_ID,
+         "hold": REGENERATE_PATH, "config": config, "answer": "cancel"},
+        {"name": "excluir aberto, chega o 409, confirma a exclusão", "meeting": MEETING_ID,
+         "hold": REGENERATE_PATH, "config": config, "answer": "confirm"},
+    ]
+    failures = []
+    for viewport, spec, got in _run_each_viewport(browser, OVERLAP_JS, specs):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        if got["before"] != DELETE_DIALOG:
+            failures.append(f"{where}: diálogo de excluir abriu com {got['before']}")
+        if got["after"] != {**DELETE_DIALOG, "open": True}:
+            failures.append(f"{where}: depois do 409 o diálogo virou {got['after']}")
+        # Só o pedido sem `force`; o 409 que chega com o diálogo ocupado conta como cancelado.
+        if got["regenerate"] != [False]:
+            failures.append(f"{where}: pedidos de gerar a ata {got['regenerate']}, esperado "
+                            "[False]")
+        # A exclusão só sai quando a pessoa confirma com o texto da exclusão na tela.
+        expected_deletes = 1 if spec["answer"] == "confirm" else 0
+        if got["deletes"] != expected_deletes:
+            failures.append(f"{where}: {got['deletes']} DELETE, esperado {expected_deletes}")
+        if got["dialog_open_at_end"]:
+            failures.append(f"{where}: diálogo continuou aberto depois da resposta")
+    assert not failures, "\n".join(failures)
+
+
+def test_late_response_leaves_the_other_meeting_alone(browser: Path) -> None:
+    """A resposta do pedido da reunião A não mexe na tela nem na edição aberta da reunião B.
+
+    Review do PR #128 (app.js): a resposta do reprocessar de A limpava a tela da B, que ficava
+    em "Carregando reunião…". No gerar a ata, o ``409`` de A abria o diálogo forte sobre a B.
+    """
+    base = {
+        "meetings": [
+            meeting_detail(MEETING_ID),
+            meeting_detail(OTHER_ID, title=OTHER_TITLE),
+        ],
+    }
+    for item in base["meetings"]:
+        MeetingDetailResponse.model_validate(item)
+    common = {"meeting": MEETING_ID, "other": OTHER_ID, "other_title": OTHER_TITLE}
+    specs = [
+        {**common, "name": "reprocessar A, editar B, chega o 202", "target": REPROCESS_BUTTON,
+         "hold": REPROCESS_PATH, "config": {**base, "hold": [REPROCESS_PATH]}},
+        {**common, "name": "gerar a ata de A, editar B, chega o 409", "target": REGENERATE_BUTTON,
+         "hold": REGENERATE_PATH,
+         "config": {**base, "hold": [REGENERATE_PATH],
+                    "regenerate_conflicts": {MEETING_ID: 1}}},
+    ]
+    failures = []
+    for viewport, spec, got in _run_each_viewport(browser, CROSS_JS, specs):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        expected = {
+            "hash": f"#/reuniao/{OTHER_ID}",
+            "title": OTHER_TITLE,
+            "editor_open": True,
+            "loading": False,
+            "dialogs_after_response": 0,
+            "dialog_left_open": False,
+        }
+        for key, value in expected.items():
+            if got[key] != value:
+                failures.append(f"{where}: {key}={got[key]!r}, esperado {value!r}")
+        if spec["hold"] == REGENERATE_PATH and got["regenerate"] != [False]:
+            failures.append(f"{where}: pedidos de gerar a ata {got['regenerate']}, esperado "
+                            "[False]")
     assert not failures, "\n".join(failures)

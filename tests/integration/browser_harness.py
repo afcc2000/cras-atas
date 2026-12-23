@@ -9,7 +9,11 @@
 - Edge headless e, na falta dele, Chrome, nos caminhos padrão do Windows, com perfil novo numa
   pasta temporária. Limite de 30 s por abertura. Ao fim, encerra só a árvore do processo que o
   próprio teste abriu e apaga a pasta.
-- Sem internet e sem banco: todos os dados são fictícios e vivem neste processo.
+- Sem internet e sem banco: todos os dados são fictícios e vivem neste processo. As flags de
+  ``BROWSER_FLAGS`` cortam a rede do próprio navegador; medido no Windows, com Edge e com Chrome,
+  zero conexão TCP fora de ``127.0.0.1`` durante o teste inteiro. O Edge ainda **tenta** o login
+  implícito com a conta do Windows (perfil, recompensas, Bing), mas pelo serviço de rede, onde
+  nenhum nome resolve: não sai consulta de DNS nem conexão.
 """
 
 from __future__ import annotations
@@ -44,6 +48,18 @@ BROWSER_FLAGS = (
     "--no-default-browser-check",
     "--autoplay-policy=no-user-gesture-required",
     "--window-size=1500,1100",
+    # Sem internet (plano §4.2). Sem elas, uma rodada do teste abria conexões com serviços do
+    # próprio navegador: 26 destinos no Edge e 12 no Chrome.
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-sync",
+    # Nenhum nome resolve, exceto o servidor do teste; nada de proxy do sistema.
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    "--no-proxy-server",
+    # Só no Edge (o Chrome ignora): o login implícito com a conta do Windows (OneAuth/WAM) sai
+    # pelo processo principal, fora da regra de nomes acima, e buscava a política de nuvem do
+    # Edge (`clients.config.office.net`). Desligado, sobra zero destino.
+    "--disable-features=msOneAuthWAM,msLoadOneAuthInBackground,msForceOneAuthWAM",
 )
 
 # Explícito: no Windows, `mimetypes` lê o registro e pode devolver `text/plain` para `.js`,
@@ -337,6 +353,9 @@ class MockApi:
                 return 409, _error("minutes_edited", "A ata foi editada.")
             detail["minutes"] = fresh_minutes()
             return 200, {"minutes": detail["minutes"]}
+        if method == "DELETE" and action == "":
+            del self.meetings[meeting["id"]]
+            return 204, None
         return 405, _error("http_error", "Operação fora da API simulada.")
 
     def snapshot(self) -> list[dict[str, Any]]:
