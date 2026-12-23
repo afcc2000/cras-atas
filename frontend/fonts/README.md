@@ -23,7 +23,7 @@ Total das três fontes: 119004 bytes (limite: 125000).
 
 - **Cinzel Decorative:** arquivo oficial completo, byte a byte, sem recorte nem conversão. "Cinzel" é nome reservado (Reserved Font Name) na licença, e uma versão modificada não pode usá-lo. Para conferir: `git hash-object CinzelDecorative-Regular.ttf` devolve `2308d3465b2363164b4a7ee58b1a107fa7a90ff2`, igual ao blob do repositório oficial. Peso 400.
 - **Cormorant Garamond:** subconjunto `latin` entregue pelo Google Fonts para `https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500&display=swap`. Itálico, peso 500.
-- **Roboto Flex:** subconjunto `latin` entregue pelo Google Fonts para `https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@300..700&display=swap`. Variável, eixo `wght` de 300 a 700.
+- **Roboto Flex:** subconjunto `latin` entregue pelo Google Fonts para `https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@300..700&display=swap`. Variável: o arquivo declara o eixo `wght` de 100 a 1000; o limite de 300 a 700 vem do pedido ao Google Fonts (URL acima) e do `@font-face` em `frontend/css/tokens.css`.
 
 O Google Fonts só entrega WOFF2 quando o pedido traz o identificador de um navegador atual. O arquivo de cada fonte é a URL do bloco `/* latin */` da folha de estilo devolvida; o `unicode-range` desse bloco está em `frontend/css/tokens.css`.
 
