@@ -1131,6 +1131,25 @@ def test_blind_sheet_rows_have_no_engine_or_round() -> None:
         scoring.blind_sheet(rounds, answer_key, corpus, dict(decided, gabarito_sha256="0" * 64))
 
 
+def test_blind_sheet_ignores_decided_key_absent_from_output() -> None:
+    # Leitura 4: na M1 a folha da IA recebe as decisões do local; chave que não está na saída
+    # é ignorada por blind_sheet (só aggregate_rounds a recusa).
+    answer_key, corpus, minutes, _doubt, _field_doubt, _clean = _decision_fixture()
+    rounds = _mini_rounds(minutes)
+    sheet = scoring.blind_sheet(rounds, answer_key, corpus)
+
+    absent = scoring.item_key(
+        "mini", _pred("decisao", "Uma decisão que esta saída não tem.", ["s2"])
+    )
+    assert len(absent) == 64 and absent not in {row["chave"] for row in sheet}
+    decided = _folha(answer_key, {
+        absent: {"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"}
+    })
+    assert scoring.blind_sheet(rounds, answer_key, corpus, decided) == sheet
+    with pytest.raises(ValueError, match="não existe na saída"):
+        scoring.aggregate_rounds(rounds, answer_key, corpus, decided)
+
+
 def test_long_meeting_has_at_least_150_segments() -> None:
     corpus = scoring.load_corpus()
     keys = scoring.load_answer_key()

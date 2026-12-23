@@ -267,10 +267,12 @@ uv run python -c "from tests.unit.test_minutes_eval import write_local_report as
 uv run pytest tests/unit/test_minutes_eval.py -v
 ```
 
-`ValueError` (falha fechada): chave que não existe na saída, decisão para item sem dúvida, campo
-exigido faltando ou não booleano, campo respondido sem ser pedido, motivo fora da lista ou
-incoerente com `item`, item que não é candidato, campo desconhecido no registro e hash de outro
-gabarito.
+`ValueError` (falha fechada): decisão para item sem dúvida, campo exigido faltando ou não
+booleano, campo respondido sem ser pedido, motivo fora da lista ou incoerente com `item`, item que
+não é candidato, campo desconhecido no registro e hash de outro gabarito. Chave que não existe na
+saída dá erro só em `aggregate_rounds`; `blind_sheet` ignora essa chave em `decided`. Por isso o
+arquivo de cada IA grava só as chaves que existem na saída dela, copiando do `local.json` as
+decisões das chaves que se repetem.
 
 ### Entrada de `aggregate_rounds`
 
