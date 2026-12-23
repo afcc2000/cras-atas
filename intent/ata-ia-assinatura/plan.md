@@ -11,7 +11,7 @@
 
 ### Números
 
-`15` fatias: `14` em `6` levas e a `A2b`, um ajuste pequeno que entra entre a leva 3 e a `Q2`. No máximo `3` em paralelo, `0` arquivos repetidos dentro de uma leva.
+`16` fatias: `14` em `6` levas, mais a `A2b` e a `A2c`, dois ajustes pequenos que entram entre a leva 3 e a `Q2`. No máximo `3` em paralelo, `0` arquivos repetidos dentro de uma leva.
 
 **Caminho crítico:** `C0 → K1 → A1 → B1 → B2 → Q2 → M1`.
 
@@ -64,6 +64,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `backend/cras_atas/services/ai/instructions/ata.md` | novo | `A2` | Instrução fixa, usada nos dois provedores |
 | `tests/unit/test_ai_minutes.py` | novo | `A2` | Uma prova por regra de D4 |
 | `backend/cras_atas/services/ai/fidelity.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | alterado | `A2b` | Cinco ajustes da review final da `A2` (§4.5) |
+| `backend/cras_atas/services/ai/fidelity.py`, `tests/unit/test_ai_minutes.py` | alterado | `A2c` | Três ajustes da review da `A2b` (§4.5) |
 | `backend/cras_atas/security_headers.py` | novo | `S1` | CSP nas respostas fora de `/api/` |
 | `backend/cras_atas/main.py` | alterado | `S1`, `B1` | `S1`: middleware. `B1`: conectores, rotas e desligamento |
 | `frontend/sw.js` | alterado | `S1`, `F1`, `F2` | `CACHE_NAME` e, na `F1`, dois arquivos novos no shell |
@@ -106,6 +107,7 @@ flowchart TD
   A1["A1 · Conector e isolamento<br/>sênior · Dev-1"]
   A2["A2 · Pedido e validação<br/>sênior · Dev-2"]
   A2b["A2b · Ajuste da validação<br/>sênior · Dev-2"]
+  A2c["A2c · Contato e tempo<br/>sênior · Dev-2"]
   S1["S1 · CSP<br/>Dev-3"]
   B1["B1 · Estado, vaga e rotas<br/>sênior · Dev-1"]
   F1["F1 · Aba Ajustes<br/>Dev-2"]
@@ -124,9 +126,9 @@ flowchart TD
   B1 --> B2
   F1 --> F2
   F1 & E1 --> D1
-  A2 --> A2b
-  B2 & F2 & D1 & A2b --> Q2
-  Q2 & E1 & A2b --> M1
+  A2 --> A2b --> A2c
+  B2 & F2 & D1 & A2c --> Q2
+  Q2 & E1 & A2c --> M1
 ```
 
 | Leva | Fatias | Condição para mergear |
@@ -135,8 +137,9 @@ flowchart TD
 | **2** | `A1`, `A2`, `S1` | `K1` mergeada; para a `A2`, também a `Q1` |
 | **3** | `B1`, `F1`, `E1` | Leva 2 mergeada |
 | **3b** | `A2b` | `A2` mergeada. Começa quando uma fatia em andamento terminar (máximo de 3 em paralelo) e não segura a leva 4 |
+| **3c** | `A2c` | `A2b` mergeada. Pode andar junto com a leva 4, sem arquivo em comum, dentro do máximo de 3 em paralelo |
 | **4** | `B2`, `F2`, `D1` | Leva 3 mergeada |
-| **5** | `Q2` | Leva 4 e `A2b` mergeadas |
+| **5** | `Q2` | Leva 4 e `A2c` mergeadas |
 | **6** | `M1` | `Q2` verde. Depois dela, pacote do G5 |
 
 **Regra do CI:** nenhuma fatia além da `C0` é mergeada sem o job `verify` ativo e verde no último commit.
@@ -184,15 +187,16 @@ flowchart TD
 | **F1** Aba Ajustes | 3 | `frontend/js/{ai-settings,ai-text,api,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_settings,test_frontend_shell_cache}.py` | K1, S1 | RF-02, RF-03, RF-04, RF-05, RF-11, RF-13; CA-ATA-02, CA-ATA-04, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
 | **E1** Executor da avaliação | 3 | `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | A1, A2, Q1 | RF-12; CA-ATA-09, CA-ATA-10 | médio | padrão | Dev-3 |
 | **A2b** Ajuste da validação | 3b | `backend/cras_atas/services/ai/fidelity.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | A2 | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
+| **A2c** Contato e tempo da validação | 3c | `backend/cras_atas/services/ai/fidelity.py`, `tests/unit/test_ai_minutes.py` | A2b | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **B2** Ata usa a IA | 4 | `backend/cras_atas/services/worker.py`, `backend/cras_atas/routes/meetings.py`, `tests/unit/test_ai_minutes_flow.py` | B1 | RF-01, RF-04, RF-06, RF-07, RF-09, RF-10; CA-ATA-01, CA-ATA-03, CA-ATA-05, CA-ATA-06, CA-ATA-07 | alto (dado do usuário) | **sênior** | **Dev-1** |
 | **F2** Tela da ata e avisos | 4 | `frontend/js/{views,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_minutes,test_frontend_shell_cache}.py` | F1 | RF-06, RF-07, RF-10, RF-13; CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
 | **D1** Privacidade e roteiro | 4 | `Docs/PRIVACY.md`, `README.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | F1, E1 | RF-13; CA-ATA-13 | baixo | padrão | Dev-3 |
-| **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1, A2b | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
-| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}` | Q2, E1, A2b | RF-12; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
+| **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1, A2c | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
+| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}` | Q2, E1, A2c | RF-12; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
 
 **Ponto de atenção de política:** as instruções da squad mandam toda fatia sênior para o Dev-1. `A1` e `A2` são sênior e cabem na mesma leva.
 
-- **Opção A (recomendada):** `A1` no Dev-1, porque o risco é alto, e `A2` no Dev-2, com revisão sênior. É uma função pura, sem processo nem rede. A Onda 3 já fez assim com a `B1`. Mantém 6 levas. A `A2b` segue a mesma escolha: mesmo arquivo, mesmo Dev.
+- **Opção A (recomendada):** `A1` no Dev-1, porque o risco é alto, e `A2` no Dev-2, com revisão sênior. É uma função pura, sem processo nem rede. A Onda 3 já fez assim com a `B1`. Mantém 6 levas. A `A2b` e a `A2c` seguem a mesma escolha: mesmo arquivo, mesmo Dev.
 - **Opção B:** Dev-1 faz `A1` e depois `A2`. Cumpre a regra ao pé da letra e soma uma leva.
 
 ---
@@ -319,7 +323,7 @@ def generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> 
 
 - A resposta inteira é recusada na primeira falha. `V7` roda antes de `V5` e `V6`.
 
-As regras abaixo detalham a D4 da spec. Foram fechadas no PR da `A2`, com exemplos dos dois lados que viram teste: [primeira decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8002923858) (números, dois-pontos, resumo vazio) e [segunda decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8003418684) (nomes, contatos, unidades, prazo). Onde as duas divergem, vale a segunda. As listas fechadas ficam no `spec-kit.yaml`, em `closed_lists`; palavra nova só por PR deste plano. O que está marcado com **(`A2b`)** veio da [review final da `A2`](https://github.com/afcc2000/cras-atas/pull/116#pullrequestreview-6485000078) e é feito nessa fatia.
+As regras abaixo detalham a D4 da spec. Foram fechadas no PR da `A2`, com exemplos dos dois lados que viram teste: [primeira decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8002923858) (números, dois-pontos, resumo vazio) e [segunda decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8003418684) (nomes, contatos, unidades, prazo). Onde as duas divergem, vale a segunda. As listas fechadas ficam no `spec-kit.yaml`, em `closed_lists`; palavra nova só por PR deste plano. O que está marcado com **(`A2b`)** veio da [review final da `A2`](https://github.com/afcc2000/cras-atas/pull/116#pullrequestreview-6485000078) e é feito nessa fatia. O que está marcado com **(`A2c`)** veio da [review da `A2b`](https://github.com/afcc2000/cras-atas/pull/129#pullrequestreview-6485964185) e é feito na `A2c`.
 
 **Começo de frase** (`V3` e `V6`): primeira palavra do texto ou depois de `.`, `!`, `?`, `…` ou quebra de linha. Dois-pontos **não** abre frase. O ponto de uma abreviação de `closed_lists.abbreviations`, ou de uma letra maiúscula sozinha ("J. Moura"), não fecha frase, salvo se a palavra seguinte estiver em `sentence_starters`.
 
@@ -370,14 +374,28 @@ Com nome que não é de participante, chave `null` e:
 1. **Onde o contato acaba.** No primeiro espaço ou caractere de `closed_lists.contact_cut`: `< > " '`, crase, `“ ” „ ‘ ’ ‚ « » ‹ ›`, `…`, `—` e `–`. Vale para todo formato que hoje para em `< > " '`. O que vem depois é texto comum, conferido pelas outras regras.
 2. **O que sai do fim.** Todos os caracteres de `closed_lists.contact_trailing`, repetidos ou misturados: `. , ; : ! ? ) ] } *`. Ficam de propósito, porque podem ser do endereço: `_ ~ - = & # % + $ @ ( [`.
 3. **Ordem**, retirando do texto o que já foi lido: endereço com esquema (`http`, `https`, `ftp`, `file`, e agora `mailto:`); `www.`, se não vier colado depois de letra, algarismo, `@`, `.`, `+` ou `-`; e-mail; formatos do Windows (rede, unidade, `%VAR%`, barra invertida); caminho absoluto ou de `~` com dois níveis; caminho relativo terminado em extensão; domínio com final em `domain_suffixes`; nome de arquivo com extensão em `file_extensions`.
-4. **Sobra colada.** E-mail e domínio levam junto o que vier colado se o próximo caractere for de `closed_lists.contact_tail_openers` (`/ \ ? # & = % : @`) e houver letra, algarismo ou `_` antes do corte. O conjunto inteiro é **um** contato. Sem isso, o caractere é só pontuação.
-5. **Antes de comparar:** sem caixa; sem a pontuação do item 2; sem `mailto:`; sem `http://` ou `https://`, salvo se houver `@` antes da primeira `/` do endereço; sem `www.`; sem `/` no fim. O caminho conta.
+4. **Sobra colada.** E-mail e domínio levam junto o que vier colado se o próximo caractere for de `closed_lists.contact_tail_openers` (`/ \ ? # & = % : @`) e houver letra, algarismo ou `_` antes do corte. O conjunto inteiro é **um** contato. Sem isso, o caractere é só pontuação. **(`A2c`)** Um ou mais pontos entre o e-mail ou domínio e esse caractere entram na sobra: `exemplo.org./apagar` é um contato só, diferente de `exemplo.org`. Motivo: com o ponto, o endereço ainda abre no navegador. Ponto sem sobra depois continua sendo pontuação do fim.
+5. **Antes de comparar:** sem caixa; sem a pontuação do item 2; sem `mailto:`; sem `http://` ou `https://`, salvo se houver `@` antes da primeira `/` do endereço; sem `www.`; sem `/` no fim. O caminho conta. **(`A2c`)** A exceção do `@` vale também para `www.`: se houver `@` antes da primeira `/`, o `www.` fica. Motivo: `www.` antes de um e-mail pode virar link para um site, como já acontece com `https://`.
 
 - Não são contato: "e/ou", "05/03", "km/h", "24/7" e ponto sem espaço entre duas frases.
 
 **Tempo.** `validate_response` termina em até 2 s no PC nos três piores casos do review: o mesmo apelido 500 vezes em 200 itens sobre fala de 380 mil caracteres; nome que só aparece no fim, em 200 itens cheios; `"a."` repetido 10.000 vezes no resumo e 1.000 vezes em 200 textos. No CI, o teste usa limite de 5 s.
 
 **(`A2b`)** O caso da review entra no mesmo teto. Medido neste PC, na `A2`: 200 ações com o mesmo responsável, sobre fala de 380 mil caracteres que só repete essa palavra, levam 6,5 s com rótulo de 1 palavra e 52 s com 16. Viram três entradas novas de `test_validation_worst_cases_stay_under_limit`: rótulo de 1 palavra repetido 200 vezes; rótulo de 16 palavras repetido 200 vezes; 200 rótulos **diferentes** de até 80 caracteres, todos começando pela palavra repetida e só achados no fim da fala. A regra é de custo, não de resultado: cada par (rótulo, fala) é resolvido uma vez, rótulo de duas ou mais palavras usa busca de texto na fala já preparada, e rótulo de uma palavra para na primeira ocorrência que não abre frase. Só guardar o resultado não basta: o terceiro caso ainda levou 56 s em ensaio. Com a busca de texto, os três ficaram abaixo de 0,5 s.
+
+**(`A2c`)** Resta um custo na busca do rótulo de duas ou mais palavras: ela para em cada trecho com as mesmas letras e só então confere a maiúscula. A review mediu 3,7 s; variações do mesmo caso chegaram a 27 s neste PC, acima do limite do CI. Regra: o tempo de cada rótulo depende do tamanho da fala, não de quantas vezes o trecho se repete com a caixa errada. **O resultado não muda.** Forma ensaiada, no lugar de `prepared` e do laço com `find`:
+
+1. Cada palavra da fala tem uma posição. Um inteiro com o bit `p` ligado marca as posições de uma palavra (sem caixa e sem acento); outro, as que têm maiúscula; outro, as ligadas à anterior (`joined`).
+2. Para a palavra `k` do rótulo (a partir de 0): pegar as posições dela; se ela tem maiúscula no rótulo, manter só as com maiúscula na fala; se `k > 0`, manter só as ligadas; deslocar `k` bits para a direita; fazer `&` com o acumulado. Zerou: não achou.
+3. O menor bit que sobrar é a primeira ocorrência. Montar cada inteiro com `bytearray` e `int.from_bytes`, não com soma de bits um a um. Guardar os de maiúscula e de ligação, e só os das palavras com mais de 1.000 ocorrências na fala, para não gastar memória.
+
+Rótulo de uma palavra não muda. Três entradas novas em `test_validation_worst_cases_stay_under_limit`, com 200 ações, fala de cerca de 380 mil caracteres e todos os rótulos ditos no fim, separados por ponto:
+
+| Rótulos | A fala repete | `A2b` | Ensaio da `A2c` |
+| --- | --- | --- | --- |
+| De 2 a 40 vezes `B` ("B B", "B B B"…), repetidos até dar 200 | `b` | 7,5 s | 0,7 s |
+| De 11 a 40 vezes `B`, repetidos até dar 200 | dez `B` e um `b` | 12,9 s | 0,8 s |
+| 200 diferentes: nove `B` separados por `e` ou `E` ("B e B E B…") | `b e` | 26,9 s | 0,9 s |
 
 **Instrução (`ata.md`).** Pede texto corrido sem rótulo com dois-pontos; maiúscula só no começo da frase e em nomes; artigo antes do nome; "A definir" quando a fala não traz o nome com maiúscula; `null` na chave se houver nomes iguais e dúvida; `null` sem prazo; "mil", "milhão" e "bilhão" por inteiro; nenhum contato que não esteja igual nas falas. **(`A2b`)** Acrescentar: responsável que não é participante vai sem número; se a fala só diz "Equipe 2", usar "A definir".
 
@@ -400,6 +418,22 @@ Todos viram teste. Assinatura, ids das regras e códigos de erro não mudam.
 
 - **`V4` não muda.** Hoje o prazo usa a mesma constante `_TRAILING` do contato. A lista nova é só da `V7`; o prazo fica com a atual.
 - **Sem regra nova:** `_Word` passa a ter `repr` sem o texto da fala, e `test_errors_logs_and_repr_carry_no_meeting_text` confere.
+- **Testes que já existem** continuam passando sem mudar o resultado esperado. Se algum contradisser a tabela, pare e devolva ao Maestro.
+
+#### Fatia `A2c`: exemplos dos dois lados
+
+Todos viram teste, como casos novos de `test_glued_rest_is_part_of_the_contact`. Listas fechadas, assinatura, ids das regras e códigos de erro não mudam.
+
+| Ponto | Está na fala | Passa | É recusado (`V7`) |
+| --- | --- | --- | --- |
+| `www.` antes de e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid`; `mailto:bia@exemplo.invalid` | `www.bia@exemplo.invalid`; `WWW.bia@exemplo.invalid`; `mailto:www.bia@exemplo.invalid` |
+| `www.` que faz parte do e-mail | `www.bia@exemplo.invalid` | `www.bia@exemplo.invalid` | `bia@exemplo.invalid` |
+| `www.` antes de site | `exemplo.org`; `exemplo.org/@bia` | `www.exemplo.org`; `https://www.exemplo.org/`; `www.exemplo.org/@bia` | `www.bia@exemplo.org` |
+| Ponto antes da sobra | `exemplo.org` | `exemplo.org.`; `exemplo.org./`; `exemplo.org...`; `exemplo.org.)` | `exemplo.org./apagar`; `exemplo.org../apagar`; `exemplo.org.#x`; `exemplo.org.:8080` |
+| Ponto antes da sobra, em e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid.`; `bia@exemplo.invalid./` | `bia@exemplo.invalid./senha` |
+| Ponto antes da sobra, na fala | `exemplo.org./mapa` | `exemplo.org./mapa`; `https://exemplo.org./mapa` | `exemplo.org`; `exemplo.org/mapa` |
+
+- **Tempo:** antes de trocar a busca do responsável, comparar a versão da `A2b` com a nova em casos aleatórios (maiúscula, começo de frase, tratamento, pontuação no meio, duas falas) e pôr o número no PR. Esperado: 0 diferenças.
 - **Testes que já existem** continuam passando sem mudar o resultado esperado. Se algum contradisser a tabela, pare e devolva ao Maestro.
 
 ### 4.6 Runtime e rotas (`B1`)
@@ -559,7 +593,7 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-05** | K1, B2, F2, Q2, M1 | `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider` · `test_frontend_ai_minutes.py::test_engine_labels` · `test_ai_minutes_e2e.py::test_ai_minutes_full_cycle` · §5.4, passo 9 | Motor certo, JSON com as chaves de hoje |
 | **CA-ATA-06** | A1, B2, F2, Q2 | `test_ai_connector.py::test_saved_cli_messages_map_to_codes` · `test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once` · `test_frontend_ai_minutes.py::test_fallback_reason_is_shown` · `test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails` | Reunião conclui, 1 chamada por código |
 | **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
-| **CA-ATA-08** | A2, A2b, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
+| **CA-ATA-08** | A2, A2b, A2c, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`; a `A2c` acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
 | **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py::test_score_recomputes_without_connector` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
 | **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py::test_ready_provider_requires_approved_report` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passo 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
@@ -580,7 +614,7 @@ Comando de cada linha: `uv run pytest <arquivo> -v`. Esperado: exit 0.
 | **RF-05** | K1, A1, B1, F1 | `tests/unit/test_ai_connector.py` |
 | **RF-06** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-07** | K1, B2, F2 | `tests/unit/test_ai_contracts.py` |
-| **RF-08** | A2, A2b | `tests/unit/test_ai_minutes.py` |
+| **RF-08** | A2, A2b, A2c | `tests/unit/test_ai_minutes.py` |
 | **RF-09** | A1, B2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-10** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-11** | S1, B1, F1 | `tests/unit/test_ai_routes.py` |
@@ -625,9 +659,11 @@ Por isso a avaliação roda **em partes de até 10 chamadas**. Olhar a página d
 
 ### 5.5 Conferência deste plano
 
-Script local, 2026-12-23, refeito com a `A2b`: `spec-kit.yaml` lido sem erro; 15 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
+Script local, 2026-12-23, refeito com a `A2c`: `spec-kit.yaml` lido sem erro; 16 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
 
 Regras da `A2b` ensaiadas em um protótipo descartado, fora do repositório: todos os exemplos da tabela da §4.5 deram o resultado esperado, os 228 testes atuais de `test_ai_minutes.py` passaram sem mudança e os três casos de tempo ficaram abaixo de 0,5 s neste PC.
+
+Regras da `A2c` ensaiadas do mesmo jeito, sobre o código já mergeado da `A2b`: todos os exemplos deram o resultado esperado, os 279 testes atuais de `test_ai_minutes.py` passaram sem mudança, a busca do responsável deu 0 diferenças em 237 mil casos aleatórios (23 mil aceitos) e os três casos de tempo ficaram abaixo de 1 s.
 
 Experimentos feitos só em pasta temporária, com dado fictício e sem conta: base atual (636 testes unitários e 12 de integração passando), CSP nas telas (abrir Gravar, sem gravar; imprimir com a janela do sistema substituída), Job Object, parada do `uvicorn` e rollback do banco.
 
@@ -644,6 +680,7 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | CLI se atualiza sozinho e sai da faixa testada | `cli_unsupported`, ata local, e nova verificação por PR pequeno em `PROVIDER_PROFILES` |
 | Política do provedor muda ou a conta é limitada | Risco aceito pelo dono da conta em 23/12/2026. A troca fica restrita ao conector. O app nunca diz que o uso é permitido |
 | `A2b` muda o que passa e o que não passa na validação | Exemplos dos dois lados viram teste. Entra antes da `Q2` e da `M1`, que medem já com ela. Responsável como "Equipe 2" passa a reprovar: a instrução pede "A definir" |
+| `A2c` troca a busca do responsável e pode mudar um resultado sem querer | Comparação com a versão da `A2b` em casos aleatórios, com 0 diferenças, e os testes atuais sem mudança |
 | Validação rígida reprova demais | Meta de até 10% em D9. Afrouxar regra exige voltar ao G2 |
 | CSP quebra uma tela | Fatia própria, passada no navegador e revert isolado |
 | Instrução ajustada até acertar o corpus | Gabarito antes, autor diferente, hash da instrução no relatório, teste contra cópia |
@@ -659,6 +696,7 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | `availability` no `.env` | Qualquer pessoa ligaria um provedor reprovado |
 | `taskkill /T` em vez de Job Object | Só mata a árvore que ainda existe na hora; se o app cair, sobra processo |
 | Aceitar algarismo no responsável quando ele está na fala (`A2b`) | O responsável é uma pessoa. Aceitar exigiria ler número dentro de nome, e a `V5` não confere esse campo |
+| Deixar o caso lento do responsável como está (`A2c`) | A review mediu 3,7 s, mas variações do mesmo caso levam até 27 s, acima do limite do CI. A fatia já abre o arquivo e a troca não muda o resultado |
 | Guardar as respostas reprovadas no relatório | Poderiam trazer caminho ou e-mail para um repositório público |
 
 ---
@@ -678,7 +716,8 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | `E1` | `M1`, `Q2`, `D1` | Some o executor |
 | `F1` | `M1`, `Q2`, `D1`, `F2` | Some a aba |
 | `B1` | `M1`, `Q2`, `B2` | Somem as rotas. A aba explica e não oferece ação |
-| `A2b` | `M1`, `Q2` | Volta a validação da `A2`. Os casos da §4.5 marcados com `A2b` voltam a passar ou a reprovar como antes |
+| `A2c` | `M1`, `Q2` | Volta a validação da `A2b`: os casos da §4.5 marcados com `A2c` voltam a passar ou a reprovar como antes, e o caso lento volta |
+| `A2b` | `M1`, `Q2`, `A2c` | Volta a validação da `A2`. Os casos da §4.5 marcados com `A2b` voltam a passar ou a reprovar como antes |
 | `A1`, `A2` | tudo que depende delas (§2) | Somem conector e validação |
 | `S1` | `F2`, `F1` por causa do `sw.js`; `main.py` pode pedir resolução manual | CSP sai. Pode ficar: é proteção do app inteiro |
 | `K1` | todas menos `C0`, `S1` e `Q1`, **e o banco antes** (§7.2) | Contratos saem |
@@ -698,7 +737,7 @@ Rodar **antes** de reverter a `K1`, porque o script sai junto com ela:
 # 2. Copia o banco, troca claude e chatgpt por openai_compatible e confere a integridade
 uv run --locked python scripts/rollback_ai_minutes.py --db .\data\db\cras_atas.sqlite3
 # 3. Reverte da mais nova para a mais antiga; C0 e S1 ficam
-git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2b> <A2> <A1> <K1> <Q1>
+git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2c> <A2b> <A2> <A1> <K1> <Q1>
 ```
 
 - O script pede trava exclusiva e recusa rodar se o app estiver usando o banco. Copia com `sqlite3.Connection.backup()` (correto com WAL) para `cras_atas.antes-rollback-<data>.sqlite3` na mesma pasta e só então atualiza, em uma transação. Nunca troca por `local_extractive`: a ata não foi feita no PC.
