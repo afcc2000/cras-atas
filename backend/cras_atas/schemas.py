@@ -63,6 +63,56 @@ class JobStatus(StrEnum):
 class MinutesProvider(StrEnum):
     LOCAL_EXTRACTIVE = "local_extractive"
     OPENAI_COMPATIBLE = "openai_compatible"
+    # Ata com IA pela conta do dono do PC (ADR-0013, D5).
+    CLAUDE = "claude"
+    CHATGPT = "chatgpt"
+
+
+class AIStatus(StrEnum):
+    """Estado de um provedor de IA (D5). So o codigo circula; nunca texto do CLI."""
+
+    UNKNOWN = "unknown"
+    CONNECTED = "connected"
+    CLI_MISSING = "cli_missing"
+    CLI_UNSUPPORTED = "cli_unsupported"
+    NOT_LOGGED_IN = "not_logged_in"
+    SESSION_EXPIRED = "session_expired"
+    AUTH_METHOD_MISMATCH = "auth_method_mismatch"
+    USAGE_LIMIT = "usage_limit"
+    REFUSED = "refused"
+    TIMEOUT = "timeout"
+    UNAVAILABLE = "unavailable"
+    NETWORK = "network"
+    INVALID_OUTPUT = "invalid_output"
+    INPUT_TOO_LARGE = "input_too_large"
+    TURNED_OFF = "turned_off"
+
+
+class AIAvailability(StrEnum):
+    """Perfil do provedor: so `ready` pode ser ligado; muda apenas na fatia M1."""
+
+    READY = "ready"
+    NOT_EVALUATED = "not_evaluated"
+
+
+# Textos dos 13 codigos de D5, sem mudanca. `unknown` e `connected` nao tem texto.
+AI_STATUS_TEXTS: dict[AIStatus, str] = {
+    AIStatus.CLI_MISSING: "O programa oficial não foi encontrado neste PC.",
+    AIStatus.CLI_UNSUPPORTED: "A versão instalada precisa ser verificada antes do uso.",
+    AIStatus.NOT_LOGGED_IN: "Falta entrar na conta, no PC.",
+    AIStatus.SESSION_EXPIRED: "A sessão expirou. Entre de novo no PC.",
+    AIStatus.AUTH_METHOD_MISMATCH: (
+        "O PC está usando outra forma de acesso, diferente da escolhida."
+    ),
+    AIStatus.USAGE_LIMIT: "O limite de uso da conta foi atingido.",
+    AIStatus.REFUSED: "O provedor recusou o pedido.",
+    AIStatus.TIMEOUT: "A IA demorou demais.",
+    AIStatus.UNAVAILABLE: "O serviço está fora do ar no momento.",
+    AIStatus.NETWORK: "O PC está sem conexão com o provedor.",
+    AIStatus.INVALID_OUTPUT: "A resposta da IA não passou na conferência.",
+    AIStatus.INPUT_TOO_LARGE: "A reunião é longa demais para a IA.",
+    AIStatus.TURNED_OFF: "A IA foi desligada durante a geração.",
+}
 
 
 class ExportFormat(StrEnum):
@@ -90,6 +140,29 @@ class ErrorCode(StrEnum):
     ASR_MODEL_UNAVAILABLE = "asr_model_unavailable"
     ASR_FAILED = "asr_failed"
     NO_SPEECH_DETECTED = "no_speech_detected"
+    # Ata com IA (plano 4.2): HTTP e texto em AI_HTTP_ERRORS.
+    AI_PC_ONLY = "ai_pc_only"
+    AI_CONSENT_REQUIRED = "ai_consent_required"
+    AI_NOT_AVAILABLE = "ai_not_available"
+    AI_MANAGED_BY_ENV = "ai_managed_by_env"
+    AI_BUSY = "ai_busy"
+    MINUTES_CHANGED = "minutes_changed"
+    AI_TEST_TOO_SOON = "ai_test_too_soon"
+
+
+# Erros HTTP da ata com IA: codigo -> (status HTTP, texto exato do plano 4.2).
+AI_HTTP_ERRORS: dict[ErrorCode, tuple[int, str]] = {
+    ErrorCode.AI_PC_ONLY: (403, "Faça isso no PC, com o app aberto em 127.0.0.1."),
+    ErrorCode.AI_CONSENT_REQUIRED: (409, "Confirme o aviso e a opção de treino para ligar."),
+    ErrorCode.AI_NOT_AVAILABLE: (409, "Ainda não disponível."),
+    ErrorCode.AI_MANAGED_BY_ENV: (409, "Definido no arquivo de configuração do PC."),
+    ErrorCode.AI_BUSY: (409, "A IA já está em uso. Tente de novo em instantes."),
+    ErrorCode.MINUTES_CHANGED: (
+        409,
+        "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
+    ),
+    ErrorCode.AI_TEST_TOO_SOON: (429, "Espere 30 segundos para testar de novo."),
+}
 
 
 ACTIVE_STATUSES: frozenset[MeetingStatus] = frozenset(
@@ -249,6 +322,10 @@ class MinutesOut(_Model):
     action_items: list[ActionItem] = Field(default_factory=list, max_length=200)
     is_edited: bool = False
     updated_at: str | None = None
+    # So preenchidos quando a IA foi tentada e a ata salva e a local; nulos no sucesso.
+    # Ficam fora da exportacao JSON (chaves de hoje preservadas).
+    requested_provider: MinutesProvider | None = None
+    fallback_reason: AIStatus | None = None
 
 
 class MeetingSummaryOut(_Model):
@@ -390,10 +467,14 @@ class MinutesPatchResponse(_Model):
 
 class MinutesRegenerateRequest(_Model):
     force: bool = False
+    engine: Literal["active", "local"] = "active"
 
 
 class MinutesRegenerateResponse(_Model):
     minutes: MinutesOut
+    # Os padroes mantem o comportamento atual ate a fatia B2.
+    outcome: Literal["replaced", "kept"] = "replaced"
+    ai_error: AIStatus | None = None
 
 
 class PairRequest(_Model):

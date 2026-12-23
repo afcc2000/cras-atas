@@ -11,6 +11,7 @@ Garantias:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -18,6 +19,7 @@ import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,7 @@ from typing import Any
 from cras_atas.schemas import (
     ACTIVE_STATUSES,
     ActionItem,
+    AIStatus,
     AlignedSegmentData,
     AlignedSpeakerData,
     ASRProvider,
@@ -45,6 +48,7 @@ from cras_atas.schemas import (
     TopicDecisionItem,
     stage_label,
 )
+from cras_atas.services.ai.contracts import AI_PROVIDERS
 
 PRAGMAS: tuple[str, ...] = (
     "PRAGMA foreign_keys = ON",
@@ -101,7 +105,9 @@ CREATE TABLE IF NOT EXISTS minutes (
     topics_decisions_json TEXT NOT NULL,
     action_items_json TEXT NOT NULL,
     is_edited INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    requested_provider TEXT,
+    fallback_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS processing_jobs (
     id TEXT PRIMARY KEY,
@@ -117,6 +123,28 @@ CREATE INDEX IF NOT EXISTS idx_meetings_created_at ON meetings(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_segments_meeting_seq ON segments(meeting_id, seq_index);
 CREATE INDEX IF NOT EXISTS idx_jobs_meeting_id ON processing_jobs(meeting_id);
 """
+
+# Ata com IA (D6, ADR-0013). Configuracao do app, nao dado de reuniao: fica fora de `TABLES`
+# e a exclusao definitiva nao a toca. Nunca guarda conta, e-mail, token ou texto do CLI.
+AI_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS ai_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  active_provider TEXT,
+  consent_version TEXT,
+  consent_at TEXT,
+  training_checked_at TEXT,
+  epoch INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_provider_status (
+  provider TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  checked_at TEXT NOT NULL
+);
+"""
+
+# Colunas da ata com IA, sempre as duas ultimas de `minutes` (D6).
+AI_MINUTES_COLUMNS: tuple[str, ...] = ("requested_provider", "fallback_reason")
 
 TABLES: tuple[str, ...] = ("meetings", "speakers", "segments", "minutes", "processing_jobs")
 
@@ -144,6 +172,38 @@ class UnknownSpeakerError(DatabaseError):
 
 class MinutesNotReadyError(DatabaseError):
     code = "minutes_not_ready"
+
+
+class MinutesChangedError(DatabaseError):
+    """A ata, o estado ou os nomes mudaram desde a leitura: nada foi substituido."""
+
+    code = "minutes_changed"
+
+
+class AiEpochChangedError(DatabaseError):
+    """A IA foi ligada, desligada ou trocada durante a geracao: nada foi gravado."""
+
+    code = "turned_off"
+
+
+@dataclass(frozen=True, slots=True)
+class AISettings:
+    """Linha unica de `ai_settings`. Sem linha: IA desligada e `epoch = 0`."""
+
+    active_provider: str | None = None
+    consent_version: str | None = None
+    consent_at: str | None = None
+    training_checked_at: str | None = None
+    epoch: int = 0
+    updated_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AIProviderStatusRecord:
+    """So o codigo e a hora da ultima verificacao; nunca texto do CLI nem dado da conta."""
+
+    status: AIStatus
+    checked_at: str
 
 
 def now_iso() -> str:
@@ -236,6 +296,15 @@ class Database:
                 conn.execute(
                     "ALTER TABLE meetings ADD COLUMN result_unseen INTEGER NOT NULL DEFAULT 0"
                 )
+            # Ata com IA (D6): duas colunas no fim de `minutes`, nulas nas atas existentes, e
+            # duas tabelas novas. Aditiva e idempotente; nenhum dado e reescrito nem apagado.
+            for column in AI_MINUTES_COLUMNS:
+                minutes_columns = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(minutes)").fetchall()
+                }
+                if column not in minutes_columns:
+                    conn.execute(f"ALTER TABLE minutes ADD COLUMN {column} TEXT")
+            conn.executescript(AI_SCHEMA_SQL)
 
     # --- Conversores ---------------------------------------------------------------------
 
@@ -276,6 +345,8 @@ class Database:
             ],
             is_edited=bool(row["is_edited"]),
             updated_at=row["updated_at"],
+            requested_provider=row["requested_provider"],
+            fallback_reason=row["fallback_reason"],
         )
 
     @staticmethod
@@ -313,15 +384,18 @@ class Database:
         conn.execute(
             """
             INSERT INTO minutes (meeting_id, provider, summary, topics_decisions_json,
-                                 action_items_json, is_edited, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                                 action_items_json, is_edited, updated_at,
+                                 requested_provider, fallback_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(meeting_id) DO UPDATE SET
                 provider = excluded.provider,
                 summary = excluded.summary,
                 topics_decisions_json = excluded.topics_decisions_json,
                 action_items_json = excluded.action_items_json,
                 is_edited = excluded.is_edited,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                requested_provider = excluded.requested_provider,
+                fallback_reason = excluded.fallback_reason
             """,
             (
                 meeting_id,
@@ -331,8 +405,40 @@ class Database:
                 self._dump_items(minutes.action_items),
                 int(is_edited),
                 now_iso(),
+                str(minutes.requested_provider) if minutes.requested_provider else None,
+                str(minutes.fallback_reason) if minutes.fallback_reason else None,
             ),
         )
+
+    @staticmethod
+    def _ai_epoch(conn: sqlite3.Connection) -> int:
+        row = conn.execute("SELECT epoch FROM ai_settings WHERE id = 1").fetchone()
+        return int(row["epoch"]) if row is not None else 0
+
+    def _check_ai_epoch(self, conn: sqlite3.Connection, expected_ai_epoch: int | None) -> None:
+        if expected_ai_epoch is not None and self._ai_epoch(conn) != expected_ai_epoch:
+            raise AiEpochChangedError("a IA mudou durante a geracao")
+
+    @staticmethod
+    def _fingerprint(conn: sqlite3.Connection, meeting_id: str) -> str | None:
+        meeting = conn.execute("SELECT status FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+        if meeting is None:
+            return None
+        minutes = conn.execute(
+            "SELECT * FROM minutes WHERE meeting_id = ?", (meeting_id,)
+        ).fetchone()
+        speakers = conn.execute(
+            "SELECT speaker_key, display_name FROM speakers WHERE meeting_id = ? "
+            "ORDER BY speaker_key, display_name",
+            (meeting_id,),
+        ).fetchall()
+        payload = {
+            "minutes": dict(minutes) if minutes is not None else None,
+            "status": meeting["status"],
+            "speakers": [[r["speaker_key"], r["display_name"]] for r in speakers],
+        }
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     # --- Reunioes --------------------------------------------------------------------------
 
@@ -587,11 +693,17 @@ class Database:
         speakers: list[AlignedSpeakerData],
         segments: list[AlignedSegmentData],
         minutes: MinutesOut,
+        *,
+        expected_ai_epoch: int | None = None,
     ) -> bool:
-        """Transacao unica que substitui falantes, segmentos e ata anteriores."""
+        """Transacao unica que substitui falantes, segmentos e ata anteriores.
+
+        Com `expected_ai_epoch`, a IA precisa estar no mesmo `epoch` dentro da transacao;
+        senao `AiEpochChangedError` e nada e gravado."""
         with self._transaction() as conn:
             if self._meeting_row(conn, meeting_id) is None:
                 return False
+            self._check_ai_epoch(conn, expected_ai_epoch)
             for table in ("speakers", "segments", "minutes"):
                 conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
             conn.executemany(
@@ -722,7 +834,9 @@ class Database:
     def update_minutes(
         self, meeting_id: str, patch: MinutesPatchRequest
     ) -> MinutesPatchResponse | None:
-        """Edicao manual: `is_edited = 1`; atualiza `meetings.title` quando informado."""
+        """Edicao manual: `is_edited = 1`; atualiza `meetings.title` quando informado.
+
+        Preserva `provider`, `requested_provider` e `fallback_reason`: editar nao troca o motor."""
         with self._transaction() as conn:
             if self._meeting_row(conn, meeting_id) is None:
                 return None
@@ -776,14 +890,124 @@ class Database:
         assert row is not None  # noqa: S101 - mesma transacao
         return MinutesPatchResponse(meeting=self._meeting_out(row), minutes=minutes)
 
-    def replace_minutes(self, meeting_id: str, minutes: MinutesOut) -> MinutesOut | None:
-        """Regeneracao (`/minutes/regenerate`): substitui a ata e zera `is_edited`."""
+    def replace_minutes(
+        self,
+        meeting_id: str,
+        minutes: MinutesOut,
+        *,
+        expected_fingerprint: str | None = None,
+        expected_ai_epoch: int | None = None,
+    ) -> MinutesOut | None:
+        """Regeneracao (`/minutes/regenerate`): substitui a ata e zera `is_edited`.
+
+        Conferido dentro da transacao: `epoch` diferente levanta `AiEpochChangedError` e
+        impressao diferente levanta `MinutesChangedError`. Nos dois casos nada e gravado."""
         with self._transaction() as conn:
             if self._meeting_row(conn, meeting_id) is None:
                 return None
+            self._check_ai_epoch(conn, expected_ai_epoch)
+            if (
+                expected_fingerprint is not None
+                and self._fingerprint(conn, meeting_id) != expected_fingerprint
+            ):
+                raise MinutesChangedError("a reuniao mudou durante a geracao")
             self._write_minutes(conn, meeting_id, minutes, is_edited=False)
             row = self._minutes_row(conn, meeting_id)
         return self._minutes_out(row) if row is not None else None
+
+    def get_minutes_fingerprint(self, meeting_id: str) -> str | None:
+        """SHA-256 do JSON canonico: linha inteira de `minutes` (ou nulo), `meetings.status` e
+        `(speaker_key, display_name)` ordenados. `None` se a reuniao nao existe."""
+        with self.connect() as conn:
+            return self._fingerprint(conn, meeting_id)
+
+    # --- Ata com IA (D6) -----------------------------------------------------------------
+
+    def get_ai_settings(self) -> AISettings:
+        """Linha unica ou o padrao (IA desligada, `epoch = 0`). Nunca cria linha."""
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM ai_settings WHERE id = 1").fetchone()
+        if row is None:
+            return AISettings()
+        return AISettings(
+            active_provider=row["active_provider"],
+            consent_version=row["consent_version"],
+            consent_at=row["consent_at"],
+            training_checked_at=row["training_checked_at"],
+            epoch=int(row["epoch"]),
+            updated_at=row["updated_at"],
+        )
+
+    def turn_on_ai(self, provider: str, consent_version: str) -> int:
+        """Grava a escolha, o aceite e a conferencia do treino; soma 1 ao `epoch`."""
+        if provider not in AI_PROVIDERS:
+            raise ValueError("provedor de IA desconhecido")
+        if not consent_version:
+            raise ValueError("versao do aceite vazia")
+        ts = now_iso()
+        with self._transaction() as conn:
+            epoch = self._ai_epoch(conn) + 1
+            conn.execute(
+                """
+                INSERT INTO ai_settings (id, active_provider, consent_version, consent_at,
+                                         training_checked_at, epoch, updated_at)
+                VALUES (1, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    active_provider = excluded.active_provider,
+                    consent_version = excluded.consent_version,
+                    consent_at = excluded.consent_at,
+                    training_checked_at = excluded.training_checked_at,
+                    epoch = excluded.epoch,
+                    updated_at = excluded.updated_at
+                """,
+                (provider, consent_version, ts, ts, epoch, ts),
+            )
+        return epoch
+
+    def turn_off_ai(self) -> int:
+        """Ja desligada: nada muda e devolve o `epoch` atual. Senao zera a escolha e soma 1."""
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT active_provider, epoch FROM ai_settings WHERE id = 1"
+            ).fetchone()
+            if row is None:
+                return 0
+            if row["active_provider"] is None:
+                return int(row["epoch"])
+            epoch = int(row["epoch"]) + 1
+            conn.execute(
+                "UPDATE ai_settings SET active_provider = NULL, epoch = ?, updated_at = ? "
+                "WHERE id = 1",
+                (epoch, now_iso()),
+            )
+        return epoch
+
+    def get_ai_provider_statuses(self) -> dict[str, AIProviderStatusRecord]:
+        """Ultimo codigo e hora de cada provedor ja verificado."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT provider, status, checked_at FROM ai_provider_status ORDER BY provider"
+            ).fetchall()
+        return {
+            r["provider"]: AIProviderStatusRecord(AIStatus(r["status"]), r["checked_at"])
+            for r in rows
+        }
+
+    def save_ai_provider_status(self, provider: str, status: AIStatus | str) -> None:
+        """Guarda so o codigo e a hora."""
+        if provider not in AI_PROVIDERS:
+            raise ValueError("provedor de IA desconhecido")
+        code = str(AIStatus(status))
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO ai_provider_status (provider, status, checked_at) VALUES (?, ?, ?)
+                ON CONFLICT(provider) DO UPDATE SET
+                    status = excluded.status,
+                    checked_at = excluded.checked_at
+                """,
+                (provider, code, now_iso()),
+            )
 
     # --- Jobs e recovery (RF-04) ----------------------------------------------------------
 
