@@ -1633,28 +1633,71 @@ async function handleRename(updates, { form, status }) {
   }
 }
 
-function hasManualChanges(meetingId) {
-  const detail = state.detail;
-  if (!detail || detail.meeting.id !== meetingId) {
-    return false;
+// Decisão única antes de substituir a ata (DC-17, RF-11): toda tela que reprocessa ou gera a
+// ata de novo pergunta aqui. Devolve o diálogo `{ title, message, confirmLabel, strong }` ou
+// `null` (sem ata nem edição: segue com 1 toque). O forte vem antes do simples; só ele leva o
+// regenerate a enviar `force: true`.
+function replaceMinutesPrompt(action, detail) {
+  const minutes = detail ? detail.minutes : null;
+  const edited = Boolean(minutes && minutes.is_edited);
+  // Editor aberto conta como edição: o texto ainda não salvo seria perdido.
+  const editing = Boolean(detail) && state.editing;
+  if (action.type === "reprocess") {
+    const renamed = Boolean(detail) && (detail.speakers || []).some(
+      (speaker) => speaker.display_name && speaker.display_name !== speaker.default_label,
+    );
+    const { modeLabel } = action;
+    if (edited || renamed || editing) {
+      return {
+        title: "Descartar as edições e reprocessar?",
+        message: `Reprocessar com ${modeLabel} refaz a transcrição a partir do áudio guardado no PC e cria uma nova ata. As edições manuais da ata e os nomes dados aos participantes serão descartados.`,
+        confirmLabel: "Reprocessar e descartar edições",
+        strong: true,
+      };
+    }
+    if (minutes) {
+      return {
+        title: "Reprocessar e substituir a ata?",
+        message: `Reprocessar com ${modeLabel} refaz tudo a partir do áudio guardado no PC: transcrição, participantes e ata. O resultado atual será substituído e não dá para recuperá-lo.`,
+        confirmLabel: "Reprocessar e substituir",
+        strong: false,
+      };
+    }
+    return null;
   }
-  const edited = Boolean(detail.minutes && detail.minutes.is_edited);
-  const renamed = (detail.speakers || []).some(
-    (speaker) => speaker.display_name && speaker.display_name !== speaker.default_label,
-  );
-  return edited || renamed;
+  if (action.editedElsewhere || edited || editing) {
+    return {
+      title: "Substituir a ata editada?",
+      message: "Esta ata tem edições manuais. Gerar novamente descarta essas edições e cria uma nova ata a partir da transcrição.",
+      confirmLabel: "Substituir edições",
+      strong: true,
+    };
+  }
+  if (minutes) {
+    return {
+      title: "Substituir a ata atual?",
+      message: "Só a ata será refeita, a partir da transcrição. A transcrição e os nomes dos participantes não mudam. A ata atual será substituída e não dá para recuperá-la.",
+      confirmLabel: "Substituir ata",
+      strong: false,
+    };
+  }
+  return null;
 }
 
-async function handleReprocess(meeting, button, { asrProvider = null, confirmIfEdited = false } = {}) {
+async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   const provider = views.isAsrProvider(asrProvider) ? asrProvider : null;
-  // Reprocessar substitui falantes, transcrição e ata: confirma antes de descartar edições.
-  // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar.
-  if (confirmIfEdited && hasManualChanges(meeting.id)) {
-    const engine = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
+  const detail = state.detail && state.detail.meeting.id === meeting.id ? state.detail : null;
+  const modeLabel = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
+  // Reprocessar substitui falantes, transcrição e ata: pergunta antes de qualquer efeito.
+  // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar;
+  // `opener` cobre o toque que não foca o botão (Safari no iPhone).
+  const prompt = replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail);
+  if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
-      title: "Descartar as edições e reprocessar?",
-      message: `Reprocessar com ${engine} refaz a transcrição a partir do áudio guardado no PC e cria uma nova ata. As edições manuais da ata e os nomes dados aos participantes serão descartados.`,
-      confirmLabel: "Reprocessar e descartar edições",
+      title: prompt.title,
+      message: prompt.message,
+      confirmLabel: prompt.confirmLabel,
+      opener: button,
     });
     if (!confirmed) {
       return;
@@ -1671,6 +1714,12 @@ async function handleReprocess(meeting, button, { asrProvider = null, confirmIfE
     announce(provider
       ? `Processamento reiniciado com ${views.asrProviderLabel(provider, state.health)}.`
       : "Processamento reiniciado.");
+    // A pessoa já foi para outra reunião: a tela e a edição abertas são dela, não desta resposta.
+    if (!isCurrentMeeting(meeting.id)) {
+      return;
+    }
+    // Aceito pelo servidor: a edição aberta foi descartada junto com a ata antiga.
+    state.editing = false;
     state.detail = null;
     await loadMeeting(meeting.id, { focus: true });
   } catch (error) {
@@ -1766,29 +1815,44 @@ async function handleRegenerate(button) {
   if (!meetingId) {
     return;
   }
-  const confirmReplaceEdits = () => views.confirmWithDialog(dom.confirmDialog, {
-    title: "Substituir a ata editada?",
-    message: "Esta ata tem edições manuais. Gerar novamente descarta essas edições e cria uma nova ata a partir da transcrição.",
-    confirmLabel: "Substituir edições",
-  });
-  // Ata já sabidamente editada: confirma antes, sem provocar um 409 evitável.
-  // O botão só é desabilitado fora do diálogo, para o foco voltar a ele ao cancelar.
-  const knownEdited = Boolean(state.detail.minutes && state.detail.minutes.is_edited);
-  if (knownEdited && !(await confirmReplaceEdits())) {
-    return;
+  // Com ata, pergunta antes; sem ata, segue com 1 toque. Só o diálogo forte (edição salva ou
+  // aberta) envia `force: true`. O botão só é desabilitado fora do diálogo, para o foco voltar
+  // a ele ao cancelar; `opener` cobre o toque que não foca o botão.
+  const prompt = replaceMinutesPrompt({ type: "regenerate" }, state.detail);
+  if (prompt) {
+    const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
+      title: prompt.title,
+      message: prompt.message,
+      confirmLabel: prompt.confirmLabel,
+      opener: button,
+    });
+    if (!confirmed) {
+      return;
+    }
   }
   button.disabled = true;
   try {
     let result;
     try {
-      result = await callApi(() => api.regenerateMinutes(meetingId, { force: knownEdited }));
+      result = await callApi(() => api.regenerateMinutes(meetingId, { force: Boolean(prompt && prompt.strong) }));
     } catch (error) {
-      // Edição feita em outro aparelho: o servidor responde 409 e a PWA pede confirmação.
+      // Edição feita em outro aparelho: o servidor responde 409 e a PWA pede o diálogo forte.
       if (error.status !== 409 || error.code !== "minutes_edited") {
         throw error;
       }
       button.disabled = false;
-      if (!(await confirmReplaceEdits())) {
+      // Outra reunião na tela: nada de diálogo forte sobre ela; o pedido fica como não feito.
+      if (!isCurrentMeeting(meetingId)) {
+        return;
+      }
+      const elsewhere = replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail);
+      const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
+        title: elsewhere.title,
+        message: elsewhere.message,
+        confirmLabel: elsewhere.confirmLabel,
+        opener: button,
+      });
+      if (!confirmed) {
         return;
       }
       button.disabled = true;
@@ -1797,6 +1861,8 @@ async function handleRegenerate(button) {
     if (!isCurrentMeeting(meetingId) || !state.detail) {
       return;
     }
+    // Aceito pelo servidor: a edição aberta foi substituída pela ata nova.
+    state.editing = false;
     state.detail.minutes = result.minutes;
     renderCurrentMeeting();
     announce("Ata gerada novamente.");

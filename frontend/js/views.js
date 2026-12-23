@@ -652,7 +652,6 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
   select.addEventListener("change", sync);
   confirm.addEventListener("click", (event) => onReprocess(meeting, event.currentTarget, {
     asrProvider: select.value,
-    confirmIfEdited: true,
   }));
   sync();
   return el("section", { attrs: { id: "reprocessar-motor", "aria-labelledby": "reprocess-heading" } }, [
@@ -1242,8 +1241,14 @@ export function closeDialog(dialog) {
   }
 }
 
-export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", cancelLabel = "Cancelar" }) {
-  const opener = document.activeElement;
+// `opener`: para onde o foco volta ao fechar. Sem ele, o elemento focado ao abrir; um toque
+// pode não focar o botão (Safari no iPhone), então quem abre pelo botão o informa.
+export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", cancelLabel = "Cancelar", opener = null }) {
+  // Já há um diálogo aberto: ele continua valendo e este pedido conta como não confirmado.
+  if (dialog.open) {
+    return Promise.resolve(false);
+  }
+  const returnTo = opener || document.activeElement;
   const titleNode = dialog.querySelector("[data-confirm-title]");
   const messageNode = dialog.querySelector("[data-confirm-message]");
   const ok = dialog.querySelector("[data-confirm-ok]");
@@ -1265,8 +1270,8 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
       dialog.removeEventListener("cancel", onEscape);
       dialog.removeEventListener("close", onClose);
       closeDialog(dialog);
-      if (opener && typeof opener.focus === "function" && opener.isConnected) {
-        opener.focus();
+      if (returnTo && typeof returnTo.focus === "function" && returnTo.isConnected) {
+        returnTo.focus();
       }
       resolve(value);
     };
@@ -1276,7 +1281,13 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
       event.preventDefault();
       finish(false);
     };
-    const onClose = () => finish(false);
+    // `close` chega numa tarefa depois do `close()`: se um diálogo anterior acabou de fechar e
+    // este já abriu (gerar de novo → 409 → diálogo forte), o evento atrasado não é deste.
+    const onClose = () => {
+      if (!dialog.open) {
+        finish(false);
+      }
+    };
     ok.addEventListener("click", onOk);
     cancel.addEventListener("click", onCancel);
     dialog.addEventListener("cancel", onEscape);
