@@ -27,17 +27,17 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "avisar a imprensa",
-        "aviso à imprensa",
         "avisar a imprensa sobre a confirmação da data",
-        "confirmar a data com a imprensa",
-        "comunicar a imprensa",
-        "informar a imprensa",
-        "comunicação à imprensa sobre a data",
-        "avisa a imprensa",
         "avisa a imprensa sobre a confirmação da data",
-        "comunica a imprensa",
-        "informa a imprensa"
+        "comunicar a imprensa sobre a confirmação da data",
+        "comunica a imprensa sobre a confirmação da data",
+        "informar a imprensa sobre a confirmação da data",
+        "informa a imprensa sobre a confirmação da data",
+        "confirmar a data com a imprensa",
+        "confirma a data com a imprensa",
+        "confirmação da data com a imprensa",
+        "comunicação à imprensa sobre a confirmação da data",
+        "aviso à imprensa sobre a confirmação da data"
       ],
       "evidencias": [
         "s06"

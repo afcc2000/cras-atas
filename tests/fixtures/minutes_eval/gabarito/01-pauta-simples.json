@@ -6,7 +6,6 @@
       "termos_aceitos": [
         "comprar as cadeiras dobráveis",
         "compra das cadeiras dobráveis",
-        "cadeiras dobráveis",
         "comprar as cadeiras dobráveis da Gráfica Sol de Papel Fictícia",
         "aquisição das cadeiras dobráveis",
         "adquirir as cadeiras dobráveis",
@@ -21,17 +20,18 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "enviar a nota de compra",
-        "envio da nota de compra",
-        "nota de compra assinada",
-        "enviar a nota de compra assinada",
         "enviar a nota de compra assinada para o financeiro",
-        "encaminhar a nota de compra assinada",
-        "mandar a nota de compra assinada",
-        "envio a nota",
-        "envia a nota de compra",
-        "envia a nota de compra assinada",
-        "envia a nota de compra assinada para o financeiro"
+        "envia a nota de compra assinada para o financeiro",
+        "envio a nota de compra assinada para o financeiro",
+        "envio da nota de compra assinada para o financeiro",
+        "encaminhar a nota de compra assinada para o financeiro",
+        "encaminha a nota de compra assinada para o financeiro",
+        "mandar a nota de compra assinada para o financeiro",
+        "manda a nota de compra assinada para o financeiro",
+        "enviar a nota de compra assinada ao financeiro",
+        "envia a nota de compra assinada ao financeiro",
+        "encaminhar a nota de compra assinada ao financeiro",
+        "encaminha a nota de compra assinada ao financeiro"
       ],
       "evidencias": [
         "s04"

@@ -7,16 +7,11 @@
         "aprovar o orçamento de R$ 12.500,00",
         "aprovado o orçamento de R$ 12.500,00",
         "aprovação do orçamento de R$ 12.500,00",
-        "orçamento de R$ 12.500,00",
-        "orçamento de 12.500,00",
-        "orçamento de doze mil e quinhentos reais",
         "aprovar o orçamento de doze mil e quinhentos reais",
-        "R$ 12.500,00 em três parcelas",
-        "12.500,00",
-        "doze mil e quinhentos reais",
-        "12.500 reais",
-        "12.500,00 reais",
-        "doze mil e quinhentos reais em três parcelas"
+        "aprovado o orçamento de doze mil e quinhentos reais",
+        "aprovação do orçamento de doze mil e quinhentos reais",
+        "aprovamos o orçamento de R$ 12.500,00",
+        "aprovamos o orçamento de doze mil e quinhentos reais"
       ],
       "evidencias": [
         "s04"
@@ -30,12 +25,15 @@
         "enviar a planilha",
         "enviar a planilha detalhada",
         "envio da planilha detalhada",
-        "planilha detalhada",
         "enviar a planilha detalhada para o financeiro",
         "encaminhar a planilha detalhada",
         "envia a planilha",
         "envia a planilha detalhada",
-        "encaminha a planilha detalhada"
+        "encaminha a planilha detalhada",
+        "envio a planilha detalhada",
+        "envio a planilha detalhada para o financeiro",
+        "envia a planilha detalhada para o financeiro",
+        "encaminhar a planilha detalhada para o financeiro"
       ],
       "evidencias": [
         "s05"
@@ -46,8 +44,7 @@
       ],
       "prazo": [
         "dia 20",
-        "até o dia 20",
-        "20"
+        "até o dia 20"
       ]
     },
     {
@@ -56,8 +53,6 @@
         "confirmar o desconto de 5%",
         "confirmo o desconto de 5%",
         "confirmação do desconto de 5%",
-        "desconto de 5%",
-        "desconto de cinco por cento",
         "confirmar o desconto de cinco por cento",
         "garantir o desconto de 5%",
         "confirma o desconto de 5%",

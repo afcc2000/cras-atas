@@ -4,15 +4,15 @@
     {
       "tipo": "decisao",
       "termos_aceitos": [
-        "aceitar as mesas e cadeiras",
         "aceitar as mesas e cadeiras emprestadas",
         "aceitamos as mesas e cadeiras emprestadas",
-        "mesas e cadeiras emprestadas",
-        "empréstimo das mesas e cadeiras",
         "aceitar o empréstimo das mesas e cadeiras",
         "aceitação do empréstimo das mesas e cadeiras",
         "aceita as mesas e cadeiras emprestadas",
-        "aceita o empréstimo das mesas e cadeiras"
+        "aceita o empréstimo das mesas e cadeiras",
+        "aceitamos as mesas e cadeiras emprestadas",
+        "aceitar as mesas e cadeiras emprestadas da associação",
+        "aceitamos o empréstimo das mesas e cadeiras"
       ],
       "evidencias": [
         "s17"
@@ -25,15 +25,13 @@
       "termos_aceitos": [
         "compra da papelaria na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
         "comprar a papelaria na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
-        "Gráfica Sol de Papel Fictícia por R$ 2.300,00",
-        "R$ 2.300,00",
-        "2.300,00",
-        "dois mil e trezentos reais",
-        "2.300 reais",
-        "2.300,00 reais",
         "aprovar a compra da papelaria por R$ 2.300,00",
         "compra da papelaria por dois mil e trezentos reais",
-        "compra da papelaria por R$ 2.300,00"
+        "compra da papelaria por R$ 2.300,00",
+        "compra da papelaria será feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "compra da papelaria é feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "compra da papelaria foi feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "compra da papelaria na Gráfica Sol de Papel Fictícia por dois mil e trezentos reais"
       ],
       "evidencias": [
         "s26"
@@ -47,9 +45,6 @@
         "aceitar os cinco voluntários",
         "aceitamos os cinco voluntários",
         "aceitar os cinco voluntários e distribuir as escalas",
-        "distribuir as escalas por turno",
-        "distribuição das escalas por turno",
-        "distribuir as escalas dos voluntários por turno",
         "aceitação dos cinco voluntários",
         "incorporar os cinco voluntários"
       ],
@@ -63,11 +58,9 @@
       "tipo": "decisao",
       "termos_aceitos": [
         "oficinas acontecem na quadra coberta",
-        "oficinas na quadra coberta",
         "realizar as oficinas na quadra coberta",
         "as oficinas serão na quadra coberta",
         "oficinas ocorrem na quadra coberta",
-        "quadra coberta para as oficinas",
         "oficinas serão realizadas na quadra coberta",
         "oficinas passam a ocorrer na quadra coberta"
       ],
@@ -85,7 +78,6 @@
         "reserva da sala de leitura para a exposição final",
         "realizar a exposição final na sala de leitura",
         "exposição final será na sala de leitura",
-        "sala de leitura para a exposição final",
         "reservada a sala de leitura para a exposição",
         "sala de leitura fica reservada para a exposição final",
         "sala de leitura será reservada para a exposição final",
@@ -120,7 +112,6 @@
         "início da divulgação na próxima segunda-feira",
         "começar a divulgação na próxima segunda-feira",
         "divulgação a partir da próxima segunda-feira",
-        "divulgação na próxima segunda-feira",
         "começo da divulgação na próxima segunda",
         "iniciar a divulgação na próxima segunda-feira"
       ],
@@ -182,8 +173,6 @@
         "emitir a nota de empenho",
         "emito a nota de empenho",
         "emissão da nota de empenho",
-        "nota de empenho para a gráfica",
-        "nota de empenho",
         "emitir a nota de empenho para a gráfica",
         "emite a nota de empenho",
         "emite a nota de empenho para a gráfica"
@@ -205,7 +194,6 @@
         "montar a escala dos voluntários",
         "monto a escala",
         "montagem da escala dos voluntários",
-        "escala dos voluntários",
         "elaborar a escala dos voluntários",
         "organizar a escala dos voluntários",
         "compartilhar a escala com a Nina",
@@ -231,8 +219,6 @@
         "verifico a liberação",
         "verificação da liberação da quadra",
         "confirmar a liberação da quadra com a direção",
-        "liberação da quadra com a direção",
-        "liberar a quadra com a direção",
         "verifica a liberação da quadra",
         "verifica a liberação da quadra com a direção"
       ],
@@ -251,13 +237,10 @@
       "tipo": "acao",
       "termos_aceitos": [
         "publicar o convite nas redes locais",
-        "publico o convite",
         "publicação do convite nas redes locais",
         "postar o convite nas redes locais",
         "divulgar o convite nas redes locais",
-        "convite nas redes locais",
         "publica o convite nas redes locais",
-        "publica o convite",
         "posta o convite nas redes locais",
         "divulga o convite nas redes locais"
       ],
@@ -271,8 +254,7 @@
       "prazo": [
         "próxima segunda-feira",
         "próxima segunda",
-        "mesmo dia",
-        "segunda-feira"
+        "mesmo dia"
       ]
     },
     {
@@ -284,7 +266,6 @@
         "entrega dos cartazes",
         "entregar os cartazes nas escolas",
         "distribuir os cartazes",
-        "cartazes impressos para as escolas",
         "leva os cartazes",
         "leva os cartazes impressos",
         "entrega os cartazes",
@@ -304,15 +285,14 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "atualizar a planilha de custos",
-        "atualizo a planilha",
-        "atualização da planilha de custos",
-        "revisar a planilha de custos",
-        "ajustar a planilha de custos",
-        "planilha de custos sem a receita de taxas",
-        "atualiza a planilha de custos",
-        "atualiza a planilha",
-        "revisa a planilha de custos"
+        "atualizar a planilha de custos sem a receita de taxas",
+        "atualiza a planilha de custos sem a receita de taxas",
+        "atualizo a planilha de custos sem a receita de taxas",
+        "atualização da planilha de custos sem a receita de taxas",
+        "revisar a planilha de custos sem a receita de taxas",
+        "revisa a planilha de custos sem a receita de taxas",
+        "ajustar a planilha de custos sem a receita de taxas",
+        "ajusta a planilha de custos sem a receita de taxas"
       ],
       "evidencias": [
         "s99"
@@ -332,14 +312,10 @@
         "confirmo os equipamentos",
         "confirmar os equipamentos de som e projetor",
         "confirmação dos equipamentos de som e projetor",
-        "equipamentos de som e projetor",
         "confirmar o som e o projetor",
-        "reservar os equipamentos de som e projetor",
-        "equipamentos de som e projetor para a exposição",
         "confirma os equipamentos",
         "confirma os equipamentos de som e projetor",
-        "confirma o som e o projetor",
-        "reserva os equipamentos de som e projetor"
+        "confirma o som e o projetor"
       ],
       "evidencias": [
         "s109"

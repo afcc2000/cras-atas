@@ -48,19 +48,20 @@
     {
       "tipo": "acao",
       "termos_aceitos": [
-        "publicar o cartaz",
-        "publico o cartaz",
-        "cartaz da campanha",
-        "publicar o cartaz da campanha",
         "publicar o cartaz da campanha de livros",
-        "afixar o cartaz",
-        "divulgar o cartaz",
-        "cartaz no mural",
-        "publica o cartaz",
-        "publica o cartaz da campanha",
         "publica o cartaz da campanha de livros",
-        "afixa o cartaz",
-        "divulga o cartaz"
+        "publico o cartaz da campanha de livros",
+        "publicação do cartaz da campanha de livros",
+        "afixar o cartaz da campanha de livros",
+        "afixa o cartaz da campanha de livros",
+        "divulgar o cartaz da campanha de livros",
+        "divulga o cartaz da campanha de livros",
+        "publicar o cartaz da campanha de livros no mural",
+        "publica o cartaz da campanha de livros no mural",
+        "afixar o cartaz da campanha de livros no mural",
+        "afixa o cartaz da campanha de livros no mural",
+        "divulgar o cartaz da campanha de livros no mural",
+        "divulga o cartaz da campanha de livros no mural"
       ],
       "evidencias": [
         "s05"

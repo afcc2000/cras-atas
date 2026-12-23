@@ -2,10 +2,10 @@
   "schema": "cras-atas/avaliacao-ata-ia/local/2",
   "motor": "local_extractive",
   "gerador": "LocalExtractiveMinutesGenerator (backend/cras_atas/services/minutes.py)",
-  "revisao": 2,
+  "revisao": 3,
   "rodadas": 1,
   "casos_avaliados": 10,
-  "gabarito_sha256": "948c04de6afc61ebed053eb0b273320ec0d7e65873d64997623c99d84a5dbaa9",
+  "gabarito_sha256": "a147a3b8ebff00a0bd2f06bf688340cc78794f6139cf82177e51ea293997fac0",
   "metricas": {
     "decisoes": {
       "tp": 9,

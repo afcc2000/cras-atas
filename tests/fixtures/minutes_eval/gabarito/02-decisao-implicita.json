@@ -4,17 +4,8 @@
     {
       "tipo": "decisao",
       "termos_aceitos": [
-        "turno da manhã",
         "vamos com o turno da manhã",
-        "realizar o mutirão pela manhã",
-        "mutirão pela manhã",
-        "mutirão de manhã",
-        "pela manhã",
-        "de manhã",
-        "começando às nove",
-        "começar às nove horas",
-        "às 9h",
-        "às 9 horas"
+        "realizar o mutirão pela manhã"
       ],
       "evidencias": [
         "s03"
@@ -51,10 +42,8 @@
       "termos_aceitos": [
         "levar os coletes",
         "levo os coletes",
-        "coletes e as luvas",
         "levar os coletes e as luvas",
         "levar coletes e luvas",
-        "coletes e luvas",
         "levar as luvas",
         "leva os coletes",
         "leva os coletes e as luvas",
