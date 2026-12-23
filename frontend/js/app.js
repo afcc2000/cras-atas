@@ -1714,6 +1714,10 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
     announce(provider
       ? `Processamento reiniciado com ${views.asrProviderLabel(provider, state.health)}.`
       : "Processamento reiniciado.");
+    // A pessoa já foi para outra reunião: a tela e a edição abertas são dela, não desta resposta.
+    if (!isCurrentMeeting(meeting.id)) {
+      return;
+    }
     // Aceito pelo servidor: a edição aberta foi descartada junto com a ata antiga.
     state.editing = false;
     state.detail = null;
@@ -1837,6 +1841,10 @@ async function handleRegenerate(button) {
         throw error;
       }
       button.disabled = false;
+      // Outra reunião na tela: nada de diálogo forte sobre ela; o pedido fica como não feito.
+      if (!isCurrentMeeting(meetingId)) {
+        return;
+      }
       const elsewhere = replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail);
       const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
         title: elsewhere.title,

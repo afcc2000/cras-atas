@@ -1244,6 +1244,10 @@ export function closeDialog(dialog) {
 // `opener`: para onde o foco volta ao fechar. Sem ele, o elemento focado ao abrir; um toque
 // pode não focar o botão (Safari no iPhone), então quem abre pelo botão o informa.
 export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", cancelLabel = "Cancelar", opener = null }) {
+  // Já há um diálogo aberto: ele continua valendo e este pedido conta como não confirmado.
+  if (dialog.open) {
+    return Promise.resolve(false);
+  }
   const returnTo = opener || document.activeElement;
   const titleNode = dialog.querySelector("[data-confirm-title]");
   const messageNode = dialog.querySelector("[data-confirm-message]");
