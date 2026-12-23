@@ -1,0 +1,591 @@
+# plan.md: `ata-ia-assinatura` (gate G3)
+
+- **Slug:** `ata-ia-assinatura`
+- **Issue vinculada:** [#105](https://github.com/afcc2000/cras-atas/issues/105)
+- **Base aprovada (G2):** spec mergeada em `d9fe2ff2350c127b914eb7ed9ef222d230287482` ([PR #107](https://github.com/afcc2000/cras-atas/pull/107)). Plano escrito sobre `sandbox/ata-ia-assinatura` @ `0ee004866ee56d766be36f4a000463fd974166c4`, que só acrescenta `intent/BACKLOG.md`
+- **Artefatos vinculantes:** `intent/ata-ia-assinatura/{intent.md,spec.md,spec-kit.yaml}` · `Docs/adr/0012` e `0013`
+- **Risco:** `alto` (`risk:high`) · **Esforço:** `4` · **WSJF:** `2.75`
+- **Data / autoria:** 2026-12-23 · Arquiteto (IA), para aprovação no G3
+
+> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo.
+
+### Números
+
+`14` fatias em `6` levas, no máximo `3` por leva, `0` arquivos repetidos dentro de uma leva.
+
+**Caminho crítico:** `C0 → K1 → A1 → B1 → B2 → Q2 → M1`.
+
+**A IA nasce travada.** Os dois provedores ficam `not_evaluated` em todas as fatias até a `M1`. Enquanto isso, o servidor recusa ligar (`409 ai_not_available`) e o app gera a ata no PC, como hoje. Nenhum merge antes da `M1` pode mandar texto para fora.
+
+### Spec × código da base
+
+Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou detalhes que ela não fixou, resolvidos sempre pelo lado mais rígido. **Aprovar o G3 aprova estas leituras.**
+
+| # | Na spec | No código ou no experimento | Como o plano resolve |
+| --- | --- | --- | --- |
+| 1 | D7 compara `updated_at` e `is_edited` antes de gravar | `now_iso()` tem resolução de 1 segundo: duas edições no mesmo segundo ficam iguais | Compara os dois **e** o conteúdo, por uma impressão digital da ata dentro da transação (§4.3). Mesmo `409 minutes_changed` |
+| 2 | CI só precisa disparar nesta sandbox | O job atual não roda `tests/integration` nem `verify-frontend-static.ps1`, que provam vários CA | `C0` também inclui os dois. Medido no PC: 636 testes unitários em 30 s e 12 de integração em 12 s; o limite do job é 15 min |
+| 3 | CSP com 6 diretivas | O player toca áudio do endereço configurável do PC, que ficaria bloqueado | Acrescenta `media-src` e fecha o resto com `default-src 'self'` (§4.8). Esse cabeçalho exato foi testado no app atual sem violação: abrir Gravar, histórico, reunião, player tocando, QR, chamada de imprimir e baixar. Faltou gravar de verdade e a impressão real: ficam para a QA (§5.3) |
+| 4 | Service Worker não é citado na CSP | O shell é *cache-first*: a página antiga volta do cache **sem** o cabeçalho novo | Toda fatia que muda o shell sobe `CACHE_NAME` (§4.8) |
+| 5 | Excluir a reunião encerra a chamada | `worker.cancel` só alcança job em fila ou em execução, não uma regeneração síncrona | O runtime de IA tem cancelamento próprio por reunião (§4.6) |
+| 6 | Desligamento sem processo órfão | O `uvicorn` espera a requisição em andamento antes de avisar o app. Medido: a rota lenta segurou a parada até o fim; com limite de 3 s, parou em 3,2 s | `start-local.ps1` ganha `--timeout-graceful-shutdown 5`, e o runtime de IA encerra antes do worker (`B1`) |
+| 7 | `availability` existe, mas sem dizer quem a muda | Não há mecanismo na base | Constante no código (§4.2). Não é configurável por `.env` nem pela API. Só o PR da `M1` a altera |
+| 8 | D9 pede testes no app, mas o app recusa provedor `not_evaluated` | Ordem circular | As 30 chamadas usam o conector direto, por script. Os testes no app rodam na **branch da `M1`**, antes do merge dela (§5.4) |
+| 9 | O nome do modelo e o caminho do CLI ficam "em configuração do PC" | Sem nomes de chave | Quatro chaves novas, vazias por padrão (§4.1) |
+| 10 | `MinutesPrompt` leva a instrução; o Claude Code recebe **arquivo** | `--system-prompt-file` e, no Codex, `model_instructions_file` pedem caminho | O campo é o caminho do arquivo dentro do pacote (§4.2) |
+| 11 | Conflito com a Onda 4 em `db.py` | A Onda 4 não muda `db.py`. Muda `app.js`, `worker.py`, `README.md`, `app.css` e 4 testes, que a spec não lista | Tabela completa em §2.2 |
+| 12 | Responsável fora da evidência: "Senão, `A definir`" | Pode ser lido como trocar ou como reprovar | **Reprova.** O valor aceito fora da evidência é só o próprio `"A definir"`, o que mantém "toda reprovação descarta a resposta inteira" |
+
+---
+
+## 1. Arquivos que mudam
+
+| Caminho | Ação | Fatia(s) | Responsabilidade |
+| --- | --- | --- | --- |
+| `.github/workflows/ci.yml` | alterado | `C0` | Dispara nesta sandbox; roda integração com dublês e a verificação estática |
+| `tests/fixtures/minutes_eval/__init__.py`, `tests/fixtures/minutes_eval/scoring.py`, `tests/fixtures/minutes_eval/README.md`, `tests/fixtures/minutes_eval/corpus/*.json`, `tests/fixtures/minutes_eval/gabarito/*.json` | novo | `Q1` | 10 transcrições fictícias, gabarito e cálculo das métricas |
+| `Docs/avaliacoes/ata-ia/local.json` | novo | `Q1` | Medida do motor local, com o hash do gabarito |
+| `tests/unit/test_minutes_eval.py` | novo | `Q1` | Corpus, gabarito e métricas |
+| `backend/cras_atas/schemas.py` | alterado | `K1` | Provedores, códigos, contratos das rotas e campos novos |
+| `backend/cras_atas/db.py` | alterado | `K1` | Tabelas, colunas, migração e gravação protegida |
+| `backend/cras_atas/config.py`, `.env.example` | alterado | `K1` | Cinco chaves novas, nenhuma de credencial |
+| `backend/cras_atas/services/export.py` | alterado | `K1` | Exclui os dois campos novos do JSON |
+| `backend/cras_atas/services/ai/__init__.py`, `backend/cras_atas/services/ai/contracts.py` | novo | `K1` | Interface do conector, erros e perfil dos provedores |
+| `backend/cras_atas/services/ai/contracts.py` | alterado | `M1` | **Só** `PROVIDER_PROFILES` |
+| `scripts/rollback_ai_minutes.py` | novo | `K1` | Cópia do banco e troca de provedor (§7.2) |
+| `tests/unit/test_ai_contracts.py` | novo | `K1` | Contratos, migração e rollback |
+| `tests/unit/test_db_and_lgpd.py`, `tests/unit/test_minutes_and_export.py`, `tests/unit/test_auth_and_config.py` | alterado | `K1` | Colunas esperadas, chaves do JSON e chaves do `.env` |
+| `backend/cras_atas/services/ai/connector.py` | novo | `A1` | Claude Code e Codex CLI |
+| `backend/cras_atas/services/ai/process.py` | novo | `A1` | Processo isolado com Job Object |
+| `tests/fixtures/fake_ai_cli.py`, `tests/unit/test_ai_connector.py`, `tests/unit/test_ai_process.py` | novo | `A1` | CLI falso e provas de isolamento |
+| `backend/cras_atas/services/ai/minutes_ai.py`, `backend/cras_atas/services/ai/fidelity.py` | novo | `A2` | Monta o pedido e valida a resposta |
+| `backend/cras_atas/services/ai/instructions/ata.md` | novo | `A2` | Instrução fixa, usada nos dois provedores |
+| `tests/unit/test_ai_minutes.py` | novo | `A2` | Uma prova por regra de D4 |
+| `backend/cras_atas/security_headers.py` | novo | `S1` | CSP nas respostas fora de `/api/` |
+| `backend/cras_atas/main.py` | alterado | `S1`, `B1` | `S1`: middleware. `B1`: conectores, rotas e desligamento |
+| `frontend/sw.js` | alterado | `S1`, `F1`, `F2` | `CACHE_NAME` e, na `F1`, dois arquivos novos no shell |
+| `tests/unit/test_security_headers.py` | novo | `S1` | CSP e regressão |
+| `tests/unit/test_frontend_shell_cache.py` | novo, depois alterado | `S1`, `F1`, `F2` | **Único** lugar com o número exato do cache |
+| `tests/unit/test_frontend_wave2_safety.py`, `tests/unit/test_frontend_wave3_player.py`, `tests/unit/test_frontend_wave3_progress.py`, `tests/integration/test_fullstack_e2e.py` | alterado | `S1` | Só o literal `v4` vira padrão (§4.8) |
+| `backend/cras_atas/services/ai/settings.py`, `backend/cras_atas/services/ai/runtime.py` | novo | `B1` | Escolha, vaga única, cancelamento e estado |
+| `backend/cras_atas/routes/ai.py` | novo | `B1` | Rotas de D5 |
+| `backend/cras_atas/routes/health.py` | alterado | `B1` | Motor ativo de verdade |
+| `scripts/start-local.ps1` | alterado | `B1` | Uma opção na linha do `uvicorn` |
+| `tests/unit/test_ai_routes.py`, `tests/unit/test_ai_runtime.py` | novo | `B1` | Rotas, vaga, desligar e parada |
+| `frontend/js/ai-settings.js`, `frontend/js/ai-text.js` | novo | `F1` | Aba Configurações; textos e links num só lugar |
+| `frontend/js/api.js` | alterado | `F1` | Chamadas de IA e `engine` na regeneração |
+| `frontend/index.html`, `frontend/js/app.js`, `frontend/css/app.css` | alterado | `F1`, `F2` | `F1`: aba e diálogo de ligar. `F2`: avisos e ata |
+| `tests/unit/test_frontend_ai_settings.py` | novo | `F1` | Aba, diálogo e textos obrigatórios |
+| `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | novo | `E1` | Avaliação em partes, isolamento e relatório |
+| `backend/cras_atas/services/worker.py`, `backend/cras_atas/routes/meetings.py` | alterado | `B2` | Motor por pedido, plano B, regenerar e excluir |
+| `tests/unit/test_ai_minutes_flow.py` | novo | `B2` | Erros, 5 casos e concorrência |
+| `frontend/js/views.js` | alterado | `F2` | Motor da ata, motivo, regenerar e Privacidade |
+| `tests/unit/test_frontend_ai_minutes.py` | novo | `F2` | Rótulos, avisos e confirmação |
+| `Docs/PRIVACY.md`, `README.md` | alterado | `D1` | Envio opcional, uso pessoal e como desligar |
+| `Docs/ATA-COM-IA.md` | novo | `D1` | Guia de uso e o roteiro único da `M1` |
+| `tests/unit/test_ai_docs.py` | novo | `D1` | Frases obrigatórias na documentação |
+| `tests/integration/test_ai_minutes_e2e.py` | novo | `Q2` | Ciclo completo com dublês, iscas e rede bloqueada |
+| `Docs/avaliacoes/ata-ia/claude.json`, `Docs/avaliacoes/ata-ia/chatgpt.json`, `Docs/avaliacoes/ata-ia/RELATORIO.md` | novo | `M1` | Resultado da avaliação |
+
+**Fora da lista = não mexe.** `pyproject.toml`, `uv.lock`, `backend/cras_atas/services/minutes.py`, `backend/cras_atas/auth.py`, `backend/cras_atas/logging_utils.py`, `frontend/js/{export,player,recorder}.js` e `frontend/css/{print,tokens}.css` ficam intactos. Zero dependência nova. As listas de CORS em `main.py` também não mudam: sem `PUT` e sem `X-Cras-Local`, o preflight de outra origem falha.
+
+`Docs/STATE.md` só é alterado por PR de docs do Maestro ou do Release; `intent/BACKLOG.md` é do Produto.
+
+---
+
+## 2. Ordem do trabalho
+
+```mermaid
+flowchart TD
+  C0["C0 · CI nesta sandbox<br/>Dev-3 · mergeada primeiro"]
+  Q1["Q1 · Corpus, gabarito, motor local<br/>QA"]
+  K1["K1 · Contratos e banco<br/>sênior · Dev-1"]
+  A1["A1 · Conector e isolamento<br/>sênior · Dev-1"]
+  A2["A2 · Pedido e validação<br/>sênior · Dev-2"]
+  S1["S1 · CSP<br/>Dev-3"]
+  B1["B1 · Estado, vaga e rotas<br/>sênior · Dev-1"]
+  F1["F1 · Aba Configurações<br/>Dev-2"]
+  E1["E1 · Executor da avaliação<br/>Dev-3"]
+  B2["B2 · Ata usa a IA<br/>sênior · Dev-1"]
+  F2["F2 · Tela da ata e avisos<br/>Dev-2"]
+  D1["D1 · Privacidade e roteiro<br/>Dev-3"]
+  Q2["Q2 · Ciclo completo com dublês<br/>QA"]
+  M1["M1 · Etapa manual do André<br/>sênior · Dev-1 prepara o PR"]
+  C0 --> Q1 & K1
+  K1 --> A1 & A2 & S1
+  Q1 --> A2
+  A1 & A2 & S1 --> B1
+  K1 & S1 --> F1
+  A1 & A2 & Q1 --> E1
+  B1 --> B2
+  F1 --> F2
+  F1 & E1 --> D1
+  B2 & F2 & D1 --> Q2
+  Q2 & E1 --> M1
+```
+
+| Leva | Fatias | Condição para mergear |
+| --- | --- | --- |
+| **1** | `C0`, `Q1`, `K1` | `C0` entra primeiro. `Q1` e `K1` podem ser escritas junto, mas só são mergeadas depois de atualizar a branch e com o CI verde |
+| **2** | `A1`, `A2`, `S1` | `K1` mergeada; para a `A2`, também a `Q1` |
+| **3** | `B1`, `F1`, `E1` | Leva 2 mergeada |
+| **4** | `B2`, `F2`, `D1` | Leva 3 mergeada |
+| **5** | `Q2` | Leva 4 mergeada |
+| **6** | `M1` | `Q2` verde. Depois dela, pacote do G5 |
+
+**Regra do CI:** nenhuma fatia além da `C0` é mergeada sem o job `verify` ativo e verde no último commit.
+
+**Branches e merge:** `feat/ata-ia-<fatia>` a partir da ponta da sandbox; PR para `sandbox/ata-ia-assinatura`; sempre **merge commit** (`gh pr merge --merge`), nunca squash ou rebase, porque o rollback usa `git revert -m 1`.
+
+### 2.1 Ordem com a Onda 4
+
+`ata-ia-assinatura` **não espera** a Onda 4 ([PR #104](https://github.com/afcc2000/cras-atas/pull/104), ainda no G2, sem código). Quem for mergeado depois faz o sync em `integ/ata-ia-onda4-sync-<data>`, com merge commit, e roda a bateria completa (§5). Não rodar esse sync com `F1`, `F2` ou `S1` abertas.
+
+### 2.2 Pontos de conflito
+
+| Arquivo | Onda 4 | Esta frente | Como resolver |
+| --- | --- | --- | --- |
+| `frontend/sw.js` | 3 fontes no `APP_SHELL`; reserva o cache `v5` | `S1` usa `v6`, `F1` `v7` (mais 2 arquivos), `F2` `v8` | União das listas. Cache = maior número das duas frentes **+ 1**. Nunca reutilizar número |
+| `frontend/index.html` | `example-dialog`, `#btn-example`, participantes, `<title>`, `@font-face` | Aba e `view-configuracoes`, `ai-consent-dialog`, linha no `consent-dialog`, Privacidade e rodapé | Manter os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento |
+| `frontend/js/views.js` | Textos de erro da transcrição | Motor da ata, regenerar, Privacidade | Funções diferentes. Conferir só os imports |
+| `frontend/js/app.js` | `readSpeakers`, `askConsent`, `ROUTE_TITLES`, título, erro do player | `ROUTE_TITLES`, `parseRoute`, `askConsent`, `handleRegenerate` | `askConsent` e `ROUTE_TITLES` são os dois pontos reais: somar os parâmetros e as entradas |
+| `backend/cras_atas/services/worker.py` | Constantes de mensagem | Motor por pedido e pausa do relógio | Trechos distantes. Manter os dois |
+| `backend/cras_atas/db.py` | **Não muda** | `K1` | Sem conflito hoje. Conferir de novo quando o plano da Onda 4 sair |
+| `README.md`, `frontend/css/app.css` | Seções e estilos próprios | Seções e estilos próprios | Manter os dois |
+| 4 testes com `v4` (§1) | Trocariam para `v5` | Viram padrão `v\d+` na `S1` | Fica o padrão. Número exato só em `test_frontend_shell_cache.py` |
+
+---
+
+## 3. Fatias
+
+| Fatia | Leva | Arquivos | Depende de | RFs / CAs | Risco | Perfil | Dono |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **C0** CI nesta sandbox | 1 | `.github/workflows/ci.yml` | nenhuma | Apoia CA-ATA-11 e CA-ATA-14 | baixo | padrão | Dev-3 |
+| **Q1** Corpus, gabarito e motor local | 1 | `tests/fixtures/minutes_eval/*`, `Docs/avaliacoes/ata-ia/local.json`, `tests/unit/test_minutes_eval.py` | C0 | RF-12; CA-ATA-09 | médio | padrão | QA |
+| **K1** Contratos e banco | 1 | `backend/cras_atas/{schemas,db,config}.py`, `backend/cras_atas/services/export.py`, `backend/cras_atas/services/ai/{__init__,contracts}.py`, `.env.example`, `scripts/rollback_ai_minutes.py`, `tests/unit/{test_ai_contracts,test_db_and_lgpd,test_minutes_and_export,test_auth_and_config}.py` | C0 | RF-01, RF-03, RF-05, RF-07; CA-ATA-01, CA-ATA-05 | alto (migração) | **sênior** | **Dev-1** |
+| **A1** Conector e isolamento | 2 | `backend/cras_atas/services/ai/{connector,process}.py`, `tests/fixtures/fake_ai_cli.py`, `tests/unit/{test_ai_connector,test_ai_process}.py` | K1 | RF-05, RF-09; CA-ATA-06, CA-ATA-11, CA-ATA-12 | alto (conta e processo) | **sênior** | **Dev-1** |
+| **A2** Pedido e validação | 2 | `backend/cras_atas/services/ai/{minutes_ai,fidelity}.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | K1, Q1 | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
+| **S1** CSP | 2 | `backend/cras_atas/security_headers.py`, `backend/cras_atas/main.py`, `frontend/sw.js`, `tests/unit/{test_security_headers,test_frontend_shell_cache,test_frontend_wave2_safety,test_frontend_wave3_player,test_frontend_wave3_progress}.py`, `tests/integration/test_fullstack_e2e.py` | K1 (só ordem) | RF-11; CA-ATA-11, CA-ATA-14 | médio | padrão | Dev-3 |
+| **B1** Estado, vaga e rotas | 3 | `backend/cras_atas/services/ai/{settings,runtime}.py`, `backend/cras_atas/routes/{ai,health}.py`, `backend/cras_atas/main.py`, `scripts/start-local.ps1`, `tests/unit/{test_ai_routes,test_ai_runtime}.py` | A1, A2, S1 | RF-01, RF-02, RF-03, RF-04, RF-05, RF-11, RF-12; CA-ATA-02, CA-ATA-03, CA-ATA-04, CA-ATA-10, CA-ATA-11, CA-ATA-12 | alto (autorização) | **sênior** | **Dev-1** |
+| **F1** Aba Configurações | 3 | `frontend/js/{ai-settings,ai-text,api,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_settings,test_frontend_shell_cache}.py` | K1, S1 | RF-02, RF-03, RF-04, RF-05, RF-11, RF-13; CA-ATA-02, CA-ATA-04, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
+| **E1** Executor da avaliação | 3 | `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | A1, A2, Q1 | RF-12; CA-ATA-09, CA-ATA-10 | médio | padrão | Dev-3 |
+| **B2** Ata usa a IA | 4 | `backend/cras_atas/services/worker.py`, `backend/cras_atas/routes/meetings.py`, `tests/unit/test_ai_minutes_flow.py` | B1 | RF-01, RF-04, RF-06, RF-07, RF-09, RF-10; CA-ATA-01, CA-ATA-03, CA-ATA-05, CA-ATA-06, CA-ATA-07 | alto (dado do usuário) | **sênior** | **Dev-1** |
+| **F2** Tela da ata e avisos | 4 | `frontend/js/{views,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_minutes,test_frontend_shell_cache}.py` | F1 | RF-06, RF-07, RF-10, RF-13; CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
+| **D1** Privacidade e roteiro | 4 | `Docs/PRIVACY.md`, `README.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | F1, E1 | RF-13; CA-ATA-13 | baixo | padrão | Dev-3 |
+| **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1 | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
+| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}` | Q2, E1 | RF-12; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
+
+**Ponto de atenção de política:** as instruções da squad mandam toda fatia sênior para o Dev-1. `A1` e `A2` são sênior e cabem na mesma leva.
+
+- **Opção A (recomendada):** `A1` no Dev-1, porque o risco é alto, e `A2` no Dev-2, com revisão sênior. É uma função pura, sem processo nem rede. A Onda 3 já fez assim com a `B1`. Mantém 6 levas.
+- **Opção B:** Dev-1 faz `A1` e depois `A2`. Cumpre a regra ao pé da letra e soma uma leva.
+
+---
+
+## 4. Contratos travados
+
+Ficam iguais em `spec-kit.yaml`. A `K1` os transforma em código; as fatias seguintes **não** os alteram. Precisou mudar? Volta ao Maestro.
+
+### 4.1 Configuração (`K1`)
+
+| Chave | Padrão | Regra |
+| --- | --- | --- |
+| `CRAS_AI_TIMEOUT_SEC` | `180` | 30 a 600; inclui abrir o processo |
+| `CRAS_AI_CLAUDE_CLI_PATH`, `CRAS_AI_CODEX_CLI_PATH` | vazio | Se preenchido: absoluto, existente e `.exe`; senão `cli_missing` |
+| `CRAS_AI_CLAUDE_MODEL`, `CRAS_AI_CHATGPT_MODEL` | vazio | Vazio = o modelo do perfil avaliado. O valor nunca sai em API, tela ou log |
+
+Caminho vazio: procurar o `.exe` só em entradas **absolutas** do `PATH` e nos locais oficiais (`%USERPROFILE%\.local\bin\claude.exe` e `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`). Nunca no diretório atual. `.cmd` e `.ps1` são ignorados.
+
+`.env.example` explica em comentário que não existe chave nem senha para estes provedores.
+
+### 4.2 Tipos e códigos (`K1`)
+
+- `MinutesProvider` ganha `claude` e `chatgpt`.
+- `AIStatus`: `unknown`, `connected` e os 13 códigos de D5. `AIAvailability`: `ready`, `not_evaluated`.
+- `ErrorCode` ganha os 7 erros HTTP da tabela abaixo.
+- `MinutesOut` ganha `requested_provider: MinutesProvider | None = None` e `fallback_reason: AIStatus | None = None`. **Só são preenchidos quando a IA foi tentada e a ata salva é a local.** No sucesso ficam nulos. A exportação JSON os exclui.
+- `MinutesRegenerateRequest.engine: "active" | "local" = "active"`.
+- `MinutesRegenerateResponse.outcome: "replaced" | "kept" = "replaced"` e `ai_error: AIStatus | None = None`. Os padrões mantêm o código atual funcionando entre `K1` e `B2`.
+- `HealthResponse` continua com os mesmos 11 campos.
+
+```python
+# backend/cras_atas/services/ai/contracts.py
+AIProvider = Literal["claude", "chatgpt"]
+AI_CONSENT_VERSION = "2026-12"
+
+@dataclass(frozen=True, slots=True)
+class ProviderProfile:
+    availability: AIAvailability
+    min_version: tuple[int, int, int] | None      # None = nenhuma versão verificada
+    below_version: tuple[int, int, int] | None    # limite exclusivo
+    model: str | None                             # None = padrão do CLI
+
+PROVIDER_PROFILES: Mapping[AIProvider, ProviderProfile] = {
+    "claude": ProviderProfile(NOT_EVALUATED, (2, 1, 259), (2, 2, 0), None),
+    "chatgpt": ProviderProfile(NOT_EVALUATED, None, None, None),
+}
+
+@dataclass(frozen=True, slots=True)
+class MinutesPrompt:
+    instruction_path: Path            # arquivo do pacote, nunca texto da reunião
+    data_json: str                    # único lugar com texto da reunião; vai por stdin
+    response_schema: dict[str, object]
+
+class ConnectorError(Exception):      # carrega só o código; levantar com "from None"
+    code: AIStatus
+
+class AiBusyError(Exception): ...      # vaga ocupada e wait=False
+class AiCancelledError(Exception): ... # reunião excluída, job parado ou app fechando: não gravar
+
+class MinutesConnector(Protocol):
+    provider: AIProvider
+    def check(self) -> AIStatus: ...  # até 10 s, sem modelo
+    def complete(self, prompt: MinutesPrompt, *, deadline: float,
+                 cancelled: Callable[[], bool]) -> str: ...
+```
+
+`deadline` usa `time.monotonic()`. `create_app(...)` ganha `ai_connectors=None` e `ai_profiles=None`, só para teste.
+
+| HTTP | Código | Texto |
+| --- | --- | --- |
+| 403 | `ai_pc_only` | "Faça isso no PC, com o app aberto em 127.0.0.1." |
+| 409 | `ai_consent_required` | "Confirme o aviso e a opção de treino para ligar." |
+| 409 | `ai_not_available` | "Ainda não disponível." |
+| 409 | `ai_managed_by_env` | "Definido no arquivo de configuração do PC." |
+| 409 | `ai_busy` | "A IA já está em uso. Tente de novo em instantes." |
+| 409 | `minutes_changed` | "A reunião mudou enquanto a ata era gerada. Nada foi substituído." |
+| 429 | `ai_test_too_soon` | "Espere 30 segundos para testar de novo." |
+
+Os textos dos 13 códigos de estado são os de D5, sem mudança.
+
+### 4.3 Banco (`K1`)
+
+SQL exato de D6, dentro do `init_db`, com `PRAGMA table_info(minutes)` antes de cada `ALTER`. As duas tabelas novas **não** entram em `TABLES`: não são dado de reunião e a exclusão não as toca.
+
+| Função | Contrato |
+| --- | --- |
+| `get_ai_settings()` | Linha ou padrão (`active_provider=None`, `epoch=0`). Nunca cria linha |
+| `turn_on_ai(provider, consent_version)` | Grava aceite, conferência e `epoch + 1`; devolve o `epoch` |
+| `turn_off_ai()` | Já desligada: não muda nada e devolve o `epoch` atual. Senão, zera a escolha e soma 1 |
+| `get_ai_provider_statuses()`, `save_ai_provider_status(provider, status)` | Só o código e a hora |
+| `get_minutes_fingerprint(meeting_id)` | SHA-256 do JSON canônico com a linha inteira de `minutes` (ou nulo), `meetings.status` e `(speaker_key, display_name)` ordenados |
+| `save_pipeline_result(..., expected_ai_epoch=None)` | Se informado e diferente dentro da transação: `AiEpochChangedError`, nada gravado |
+| `replace_minutes(..., expected_fingerprint=None, expected_ai_epoch=None)` | Mesma regra; impressão diferente: `MinutesChangedError` |
+
+`update_minutes` preserva `provider`, `requested_provider` e `fallback_reason`.
+
+### 4.4 Conector (`A1`)
+
+Argumentos exatos na D2 e no `spec-kit.yaml`. Regras que a spec não detalha:
+
+1. **Preflight dentro de `complete`.** Versão e forma de login são conferidas a cada chamada, antes do modelo e dentro do prazo. Assim nenhum chamador pode esquecer. Preflight não conta como chamada.
+2. **Entrada:** Claude recebe `data_json` por `stdin` e a instrução por `--system-prompt-file`. Codex recebe `data_json` por `stdin` (`codex exec ... -`) e a instrução por `-c model_instructions_file=<caminho>`, que [substitui a instrução padrão](https://learn.chatgpt.com/docs/config-file/config-reference).
+3. **Pastas:** uma pasta temporária por chamada, com `vazio\` (diretório de trabalho) e, ao lado, o arquivo de schema do Codex. Apagada em `finally`, com nova tentativa se o Windows ainda a segurar.
+4. **Ambiente permitido:** `SYSTEMROOT`, `WINDIR`, `SYSTEMDRIVE`, `COMSPEC`, `PATHEXT`, `TEMP`, `TMP`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `USERNAME`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `PROGRAMFILES`, `PROGRAMFILES(X86)`, `NUMBER_OF_PROCESSORS`, `PROCESSOR_ARCHITECTURE`, `PATH` reduzido a `System32` e `Windows`, mais as fixas de D2.
+5. **Saída:** até 1 MB em `stdout`; `stderr` lido até 64 KB, classificado em memória e descartado. Mensagem desconhecida vira `unavailable`, nunca texto na tela.
+6. **Vigia do Codex:** só passam eventos de início, raciocínio, mensagem final e fim. Qualquer outro tipo de item, conhecido ou não, encerra o processo com `refused`.
+7. **Versão não verificada:** `cli_unsupported`. O construtor aceita `allow_untested_version=True`, que **só** o script da `E1` passa, para que a `M1` consiga avaliar uma versão nova.
+8. **Fora do Windows:** `check()` devolve `cli_missing`.
+
+**Processo:** `Popen` com `CREATE_SUSPENDED | CREATE_NO_WINDOW`, `AssignProcessToJobObject` com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` e só então retomar a thread principal. Assim não existe instante em que um neto escape. Testado no PC com `ctypes` e só a biblioteca padrão: 400.000 bytes por `stdin`, filho e neto encerrados em 0,11 s com `TerminateJobObject` e também ao fechar o handle.
+
+**CLI falso:** `sys._base_executable` + `tests/fixtures/fake_ai_cli.py`, por um `command_prefix` que só os testes passam. O `python.exe` do venv é um lançador e cria um processo a mais, o que falsearia a contagem.
+
+### 4.5 Pedido e validação (`A2`)
+
+```python
+def generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> MinutesOut
+```
+
+- Não abre processo, arquivo de dados, rede nem banco. Levanta `ConnectorError(input_too_large | invalid_output)` ou repassa o do conector.
+- `data_json`: `title`, `participants` e `segments` com `id` (`s1`…), `speaker` e `text`. Nenhum outro campo, em especial id da reunião, caminho, datas e tempos.
+- Limite de 400.000 caracteres medido no `data_json`, antes de chamar.
+- **Nome próprio:** palavra com inicial maiúscula fora do começo da frase, ou sequência de duas ou mais. Comparação sem caixa nem acento. Um nome solto no começo da frase escapa; por isso responsável tem regra própria e a D9 confere por leitura.
+- **Números:** normalizar milhar, decimal, `%`, `R$` e por extenso de zero a cem, mais "mil" e "milhão".
+- A instrução não pode copiar o corpus: um teste procura sequências de 8 palavras em comum.
+
+### 4.6 Runtime e rotas (`B1`)
+
+```python
+class AiRuntime:
+    def active(self) -> tuple[MinutesProvider, int]                # motor e epoch
+    def generate(self, *, provider, epoch, meeting, speakers, segments,
+                 cancelled, wait: bool) -> MinutesOut
+                 # ConnectorError | AiBusyError | AiCancelledError
+    def check(self, provider) -> AIProviderOut
+    def test(self, provider) -> AIProviderOut
+    def cancel_meeting(self, meeting_id: str) -> None
+    def shutdown(self) -> None
+```
+
+1. **Motor efetivo:** `CRAS_MINUTES_PROVIDER=openai_compatible` ativo no `.env` ganha. Senão, a IA vale só se o provedor está `ready`, `consent_version` é a atual e `training_checked_at` existe. Qualquer dúvida: local.
+2. **Vaga única:** `wait=True` consulta o cancelamento a cada 0,2 s no máximo; `wait=False` com vaga ocupada levanta `AiBusyError`. `check` e `test` também usam a vaga, com `wait=False` (`409 ai_busy`). O prazo começa quando a vaga é obtida. `epoch` é conferido de novo nesse instante, antes de abrir processo.
+3. **Desligar:** grava o `epoch` novo **antes** de encerrar o processo.
+4. **Estado salvo:** `check`, `test` e `generate` gravam `connected` ou um código de conexão. `invalid_output`, `input_too_large`, `timeout`, `refused` e `turned_off` não sobrescrevem o estado, porque não falam da conexão. No teste, aparecem só na resposta.
+5. **Só no PC:** `is_direct_loopback_request(scope)` **e** `X-Cras-Local: 1`. Ordem das respostas: `401`, `403 ai_pc_only`, `400`, `ai_managed_by_env`, `ai_not_available`, `ai_consent_required`.
+6. `check` é aceito em `not_evaluated`; `test` e `PUT` não. Falha de `check` ou `test` é `200` com o código no objeto do provedor. `PUT` e `DELETE` devolvem o corpo do `GET`.
+7. **Parada do app:** `ai_runtime.shutdown()` e depois `worker.shutdown(wait=True)`.
+
+### 4.7 Processamento e regeneração (`B2`)
+
+**Processamento.** Gerador injetado nos testes continua com precedência. No início de `generating_minutes`, ler `active()`. Com IA: pausar o relógio do job (generalizar `_set_preparing`) e chamar `generate(wait=True)`. `ConnectorError` vira ata local com `requested_provider` e `fallback_reason`. `AiCancelledError` segue o `_checkpoint` atual e não grava. `AiEpochChangedError` ao salvar: gerar a local e salvar com `turned_off`. Reunião nunca falha por causa da IA.
+
+**Regenerar.** As checagens atuais ficam na mesma ordem. Depois:
+
+| Ata atual | `engine` | IA | Resposta |
+| --- | --- | --- | --- |
+| Qualquer | `local` | Não chama | `replaced`, `ai_error` nulo |
+| Local sem edição, ou nenhuma | `active` | Funcionou | `replaced` |
+| Local sem edição, ou nenhuma | `active` | Falhou | `replaced` com a local, `ai_error` e motivo salvos |
+| De IA sem edição | `active` | Falhou | `kept`, `ai_error`; nada gravado |
+| Editada, com `force` | `active` | Falhou | `kept`, `ai_error`; nada gravado |
+| Editada, sem `force` | qualquer | Não chama | `409 minutes_edited`, como hoje |
+
+"De IA" = qualquer `provider` diferente de `local_extractive`. `delete_meeting` chama `cancel_meeting` antes de apagar; a regeneração em curso recebe `AiCancelledError`, não grava nada e responde `404`. Conferir o `epoch` antes do *fingerprint*: IA desligada no meio segue a linha "Falhou" com `turned_off`.
+
+### 4.8 CSP e Service Worker (`S1`)
+
+Middleware ASGI no molde do `ApiNoStoreMiddleware`, em toda resposta fora de `/api/`:
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self';
+media-src 'self' http: https:; font-src 'self'; connect-src 'self' http: https:;
+worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self';
+frame-ancestors 'none'
+```
+
+`'unsafe-inline'` vale só para estilo: `index.html` tem um bloco `<style>`. Um hash quebraria a cada edição desse bloco, que a Onda 4 também muda. `data:` e `blob:` ficam fora: o app só usa `blob:` em link de baixar, que a CSP não restringe. As 3 fontes da Onda 4 são arquivos do próprio app e cabem em `font-src 'self'`.
+
+**Cache:** `S1` → `cras-atas-shell-v6`; `F1` → `v7`; `F2` → `v8`; `v5` é da Onda 4. Os 4 testes com `v4` passam a exigir `cras-atas-shell-v\d+`; `test_service_worker_cache_bumped_to_v4_and_guards_kept` vira `test_service_worker_cache_is_versioned_and_guards_kept`. Nenhuma outra linha deles muda.
+
+### 4.9 Textos obrigatórios (`F1`, `F2`, `D1`)
+
+Moram em `frontend/js/ai-text.js`, entre marcadores `// aviso:inicio` e `// aviso:fim`. `AI_CONSENT_VERSION` se repete ali. Um teste guarda o SHA-256 do trecho por versão: mudar o aviso sem subir a versão quebra o CI. O G4 pode ajustar a redação, sem perder nenhum item.
+
+| Id | Texto |
+| --- | --- |
+| `N1` | "O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a <Anthropic ou OpenAI>." |
+| `N2` | Link "Política de privacidade da <empresa>": <https://www.anthropic.com/legal/privacy> ou <https://openai.com/policies/privacy-policy/> |
+| `N3` | "O áudio nunca sai do PC." |
+| `N4` | "Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar este uso." |
+| `N5` | "Celulares pareados também usam a sua conta. Pareie só aparelhos seus." |
+| `N6` | "Desligar não recolhe o que já foi enviado." |
+| `N7` | "A sua conta é pessoal. Se a opção de treino estiver ligada, o texto da reunião pode treinar modelos. Confira antes de ligar." |
+| `N8` | Claude: link <https://claude.ai/settings/data-privacy-controls>. ChatGPT: link <https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance>, com o caminho "Settings > Data controls > Improve the model for everyone" |
+| `N9` | Caixa desmarcada: "Conferi a opção de treino da minha conta" |
+| `N10` | Botões "Agora não" (foco inicial) e "Ligar" (indisponível até `N9`) |
+| `T1` | "O texto desta reunião será enviado à <empresa> para escrever a ata", no consentimento de gravação e na regeneração |
+| `T2` | "Gerada no PC", "Gerada por Claude", "Gerada por ChatGPT" e o sufixo ", editada por você" |
+| `T3` | "Gerada no PC. O Claude não respondeu: <motivo>" (ou "O ChatGPT") |
+| `T4` | "Confira com a transcrição antes de compartilhar", em toda ata de IA |
+| `T5` | "Seu texto será substituído por uma ata nova do Claude. Se a IA falhar, seu texto fica como está." (ou "do ChatGPT") |
+| `T6` | "Gerar com o motor local" |
+
+**Comportamento da tela:**
+
+- `F1` cria a rota `configuracoes`. Se `GET /ai` responder `404` ou falhar, a aba explica e não oferece ação. `can_manage=false` mostra "Faça isso no PC" no lugar dos botões; "Desligar" continua.
+- Offline: mostra o último estado e bloqueia ações pelo `data-requires-server` que já existe.
+- `F2`: a tela não aborta antes de 180 s. Se a conexão cair durante a regeneração, consulta a reunião a cada 5 s, por até 200 s, e reabre a ata.
+- `F2` corrige três textos que ficariam falsos com a IA ligada: `renderPrivacyRuntime` (hoje chama todo motor não local de "Serviço compatível com OpenAI"), a frase inicial da Privacidade e o rodapé "Processamento local no seu PC".
+- `if (route.name !== "privacidade") {` e "Gerar ata novamente" continuam literais: há testes que os conferem.
+
+### 4.10 Avaliação (`Q1`, `E1`)
+
+**`Q1`, antes de existir qualquer saída de IA:**
+
+- 10 casos de D9, um JSON por caso. Nomes fictícios.
+- Gabarito por item: `tipo`, `termos_aceitos`, `evidencias`, `responsavel`, `prazo`.
+- `scoring.py` puro: F1 de decisões e de ações, precisão, responsável, prazo, pior rodada e regra de meta. Resposta reprovada conta como ata **sem itens**: derruba o acerto, não some da conta.
+- `local.json`: resultado do motor local e SHA-256 do gabarito. Gabarito alterado depois disso obriga a refazer todas as rodadas.
+- Quem escreve o gabarito não é quem escreve a instrução (`A2`).
+
+**`E1`, script `scripts/run_minutes_eval.py`:**
+
+| Comando | Chama o modelo? | Efeito |
+| --- | --- | --- |
+| `check --provider X` | Não | Versão e estado, só o código |
+| `isolation --provider X` | Sim, 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca |
+| `run --provider X --round N` | Sim, até 10 | Grava depois de cada caso; repetir o comando continua de onde parou |
+| `blind --provider X` | Não | Folha para a QA, com itens embaralhados e sem o nome do motor |
+| `score --provider X` | Não | Refaz as métricas a partir do arquivo versionado |
+
+- `isolation` e `run` exigem `--confirmo-uso-da-minha-conta`.
+- `usage_limit`, `session_expired`, `not_logged_in`, `network` e `unavailable` param a rodada e **não** contam como resultado. `timeout` e `invalid_output` contam e não são repetidos.
+- O arquivo guarda a resposta já validada, a versão do CLI, o modelo configurado e o hash da instrução. De resposta reprovada guarda só o código da regra. Nunca `stderr`, caminho ou conta.
+- `ready` sem relatório aprovado é erro de teste: `test_ready_provider_requires_approved_report`.
+
+### 4.11 CI (`C0`)
+
+`pull_request` e `push` ganham `sandbox/ata-ia-assinatura`. O passo de testes vira `uv run pytest tests/unit tests/integration -m "not ml_e2e" -v`, que já inclui os testes futuros desta frente, e entra um passo com `verify-frontend-static.ps1 -Stage all`. Nenhum segredo, nenhuma permissão nova. O PR da própria `C0` já deve mostrar o job `verify`; depois do merge, conferir também a execução do `push`.
+
+---
+
+## 5. Testes que provam
+
+**Bateria de toda fatia de código:**
+
+```powershell
+uv run ruff check backend tests
+uv run pytest tests/unit tests/integration -m "not ml_e2e" -v
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
+```
+
+Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada em tempo de execução, com domínio `.invalid`, para não disparar o `verify-hygiene.ps1`.
+
+### 5.1 Por critério de aceite
+
+| CA | Fatias | Testes nomeados | Resultado esperado |
+| --- | --- | --- | --- |
+| **CA-ATA-01** | K1, B2, F2, Q2 | `test_ai_contracts.py::test_first_open_has_no_active_provider` · `test_ai_minutes_flow.py::test_default_install_uses_local_and_never_calls_connector` · `test_ai_minutes_e2e.py::test_default_install_works_with_network_blocked` · `test_frontend_ai_minutes.py::test_privacy_text_is_local_when_ai_is_off` | Ata local, 0 chamadas |
+| **CA-ATA-02** | B1, F1, Q2, M1 | `test_ai_routes.py::test_check_and_test_return_only_codes` · `test_frontend_ai_settings.py::test_every_status_has_portuguese_text` · `test_ai_minutes_e2e.py::test_status_flow_for_both_providers` · roteiro §5.4, passo 9 | Estado legível, nada de conta |
+| **CA-ATA-03** | B1, B2, Q2 | `test_ai_runtime.py::test_turn_off_ends_running_call` · `test_ai_minutes_flow.py::test_no_call_after_turn_off` · `test_ai_minutes_flow.py::test_turn_off_during_pipeline_saves_local_with_reason` · `test_ai_minutes_e2e.py::test_turn_off_then_generate_is_local` | Contador do dublê parado |
+| **CA-ATA-04** | B1, F1, Q2 | `test_ai_routes.py::test_turn_on_requires_consent_and_training_check` (dois provedores, sem aceite, sem conferência, versão antiga) · `test_frontend_ai_settings.py::test_turn_on_button_needs_training_box` · `test_frontend_ai_settings.py::test_not_now_has_no_side_effect` · `test_ai_minutes_e2e.py::test_refused_consent_writes_nothing` | `409`, banco igual |
+| **CA-ATA-05** | K1, B2, F2, Q2, M1 | `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider` · `test_frontend_ai_minutes.py::test_engine_labels` · `test_ai_minutes_e2e.py::test_ai_minutes_full_cycle` · §5.4, passo 9 | Motor certo, JSON com as chaves de hoje |
+| **CA-ATA-06** | A1, B2, F2, Q2 | `test_ai_connector.py::test_saved_cli_messages_map_to_codes` · `test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once` · `test_frontend_ai_minutes.py::test_fallback_reason_is_shown` · `test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails` | Reunião conclui, 1 chamada por código |
+| **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
+| **CA-ATA-08** | A2, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything` · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
+| **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py::test_score_recomputes_without_connector` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
+| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py::test_ready_provider_requires_approved_report` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passo 8 | `409 ai_not_available` |
+| **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
+| **CA-ATA-12** | A1, B1, Q2, M1 | `test_ai_connector.py`: `test_claude_command_is_exact`, `test_codex_command_is_exact`, `test_child_env_is_allow_list`, `test_codex_tool_event_kills_process`, `test_login_and_logout_are_never_run` · `test_ai_process.py`: `test_timeout_leaves_no_process`, `test_cancel_leaves_no_process`, `test_app_death_leaves_no_process`, `test_workdir_is_empty_and_removed` · `test_ai_runtime.py`: `test_single_slot_runs_one_process`, `test_shutdown_ends_call_before_worker` · `test_ai_minutes_e2e.py::test_real_process_leaves_no_orphan` · §5.4, passo 5 | 0 processos sobrando |
+| **CA-ATA-13** | F1, F2, D1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_ai_docs.py::test_docs_have_required_statements` | Frases de §4.9 presentes nos dois provedores |
+| **CA-ATA-14** | S1, F1, F2, M1 | `test_security_headers.py::test_index_has_no_inline_script_or_handler` · `test_frontend_ai_settings.py::test_settings_view_is_accessible` · `test_frontend_ai_minutes.py::test_results_are_announced` · `verify-frontend-static.ps1 -Stage all` · §5.3 e §5.4, passo 9 | Sem `innerHTML`, foco e 44 px conferidos |
+
+### 5.2 Por requisito funcional
+
+Comando de cada linha: `uv run pytest <arquivo> -v`. Esperado: exit 0.
+
+| RF | Fatias | Arquivo de teste principal |
+| --- | --- | --- |
+| **RF-01** | K1, B1, B2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-02** | B1, F1 | `tests/unit/test_frontend_ai_settings.py` |
+| **RF-03** | K1, B1, F1 | `tests/unit/test_ai_routes.py` |
+| **RF-04** | B1, F1, B2 | `tests/unit/test_ai_runtime.py` |
+| **RF-05** | K1, A1, B1, F1 | `tests/unit/test_ai_connector.py` |
+| **RF-06** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-07** | K1, B2, F2 | `tests/unit/test_ai_contracts.py` |
+| **RF-08** | A2 | `tests/unit/test_ai_minutes.py` |
+| **RF-09** | A1, B2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-10** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-11** | S1, B1, F1 | `tests/unit/test_ai_routes.py` |
+| **RF-12** | Q1, B1, E1, M1 | `tests/unit/test_run_minutes_eval.py` |
+| **RF-13** | F1, F2, D1 | `tests/unit/test_ai_docs.py` |
+
+Outros testes que não podem faltar: `test_ai_contracts.py::test_migration_is_additive_and_idempotent`, `test_ai_contracts.py::test_rollback_script_copies_then_rewrites_provider`, `test_ai_routes.py::test_ai_routes_need_session_when_pairing_is_on`, `test_ai_routes.py::test_health_reflects_active_engine`, `test_ai_routes.py::test_old_consent_version_turns_ai_off`, `test_ai_minutes_flow.py::test_ai_time_is_outside_eta_sample`, `test_ai_minutes_flow.py::test_delete_meeting_ends_call`, `test_ai_minutes_flow.py::test_busy_slot_returns_409_on_regenerate` e `test_ai_minutes.py::test_instruction_does_not_quote_eval_corpus`.
+
+### 5.3 Navegador, pela QA no G4 (com dublês)
+
+O projeto não tem Node: os testes de tela em Python leem o código, não o executam. Por isso `S1`, `F1` e `F2` só recebem `qa:pass` com esta passada no navegador, sem conta real:
+
+1. **`S1`:** gravar, importar, histórico, reunião, player, QR, imprimir, copiar e baixar; console sem violação de CSP. Repetir com a página já no cache antigo.
+2. **`F1`:** cada estado simulado em `390x844` e `1280x800`; ligar e desistir; tudo só com teclado; `360x800` e `430x932` sem rolagem horizontal.
+3. **`F2`:** ata local, de IA, em plano B e editada; os 5 casos de regeneração; queda de conexão durante a chamada.
+
+### 5.4 `M1`: roteiro único do André
+
+`Docs/ATA-COM-IA.md` (`D1`) traz este roteiro passo a passo. É a **última** fatia. Tudo no PC, com reuniões fictícias, sem captura da tela da conta.
+
+| Passo | O que fazer | Passa quando |
+| --- | --- | --- |
+| **1. Instalar** | Codex CLI pelo [instalador oficial do Windows](https://github.com/openai/codex): `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 \| iex"`. Claude Code só se `claude --version` não responder: [instalação oficial](https://code.claude.com/docs/en/setup). Não usar a versão do npm do Codex: ela cria um `.cmd`, que o app recusa | Os dois `--version` respondem |
+| **2. Entrar** | `claude auth login` e `codex login`, cada um no próprio terminal | O navegador confirma |
+| **3. Opção de treino** | Conferir nos links `N8` de §4.9. O valor não é anotado | Conferida nos dois |
+| **4. Verificar** | `check` para cada provedor | `connected`; no ChatGPT, `cli_unsupported` até a versão ser fixada no passo 8. `isolation` e `run` aceitam rodar assim |
+| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta |
+| **6. Avaliar** | `run --round 1`, depois `2` e `3`, em momentos separados | 30 resultados por provedor |
+| **7. Medir** | QA responde a folha cega; `score` calcula | Metas de D9 atingidas |
+| **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou | CI verde |
+| **9. Testar no app** | Rodar o app **nessa branch**: ligar, Testar conexão, gerar uma ata, desligar no meio de outra, gerar pelo celular pareado, leitor de tela. O endereço `127.0.0.1` sem parear também | Tudo confere com §5.1 |
+| **10. Fechar** | Merge só depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR | Relatório aprovado pela QA |
+
+**Se só um provedor passar,** só ele vira `ready`; o outro continua "Ainda não disponível" e a frente segue. Falhou no isolamento: nem rodar as 30 chamadas dele.
+
+**Quanto do limite do plano isso consome? Não se sabe.** São 36 chamadas previstas por provedor: 2 de isolamento, 30 de avaliação e 4 no app.
+
+- **Claude:** não há número publicado por chamada. A Anthropic diz que depende do tamanho da conversa, dos recursos, do modelo e do esforço, e que há um limite de 5 horas e outro semanal ([fonte](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work)).
+- **ChatGPT:** a OpenAI publica faixas largas de mensagens por 5 horas, de 5 a 45 em um modelo até 350 a 3.000 em outro, e avisa que o tamanho do pedido sozinho não permite estimar ([fonte](https://learn.chatgpt.com/docs/pricing.md)). As 30 chamadas podem ser uma fração pequena ou passar de uma janela inteira.
+
+Por isso a avaliação roda **em partes de até 10 chamadas**. Olhar a página de uso ([Claude](https://claude.ai/settings/usage), [Codex](https://chatgpt.com/codex/settings/usage)) antes e depois da primeira parte e só então decidir o ritmo. O script para no primeiro `usage_limit` e continua depois. Cada rodada tem teto de 30 minutos (10 × 180 s). O consumo da conta não é registrado no repositório.
+
+### 5.5 Conferência deste plano
+
+Script local, 2026-12-23: `spec-kit.yaml` lido sem erro; 14 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
+
+Experimentos feitos só em pasta temporária, com dado fictício e sem conta: base atual (636 testes unitários e 12 de integração passando), CSP nas telas (abrir Gravar, sem gravar; imprimir com a janela do sistema substituída), Job Object, parada do `uvicorn` e rollback do banco.
+
+---
+
+## 6. Riscos, mitigações e alternativas não escolhidas
+
+**Passo mais arriscado: `A1`.** É onde um erro pode vazar ambiente, usar a chave errada ou deixar processo vivo. E a combinação de opções dos CLIs só será provada com conta real, na última fatia.
+
+| Risco | Mitigação |
+| --- | --- |
+| As opções dos CLIs não funcionam juntas ou com o ambiente reduzido, e isso só aparece na `M1` | Provedor continua `not_evaluated`, sem efeito para o usuário. **Opção para o Maestro:** antecipar os passos 1, 2, 4 e 5 do roteiro para depois da `E1`, o que pouparia retrabalho nas levas 4 e 5. O plano mantém a `M1` no fim, como pedido |
+| Codex lê o disco apesar das chaves | Vigia de eventos, diretório vazio e teste de isca. Falhou: ChatGPT não é oferecido |
+| CLI se atualiza sozinho e sai da faixa testada | `cli_unsupported`, ata local, e nova verificação por PR pequeno em `PROVIDER_PROFILES` |
+| Política do provedor muda ou a conta é limitada | Risco aceito pelo dono da conta em 23/12/2026. A troca fica restrita ao conector. O app nunca diz que o uso é permitido |
+| Validação rígida reprova demais | Meta de até 10% em D9. Afrouxar regra exige voltar ao G2 |
+| CSP quebra uma tela | Fatia própria, passada no navegador e revert isolado |
+| Instrução ajustada até acertar o corpus | Gabarito antes, autor diferente, hash da instrução no relatório, teste contra cópia |
+| Migração em banco com dados reais | Só `ADD COLUMN` e tabela nova; o código da base abriu um banco já migrado sem erro |
+| Texto da reunião some na confirmação da ata editada | Falha mantém a edição, comparação byte a byte e gravação condicionada |
+| Dev-1 concentra o caminho crítico | Nenhuma leva tem duas fatias de risco alto. `Q1`, `S1`, `E1`, `F1`, `F2` e `D1` não dependem dele |
+
+| Alternativa não escolhida | Por quê |
+| --- | --- |
+| `C0` só com o gatilho novo | Os PRs ficariam verdes sem rodar o E2E e a verificação estática que provam os CA |
+| Uma fatia única para `A1` e `A2` | Junta o risco de processo com o de conteúdo e tira da revisão o foco |
+| Contratos espalhados em cada fatia | `B1`, `F1` e `E1` andariam em paralelo sobre suposições |
+| `availability` no `.env` | Qualquer pessoa ligaria um provedor reprovado |
+| `taskkill /T` em vez de Job Object | Só mata a árvore que ainda existe na hora; se o app cair, sobra processo |
+| Guardar as respostas reprovadas no relatório | Poderiam trazer caminho ou e-mail para um repositório público |
+
+---
+
+## 7. Rollback
+
+**Mais rápido, sem código:** desligar a IA na aba Configurações. **Para todos, em um comando:** `git revert -m 1 --no-edit <M1>`. Os provedores voltam a `not_evaluated`, quem estava com a IA ligada passa ao motor local e as atas já feitas continuam abrindo. Não mexe no banco.
+
+### 7.1 Por fatia
+
+| Fatia | Reverter antes | Efeito |
+| --- | --- | --- |
+| `M1` | nenhuma | IA travada de novo |
+| `Q2`, `D1` | `D1` exige `Q2` | Só teste e documentação. Com a IA ainda ligada, a `D1` não pode ser revertida sozinha: a privacidade ficaria falsa |
+| `F2` | `M1`, `Q2` | Some o rótulo do motor |
+| `B2` | `M1`, `Q2` | A ata volta a ser sempre local. A tela da `F2` continua funcionando |
+| `E1` | `M1`, `Q2`, `D1` | Some o executor |
+| `F1` | `M1`, `Q2`, `D1`, `F2` | Some a aba |
+| `B1` | `M1`, `Q2`, `B2` | Somem as rotas. A aba explica e não oferece ação |
+| `A1`, `A2` | tudo que depende delas (§2) | Somem conector e validação |
+| `S1` | `F2`, `F1` por causa do `sw.js`; `main.py` pode pedir resolução manual | CSP sai. Pode ficar: é proteção do app inteiro |
+| `K1` | todas menos `C0`, `S1` e `Q1`, **e o banco antes** (§7.2) | Contratos saem |
+| `Q1` | `E1`, `A2` e o que depende delas | Corpus sai |
+| `C0` | nenhuma | **Não reverter:** deixa a sandbox sem CI |
+
+Comando: `git revert -m 1 --no-edit <merge da fatia>`. Reaplicar é reverter o revert. Todo revert que toca o shell leva junto um `CACHE_NAME` com número nunca usado.
+
+### 7.2 Banco (D6)
+
+Sem este passo, o app antigo **não abre** as atas feitas pela IA. Ensaiado: com `provider='claude'`, o código da base falha com `ValidationError`; depois da troca, abre com o texto e a edição intactos.
+
+Rodar **antes** de reverter a `K1`, porque o script sai junto com ela:
+
+```powershell
+# 1. Feche o app
+# 2. Copia o banco, troca claude e chatgpt por openai_compatible e confere a integridade
+uv run --locked python scripts/rollback_ai_minutes.py --db .\data\db\cras_atas.sqlite3
+# 3. Reverte da mais nova para a mais antiga; C0 e S1 ficam
+git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2> <A1> <K1> <Q1>
+```
+
+- O script pede trava exclusiva e recusa rodar se o app estiver usando o banco. Copia com `sqlite3.Connection.backup()` (correto com WAL) para `cras_atas.antes-rollback-<data>.sqlite3` na mesma pasta e só então atualiza, em uma transação. Nunca troca por `local_extractive`: a ata não foi feita no PC.
+- A cópia tem reunião real. Fica fora do Git e **deve ser apagada** depois de conferir: a exclusão definitiva do app não a alcança.
+- As colunas e tabelas novas permanecem e o código antigo as ignora. Não executar `DROP`.
+- Como `S1` fica, `frontend/sw.js` e `main.py` podem pedir resolução manual no revert de `F1`, `F2` e `B1`. Manter o middleware da CSP e usar um número de cache novo.
+
+### 7.3 O que não volta
+
+Texto já enviado ao provedor não é recolhido. Apagar o login é ato do dono, no CLI: `claude auth logout` e `codex logout`.

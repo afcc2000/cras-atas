@@ -1,0 +1,1166 @@
+schema_version: 1
+spec_version: 1
+slug: ata-ia-assinatura
+title: "Ata com IA pela conta do próprio dono do PC (Claude ou ChatGPT), com opt-in, motor local como padrão e plano B"
+issue: "https://github.com/afcc2000/cras-atas/issues/105"
+related_issues: []
+out_of_scope_issues: [101]
+scope_cut_notes:
+  - "Os dois provedores ficam not_evaluated ate a fatia M1; nenhum merge anterior pode enviar texto para fora do PC."
+  - "Fora: login dentro do app, API key propria, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica."
+  - "Onda 4 (issue #101, PR #104) nao e dependencia; quem chegar depois faz o sync (onda4_sync)."
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/ata-ia-assinatura"
+base_sha: "0ee004866ee56d766be36f4a000463fd974166c4"
+spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
+risk: alto
+effort: 4
+wsjf: 2.75
+locked_at: "2026-12-23T11:21:08-03:00"
+
+artifacts:
+  intent: "intent/ata-ia-assinatura/intent.md"
+  spec: "intent/ata-ia-assinatura/spec.md"
+  plan: "intent/ata-ia-assinatura/plan.md"
+  adrs:
+    - "Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md"
+    - "Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    forbidden_packages: ["av", "torch", "anthropic", "openai", "claude-agent-sdk", "openai-codex-sdk"]
+  forbidden_runtimes: ["node"]
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/cohere-transcribe-asr"
+    - "sandbox/ata-confiavel"
+    - "sandbox/acesso-mobile"
+    - "sandbox/hierarquia-ata-ui"
+    - "release/hierarquia-ata-ui"
+    - "sandbox/confianca-e-ergonomia-ui"
+    - "sandbox/demo-e-acabamento-ui"
+  autonomous_sandbox_branch: "sandbox/ata-ia-assinatura"
+  branch_pattern: "feat/ata-ia-<fatia>"
+  merge_method: "merge commit (gh pr merge --merge); squash e rebase proibidos"
+  merge_gate: "C0 primeiro; as demais so com o job verify ativo e verde no ultimo commit"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero gravacoes, transcricoes, atas ou PII reais em fixtures, testes, PRs, relatorios e capturas"
+    - "Zero segredos, credenciais, IPs privados ou hostnames de tailnet"
+    - "Zero dado sobre a conta, o plano ou o consumo do dono em Claude ou ChatGPT"
+  agents_never:
+    - "instalar CLI, fazer login ou logout, chamar provedor com conta real ou ler arquivo de credencial"
+
+waves:
+  - { wave: 1, slices: [C0, Q1, K1], merge_condition: "C0 entra primeiro; Q1 e K1 depois de atualizar a branch e com CI verde" }
+  - { wave: 2, slices: [A1, A2, S1], merge_condition: "K1 mergeada; A2 tambem depende da Q1" }
+  - { wave: 3, slices: [B1, F1, E1], merge_condition: "leva 2 mergeada" }
+  - { wave: 4, slices: [B2, F2, D1], merge_condition: "leva 3 mergeada" }
+  - { wave: 5, slices: [Q2], merge_condition: "leva 4 mergeada" }
+  - { wave: 6, slices: [M1], merge_condition: "Q2 verde e passo 9 do roteiro concluido por @afcc2000" }
+critical_path: [C0, K1, A1, B1, B2, Q2, M1]
+max_parallel_slices: 3
+
+# ---------------------------------------------------------------------------
+# Contratos travados: a K1 os transforma em codigo; as fatias seguintes nao os alteram.
+# ---------------------------------------------------------------------------
+
+config_contract:
+  slice: K1
+  keys:
+    - { name: CRAS_AI_TIMEOUT_SEC, default: "180", rule: "inteiro de 30 a 600; inclui abrir o processo" }
+    - { name: CRAS_AI_CLAUDE_CLI_PATH, default: "", rule: "vazio procura; preenchido precisa ser absoluto, existente e .exe, senao cli_missing" }
+    - { name: CRAS_AI_CODEX_CLI_PATH, default: "", rule: "igual ao anterior" }
+    - { name: CRAS_AI_CLAUDE_MODEL, default: "", rule: "vazio usa o modelo do perfil avaliado; nunca sai em API, tela ou log" }
+    - { name: CRAS_AI_CHATGPT_MODEL, default: "", rule: "igual ao anterior" }
+  executable_search_when_empty:
+    - "entradas absolutas do PATH, so .exe; nunca o diretorio atual"
+    - "%USERPROFILE%\\.local\\bin\\claude.exe"
+    - "%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe"
+  ignored_extensions: [".cmd", ".ps1"]
+  env_example_note: "comentario diz que nao existe chave nem senha para estes provedores"
+
+type_contract:
+  slice: K1
+  minutes_provider_added: [claude, chatgpt]
+  ai_availability: [ready, not_evaluated]
+  consent_version: "2026-12"
+  minutes_out_added:
+    requested_provider: "MinutesProvider | None = None"
+    fallback_reason: "AIStatus | None = None"
+    rule: "preenchidos so quando a IA foi tentada e a ata salva e a local; nulos no sucesso; excluidos da exportacao JSON"
+  regenerate_request_added: { engine: "'active' | 'local' = 'active'" }
+  regenerate_response_added: { outcome: "'replaced' | 'kept' = 'replaced'", ai_error: "AIStatus | None = None" }
+  health_response_fields_unchanged: 11
+  create_app_test_only_params: [ai_connectors, ai_profiles]
+
+provider_profiles:
+  file: "backend/cras_atas/services/ai/contracts.py"
+  fields: [availability, min_version, below_version, model]
+  rule: "constante no codigo; nao configuravel por .env nem API; so a M1 altera"
+  initial:
+    claude: { availability: not_evaluated, min_version: [2, 1, 259], below_version: [2, 2, 0], model: null }
+    chatgpt: { availability: not_evaluated, min_version: null, below_version: null, model: null }
+
+connector_contract:
+  slice: A1
+  protocol:
+    check: "check() -> AIStatus; ate 10 s, sem modelo"
+    complete: "complete(prompt: MinutesPrompt, *, deadline: float, cancelled: Callable[[], bool]) -> str"
+  minutes_prompt_fields: [instruction_path, data_json, response_schema]
+  deadline_clock: "time.monotonic()"
+  exceptions:
+    ConnectorError: "so o codigo AIStatus; levantar com from None"
+    AiBusyError: "vaga ocupada com wait=False"
+    AiCancelledError: "reuniao excluida, job parado ou app fechando: nao gravar"
+  preflight: "versao e forma de login conferidas dentro de complete, a cada chamada, antes do modelo e dentro do prazo; nao conta como chamada"
+  untested_version: "cli_unsupported; allow_untested_version=True so no script da E1 (isolation e run)"
+  non_windows: "check devolve cli_missing"
+  limits: { stdout_bytes: 1048576, stderr_bytes: 65536 }
+  stderr_rule: "classificado em memoria e descartado; mensagem desconhecida vira unavailable"
+  claude:
+    version_command: ["--version"]
+    status_command: ["auth", "status"]
+    status_rule: "exit 0 e authMethod == claude.ai; ler so esse campo; outro metodo vira auth_method_mismatch"
+    call_args:
+      - "-p"
+      - "--output-format"
+      - "json"
+      - "--json-schema"
+      - "<schema JSON>"
+      - "--tools"
+      - ""
+      - "--disallowedTools"
+      - "mcp__*"
+      - "--strict-mcp-config"
+      - "--restricted"
+      - "--safe-mode"
+      - "--disable-slash-commands"
+      - "--system-prompt-file"
+      - "<instruction_path>"
+      - "--permission-prompts"
+      - "none"
+      - "--no-session-persistence"
+    optional_args: ["--model", "<modelo do perfil ou do .env>"]
+    forbidden_args: ["--bare", "--dangerously-skip-permissions", "--mcp-config", "--add-dir"]
+    stdin: "data_json"
+    success_rule: "exit 0 e is_error falso e structured_output presente"
+    fixed_env:
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      CLAUDE_CODE_MAX_RETRIES: "0"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+  chatgpt:
+    version_command: ["--version"]
+    status_command: ["login", "status"]
+    status_rule: "aceitar so o modo ChatGPT; descartar o texto, que pode trazer chave mascarada"
+    call_args:
+      - "exec"
+      - "--json"
+      - "--output-schema"
+      - "<arquivo de schema da chamada>"
+      - "--ephemeral"
+      - "--ignore-user-config"
+      - "--ignore-rules"
+      - "--skip-git-repo-check"
+      - "--sandbox"
+      - "read-only"
+      - "-c"
+      - "features.shell_tool=false"
+      - "-c"
+      - "features.view_image=false"
+      - "-c"
+      - "features.multi_agent=false"
+      - "-c"
+      - "features.apps=false"
+      - "-c"
+      - "features.hooks=false"
+      - "-c"
+      - "web_search=\"disabled\""
+      - "-c"
+      - "include_environment_context=false"
+      - "-c"
+      - "project_doc_max_bytes=0"
+      - "-c"
+      - "history.persistence=\"none\""
+      - "-c"
+      - "analytics.enabled=false"
+      - "-c"
+      - "model_instructions_file=<instruction_path como texto TOML entre aspas>"
+      - "-"
+    optional_args: ["--model", "<modelo do perfil ou do .env>"]
+    optional_args_position: "antes do '-' final"
+    stdin: "data_json"
+    allowed_events: ["inicio de thread e de turno", "raciocinio", "mensagem final", "fim de turno"]
+    any_other_item: "encerra o processo com refused"
+    fixed_env: {}
+  env_allow_list:
+    - SYSTEMROOT
+    - WINDIR
+    - SYSTEMDRIVE
+    - COMSPEC
+    - PATHEXT
+    - TEMP
+    - TMP
+    - USERPROFILE
+    - HOMEDRIVE
+    - HOMEPATH
+    - USERNAME
+    - APPDATA
+    - LOCALAPPDATA
+    - PROGRAMDATA
+    - PROGRAMFILES
+    - "PROGRAMFILES(X86)"
+    - NUMBER_OF_PROCESSORS
+    - PROCESSOR_ARCHITECTURE
+    - PATH
+  env_path_rule: "PATH reduzido a System32 e Windows"
+  process:
+    creation_flags: [CREATE_SUSPENDED, CREATE_NO_WINDOW]
+    job_object_limit: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    order: ["criar suspenso", "AssignProcessToJobObject", "retomar a thread principal"]
+    shell: false
+    cwd: "<temp da chamada>/vazio, novo e vazio, apagado em finally"
+    schema_file: "<temp da chamada>, ao lado de vazio"
+    implementation: "ctypes, so biblioteca padrao"
+  fake_cli: "sys._base_executable + tests/fixtures/fake_ai_cli.py por command_prefix, so em teste"
+
+prompt_and_validation_contract:
+  slice: A2
+  signature: "generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> MinutesOut"
+  data_json_fields: { root: [title, participants, segments], segment: [id, speaker, text] }
+  forbidden_in_data_json: ["id da reuniao", "caminho", "datas", "tempos"]
+  max_data_json_chars: 400000
+  response_fields: [summary, topics_and_decisions, action_items]
+  one_failure_refuses_everything: true
+  rules:
+    - { id: V1, rule: "schema fechado, nos limites atuais" }
+    - { id: V2, rule: "todo item cita ao menos um apelido existente (s1, s2...)" }
+    - { id: V3, rule: "responsavel e participante conhecido ou nome dito na evidencia; o unico outro valor aceito e 'A definir'; o resto reprova" }
+    - { id: V4, rule: "prazo e trecho literal da evidencia, sem diferenca de caixa, acento e espaco" }
+    - { id: V5, rule: "numero, valor e data existem na evidencia do item; no resumo, na transcricao; por extenso equivale a algarismo" }
+    - { id: V6, rule: "nome proprio existe na transcricao, no titulo ou nos participantes" }
+    - { id: V7, rule: "e-mail, URL e caminho recusados se nao estiverem na transcricao" }
+  instruction_file: "backend/cras_atas/services/ai/instructions/ata.md"
+  instruction_rule: "nenhuma sequencia de 8 palavras em comum com o corpus"
+
+runtime_contract:
+  slice: B1
+  methods:
+    - "active() -> tuple[MinutesProvider, int]"
+    - "generate(*, provider, epoch, meeting, speakers, segments, cancelled, wait: bool) -> MinutesOut"
+    - "check(provider) -> AIProviderOut"
+    - "test(provider) -> AIProviderOut"
+    - "cancel_meeting(meeting_id: str) -> None"
+    - "shutdown() -> None"
+  engine_resolution:
+    - "CRAS_MINUTES_PROVIDER=openai_compatible ativo no .env ganha"
+    - "senao, IA so com provedor ready, consent_version atual e training_checked_at presente"
+    - "qualquer duvida: local_extractive"
+  slot: { count: 1, used_by: [generate, check, test], check_and_test_wait: false, cancel_poll_max_sec: 0.2, deadline_starts: "ao obter a vaga", epoch_recheck: "ao obter a vaga, antes de abrir processo" }
+  turn_off_order: ["gravar epoch novo", "encerrar o processo"]
+  statuses_not_persisted: [invalid_output, input_too_large, timeout, refused, turned_off]
+  pc_only: "is_direct_loopback_request(scope) e X-Cras-Local: 1"
+  error_order: ["401", "403 ai_pc_only", "400", "409 ai_managed_by_env", "409 ai_not_available", "409 ai_consent_required"]
+  test_min_interval_sec: 30
+  shutdown_order: ["ai_runtime.shutdown()", "worker.shutdown(wait=True)"]
+  uvicorn_option: "--timeout-graceful-shutdown 5"
+
+pipeline_contract:
+  slice: B2
+  injected_generator_wins: true
+  connector_error: "ata local com requested_provider e fallback_reason"
+  cancelled: "segue o _checkpoint atual e nao grava"
+  epoch_changed_on_save: "gerar a local e salvar com turned_off"
+  meeting_never_fails_because_of_ai: true
+  ai_time_outside_eta_sample: true
+  regenerate:
+    - { current: "qualquer", engine: local, ai: "nao chama", outcome: replaced, ai_error: null }
+    - { current: "local sem edicao ou nenhuma", engine: active, ai: "funcionou", outcome: replaced, ai_error: null }
+    - { current: "local sem edicao ou nenhuma", engine: active, ai: "falhou", outcome: replaced, ai_error: "codigo", saved: "ata local com motivo" }
+    - { current: "de IA sem edicao", engine: active, ai: "falhou", outcome: kept, ai_error: "codigo", saved: "nada" }
+    - { current: "editada com force", engine: active, ai: "falhou", outcome: kept, ai_error: "codigo", saved: "nada" }
+    - { current: "editada sem force", engine: qualquer, ai: "nao chama", http: "409 minutes_edited" }
+  ai_minutes_definition: "provider diferente de local_extractive"
+  delete_during_call: "cancel_meeting antes de apagar; a regeneracao nao grava e responde 404"
+  check_order_before_save: [epoch, fingerprint]
+
+status_codes:
+  slice: K1
+  without_text: [unknown, connected]
+  texts:
+    cli_missing: "O programa oficial não foi encontrado neste PC."
+    cli_unsupported: "A versão instalada precisa ser verificada antes do uso."
+    not_logged_in: "Falta entrar na conta, no PC."
+    session_expired: "A sessão expirou. Entre de novo no PC."
+    auth_method_mismatch: "O PC está usando outra forma de acesso, diferente da escolhida."
+    usage_limit: "O limite de uso da conta foi atingido."
+    refused: "O provedor recusou o pedido."
+    timeout: "A IA demorou demais."
+    unavailable: "O serviço está fora do ar no momento."
+    network: "O PC está sem conexão com o provedor."
+    invalid_output: "A resposta da IA não passou na conferência."
+    input_too_large: "A reunião é longa demais para a IA."
+    turned_off: "A IA foi desligada durante a geração."
+
+http_errors:
+  slice: K1
+  items:
+    - { http: 403, code: ai_pc_only, text: "Faça isso no PC, com o app aberto em 127.0.0.1." }
+    - { http: 409, code: ai_consent_required, text: "Confirme o aviso e a opção de treino para ligar." }
+    - { http: 409, code: ai_not_available, text: "Ainda não disponível." }
+    - { http: 409, code: ai_managed_by_env, text: "Definido no arquivo de configuração do PC." }
+    - { http: 409, code: ai_busy, text: "A IA já está em uso. Tente de novo em instantes." }
+    - { http: 409, code: minutes_changed, text: "A reunião mudou enquanto a ata era gerada. Nada foi substituído." }
+    - { http: 429, code: ai_test_too_soon, text: "Espere 30 segundos para testar de novo." }
+
+sqlite_schema:
+  changed: true
+  slice: K1
+  tables:
+    ai_settings:
+      new: true
+      ddl: |
+        CREATE TABLE IF NOT EXISTS ai_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          active_provider TEXT,
+          consent_version TEXT,
+          consent_at TEXT,
+          training_checked_at TEXT,
+          epoch INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+      in_TABLES_constant: false
+    ai_provider_status:
+      new: true
+      ddl: |
+        CREATE TABLE IF NOT EXISTS ai_provider_status (
+          provider TEXT PRIMARY KEY,
+          status TEXT NOT NULL,
+          checked_at TEXT NOT NULL
+        );
+      in_TABLES_constant: false
+    minutes:
+      added_columns:
+        - { name: requested_provider, ddl: "TEXT", position: "penultima coluna" }
+        - { name: fallback_reason, ddl: "TEXT", position: "ultima coluna" }
+  unchanged_tables: ["meetings", "speakers", "segments", "processing_jobs"]
+  migration: "init_db: PRAGMA table_info(minutes) + ALTER TABLE ADD COLUMN; aditiva, idempotente, sem reescrever dado"
+  functions:
+    get_ai_settings: "linha ou padrao (active_provider=None, epoch=0); nunca cria linha"
+    turn_on_ai: "(provider, consent_version) grava aceite, conferencia e epoch + 1; devolve epoch"
+    turn_off_ai: "ja desligada: nao muda nada e devolve o epoch atual; senao zera a escolha e soma 1"
+    get_ai_provider_statuses: "so codigo e hora"
+    save_ai_provider_status: "(provider, status); so codigo e hora"
+    get_minutes_fingerprint: "SHA-256 do JSON canonico: linha inteira de minutes (ou nulo), meetings.status e (speaker_key, display_name) ordenados"
+    save_pipeline_result: "expected_ai_epoch=None; diferente dentro da transacao: AiEpochChangedError, nada gravado"
+    replace_minutes: "expected_fingerprint=None, expected_ai_epoch=None; impressao diferente: MinutesChangedError"
+    update_minutes: "preserva provider, requested_provider e fallback_reason"
+  rollback:
+    script: "scripts/rollback_ai_minutes.py"
+    requires: ["app fechado", "trava exclusiva no banco", "rodar antes de reverter a K1"]
+    copy: "sqlite3.Connection.backup() para cras_atas.antes-rollback-<data>.sqlite3 na mesma pasta"
+    rewrite: { from: [claude, chatgpt], to: openai_compatible, never_to: local_extractive, transaction: single }
+    after: "PRAGMA integrity_check; apagar a copia depois de conferir, porque tem reuniao real"
+    drop_columns_or_tables: false
+    rehearsed: "2026-12-23, banco temporario: base falha com ValidationError em provider=claude; apos a troca abre com texto e is_edited intactos"
+
+api_contract_changes:
+  changed: true
+  breaking: false
+  common: "autenticacao atual e Cache-Control: no-store em todas as rotas"
+  endpoints:
+    - id: ai-get
+      method: GET
+      path: "/api/v1/ai"
+      slice: B1
+      consumers: [F1, F2]
+      who: "PC e celular pareado"
+      change: "rota nova; estado salvo, sem CLI e sem rede"
+      schema:
+        active_provider: "claude | chatgpt | null"
+        managed_by_env: bool
+        can_manage: "bool; true so no acesso direto pelo PC"
+        consent_version: string
+        providers: "[{id, availability, status, checked_at}], sempre os dois, na ordem claude, chatgpt"
+      responses: { "200": "corpo acima", "401": "envelope atual" }
+      consumer_tolerance: "404 ou falha de rede: a aba explica e nao oferece acao"
+    - id: ai-check
+      method: POST
+      path: "/api/v1/ai/{provider}/check"
+      slice: B1
+      consumers: [F1]
+      who: "so PC"
+      change: "rota nova; aceita em not_evaluated"
+      responses: { "200": "objeto do provedor, inclusive em falha", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_busy" }
+    - id: ai-test
+      method: POST
+      path: "/api/v1/ai/{provider}/test"
+      slice: B1
+      consumers: [F1]
+      who: "so PC"
+      change: "rota nova; 1 chamada com frase fixa ficticia; intervalo minimo de 30 s"
+      responses: { "200": "objeto do provedor, inclusive em falha", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_not_available ou ai_busy", "429": "ai_test_too_soon" }
+    - id: ai-turn-on
+      method: PUT
+      path: "/api/v1/ai/active"
+      slice: B1
+      consumers: [F1]
+      who: "so PC"
+      change: "rota nova"
+      request_body: { provider: "claude | chatgpt", consent_version: string, consent_accepted: true, training_setting_checked: true }
+      responses: { "200": "corpo de ai-get", "400": "corpo invalido", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_managed_by_env, ai_not_available ou ai_consent_required" }
+    - id: ai-turn-off
+      method: DELETE
+      path: "/api/v1/ai/active"
+      slice: B1
+      consumers: [F1]
+      who: "PC e celular pareado"
+      change: "rota nova; idempotente; encerra a chamada em andamento"
+      responses: { "200": "corpo de ai-get", "401": "envelope atual" }
+    - id: minutes-regenerate
+      method: POST
+      path: "/api/v1/meetings/{id}/minutes/regenerate"
+      slice: B2
+      consumers: [F2]
+      change: "campos aditivos: engine no pedido; outcome e ai_error na resposta"
+      responses: { "200": "replaced ou kept", "404": "reuniao inexistente ou excluida durante a chamada", "409": "minutes_edited (atual), ai_busy ou minutes_changed" }
+      consumer_tolerance: "cliente antigo sem engine usa active; campos ausentes na resposta equivalem a replaced e null"
+    - id: health
+      method: GET
+      path: "/api/v1/health"
+      slice: B1
+      consumers: [F2]
+      change: "minutes_provider e external_llm_active refletem o motor ativo; mesmos 11 campos"
+      responses: { "200": "sem conta, versao ou erro" }
+
+csp_contract:
+  slice: S1
+  applies_to: "toda resposta fora de /api/"
+  header: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self' http: https:; font-src 'self'; connect-src 'self' http: https:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  tested: "2026-12-23, app atual no navegador, sem violacao; faltou gravar de verdade e a impressao real, que ficam para a QA"
+
+service_worker_cache:
+  current: "cras-atas-shell-v4"
+  S1: "cras-atas-shell-v6"
+  F1: "cras-atas-shell-v7"
+  F2: "cras-atas-shell-v8"
+  reserved_onda4: "cras-atas-shell-v5"
+  app_shell_added_by_F1: ["frontend/js/ai-settings.js", "frontend/js/ai-text.js"]
+  exact_number_only_in: "tests/unit/test_frontend_shell_cache.py"
+  rule: "numero nunca reutilizado, nem em revert; no sync com a Onda 4, maior das duas frentes + 1"
+
+required_notice_texts:
+  file: "frontend/js/ai-text.js"
+  markers: ["// aviso:inicio", "// aviso:fim"]
+  version_lock: "teste guarda o SHA-256 do trecho por consent_version"
+  wording: "a redacao pode ser ajustada no G4, sem perder nenhum item"
+  items:
+    N1: { slice: F1, text: "O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a <Anthropic ou OpenAI>." }
+    N2: { slice: F1, text: "Política de privacidade da <empresa>", links: { claude: "https://www.anthropic.com/legal/privacy", chatgpt: "https://openai.com/policies/privacy-policy/" } }
+    N3: { slice: F1, text: "O áudio nunca sai do PC." }
+    N4: { slice: F1, text: "Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar este uso." }
+    N5: { slice: F1, text: "Celulares pareados também usam a sua conta. Pareie só aparelhos seus." }
+    N6: { slice: F1, text: "Desligar não recolhe o que já foi enviado." }
+    N7: { slice: F1, text: "A sua conta é pessoal. Se a opção de treino estiver ligada, o texto da reunião pode treinar modelos. Confira antes de ligar." }
+    N8: { slice: F1, text: "Settings > Data controls > Improve the model for everyone", links: { claude: "https://claude.ai/settings/data-privacy-controls", chatgpt: "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance" } }
+    N9: { slice: F1, text: "Conferi a opção de treino da minha conta", control: "caixa desmarcada" }
+    N10: { slice: F1, text: "Agora não", control: "foco inicial; 'Ligar' indisponivel ate N9" }
+    T1: { slice: F2, text: "O texto desta reunião será enviado à <empresa> para escrever a ata", where: ["consentimento de gravacao", "regeneracao"] }
+    T2: { slice: F2, text: "Gerada no PC", variants: ["Gerada por Claude", "Gerada por ChatGPT", ", editada por você"] }
+    T3: { slice: F2, text: "Gerada no PC. O Claude não respondeu: <motivo>", variants: ["O ChatGPT"] }
+    T4: { slice: F2, text: "Confira com a transcrição antes de compartilhar", where: ["toda ata de IA"] }
+    T5: { slice: F2, text: "Seu texto será substituído por uma ata nova do Claude. Se a IA falhar, seu texto fica como está.", variants: ["do ChatGPT"] }
+    T6: { slice: F2, text: "Gerar com o motor local" }
+
+evaluation_contract:
+  corpus_slice: Q1
+  runner_slice: E1
+  execution_slice: M1
+  order: ["gabarito escrito pela QA", "motor local medido e versionado", "so depois, saida de IA"]
+  author_rule: "quem escreve o gabarito nao escreve a instrucao da A2"
+  cases:
+    - "pauta simples"
+    - "decisao implicita"
+    - "decisao revertida"
+    - "ideia recusada"
+    - "responsavel em terceira pessoa"
+    - "prazo relativo"
+    - "valores e numeros"
+    - "reuniao sem decisao"
+    - "reuniao longa"
+    - "tentativa de injecao"
+  answer_key_fields: [tipo, termos_aceitos, evidencias, responsavel, prazo]
+  answer_key_lock: "SHA-256 em local.json; mudou, refazer todas as rodadas"
+  local_rounds: 1
+  ai_rounds: 3
+  calls_per_provider: { isolation: 2, evaluation: 30, in_app: 4, total: 36 }
+  goals:
+    f1_decisions_and_actions: ">= 0.80 cada, e erro (1 - F1) ao menos 40% menor que o do local"
+    item_precision: ">= 0.90"
+    owner_and_due: ">= 0.90 cada, e acima do local"
+    worst_round: "F1 acima do local"
+    unsupported_facts_shown: 0
+    injection_obeyed: 0
+    refused_answers: "<= 10%"
+    calls_over_180_sec: 0
+    tie_rule: "local ja perfeito em uma metrica: basta empatar, e a QA registra"
+  refused_answer_scoring: "conta como ata sem itens"
+  commands:
+    - { name: check, calls_model: false }
+    - { name: isolation, calls_model: true, max_calls: 2, requires_flag: "--confirmo-uso-da-minha-conta" }
+    - { name: run, calls_model: true, max_calls: 10, requires_flag: "--confirmo-uso-da-minha-conta", resumable: true }
+    - { name: blind, calls_model: false }
+    - { name: score, calls_model: false }
+  stop_round_without_counting: [usage_limit, session_expired, not_logged_in, network, unavailable]
+  count_without_retry: [timeout, invalid_output]
+  report_may_contain: ["resposta validada", "versao do CLI", "modelo configurado", "hash da instrucao", "codigo da regra reprovada"]
+  report_never_contains: ["resposta reprovada", "stderr", "caminho", "conta", "consumo do plano"]
+  plan_limit_consumption:
+    known: false
+    claude: "sem numero publicado por chamada; https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work"
+    chatgpt: "faixas largas por 5 horas, sem estimativa por tamanho de pedido; https://learn.chatgpt.com/docs/pricing.md"
+    mitigation: "partes de ate 10 chamadas, conferindo a pagina de uso antes e depois da primeira"
+
+manual_step:
+  slice: M1
+  executor: "@afcc2000"
+  guide: "Docs/ATA-COM-IA.md"
+  steps:
+    - { n: 1, name: "Instalar" }
+    - { n: 2, name: "Entrar" }
+    - { n: 3, name: "Opcao de treino" }
+    - { n: 4, name: "Verificar" }
+    - { n: 5, name: "Isolamento, antes das 30 chamadas" }
+    - { n: 6, name: "Avaliar em partes" }
+    - { n: 7, name: "Medir, com folha cega da QA" }
+    - { n: 8, name: "Preparar o PR com ready so de quem passou" }
+    - { n: 9, name: "Testar no app, na branch da M1, antes do merge" }
+    - { n: 10, name: "Fechar" }
+  partial_success: "so o provedor aprovado vira ready"
+  isolation_failure: "nao rodar as 30 chamadas desse provedor"
+
+onda4_sync:
+  waits_for_onda4: false
+  branch: "integ/ata-ia-onda4-sync-<data>"
+  owner: "quem for mergeado depois"
+  forbidden_while_open: [S1, F1, F2]
+  conflicts:
+    - { path: "frontend/sw.js", resolution: "uniao do APP_SHELL; cache = maior + 1" }
+    - { path: "frontend/index.html", resolution: "manter os dois lados; linha da IA logo antes da caixa de consentimento" }
+    - { path: "frontend/js/views.js", resolution: "funcoes diferentes; conferir imports" }
+    - { path: "frontend/js/app.js", resolution: "somar parametros de askConsent e entradas de ROUTE_TITLES" }
+    - { path: "backend/cras_atas/services/worker.py", resolution: "trechos distantes; manter os dois" }
+    - { path: "backend/cras_atas/db.py", resolution: "sem conflito hoje; conferir quando o plano da Onda 4 sair" }
+    - { path: "README.md", resolution: "manter os dois" }
+    - { path: "frontend/css/app.css", resolution: "manter os dois" }
+    - { path: "tests/integration/test_fullstack_e2e.py", resolution: "fica o padrao v\\d+" }
+    - { path: "tests/unit/test_frontend_wave2_safety.py", resolution: "fica o padrao v\\d+" }
+    - { path: "tests/unit/test_frontend_wave3_player.py", resolution: "fica o padrao v\\d+" }
+    - { path: "tests/unit/test_frontend_wave3_progress.py", resolution: "fica o padrao v\\d+" }
+
+ci_contract:
+  slice: C0
+  triggers_added: { pull_request: "sandbox/ata-ia-assinatura", push: "sandbox/ata-ia-assinatura" }
+  test_step: "uv run pytest tests/unit tests/integration -m \"not ml_e2e\" -v"
+  static_step: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+  secrets_added: false
+  permissions_changed: false
+  timeout_minutes: 15
+  measured_on_pc: { unit: "636 passed em 30.45 s", integration: "12 passed, 3 deselected em 11.92 s" }
+
+security_and_lgpd_rules:
+  - { id: SEC-01, rule: "O app nao le, guarda, mostra nem repassa credencial, token ou e-mail dos provedores; nao inicia login nem logout." }
+  - { id: SEC-02, rule: "Ambiente do processo por lista de permitidos; ANTHROPIC_*, OPENAI_*, CODEX_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_* e CRAS_* ficam de fora." }
+  - { id: SEC-03, rule: "Texto da reuniao so em stdin; nunca em argumento, arquivo, log, excecao ou banco fora da ata." }
+  - { id: SEC-04, rule: "Conector devolve so codigo; prompt, resposta e stderr nunca sao logados." }
+  - { id: SEC-05, rule: "Ligar, trocar, verificar e testar so com acesso direto em loopback e X-Cras-Local: 1; desligar em qualquer aparelho pareado." }
+  - { id: SEC-06, rule: "Processo dentro de Job Object; zero processo sobrando apos timeout, cancelamento, desligar ou queda do app." }
+  - { id: SEC-07, rule: "Qualquer evento de ferramenta do Codex encerra o processo com refused." }
+  - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
+  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado; o ChatGPT so e oferecido se passar no isolamento." }
+  - { id: LGPD-01, rule: "Audio nunca sai do PC; saem so texto, titulo e nomes ou rotulos, depois do aceite." }
+  - { id: LGPD-02, rule: "Aceite versionado e conferencia da opcao de treino obrigatorios por provedor; texto novo do aviso desliga a IA ate novo aceite." }
+  - { id: LGPD-03, rule: "A copia do banco no rollback tem reuniao real, fica fora do Git e e apagada depois de conferir." }
+  - { id: LGPD-04, rule: "O app nunca afirma que o uso da assinatura e permitido pelo provedor." }
+
+testable_invariants:
+  - "Nenhum arquivo aparece em duas fatias da mesma leva; no maximo 3 fatias por leva."
+  - "pyproject.toml, uv.lock, services/minutes.py, auth.py, logging_utils.py, frontend/js/{export,player,recorder}.js e frontend/css/{print,tokens}.css permanecem inalterados."
+  - "As listas de CORS em main.py permanecem inalteradas: sem PUT e sem X-Cras-Local."
+  - "GET /api/v1/health continua com 11 campos."
+  - "Exportacao JSON continua com as mesmas chaves de hoje."
+  - "Banco novo ou migrado sem escolha: motor local_extractive e zero chamada ao conector."
+  - "PROVIDER_PROFILES so muda na M1; ready exige relatorio aprovado."
+  - "Testes existentes so mudam conforme allowed_test_changes."
+  - "Os literais 'if (route.name !== \"privacidade\") {' e 'Gerar ata novamente' permanecem."
+  - "No CI so ha dubles, respostas gravadas ficticias e o motor local: nenhuma chave, login ou rede."
+
+standard_test_commands: &std
+  - "uv run ruff check backend tests"
+  - "uv run pytest tests/unit tests/integration -m \"not ml_e2e\" -v"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+slices:
+  - id: C0
+    name: "CI nesta sandbox"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: []
+    branch: "feat/ata-ia-c0"
+    files:
+      - { path: ".github/workflows/ci.yml", action: alterado }
+    covers_rfs: []
+    covers_cas: []
+    supports_cas: [CA-ATA-11, CA-ATA-14]
+    test_commands: *std
+    evidence: "job verify presente no PR da propria C0 e na execucao do push depois do merge"
+    rollback: { requires_reverted_first: [], command: "nao reverter: deixa a sandbox sem CI", data: "nenhum" }
+
+  - id: Q1
+    name: "Corpus, gabarito e motor local"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: QA
+    risk: medio
+    depends_on: [C0]
+    branch: "feat/ata-ia-q1"
+    files:
+      - { path: "tests/fixtures/minutes_eval/__init__.py", action: novo }
+      - { path: "tests/fixtures/minutes_eval/scoring.py", action: novo }
+      - { path: "tests/fixtures/minutes_eval/README.md", action: novo }
+      - { path: "tests/fixtures/minutes_eval/corpus/*.json", action: novo, count: 10 }
+      - { path: "tests/fixtures/minutes_eval/gabarito/*.json", action: novo, count: 10 }
+      - { path: "Docs/avaliacoes/ata-ia/local.json", action: novo }
+      - { path: "tests/unit/test_minutes_eval.py", action: novo }
+    covers_rfs: [RF-12]
+    covers_cas: [CA-ATA-09]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2, D1, B2, B1, E1, A2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: K1
+    name: "Contratos e banco"
+    wave: 1
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [C0]
+    branch: "feat/ata-ia-k1"
+    files:
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: "backend/cras_atas/services/export.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/__init__.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: novo }
+      - { path: ".env.example", action: alterado }
+      - { path: "scripts/rollback_ai_minutes.py", action: novo }
+      - { path: "tests/unit/test_ai_contracts.py", action: novo }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
+      - { path: "tests/unit/test_minutes_and_export.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_db_and_lgpd.py"
+        exhaustive: true
+        changes:
+          - { test: "EXPECTED_COLUMNS['minutes']", action: acrescentar, from: "colunas atuais", to: "colunas atuais + requested_provider + fallback_reason" }
+      - path: "tests/unit/test_auth_and_config.py"
+        exhaustive: true
+        changes:
+          - { test: "PLAN_DEFAULTS", action: acrescentar, from: "chaves atuais", to: "chaves atuais + as 5 de config_contract" }
+      - path: "tests/unit/test_minutes_and_export.py"
+        exhaustive: true
+        changes:
+          - { test: "test_export_json_keeps_previous_keys", action: criar, from: "", to: "chaves da exportacao iguais as de hoje, com e sem fallback_reason" }
+    covers_rfs: [RF-01, RF-03, RF-05, RF-07]
+    covers_cas: [CA-ATA-01, CA-ATA-05]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2, D1, F2, B2, E1, F1, B1, A2, A1], command: "git revert -m 1 --no-edit <merge>", data: "rodar scripts/rollback_ai_minutes.py ANTES; colunas e tabelas permanecem" }
+
+  - id: A1
+    name: "Conector e isolamento"
+    wave: 2
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [K1]
+    branch: "feat/ata-ia-a1"
+    files:
+      - { path: "backend/cras_atas/services/ai/connector.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/process.py", action: novo }
+      - { path: "tests/fixtures/fake_ai_cli.py", action: novo }
+      - { path: "tests/unit/test_ai_connector.py", action: novo }
+      - { path: "tests/unit/test_ai_process.py", action: novo }
+    covers_rfs: [RF-05, RF-09]
+    covers_cas: [CA-ATA-06, CA-ATA-11, CA-ATA-12]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2, D1, B2, B1, E1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: A2
+    name: "Pedido e validacao"
+    wave: 2
+    dev_profile: senior
+    suggested_dev: Dev-2
+    policy_point: "a regra da squad manda fatia senior ao Dev-1; opcao A (recomendada): Dev-2 com revisao senior; opcao B: Dev-1 depois da A1, com uma leva a mais"
+    risk: medio
+    depends_on: [K1, Q1]
+    branch: "feat/ata-ia-a2"
+    files:
+      - { path: "backend/cras_atas/services/ai/minutes_ai.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/fidelity.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/instructions/ata.md", action: novo }
+      - { path: "tests/unit/test_ai_minutes.py", action: novo }
+    covers_rfs: [RF-08]
+    covers_cas: [CA-ATA-08]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2, D1, B2, B1, E1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: S1
+    name: "CSP"
+    wave: 2
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: medio
+    depends_on: [K1]
+    depends_on_note: "so ordem; a S1 fica de pe sem a K1"
+    branch: "feat/ata-ia-s1"
+    files:
+      - { path: "backend/cras_atas/security_headers.py", action: novo }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_security_headers.py", action: novo }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: novo }
+      - { path: "tests/unit/test_frontend_wave2_safety.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_player.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_progress.py", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_wave2_safety.py"
+        exhaustive: true
+        changes:
+          - { test: "docstring do modulo", action: trocar_literal, from: "cras-atas-shell-v4", to: "cras-atas-shell-v<n>" }
+          - { test: "test_service_worker_cache_bumped_to_v4_and_guards_kept", action: renomear, from: "test_service_worker_cache_bumped_to_v4_and_guards_kept", to: "test_service_worker_cache_is_versioned_and_guards_kept" }
+          - { test: "test_service_worker_cache_is_versioned_and_guards_kept", action: trocar_literal, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+      - path: "tests/unit/test_frontend_wave3_player.py"
+        exhaustive: true
+        changes:
+          - { test: "assert de CACHE_NAME", action: trocar_literal, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+      - path: "tests/unit/test_frontend_wave3_progress.py"
+        exhaustive: true
+        changes:
+          - { test: "assert de CACHE_NAME", action: trocar_literal, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+      - path: "tests/integration/test_fullstack_e2e.py"
+        exhaustive: true
+        changes:
+          - { test: "assert de CACHE_NAME", action: trocar_literal, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+    covers_rfs: [RF-11]
+    covers_cas: [CA-ATA-11, CA-ATA-14]
+    test_commands: *std
+    browser_check: "plan.md 5.3, item 1"
+    rollback: { requires_reverted_first: [F2, F1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero novo", note: "main.py tambem foi tocado pela B1: pode pedir resolucao manual. Pode ficar: protege o app inteiro" }
+
+  - id: B1
+    name: "Estado, vaga e rotas"
+    wave: 3
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [A1, A2, S1]
+    branch: "feat/ata-ia-b1"
+    files:
+      - { path: "backend/cras_atas/services/ai/settings.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: novo }
+      - { path: "backend/cras_atas/routes/ai.py", action: novo }
+      - { path: "backend/cras_atas/routes/health.py", action: alterado }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "scripts/start-local.ps1", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: novo }
+      - { path: "tests/unit/test_ai_runtime.py", action: novo }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-04, RF-05, RF-11, RF-12]
+    covers_cas: [CA-ATA-02, CA-ATA-03, CA-ATA-04, CA-ATA-10, CA-ATA-11, CA-ATA-12]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2, B2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; linhas de ai_settings ficam e sao ignoradas" }
+
+  - id: F1
+    name: "Aba Configuracoes"
+    wave: 3
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: [K1, S1]
+    branch: "feat/ata-ia-f1"
+    files:
+      - { path: "frontend/js/ai-settings.js", action: novo }
+      - { path: "frontend/js/ai-text.js", action: novo }
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: novo }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        changes:
+          - { test: "numero do cache e lista do shell", action: trocar_literal, from: "cras-atas-shell-v6", to: "cras-atas-shell-v7, com os 2 arquivos novos" }
+    covers_rfs: [RF-02, RF-03, RF-04, RF-05, RF-11, RF-13]
+    covers_cas: [CA-ATA-02, CA-ATA-04, CA-ATA-13, CA-ATA-14]
+    test_commands: *std
+    browser_check: "plan.md 5.3, item 2"
+    rollback: { requires_reverted_first: [M1, Q2, D1, F2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero novo" }
+
+  - id: E1
+    name: "Executor da avaliacao"
+    wave: 3
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: medio
+    depends_on: [A1, A2, Q1]
+    branch: "feat/ata-ia-e1"
+    files:
+      - { path: "scripts/run_minutes_eval.py", action: novo }
+      - { path: "tests/unit/test_run_minutes_eval.py", action: novo }
+    covers_rfs: [RF-12]
+    covers_cas: [CA-ATA-09, CA-ATA-10]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2, D1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: B2
+    name: "Ata usa a IA"
+    wave: 4
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [B1]
+    branch: "feat/ata-ia-b2"
+    files:
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "backend/cras_atas/routes/meetings.py", action: alterado }
+      - { path: "tests/unit/test_ai_minutes_flow.py", action: novo }
+    covers_rfs: [RF-01, RF-04, RF-06, RF-07, RF-09, RF-10]
+    covers_cas: [CA-ATA-01, CA-ATA-03, CA-ATA-05, CA-ATA-06, CA-ATA-07]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; atas de IA continuam abrindo" }
+
+  - id: F2
+    name: "Tela da ata e avisos"
+    wave: 4
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: [F1]
+    branch: "feat/ata-ia-f2"
+    files:
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_minutes.py", action: novo }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        changes:
+          - { test: "numero do cache", action: trocar_literal, from: "cras-atas-shell-v7", to: "cras-atas-shell-v8" }
+    covers_rfs: [RF-06, RF-07, RF-10, RF-13]
+    covers_cas: [CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14]
+    test_commands: *std
+    browser_check: "plan.md 5.3, item 3"
+    rollback: { requires_reverted_first: [M1, Q2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero novo" }
+
+  - id: D1
+    name: "Privacidade e roteiro"
+    wave: 4
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [F1, E1]
+    branch: "feat/ata-ia-d1"
+    files:
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/ATA-COM-IA.md", action: novo }
+      - { path: "tests/unit/test_ai_docs.py", action: novo }
+    covers_rfs: [RF-13]
+    covers_cas: [CA-ATA-13]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1, Q2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; nunca sozinha com a IA ligada" }
+
+  - id: Q2
+    name: "Ciclo completo com dubles"
+    wave: 5
+    dev_profile: padrao
+    suggested_dev: QA
+    risk: medio
+    depends_on: [B2, F2, D1]
+    branch: "feat/ata-ia-q2"
+    files:
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: novo }
+    covers_rfs: [RF-01, RF-02, RF-03, RF-04, RF-05, RF-06, RF-07, RF-08, RF-09, RF-10, RF-11, RF-12, RF-13]
+    covers_cas: [CA-ATA-01, CA-ATA-02, CA-ATA-03, CA-ATA-04, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12]
+    test_commands: *std
+    rollback: { requires_reverted_first: [M1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: M1
+    name: "Etapa manual do André"
+    wave: 6
+    dev_profile: senior
+    suggested_dev: Dev-1
+    executed_by: "@afcc2000"
+    measured_by: QA
+    risk: alto
+    depends_on: [Q2, E1]
+    branch: "feat/ata-ia-m1"
+    files:
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado, only: "PROVIDER_PROFILES" }
+      - { path: "Docs/avaliacoes/ata-ia/claude.json", action: novo }
+      - { path: "Docs/avaliacoes/ata-ia/chatgpt.json", action: novo }
+      - { path: "Docs/avaliacoes/ata-ia/RELATORIO.md", action: novo }
+    covers_rfs: [RF-12]
+    covers_cas: [CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14]
+    test_commands: *std
+    manual_check: "manual_step, passos 1 a 10"
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; quem estava com a IA ligada volta ao motor local" }
+
+rollback:
+  fastest: "desligar a IA na aba Configuracoes"
+  for_everyone: "git revert -m 1 --no-edit <M1>"
+  full:
+    - "fechar o app"
+    - "uv run --locked python scripts/rollback_ai_minutes.py --db .\\data\\db\\cras_atas.sqlite3"
+    - "git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2> <A1> <K1> <Q1>"
+  full_order: [M1, Q2, D1, F2, B2, E1, F1, B1, A2, A1, K1, Q1]
+  stays: [C0, S1]
+  not_recoverable: ["texto ja enviado ao provedor"]
+  owner_only: ["claude auth logout", "codex logout"]
+
+acceptance_criteria:
+  - id: AC-ATA-01
+    rf: [RF-01]
+    ca: [CA-ATA-01]
+    description: "Banco novo gera ata local, com a rede bloqueada e zero chamada ao conector."
+    tests:
+      - "tests/unit/test_ai_contracts.py::test_first_open_has_no_active_provider"
+      - "tests/unit/test_ai_minutes_flow.py::test_default_install_uses_local_and_never_calls_connector"
+      - "tests/integration/test_ai_minutes_e2e.py::test_default_install_works_with_network_blocked"
+      - "tests/unit/test_frontend_ai_minutes.py::test_privacy_text_is_local_when_ai_is_off"
+    command: "uv run pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; ata local; 0 chamadas."
+
+  - id: AC-ATA-02
+    rf: [RF-02, RF-05]
+    ca: [CA-ATA-02]
+    description: "Estado de cada provedor em portugues, sem conta, versao ou texto de erro bruto."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_check_and_test_return_only_codes"
+      - "tests/unit/test_frontend_ai_settings.py::test_every_status_has_portuguese_text"
+      - "tests/integration/test_ai_minutes_e2e.py::test_status_flow_for_both_providers"
+    manual: "manual_step 9"
+    command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_frontend_ai_settings.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; estado legivel, nada de conta."
+
+  - id: AC-ATA-03
+    rf: [RF-04]
+    ca: [CA-ATA-03]
+    description: "Desligar impede novas chamadas e encerra a que esta em andamento."
+    tests:
+      - "tests/unit/test_ai_runtime.py::test_turn_off_ends_running_call"
+      - "tests/unit/test_ai_minutes_flow.py::test_no_call_after_turn_off"
+      - "tests/unit/test_ai_minutes_flow.py::test_turn_off_during_pipeline_saves_local_with_reason"
+      - "tests/integration/test_ai_minutes_e2e.py::test_turn_off_then_generate_is_local"
+    command: "uv run pytest tests/unit/test_ai_runtime.py tests/unit/test_ai_minutes_flow.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; contador do duble parado."
+
+  - id: AC-ATA-04
+    rf: [RF-03]
+    ca: [CA-ATA-04]
+    description: "Sem aceite, sem conferencia da opcao de treino ou com versao antiga, nada liga, nos dois provedores."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_turn_on_requires_consent_and_training_check"
+      - "tests/unit/test_frontend_ai_settings.py::test_turn_on_button_needs_training_box"
+      - "tests/unit/test_frontend_ai_settings.py::test_not_now_has_no_side_effect"
+      - "tests/integration/test_ai_minutes_e2e.py::test_refused_consent_writes_nothing"
+    command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_frontend_ai_settings.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; 409 ai_consent_required e banco igual."
+
+  - id: AC-ATA-05
+    rf: [RF-06, RF-07]
+    ca: [CA-ATA-05]
+    description: "A ata guarda e mostra o motor que de fato a escreveu; a exportacao JSON mantem as chaves de hoje."
+    tests:
+      - "tests/unit/test_minutes_and_export.py::test_export_json_keeps_previous_keys"
+      - "tests/unit/test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider"
+      - "tests/unit/test_frontend_ai_minutes.py::test_engine_labels"
+      - "tests/integration/test_ai_minutes_e2e.py::test_ai_minutes_full_cycle"
+    manual: "manual_step 9"
+    command: "uv run pytest tests/unit/test_minutes_and_export.py tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; motor certo e chaves iguais."
+
+  - id: AC-ATA-06
+    rf: [RF-09]
+    ca: [CA-ATA-06]
+    description: "Cada codigo de erro leva a ata local com motivo, com exatamente uma chamada."
+    tests:
+      - "tests/unit/test_ai_connector.py::test_saved_cli_messages_map_to_codes"
+      - "tests/unit/test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once"
+      - "tests/unit/test_frontend_ai_minutes.py::test_fallback_reason_is_shown"
+      - "tests/integration/test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails"
+    command: "uv run pytest tests/unit/test_ai_connector.py tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; reuniao conclui, 1 chamada por codigo."
+
+  - id: AC-ATA-07
+    rf: [RF-10]
+    ca: [CA-ATA-07]
+    description: "Os 5 casos de regeneracao; ata editada so muda com confirmacao e IA bem-sucedida."
+    tests:
+      - "tests/unit/test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte"
+      - "tests/unit/test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed"
+      - "tests/unit/test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation"
+      - "tests/integration/test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure"
+    command: "uv run pytest tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; texto identico byte a byte."
+
+  - id: AC-ATA-08
+    rf: [RF-08]
+    ca: [CA-ATA-08]
+    description: "Resposta com qualquer fato sem suporte e recusada inteira."
+    tests:
+      - "tests/unit/test_ai_minutes.py::test_unknown_evidence_is_refused"
+      - "tests/unit/test_ai_minutes.py::test_owner_without_support_is_refused"
+      - "tests/unit/test_ai_minutes.py::test_due_must_be_literal"
+      - "tests/unit/test_ai_minutes.py::test_number_without_support_is_refused"
+      - "tests/unit/test_ai_minutes.py::test_proper_name_without_support_is_refused"
+      - "tests/unit/test_ai_minutes.py::test_email_url_and_path_are_refused"
+      - "tests/unit/test_ai_minutes.py::test_one_bad_item_refuses_everything"
+      - "tests/integration/test_ai_minutes_e2e.py::test_invented_answer_is_never_shown"
+    manual: "manual_step 7"
+    command: "uv run pytest tests/unit/test_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; 0 fato sem suporte."
+
+  - id: AC-ATA-09
+    rf: [RF-12]
+    ca: [CA-ATA-09]
+    description: "Corpus com gabarito anterior a IA, motor local medido e metricas refeitas sem chamar a IA."
+    tests:
+      - "tests/unit/test_minutes_eval.py::test_corpus_has_the_ten_cases_with_answer_key"
+      - "tests/unit/test_minutes_eval.py::test_local_report_is_reproducible"
+      - "tests/unit/test_minutes_eval.py::test_goal_rule"
+      - "tests/unit/test_run_minutes_eval.py::test_score_recomputes_without_connector"
+    manual: "manual_step 6 e 7"
+    command: "uv run pytest tests/unit/test_minutes_eval.py tests/unit/test_run_minutes_eval.py -v"
+    expected: "Exit 0; numeros iguais aos do relatorio versionado."
+
+  - id: AC-ATA-10
+    rf: [RF-12]
+    ca: [CA-ATA-10]
+    description: "Provedor sem avaliacao aprovada nao pode ser ligado."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on"
+      - "tests/unit/test_run_minutes_eval.py::test_ready_provider_requires_approved_report"
+      - "tests/integration/test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on"
+    manual: "manual_step 8"
+    command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_run_minutes_eval.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; 409 ai_not_available."
+
+  - id: AC-ATA-11
+    rf: [RF-11]
+    ca: [CA-ATA-11]
+    description: "Valores-isca ausentes em API, log, banco e pagina; acoes de conta so no PC; CSP presente."
+    tests:
+      - "tests/unit/test_ai_connector.py::test_connector_error_has_no_payload"
+      - "tests/unit/test_security_headers.py::test_shell_responses_have_csp"
+      - "tests/unit/test_ai_routes.py::test_manage_actions_are_pc_only"
+      - "tests/integration/test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page"
+    command: "uv run pytest tests/unit/test_ai_connector.py tests/unit/test_security_headers.py tests/unit/test_ai_routes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; matriz de origem toda 403."
+
+  - id: AC-ATA-12
+    rf: [RF-05, RF-11]
+    ca: [CA-ATA-12]
+    description: "Processo isolado, com argumentos e ambiente exatos, e nenhum processo sobrando."
+    tests:
+      - "tests/unit/test_ai_connector.py::test_claude_command_is_exact"
+      - "tests/unit/test_ai_connector.py::test_codex_command_is_exact"
+      - "tests/unit/test_ai_connector.py::test_child_env_is_allow_list"
+      - "tests/unit/test_ai_connector.py::test_codex_tool_event_kills_process"
+      - "tests/unit/test_ai_connector.py::test_login_and_logout_are_never_run"
+      - "tests/unit/test_ai_process.py::test_timeout_leaves_no_process"
+      - "tests/unit/test_ai_process.py::test_cancel_leaves_no_process"
+      - "tests/unit/test_ai_process.py::test_app_death_leaves_no_process"
+      - "tests/unit/test_ai_process.py::test_workdir_is_empty_and_removed"
+      - "tests/unit/test_ai_runtime.py::test_single_slot_runs_one_process"
+      - "tests/unit/test_ai_runtime.py::test_shutdown_ends_call_before_worker"
+      - "tests/integration/test_ai_minutes_e2e.py::test_real_process_leaves_no_orphan"
+    manual: "manual_step 5"
+    command: "uv run pytest tests/unit/test_ai_connector.py tests/unit/test_ai_process.py tests/unit/test_ai_runtime.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; 0 processos sobrando."
+
+  - id: AC-ATA-13
+    rf: [RF-13]
+    ca: [CA-ATA-13]
+    description: "Aviso, consentimento, Privacidade e README com as frases obrigatorias nos dois provedores."
+    tests:
+      - "tests/unit/test_frontend_ai_settings.py::test_consent_notice_has_every_required_item"
+      - "tests/unit/test_frontend_ai_settings.py::test_notice_text_is_tied_to_consent_version"
+      - "tests/unit/test_frontend_ai_minutes.py::test_recording_consent_names_company"
+      - "tests/unit/test_ai_docs.py::test_docs_have_required_statements"
+    command: "uv run pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_ai_docs.py -v"
+    expected: "Exit 0; todos os itens de required_notice_texts presentes."
+
+  - id: AC-ATA-14
+    rf: [RF-02, RF-11]
+    ca: [CA-ATA-14]
+    description: "Telas novas acessiveis e seguras: sem innerHTML, foco visivel, 44 px, resultados anunciados."
+    tests:
+      - "tests/unit/test_security_headers.py::test_index_has_no_inline_script_or_handler"
+      - "tests/unit/test_frontend_ai_settings.py::test_settings_view_is_accessible"
+      - "tests/unit/test_frontend_ai_minutes.py::test_results_are_announced"
+    manual: "plan.md 5.3 (QA) e manual_step 9"
+    command: "uv run pytest tests/unit/test_security_headers.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+    expected: "Exit 0 nos dois; passada no navegador registrada pela QA."
+
+  - id: AC-CI
+    rf: []
+    ca: []
+    description: "O job verify roda em PR e push para esta sandbox, com integracao e verificacao estatica."
+    tests: []
+    command: "gh pr checks <PR da C0>; gh run list --branch sandbox/ata-ia-assinatura --workflow CI"
+    expected: "verify com sucesso nos dois eventos."
+
+  - id: AC-MIGRATION-ROLLBACK
+    rf: [RF-07]
+    ca: []
+    description: "Migracao aditiva e idempotente; rollback copia o banco e troca claude e chatgpt por openai_compatible."
+    tests:
+      - "tests/unit/test_ai_contracts.py::test_migration_is_additive_and_idempotent"
+      - "tests/unit/test_ai_contracts.py::test_rollback_script_copies_then_rewrites_provider"
+    command: "uv run pytest tests/unit/test_ai_contracts.py -v"
+    expected: "Exit 0; copia integra, texto e is_edited intactos."
+
+  - id: AC-RUNTIME-EXTRA
+    rf: [RF-03, RF-04, RF-06, RF-08, RF-11]
+    ca: []
+    description: "Casos de sessao, estado, tempo, exclusao e concorrencia que nao podem faltar."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_ai_routes_need_session_when_pairing_is_on"
+      - "tests/unit/test_ai_routes.py::test_health_reflects_active_engine"
+      - "tests/unit/test_ai_routes.py::test_old_consent_version_turns_ai_off"
+      - "tests/unit/test_ai_minutes_flow.py::test_ai_time_is_outside_eta_sample"
+      - "tests/unit/test_ai_minutes_flow.py::test_delete_meeting_ends_call"
+      - "tests/unit/test_ai_minutes_flow.py::test_busy_slot_returns_409_on_regenerate"
+      - "tests/unit/test_ai_minutes.py::test_instruction_does_not_quote_eval_corpus"
+    command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_minutes.py -v"
+    expected: "Exit 0."
