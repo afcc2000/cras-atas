@@ -384,7 +384,7 @@ def regenerate_minutes(
                 current.is_edited or current.provider != MinutesProvider.LOCAL_EXTRACTIVE
             ):
                 # Ata de IA ou editada: a falha nao troca o texto. Nada e gravado.
-                outcome, minutes = "kept", current
+                outcome, minutes = "kept", _kept_minutes(db, meeting_id, current, fingerprint)
             else:
                 local = worker.local_minutes_generator.generate(
                     detail.meeting, detail.speakers, detail.segments
@@ -453,6 +453,22 @@ def _regenerate_with_ai(
         return _replace_minutes(db, meeting_id, generated, fingerprint, expected_ai_epoch=epoch)
     except AiEpochChangedError:
         return AIStatus.TURNED_OFF
+
+
+def _kept_minutes(
+    db: Database, meeting_id: str, current: MinutesOut, fingerprint: str
+) -> MinutesOut:
+    """Linhas `kept` (de IA, ou editada com `force`): nada e gravado, mas a resposta so traz a
+    ata lida antes da chamada se a impressao ainda for a mesma. Reuniao excluida: `404`.
+    Impressao diferente (edicao, renomeacao ou estado durante a chamada): `409 minutes_changed`,
+    como nas outras linhas; a tela rele a ata em vez de guardar a versao velha."""
+    now = db.get_minutes_fingerprint(meeting_id)
+    if now is None:
+        raise _not_found()
+    if now != fingerprint:
+        status_code, message = AI_HTTP_ERRORS[ErrorCode.MINUTES_CHANGED]
+        raise ApiError(status_code, ErrorCode.MINUTES_CHANGED, message)
+    return current
 
 
 def _replace_minutes(

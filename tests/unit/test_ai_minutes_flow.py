@@ -1043,6 +1043,100 @@ def test_rename_during_failed_ai_returns_minutes_changed(
     assert [s.display_name for s in detail.speakers][:1] == ["Ana"]
 
 
+def _seed_kept_row(app: FastAPI, settings: Settings, row: str) -> tuple[str, dict[str, Any]]:
+    """Linha 4 (de IA sem edicao) ou 5 (editada, com `force`) da tabela do plano 4.7."""
+    meeting_id = _seed_completed(app, settings)
+    _set_ai_minutes(app, meeting_id)
+    if row == "edited":
+        _edit(app, meeting_id)
+        return meeting_id, {"force": True}
+    return meeting_id, {}
+
+
+@pytest.mark.parametrize("row", ["ai", "edited"])
+def test_kept_after_patch_during_failed_call_is_minutes_changed(
+    ai_app: tuple[TestClient, FastAPI], settings: Settings, row: str
+) -> None:
+    """Review da B2: `PATCH` de outro aparelho durante a chamada e a IA falha. A resposta nao
+    pode trazer a ata lida antes da chamada: `409 minutes_changed`, e a edicao fica no banco."""
+    client, app = ai_app
+    _turn_on(app)
+    meeting_id, body = _seed_kept_row(app, settings, row)
+    fake = _fake(app)
+    fake.error = ConnectorError(AIStatus.NETWORK)
+    patched: list[int] = []
+
+    def patch_from_phone() -> None:
+        thread, box = _in_thread(
+            lambda: client.patch(
+                f"{API}/{meeting_id}/minutes", json={"summary": "EDITADA NO CELULAR"}
+            )
+        )
+        thread.join(10)
+        patched.append(box["result"].status_code)
+
+    fake.on_complete = patch_from_phone
+
+    response = _regenerate(client, meeting_id, **body)
+
+    assert patched == [200]
+    _assert_error(response, 409, "minutes_changed")
+    assert response.json()["error"]["message"] == AI_HTTP_ERRORS[ErrorCode.MINUTES_CHANGED][1]
+    assert "minutes" not in response.json()
+    saved = _minutes(_db(app), meeting_id)
+    assert saved.summary == "EDITADA NO CELULAR"
+    assert saved.is_edited is True
+    assert fake.calls == 1
+
+
+@pytest.mark.parametrize("row", ["ai", "edited"])
+def test_kept_after_meeting_deleted_during_failed_call_is_404(
+    ai_app: tuple[TestClient, FastAPI], settings: Settings, row: str
+) -> None:
+    """Review da B2: reuniao excluida logo antes da falha da IA. `404`, nunca `200 kept`."""
+    client, app = ai_app
+    _turn_on(app)
+    meeting_id, body = _seed_kept_row(app, settings, row)
+    fake = _fake(app)
+    fake.error = ConnectorError(AIStatus.NETWORK)
+
+    def delete_meeting() -> None:
+        deleted, _ = _db(app).delete_meeting_hard(meeting_id)
+        assert deleted
+
+    fake.on_complete = delete_meeting
+
+    response = _regenerate(client, meeting_id, **body)
+
+    _assert_error(response, 404, "not_found")
+    assert _db(app).get_meeting_record(meeting_id) is None
+    assert _raw_minutes(app, meeting_id) is None
+    assert fake.calls == 1
+
+
+@pytest.mark.parametrize("row", ["ai", "edited"])
+def test_kept_without_change_returns_current_minutes(
+    ai_app: tuple[TestClient, FastAPI], settings: Settings, row: str
+) -> None:
+    """Sem mudanca durante a chamada: `200 kept` como hoje, com a ata atual no corpo."""
+    client, app = ai_app
+    _turn_on(app)
+    meeting_id, body = _seed_kept_row(app, settings, row)
+    _fake(app).error = ConnectorError(AIStatus.NETWORK)
+    before = _raw_minutes(app, meeting_id)
+
+    response = _regenerate(client, meeting_id, **body)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["outcome"] == "kept"
+    assert payload["ai_error"] == "network"
+    current = _minutes(_db(app), meeting_id)
+    assert payload["minutes"] == current.model_dump(mode="json")
+    assert payload["minutes"]["is_edited"] is (row == "edited")
+    assert _raw_minutes(app, meeting_id) == before
+
+
 def test_regenerate_reads_epoch_then_fingerprint_then_data(
     ai_app: tuple[TestClient, FastAPI], settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
