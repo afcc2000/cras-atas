@@ -91,8 +91,8 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   loading: "Lendo o estado da ata com IA…",
   summaryOff: "Desligada. As atas são escritas neste PC.",
   summaryOn: (provider) => `Ligada. As atas novas são escritas pelo ${provider.name}.`,
-  // `.env` com outro serviço: não promete ata local nem diz para onde o texto vai (§4.6, regra 1).
-  summaryEnv: "Definida no arquivo de configuração do PC. As atas novas são escritas pelo serviço indicado lá.",
+  // `.env` decide: vale com e sem serviço externo, sem prometer ata local nem externa (§4.6, regra 1).
+  summaryEnv: "Definida no arquivo de configuração do PC. A IA desta aba não é usada; o arquivo decide se a ata é escrita neste PC ou por um serviço externo.",
   activeBadge: "Ligada",
   checkedAt: (when) => `Última verificação: ${when}.`,
   neverChecked: "Nunca verificado.",
