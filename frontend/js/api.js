@@ -307,6 +307,11 @@ export function getMeetingStatus(meetingId, { signal } = {}) {
   return request(meetingPath(meetingId, "/status"), { signal });
 }
 
+// Desliga o destaque "nova" no Histórico (RF-07, #31). 204 sem corpo; idempotente.
+export function markMeetingSeen(meetingId, { signal } = {}) {
+  return request(meetingPath(meetingId, "/seen"), { method: "POST", signal });
+}
+
 export function reprocessMeeting(
   meetingId,
   { expectedSpeakers = null, asrProvider = null, signal } = {},

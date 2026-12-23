@@ -18,6 +18,8 @@ const APP_SHELL = [
   "/icons/icon-512.png"
 ];
 const SHELL_PATHS = new Set(APP_SHELL);
+// Ids de reunião são UUID v4 em minúsculas (como o backend gera). Nada fora disso vira URL.
+const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -80,4 +82,27 @@ self.addEventListener("fetch", (event) => {
       return response;
     })
   );
+});
+
+// Aviso de conclusão (RF-07, #31): o toque abre a reunião numa janela do app já aberta ou
+// numa nova. Sem push de servidor: a notificação vem de showNotification na própria página.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const id = typeof data.id === "string" && MEETING_ID_PATTERN.test(data.id) ? data.id : null;
+  const target = new URL(id ? `/#/reuniao/${id}` : "/#/historico", self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window" });
+    const client = windows.find((item) => new URL(item.url).origin === self.location.origin);
+    if (client) {
+      const focused = await client.focus();
+      try {
+        await (focused || client).navigate(target);
+      } catch {
+        // Janela sem controle do service worker: fica focada onde está.
+      }
+      return;
+    }
+    await self.clients.openWindow(target);
+  })());
 });

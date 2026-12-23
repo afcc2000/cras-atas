@@ -366,6 +366,38 @@ time {
   margin-left: auto;
 }
 
+/* Reunião concluída ou com falha ainda não aberta (RF-07, CA-31.4): o selo é texto; a borda
+   só reforça. Some quando a reunião é aberta. */
+.history-badge {
+  align-self: flex-start;
+  margin: var(--space-1) 0;
+  border: var(--border-width) solid var(--ink-dark);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-2);
+  color: var(--ink-dark);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.history-item-unseen .history-link strong {
+  font-weight: 700;
+}
+
+/* Tempo restante junto da barra (RF-06, CA-31.1). */
+.processing-eta {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-body);
+  font-weight: 500;
+}
+
+.notify-row {
+  margin-top: var(--space-4);
+}
+
+.notify-row .field-hint {
+  margin-top: var(--space-2);
+}
+
 .danger-footer {
   display: flex;
   flex-wrap: wrap;
