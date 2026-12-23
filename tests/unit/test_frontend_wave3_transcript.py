@@ -7,6 +7,8 @@ Contrato do plan.md §4.8 (spec CA-46.1 a CA-46.4):
   "trecho N" some; o título conta falas; ids `trecho-N` ficam como âncora;
 - evidência da ata "(trecho 3)" vira "(em 01:05)", com o tempo clicável;
 - um só ouvinte de clique em `dom.meetingView` para `[data-play-from]`, sem redesenhar a tela;
+- na tela o player fica fixo no topo da transcrição ao rolar (spec D4.3), e a fala focada
+  para abaixo dele;
 - no PDF o botão some e um `<span class="print-only">` leva o mesmo tempo; o player não imprime;
 - erro de mídia consulta o status antes de falar: 401 → pareamento, rede → banner, resto →
   mensagem + "Tentar de novo", conferindo reunião e sessão depois de cada espera;
@@ -137,6 +139,41 @@ def test_time_button_is_a_44px_target_aligned_with_the_speaker() -> None:
     assert re.search(r"\.segment-head \{[^}]*display: flex;[^}]*align-items: center;", APP_CSS)
     assert re.search(r"\.segment-time \{[^}]*display: inline-flex;[^}]*align-items: center;",
                      APP_CSS)
+
+
+def _css_rule(css: str, selector: str) -> str:
+    """Corpo de uma regra CSS sem aninhamento, a partir do seletor exato."""
+    start = css.index(f"{selector} {{")
+    return _balanced(css, start + len(selector) + 1)
+
+
+def test_player_sticks_to_the_top_of_the_transcript_on_screen() -> None:
+    # Spec D4.3: topo do acordeão "Transcrição completa", fixo dentro dele ao rolar.
+    opener = "@media screen {"
+    screen = _balanced(APP_CSS, APP_CSS.index(opener) + len(opener) - 1)
+    slot = _css_rule(screen, "#audio-player-slot:has(.audio-player)")
+    for declaration in ("position: sticky;", "top: 0;", "background: var(--bg-ice);"):
+        assert declaration in slot, declaration
+    # Fundo opaco: nada da fala aparece por trás do player.
+    assert re.search(r"--bg-ice: #[0-9A-Fa-f]{6};", (FRONTEND / "css" / "tokens.css").read_text(
+        encoding="utf-8"))
+    # Abaixo da barra do editor, que também é sticky e não pode ficar coberta.
+    slot_layer = int(re.search(r"z-index: (\d+);", slot).group(1))
+    editor_layer = int(re.search(r"z-index: (\d+);",
+                                 _css_rule(APP_CSS, ".editor-sticky-bar")).group(1))
+    assert 0 < slot_layer < editor_layer
+    # `sticky` vale dentro do `<details>`: o seletor não sai do slot nem prende outra coisa.
+    assert "position: sticky;" not in screen.replace(slot, "")
+
+    # Fala focada por evidência, tempo ou teclado para abaixo do player no pior caso (duas
+    # linhas, dica offline, erro aberto), com teto em `vh` para o zoom de 200%.
+    clearance = _css_rule(
+        screen, "#apoio-transcricao:has(.audio-player) :is(.segment, .time-link)")
+    assert "scroll-margin-top: min(20rem, 60vh);" in clearance
+
+    # Só na tela: fora do `@media screen` nada toca no slot, e o PDF não ganha faixa nem espaço.
+    assert "audio-player-slot" not in APP_CSS.replace(screen, "")
+    assert "audio-player-slot" not in PRINT_CSS
 
 
 def test_single_delegated_click_listener() -> None:

@@ -469,6 +469,32 @@ time {
   margin: 0 0 var(--space-2);
 }
 
+/* Player fixo no topo do acordeão da transcrição ao rolar (spec D4.3): `sticky` dentro do
+   `<details>`, então some junto com ele no fim das falas. Fundo opaco da própria card, abaixo
+   da barra do editor. Só na tela: o PDF não ganha faixa nem espaço (CA-46.3). */
+@media screen {
+  #audio-player-slot:has(.audio-player) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding-top: max(var(--space-4), env(safe-area-inset-top));
+    border-bottom: var(--border-width) solid var(--border-light);
+    background: var(--bg-ice);
+  }
+
+  #audio-player-slot .audio-player {
+    margin-bottom: 0;
+  }
+
+  /* Fala aberta por uma evidência ou tempo focado pelo teclado param abaixo do player, mesmo
+     em duas linhas no celular, com a dica offline ou com a mensagem de erro aberta. A folga é
+     a do pior caso e não depende do estado: ao tocar de novo, o erro some e volta depois do
+     foco. O teto em `vh` evita que, com zoom de 200%, a fala pare quase no rodapé da janela. */
+  #apoio-transcricao:has(.audio-player) :is(.segment, .time-link) {
+    scroll-margin-top: min(20rem, 60vh);
+  }
+}
+
 .time-link {
   min-width: var(--target-min);
   min-height: var(--target-min);
