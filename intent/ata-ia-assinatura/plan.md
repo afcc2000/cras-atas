@@ -300,9 +300,63 @@ def generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> 
 - Não abre processo, arquivo de dados, rede nem banco. Levanta `ConnectorError(input_too_large | invalid_output)` ou repassa o do conector.
 - `data_json`: `title`, `participants` e `segments` com `id` (`s1`…), `speaker` e `text`. Nenhum outro campo, em especial id da reunião, caminho, datas e tempos.
 - Limite de 400.000 caracteres medido no `data_json`, antes de chamar.
-- **Nome próprio:** palavra com inicial maiúscula fora do começo da frase, ou sequência de duas ou mais. Comparação sem caixa nem acento. Um nome solto no começo da frase escapa; por isso responsável tem regra própria e a D9 confere por leitura.
-- **Números:** normalizar milhar, decimal, `%`, `R$` e por extenso de zero a cem, mais "mil" e "milhão".
 - A instrução não pode copiar o corpus: um teste procura sequências de 8 palavras em comum.
+
+- A resposta inteira é recusada na primeira falha. `V7` roda antes de `V5` e `V6`.
+
+As regras abaixo detalham a D4 da spec. Foram fechadas no PR da `A2`, com exemplos dos dois lados que viram teste: [primeira decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8002923858) (números, dois-pontos, resumo vazio) e [segunda decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8003418684) (nomes, contatos, unidades, prazo). Onde as duas divergem, vale a segunda. As listas fechadas ficam no `spec-kit.yaml`, em `closed_lists`; palavra nova só por PR deste plano.
+
+**Começo de frase** (`V3` e `V6`): primeira palavra do texto ou depois de `.`, `!`, `?`, `…` ou quebra de linha. Dois-pontos **não** abre frase. O ponto de uma abreviação de `closed_lists.abbreviations`, ou de uma letra maiúscula sozinha ("J. Moura"), não fecha frase, salvo se a palavra seguinte estiver em `sentence_starters`.
+
+**Resumo (`V1`).** `summary` sem nenhuma letra é recusado, mesmo com itens. `RESPONSE_SCHEMA` pede `minLength: 1`. Listas vazias são válidas e voltam como `[]`; a frase de seção vazia já é da tela e da exportação. `MinutesOut` não muda.
+
+**Responsável (`V3`).** Com nome de participante:
+
+1. Procurar o rótulo primeiro entre os nomes exibidos; só se não achar, entre os rótulos padrão.
+2. Uma pessoa: vale a chave dela ou `null`.
+3. Duas ou mais: a chave fica só se for de uma delas e ela for a única delas que fala nos trechos citados. Senão, gravar `null` e manter o rótulo, sem recusar.
+4. Chave de quem não tem esse nome: recusa.
+
+Com nome que não é de participante, chave `null` e:
+
+1. Tirar tratamento e abreviação do rótulo e da fala. Se não sobrar nome, recusa.
+2. Toda palavra do rótulo tem inicial maiúscula, exceto `de da do das dos e` no meio. A primeira não pode estar em `sentence_starters`.
+3. A mesma sequência aparece inteira numa fala citada, sem pontuação no meio e com as mesmas palavras em maiúscula na fala.
+4. Rótulo de uma palavra que, nas falas citadas, só aparece no começo da frase: aceitar se ela também aparece com maiúscula no meio de frase em qualquer fala, ou se nunca aparece em minúscula na transcrição. Só aqui o acento conta.
+
+**Prazo (`V4`).** `due_context` sem nenhuma letra nem algarismo vira `null`. Com conteúdo, continua literal.
+
+**Números (`V5`).** Mesma função na resposta e na transcrição, fala por fala:
+
+1. Normalizar milhar, decimal, `%` e `R$`. Por extenso: zero a dezenove, dezenas, `cem`, `cento`, `duzentos/as` a `novecentos/as`, `mil`, `milhão`, `bilhão`, `trilhão` e plurais.
+2. Grupo de 1 a 999: centena + `e` + dezena + `e` + unidade, com qualquer parte ausente. `cem` não se compõe com o que vem depois. Dezena só se junta a unidade de 1 a 9.
+3. Número completo: grupos em escala decrescente, com `e` opcional. O multiplicador pertence ao grupo antes dele.
+4. Algarismo com multiplicador também compõe ("3 mil e 800"). No fim, o algarismo precisa do `e` e vai de 1 a 999.
+5. `e meio` logo depois de milhão, bilhão ou trilhão soma metade da escala.
+6. Número composto vale só pelo total: "mil e dez" é `{1010}`.
+7. Só espaço une as partes. Pontuação, quebra de linha e troca de fala separam.
+8. `cento` depois de `por` é porcentagem e não conta.
+9. `um/uma` sozinho é artigo; conta dentro de número composto ou antes de multiplicador.
+10. Logo depois de algarismo, junto ou com um espaço: `mi` = milhão, `bi` = bilhão, `k` = mil, só como palavra inteira.
+11. Remover sobrescritos e subscritos antes de normalizar. Em `m2`, `m3`, `cm2`, `cm3`, `dm2`, `dm3`, `km2`, `km3`, `mm2` e `mm3`, o último algarismo não é número.
+
+**Nome próprio (`V6`).** Palavra com inicial maiúscula fora do começo da frase, ou sequência de duas ou mais. Comparação sem caixa nem acento, com a transcrição, o título e os participantes.
+
+1. Sequência no começo da frase cuja primeira palavra está em `sentence_starters`: tirar **só** essa palavra. O resto é sempre conferido, mesmo que sobre uma palavra.
+2. Tratamento e abreviação saem do nome. A palavra maiúscula logo depois é sempre conferida, mesmo no começo da frase.
+3. Uma palavra maiúscula sozinha no começo da frase, sem tratamento antes, escapa. A D9 confere por leitura.
+
+**Contatos e caminhos (`V7`).** Extrair os contatos da resposta e de cada fala com a mesma função e exigir **igualdade** com algum contato das falas. Nunca comparar por trecho contido.
+
+- Antes de comparar: sem caixa, sem pontuação no fim, sem `http://` ou `https://`, sem `www.` e sem `/` no fim. O caminho conta.
+- Extrair nesta ordem, retirando do texto o que já foi lido: e-mail; endereço com esquema (`http`, `https`, `ftp`, `file`); `www.`; formatos do Windows (rede, unidade, `%VAR%`, barra invertida); caminho absoluto ou de `~` com dois níveis; caminho relativo terminado em extensão; domínio com final em `domain_suffixes`; nome de arquivo com extensão em `file_extensions`.
+- Não são contato: "e/ou", "05/03", "km/h", "24/7" e ponto sem espaço entre duas frases.
+
+**Tempo.** `validate_response` termina em até 2 s no PC nos três piores casos do review: o mesmo apelido 500 vezes em 200 itens sobre fala de 380 mil caracteres; nome que só aparece no fim, em 200 itens cheios; `"a."` repetido 10.000 vezes no resumo e 1.000 vezes em 200 textos. No CI, o teste usa limite de 5 s.
+
+**Instrução (`ata.md`).** Pede texto corrido sem rótulo com dois-pontos; maiúscula só no começo da frase e em nomes; artigo antes do nome; "A definir" quando a fala não traz o nome com maiúscula; `null` na chave se houver nomes iguais e dúvida; `null` sem prazo; "mil", "milhão" e "bilhão" por inteiro; nenhum contato que não esteja igual nas falas.
+
+**Limites conhecidos, cobertos pela leitura da D9:** nome solto no começo da frase (`V6`); palavra comum que só aparece no começo da frase, usada como responsável (`V3`); "meia dúzia", ordinais, frações e "R$ 10M" (`V5`); endereço ditado por palavras e final de domínio fora da lista sem `https://` nem `www.` (`V7`).
 
 ### 4.6 Runtime e rotas (`B1`)
 
@@ -444,7 +498,7 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-05** | K1, B2, F2, Q2, M1 | `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider` · `test_frontend_ai_minutes.py::test_engine_labels` · `test_ai_minutes_e2e.py::test_ai_minutes_full_cycle` · §5.4, passo 9 | Motor certo, JSON com as chaves de hoje |
 | **CA-ATA-06** | A1, B2, F2, Q2 | `test_ai_connector.py::test_saved_cli_messages_map_to_codes` · `test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once` · `test_frontend_ai_minutes.py::test_fallback_reason_is_shown` · `test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails` | Reunião conclui, 1 chamada por código |
 | **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
-| **CA-ATA-08** | A2, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything` · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
+| **CA-ATA-08** | A2, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit` · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
 | **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py::test_score_recomputes_without_connector` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
 | **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py::test_ready_provider_requires_approved_report` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passo 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
