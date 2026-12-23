@@ -665,16 +665,16 @@ CONTACT_CUT: tuple[str, ...] = (
     "\u201c",  # “
     "\u201d",  # ”
     "\u201e",  # „
-    "\u2018",  # ‘
-    "\u2019",  # ’
-    "\u201a",  # ‚
+    "\u2018",  # aspa simples de abertura
+    "\u2019",  # aspa simples de fechamento
+    "\u201a",  # aspa simples baixa
     "\u00ab",  # «
     "\u00bb",  # »
-    "\u2039",  # ‹
-    "\u203a",  # ›
+    "\u2039",  # aspa angular simples de abertura
+    "\u203a",  # aspa angular simples de fechamento
     "\u2026",  # …
     "\u2014",  # —
-    "\u2013",  # –
+    "\u2013",  # travessão curto (en dash)
 )
 CONTACT_TRAILING: tuple[str, ...] = (".", ",", ";", ":", "!", "?", ")", "]", "}", "*")
 CONTACT_TAIL_OPENERS: tuple[str, ...] = ("/", "\\", "?", "#", "&", "=", "%", ":", "@")

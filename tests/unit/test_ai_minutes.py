@@ -1586,6 +1586,14 @@ def test_instruction_example_passes_the_validation() -> None:
     assert len(result.action_items) == 2
 
 
+def test_instruction_owner_outside_participants_has_no_number() -> None:
+    """A2b: responsavel fora de `participants` vai sem numero; "Equipe 2" vira "A definir"."""
+    instruction = INSTRUCTION_PATH.read_text(encoding="utf-8")
+    rule = next(line for line in instruction.splitlines() if line.startswith("2. **Respons"))
+    assert "Quem não está em `participants` nunca leva número no nome" in rule
+    assert 'se a fala só diz "Equipe 2", escreva `"A definir"` e `null`' in rule
+
+
 def test_fidelity_module_has_no_io_imports() -> None:
     for module in (fidelity, minutes_ai):
         source = Path(module.__file__).read_text(encoding="utf-8")
