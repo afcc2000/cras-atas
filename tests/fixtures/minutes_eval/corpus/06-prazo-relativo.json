@@ -1,0 +1,74 @@
+{
+  "id": "06-prazo-relativo",
+  "categoria": "prazo relativo",
+  "titulo": "Prazo relativo — prazos da feira de ciências",
+  "descricao": "Ações com prazos relativos e datas faladas: sexta-feira, duas semanas, feriado e dia dez.",
+  "ficticio": true,
+  "speakers": [
+    {
+      "speaker_key": "SPEAKER_01",
+      "display_name": "Nina Fictícia",
+      "default_label": "Falante 1"
+    },
+    {
+      "speaker_key": "SPEAKER_02",
+      "display_name": "Rui Fictício",
+      "default_label": "Falante 2"
+    },
+    {
+      "speaker_key": "SPEAKER_03",
+      "display_name": "Bia Fictícia",
+      "default_label": "Falante 3"
+    }
+  ],
+  "segments": [
+    {
+      "id": "s01",
+      "seq_index": 0,
+      "start_sec": 0.0,
+      "end_sec": 9.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A pauta de hoje são os prazos da feira de ciências do Instituto Ipê Fictício."
+    },
+    {
+      "id": "s02",
+      "seq_index": 1,
+      "start_sec": 10.0,
+      "end_sec": 19.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Eu preparo o cronograma das oficinas até sexta-feira."
+    },
+    {
+      "id": "s03",
+      "seq_index": 2,
+      "start_sec": 20.0,
+      "end_sec": 29.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Eu fecho a planilha de gastos no prazo de duas semanas."
+    },
+    {
+      "id": "s04",
+      "seq_index": 3,
+      "start_sec": 30.0,
+      "end_sec": 39.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "E eu confirmo os palestrantes antes do feriado."
+    },
+    {
+      "id": "s05",
+      "seq_index": 4,
+      "start_sec": 40.0,
+      "end_sec": 49.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "O próximo passo é a divulgação: a Bia publica o convite até o dia dez, certo?"
+    },
+    {
+      "id": "s06",
+      "seq_index": 5,
+      "start_sec": 50.0,
+      "end_sec": 59.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Isso, eu publico o convite até o dia dez."
+    }
+  ]
+}

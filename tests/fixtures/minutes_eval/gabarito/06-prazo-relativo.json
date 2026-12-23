@@ -1,0 +1,103 @@
+{
+  "caso": "06-prazo-relativo",
+  "itens": [
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "preparar o cronograma",
+        "preparar o cronograma das oficinas",
+        "elaborar o cronograma das oficinas",
+        "montar o cronograma",
+        "elaboração do cronograma das oficinas",
+        "preparo o cronograma",
+        "prepara o cronograma",
+        "prepara o cronograma das oficinas",
+        "elabora o cronograma das oficinas",
+        "monta o cronograma"
+      ],
+      "evidencias": [
+        "s02"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "fechar a planilha de gastos",
+        "fechamento da planilha de gastos",
+        "fechar a planilha de gastos em duas semanas",
+        "consolidar a planilha de gastos",
+        "fecha a planilha de gastos",
+        "consolida a planilha de gastos",
+        "fecho a planilha de gastos",
+        "fecha a planilha de gastos em duas semanas",
+        "fechamos a planilha de gastos",
+        "consolidamos a planilha de gastos"
+      ],
+      "evidencias": [
+        "s03"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "duas semanas"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar os palestrantes",
+        "confirmo os palestrantes",
+        "confirmação dos palestrantes",
+        "confirmar palestrantes",
+        "confirmar a presença dos palestrantes",
+        "confirma os palestrantes",
+        "confirma a presença dos palestrantes"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": [
+        "Nina",
+        "Nina Fictícia"
+      ],
+      "prazo": [
+        "antes do feriado"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "publicar o convite",
+        "publico o convite",
+        "publicação do convite",
+        "divulgar o convite",
+        "publicar o convite da feira",
+        "publica o convite",
+        "publica o convite da feira",
+        "divulga o convite",
+        "publica o convite da feira até o dia dez"
+      ],
+      "evidencias": [
+        "s05",
+        "s06"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "dia dez",
+        "dia 10"
+      ]
+    }
+  ]
+}

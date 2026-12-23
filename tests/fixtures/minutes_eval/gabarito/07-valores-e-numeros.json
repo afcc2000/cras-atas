@@ -1,0 +1,71 @@
+{
+  "caso": "07-valores-e-numeros",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "aprovar o orçamento de R$ 12.500,00",
+        "aprovado o orçamento de R$ 12.500,00",
+        "aprovação do orçamento de R$ 12.500,00",
+        "aprovar o orçamento de doze mil e quinhentos reais",
+        "aprovado o orçamento de doze mil e quinhentos reais",
+        "aprovação do orçamento de doze mil e quinhentos reais",
+        "aprovamos o orçamento de R$ 12.500,00",
+        "aprovamos o orçamento de doze mil e quinhentos reais"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "enviar a planilha detalhada",
+        "envio da planilha detalhada",
+        "enviar a planilha detalhada para o financeiro",
+        "encaminhar a planilha detalhada",
+        "envia a planilha detalhada",
+        "encaminha a planilha detalhada",
+        "envio a planilha detalhada",
+        "envio a planilha detalhada para o financeiro",
+        "envia a planilha detalhada para o financeiro",
+        "encaminhar a planilha detalhada para o financeiro"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "dia 20",
+        "até o dia 20"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar o desconto de 5%",
+        "confirmo o desconto de 5%",
+        "confirmação do desconto de 5%",
+        "confirmar o desconto de cinco por cento",
+        "confirma o desconto de 5%",
+        "confirma o desconto de cinco por cento"
+      ],
+      "evidencias": [
+        "s06"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "antes de assinar",
+        "antes da assinatura"
+      ]
+    }
+  ]
+}

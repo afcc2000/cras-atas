@@ -1,0 +1,365 @@
+{
+  "caso": "09-reuniao-longa",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "aceitar as mesas e cadeiras emprestadas",
+        "aceitamos as mesas e cadeiras emprestadas",
+        "aceitar o empréstimo das mesas e cadeiras",
+        "aceitação do empréstimo das mesas e cadeiras",
+        "aceita as mesas e cadeiras emprestadas",
+        "aceita o empréstimo das mesas e cadeiras",
+        "aceitamos as mesas e cadeiras emprestadas",
+        "aceitar as mesas e cadeiras emprestadas da associação",
+        "aceitamos o empréstimo das mesas e cadeiras"
+      ],
+      "evidencias": [
+        "s17"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "compra da papelaria na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "comprar a papelaria na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "aprovar a compra da papelaria por R$ 2.300,00",
+        "compra da papelaria por dois mil e trezentos reais",
+        "compra da papelaria por R$ 2.300,00",
+        "compra da papelaria será feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "compra da papelaria é feita na Gráfica Sol de Papel Fictícia por R$ 2.300,00",
+        "compra da papelaria na Gráfica Sol de Papel Fictícia por dois mil e trezentos reais"
+      ],
+      "evidencias": [
+        "s26"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "aceitar os cinco voluntários",
+        "aceitamos os cinco voluntários",
+        "aceitar os cinco voluntários e distribuir as escalas",
+        "aceitação dos cinco voluntários",
+        "incorporar os cinco voluntários"
+      ],
+      "evidencias": [
+        "s42"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "oficinas acontecem na quadra coberta",
+        "realizar as oficinas na quadra coberta",
+        "as oficinas serão na quadra coberta",
+        "oficinas ocorrem na quadra coberta",
+        "oficinas serão realizadas na quadra coberta",
+        "oficinas passam a ocorrer na quadra coberta"
+      ],
+      "evidencias": [
+        "s52"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "sala de leitura reservada para a exposição final",
+        "reservar a sala de leitura para a exposição final",
+        "reserva da sala de leitura para a exposição final",
+        "realizar a exposição final na sala de leitura",
+        "exposição final será na sala de leitura",
+        "reservada a sala de leitura para a exposição",
+        "sala de leitura fica reservada para a exposição final",
+        "sala de leitura será reservada para a exposição final",
+        "sala de leitura ficará reservada para a exposição final"
+      ],
+      "evidencias": [
+        "s58"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "aprovar o texto do cartaz",
+        "aprovo o texto do cartaz",
+        "aprovação do texto do cartaz",
+        "texto do cartaz aprovado",
+        "texto do cartaz está aprovado",
+        "aprovar o texto do cartaz impresso"
+      ],
+      "evidencias": [
+        "s81"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "divulgação começa na próxima segunda-feira",
+        "início da divulgação na próxima segunda-feira",
+        "começar a divulgação na próxima segunda-feira",
+        "divulgação a partir da próxima segunda-feira",
+        "começo da divulgação na próxima segunda",
+        "iniciar a divulgação na próxima segunda-feira"
+      ],
+      "evidencias": [
+        "s82"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "descartamos a cobrança de inscrição",
+        "descartar a cobrança de inscrição",
+        "cobrança de inscrição descartada",
+        "não cobrar a taxa de inscrição",
+        "não cobrar taxa de inscrição",
+        "não cobrar a inscrição",
+        "não haverá cobrança de inscrição",
+        "sem cobrança de taxa de inscrição",
+        "sem taxa de inscrição",
+        "recusar a cobrança de inscrição",
+        "abandonar a cobrança de inscrição",
+        "não cobra taxa de inscrição",
+        "não cobra a taxa de inscrição"
+      ],
+      "evidencias": [
+        "s96"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar por escrito o empréstimo das mesas",
+        "confirmação por escrito do empréstimo das mesas",
+        "formalizar por escrito o empréstimo das mesas",
+        "confirmar o empréstimo das mesas por escrito",
+        "confirma por escrito o empréstimo das mesas"
+      ],
+      "evidencias": [
+        "s18"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "amanhã"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "emitir a nota de empenho",
+        "emito a nota de empenho",
+        "emissão da nota de empenho",
+        "emitir a nota de empenho para a gráfica",
+        "emite a nota de empenho",
+        "emite a nota de empenho para a gráfica"
+      ],
+      "evidencias": [
+        "s27"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "quarta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "montar a escala dos voluntários",
+        "montagem da escala dos voluntários",
+        "elaborar a escala dos voluntários",
+        "organizar a escala dos voluntários",
+        "monta a escala dos voluntários",
+        "organiza a escala dos voluntários"
+      ],
+      "evidencias": [
+        "s43"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "verificar a liberação da quadra",
+        "verificação da liberação da quadra",
+        "confirmar a liberação da quadra com a direção",
+        "verifica a liberação da quadra",
+        "verifica a liberação da quadra com a direção"
+      ],
+      "evidencias": [
+        "s53"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "amanhã"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "publicar o convite nas redes locais",
+        "publicação do convite nas redes locais",
+        "postar o convite nas redes locais",
+        "divulgar o convite nas redes locais",
+        "publica o convite nas redes locais",
+        "posta o convite nas redes locais",
+        "divulga o convite nas redes locais"
+      ],
+      "evidencias": [
+        "s83"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "próxima segunda-feira",
+        "próxima segunda",
+        "mesmo dia"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "levar os cartazes",
+        "levo os cartazes",
+        "levar os cartazes impressos",
+        "entrega dos cartazes",
+        "entregar os cartazes nas escolas",
+        "distribuir os cartazes",
+        "leva os cartazes",
+        "leva os cartazes impressos",
+        "entrega os cartazes",
+        "distribui os cartazes"
+      ],
+      "evidencias": [
+        "s84"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "quarta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "atualizar a planilha de custos sem a receita de taxas",
+        "atualiza a planilha de custos sem a receita de taxas",
+        "atualizo a planilha de custos sem a receita de taxas",
+        "atualização da planilha de custos sem a receita de taxas",
+        "revisar a planilha de custos sem a receita de taxas",
+        "revisa a planilha de custos sem a receita de taxas",
+        "ajustar a planilha de custos sem a receita de taxas",
+        "ajusta a planilha de custos sem a receita de taxas"
+      ],
+      "evidencias": [
+        "s99"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "quinta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar os equipamentos de som e projetor",
+        "confirmação dos equipamentos de som e projetor",
+        "confirmar o som e o projetor",
+        "confirma os equipamentos de som e projetor",
+        "confirma o som e o projetor"
+      ],
+      "evidencias": [
+        "s109"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "devolver as mesas e cadeiras",
+        "devolução das mesas e cadeiras",
+        "retornar as mesas e cadeiras",
+        "devolve as mesas e cadeiras"
+      ],
+      "evidencias": [
+        "s120",
+        "s121"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "segunda-feira seguinte",
+        "segunda seguinte",
+        "segunda-feira após a exposição"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "pedir o recibo",
+        "peço o recibo",
+        "pedir o recibo de devolução",
+        "solicitar o recibo",
+        "solicitação do recibo",
+        "pede o recibo",
+        "pede o recibo de devolução",
+        "solicita o recibo",
+        "solicita o recibo de devolução"
+      ],
+      "evidencias": [
+        "s122"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": null
+    }
+  ]
+}

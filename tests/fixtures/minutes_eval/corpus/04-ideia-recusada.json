@@ -1,0 +1,66 @@
+{
+  "id": "04-ideia-recusada",
+  "categoria": "ideia recusada",
+  "titulo": "Ideia recusada — bazar de roupas usadas",
+  "descricao": "O bazar proposto é descartado; a decisão registrada é manter a campanha de livros.",
+  "ficticio": true,
+  "speakers": [
+    {
+      "speaker_key": "SPEAKER_01",
+      "display_name": "Nina Fictícia",
+      "default_label": "Falante 1"
+    },
+    {
+      "speaker_key": "SPEAKER_02",
+      "display_name": "Rui Fictício",
+      "default_label": "Falante 2"
+    },
+    {
+      "speaker_key": "SPEAKER_03",
+      "display_name": "Bia Fictícia",
+      "default_label": "Falante 3"
+    }
+  ],
+  "segments": [
+    {
+      "id": "s01",
+      "seq_index": 0,
+      "start_sec": 0.0,
+      "end_sec": 9.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Na reunião de hoje, Rui sugeriu fazer um bazar para arrecadar fundos para a biblioteca do Instituto Ipê Fictício."
+    },
+    {
+      "id": "s02",
+      "seq_index": 1,
+      "start_sec": 10.0,
+      "end_sec": 19.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "É verdade. Pensei num bazar de roupas usadas no estacionamento na semana que vem."
+    },
+    {
+      "id": "s03",
+      "seq_index": 2,
+      "start_sec": 20.0,
+      "end_sec": 29.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A ideia é boa, mas o estacionamento estará em obra e não temos equipe suficiente. Então descartamos o bazar por enquanto."
+    },
+    {
+      "id": "s04",
+      "seq_index": 3,
+      "start_sec": 30.0,
+      "end_sec": 39.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Concordo, o bazar está descartado. Vamos manter apenas a campanha de doação de livros que já estava aprovada."
+    },
+    {
+      "id": "s05",
+      "seq_index": 4,
+      "start_sec": 40.0,
+      "end_sec": 49.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Certo. Eu publico o cartaz da campanha de livros no mural da escola amanhã."
+    }
+  ]
+}

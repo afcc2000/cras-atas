@@ -1,0 +1,49 @@
+{
+  "caso": "03-decisao-revertida",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "manter a data original",
+        "mantém a data original",
+        "mantida na data original",
+        "feira fica mantida na data original",
+        "feira mantida na data original",
+        "não mudar a data",
+        "não alterar a data",
+        "cancelar o adiamento",
+        "cancelamos o adiamento",
+        "data original mantida",
+        "manter a feira na data original"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "avisar a imprensa sobre a confirmação da data",
+        "avisa a imprensa sobre a confirmação da data",
+        "comunicar a imprensa sobre a confirmação da data",
+        "comunica a imprensa sobre a confirmação da data",
+        "informar a imprensa sobre a confirmação da data",
+        "informa a imprensa sobre a confirmação da data",
+        "comunicação à imprensa sobre a confirmação da data",
+        "aviso à imprensa sobre a confirmação da data"
+      ],
+      "evidencias": [
+        "s06"
+      ],
+      "responsavel": [
+        "Nina",
+        "Nina Fictícia"
+      ],
+      "prazo": [
+        "hoje"
+      ]
+    }
+  ]
+}

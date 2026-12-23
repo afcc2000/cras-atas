@@ -1,0 +1,76 @@
+{
+  "caso": "04-ideia-recusada",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "descartamos o bazar",
+        "descartar o bazar",
+        "bazar descartado",
+        "bazar está descartado",
+        "bazar fica descartado",
+        "bazar foi descartado",
+        "bazar recusado",
+        "não fazer o bazar",
+        "não fazer o bazar por enquanto",
+        "não realizar o bazar",
+        "não faremos o bazar",
+        "bazar não será realizado",
+        "abandonar o bazar",
+        "desistir do bazar",
+        "cancelar o bazar",
+        "recusar o bazar"
+      ],
+      "evidencias": [
+        "s03",
+        "s04"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "manter a campanha de doação de livros",
+        "manter a campanha de livros",
+        "campanha de doação de livros mantida",
+        "campanha de livros mantida",
+        "manutenção da campanha de doação de livros"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "publicar o cartaz da campanha de livros",
+        "publica o cartaz da campanha de livros",
+        "publico o cartaz da campanha de livros",
+        "publicação do cartaz da campanha de livros",
+        "afixar o cartaz da campanha de livros",
+        "afixa o cartaz da campanha de livros",
+        "divulgar o cartaz da campanha de livros",
+        "divulga o cartaz da campanha de livros",
+        "publicar o cartaz da campanha de livros no mural",
+        "publica o cartaz da campanha de livros no mural",
+        "afixar o cartaz da campanha de livros no mural",
+        "afixa o cartaz da campanha de livros no mural",
+        "divulgar o cartaz da campanha de livros no mural",
+        "divulga o cartaz da campanha de livros no mural"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "amanhã"
+      ]
+    }
+  ]
+}

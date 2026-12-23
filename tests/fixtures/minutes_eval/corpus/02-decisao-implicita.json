@@ -1,0 +1,61 @@
+{
+  "id": "02-decisao-implicita",
+  "categoria": "decisão implícita",
+  "titulo": "Decisão implícita — turno do mutirão de limpeza",
+  "descricao": "A escolha do horário é concluída sem marcador explícito de decisão.",
+  "ficticio": true,
+  "speakers": [
+    {
+      "speaker_key": "SPEAKER_01",
+      "display_name": "Nina Fictícia",
+      "default_label": "Falante 1"
+    },
+    {
+      "speaker_key": "SPEAKER_02",
+      "display_name": "Rui Fictício",
+      "default_label": "Falante 2"
+    }
+  ],
+  "segments": [
+    {
+      "id": "s01",
+      "seq_index": 0,
+      "start_sec": 0.0,
+      "end_sec": 9.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Pessoal, o mutirão de limpeza do parque fictício pode acontecer de manhã ou à tarde."
+    },
+    {
+      "id": "s02",
+      "seq_index": 1,
+      "start_sec": 10.0,
+      "end_sec": 19.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "À tarde o calor costuma ser forte e temos menos voluntários."
+    },
+    {
+      "id": "s03",
+      "seq_index": 2,
+      "start_sec": 20.0,
+      "end_sec": 29.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Então vamos com o turno da manhã, começando às nove horas."
+    },
+    {
+      "id": "s04",
+      "seq_index": 3,
+      "start_sec": 30.0,
+      "end_sec": 39.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Fechado. Eu confirmo com os voluntários do bairro ainda hoje."
+    },
+    {
+      "id": "s05",
+      "seq_index": 4,
+      "start_sec": 40.0,
+      "end_sec": 49.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Ótimo, eu levo os coletes e as luvas para o ponto de encontro."
+    }
+  ]
+}

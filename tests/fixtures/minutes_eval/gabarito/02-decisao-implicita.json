@@ -1,0 +1,56 @@
+{
+  "caso": "02-decisao-implicita",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "vamos com o turno da manhã",
+        "realizar o mutirão pela manhã"
+      ],
+      "evidencias": [
+        "s03"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar com os voluntários",
+        "confirmo com os voluntários",
+        "confirmar com os voluntários do bairro",
+        "confirmar presença com os voluntários",
+        "confirma com os voluntários",
+        "confirma com os voluntários do bairro",
+        "confirma presença com os voluntários"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "hoje"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "levar os coletes e as luvas",
+        "levar coletes e luvas",
+        "leva os coletes e as luvas",
+        "leva coletes e luvas"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": [
+        "Nina",
+        "Nina Fictícia"
+      ],
+      "prazo": null
+    }
+  ]
+}

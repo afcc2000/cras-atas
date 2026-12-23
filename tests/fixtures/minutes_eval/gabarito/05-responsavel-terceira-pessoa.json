@@ -1,0 +1,85 @@
+{
+  "caso": "05-responsavel-terceira-pessoa",
+  "itens": [
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "separar as sementes e os vasos",
+        "separar sementes e vasos",
+        "separação das sementes e dos vasos",
+        "separo as sementes e os vasos",
+        "separa as sementes e os vasos",
+        "separa sementes e vasos"
+      ],
+      "evidencias": [
+        "s02"
+      ],
+      "responsavel": [
+        "Dora",
+        "Dora Fictícia"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "levar os kits",
+        "levar os kits para as escolas",
+        "transporte dos kits",
+        "transporte dos kits para as escolas",
+        "entrega dos kits",
+        "entregar os kits nas escolas",
+        "leva os kits",
+        "leva os kits para as escolas",
+        "transporta os kits",
+        "entrega os kits"
+      ],
+      "evidencias": [
+        "s03"
+      ],
+      "responsavel": [
+        "Ivo",
+        "Ivo Fictício"
+      ],
+      "prazo": [
+        "próxima segunda-feira",
+        "próxima segunda"
+      ]
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "primeira entrega na Escola Ipê Fictício",
+        "primeira entrega será na Escola Ipê Fictício",
+        "primeira entrega será feita na Escola Ipê Fictício",
+        "realizar a primeira entrega na Escola Ipê Fictício"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "enviar a lista de presença",
+        "envio da lista de presença",
+        "enviar a lista de presença para a coordenação",
+        "encaminhar a lista de presença",
+        "envia a lista de presença",
+        "encaminha a lista de presença"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": [
+        "Dora",
+        "Dora Fictícia"
+      ],
+      "prazo": null
+    }
+  ]
+}
