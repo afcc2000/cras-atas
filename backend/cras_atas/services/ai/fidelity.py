@@ -8,13 +8,16 @@ da resposta. As excecoes sao levantadas fora de qualquer `except`, para que nem
 
 Regras (ids do `spec-kit.yaml`, `prompt_and_validation_contract`):
 
-- V1 schema fechado, nos limites atuais de `MinutesOut`;
+- V1 schema fechado, nos limites atuais de `MinutesOut`, e resumo com ao menos uma letra
+  (listas vazias continuam validas);
 - V2 todo item cita ao menos um apelido existente (`s1`, `s2`...);
 - V3 responsavel e participante conhecido ou nome dito na evidencia; o unico outro
   valor aceito e "A definir". Chave e rotulo precisam apontar para a mesma pessoa;
 - V4 prazo e trecho literal da evidencia, sem diferenca de caixa, acento e espaco;
-- V5 numero, valor e data existem na evidencia do item; no resumo, na transcricao;
-- V6 nome proprio existe na transcricao, no titulo ou nos participantes;
+- V5 numero, valor e data existem na evidencia do item; no resumo, na transcricao. Os
+  numeros saem fala por fala, com a regra de extenso do Arquiteto (secao V5 abaixo);
+- V6 nome proprio existe na transcricao, no titulo ou nos participantes; o ponto de
+  `sr`, `sra`, `srs`, `sras`, `dr`, `dra`, `prof`, `profa` nao encerra frase;
 - V7 e-mail, URL e caminho recusados se nao estiverem na transcricao.
 """
 
@@ -108,17 +111,51 @@ def fold(text: str) -> str:
     return _SPACES.sub(" ", stripped.casefold()).strip()
 
 
+_WORD_CHAR = re.compile(r"\w")
+_NON_WORD_CHAR = re.compile(r"\W")
+
+
 def _contains_words(haystack_folded: str, needle_folded: str) -> bool:
-    """`needle` aparece em `haystack` comecando e terminando em fronteira de palavra."""
+    """`needle` aparece em `haystack` comecando e terminando em fronteira de palavra.
+
+    `str.find` em laco, sem regex sobre o texto todo. Depois de uma ocorrencia sem
+    fronteira, pula o resto da palavra: nenhum comeco dentro dela teria fronteira antes
+    (custo do review I4).
+    """
     if not needle_folded:
         return False
-    pattern = rf"(?<!\w){re.escape(needle_folded)}(?!\w)"
-    return re.search(pattern, haystack_folded) is not None
+    size = len(needle_folded)
+    position = haystack_folded.find(needle_folded)
+    while position != -1:
+        before = haystack_folded[position - 1 : position]
+        after = haystack_folded[position + size : position + size + 1]
+        if not _WORD_CHAR.match(before) and not _WORD_CHAR.match(after):
+            return True
+        word_end = _NON_WORD_CHAR.search(haystack_folded, position + 1)
+        if word_end is None:
+            return False
+        position = haystack_folded.find(needle_folded, word_end.start())
+    return False
 
 
 # --- V5: numeros -------------------------------------------------------------------------
+#
+# Regra do Arquiteto (PR #116, decisao sobre a A2), igual para resposta e transcricao:
+# 1. palavras: zero a dezenove, dezenas, cem, cento, duzentos(as) a novecentos(as), mil,
+#    milhao(oes), bilhao(oes);
+# 2. grupo de 1 a 999: centena + e + dezena + e + unidade, qualquer parte ausente; `cem`
+#    nao se compoe com o que vem depois dentro do grupo; dezena so com unidade de 1 a 9;
+# 3. numero completo: grupos em escala decrescente, com `e` opcional entre eles; o
+#    multiplicador pertence ao grupo antes dele ("entre mil e dois mil" sao dois numeros);
+# 4. algarismo com multiplicador compoe ("3 mil e 800"); no fim, o algarismo precisa do
+#    `e` e vai de 1 a 999;
+# 5. `e meio` logo depois de milhao/bilhao soma metade da escala;
+# 6. numero composto vale so pelo total;
+# 7. so espaco une as partes: pontuacao, quebra de linha e troca de fala separam;
+# 8. `cento` depois de `por` e porcentagem e nao conta;
+# 9. `um`/`uma` sozinhos sao artigo; contam dentro de composto ou antes de multiplicador.
 
-_NUMBER_WORDS: Mapping[str, int] = {
+_UNITS: Mapping[str, int] = {
     "zero": 0,
     "um": 1,
     "uma": 1,
@@ -145,6 +182,8 @@ _NUMBER_WORDS: Mapping[str, int] = {
     "dezoito": 18,
     "dezenove": 19,
     "dezanove": 19,
+}
+_TENS: Mapping[str, int] = {
     "vinte": 20,
     "trinta": 30,
     "quarenta": 40,
@@ -153,14 +192,43 @@ _NUMBER_WORDS: Mapping[str, int] = {
     "setenta": 70,
     "oitenta": 80,
     "noventa": 90,
-    "cem": 100,
 }
-_TENS = frozenset({20, 30, 40, 50, 60, 70, 80, 90})
-_MULTIPLIERS: Mapping[str, int] = {"mil": 1_000, "milhao": 1_000_000, "milhoes": 1_000_000}
-# "um"/"uma" sozinhos sao artigo ("um relatorio"); so contam antes de "mil"/"milhao".
+# Centenas que se compoem ("cento e dez"). `cem` fica fora: nao se compoe dentro do grupo.
+_HUNDREDS: Mapping[str, int] = {
+    "cento": 100,
+    "duzentos": 200,
+    "duzentas": 200,
+    "trezentos": 300,
+    "trezentas": 300,
+    "quatrocentos": 400,
+    "quatrocentas": 400,
+    "quinhentos": 500,
+    "quinhentas": 500,
+    "seiscentos": 600,
+    "seiscentas": 600,
+    "setecentos": 700,
+    "setecentas": 700,
+    "oitocentos": 800,
+    "oitocentas": 800,
+    "novecentos": 900,
+    "novecentas": 900,
+}
+_CEM = "cem"
+_SCALES: Mapping[str, int] = {
+    "mil": 1_000,
+    "milhao": 1_000_000,
+    "milhoes": 1_000_000,
+    "bilhao": 1_000_000_000,
+    "bilhoes": 1_000_000_000,
+}
+_HALF_SCALES = frozenset({1_000_000, 1_000_000_000})  # "um milhao e meio"
 _ARTICLES = frozenset({"um", "uma"})
+_NUMBER_START = frozenset({*_UNITS, *_TENS, *_HUNDREDS, _CEM, *_SCALES})
 
 _NUMBER_TOKEN = re.compile(r"\d[\d.,]*\d|\d|[a-z]+")
+# "é" (verbo) vira "e" sem acento: antes de normalizar, ele passa a separar numeros.
+_VERB_E = re.compile(r"(?<!\w)[\u00e9\u00c9](?!\w)")
+_BREAK = " ; "
 _THOUSANDS = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?")
 _COMMA_DECIMAL = re.compile(r"\d+,\d+")
 _DOT_DECIMAL = re.compile(r"\d+\.\d+")
@@ -181,55 +249,154 @@ def _digits_value(token: str) -> list[Decimal]:
     return [Decimal(part) for part in re.split(r"[.,]", token) if part]
 
 
-def extract_numbers(text: str, *, ignore: Iterable[str] = ()) -> set[Decimal]:
-    """Valores numericos do texto. Algarismo e por extenso (zero a cem, mil, milhao).
+# Token: (texto normalizado, unido ao anterior so por espaco).
+_Token = tuple[str, bool]
 
-    `%` e `R$` nao mudam o valor. `ignore` remove trechos antes (ex.: "Falante 2").
-    """
-    folded = fold(text)
+
+@dataclass(frozen=True, slots=True)
+class _Group:
+    coefficient: Decimal
+    scale: int
+    end: int
+    kind: str  # "words", "digits" ou "bare" (multiplicador sozinho: "mil")
+
+
+def _linked(tokens: Sequence[_Token], index: int) -> bool:
+    """`tokens[index]` e um `e` unido por espaco ao anterior e ao seguinte."""
+    return index + 1 < len(tokens) and tokens[index] == ("e", True) and tokens[index + 1][1]
+
+
+def _word_group(tokens: Sequence[_Token], start: int) -> tuple[int, int] | None:
+    """Grupo de 0 a 999 por extenso que comeca em `start`: (valor, indice seguinte)."""
+    word = tokens[start][0]
+    if word == _CEM:
+        return 100, start + 1
+    value = 0
+    index = start
+    if word in _HUNDREDS:
+        value = _HUNDREDS[word]
+        index += 1
+        if not _linked(tokens, index):
+            return value, index
+        following = tokens[index + 1][0]
+        if following in _TENS or _UNITS.get(following, 0) >= 1:
+            index += 1
+            word = following
+        else:
+            return value, index
+    if word in _TENS:
+        value += _TENS[word]
+        index += 1
+        if _linked(tokens, index) and 1 <= _UNITS.get(tokens[index + 1][0], 0) <= 9:
+            value += _UNITS[tokens[index + 1][0]]
+            index += 2
+        return value, index
+    if word in _UNITS:
+        return value + _UNITS[word], index + 1
+    return None
+
+
+def _group(tokens: Sequence[_Token], start: int) -> _Group | None:
+    word = tokens[start][0]
+    if word in _SCALES:
+        return _Group(Decimal(1), _SCALES[word], start + 1, "bare")
+    if word[0].isdigit():
+        parts = _digits_value(word)
+        if len(parts) != 1:
+            return None
+        coefficient, end, kind = parts[0], start + 1, "digits"
+    else:
+        parsed = _word_group(tokens, start)
+        if parsed is None:
+            return None
+        coefficient, end, kind = Decimal(parsed[0]), parsed[1], "words"
+    scale = 1
+    if end < len(tokens) and tokens[end][1] and tokens[end][0] in _SCALES:
+        scale = _SCALES[tokens[end][0]]
+        end += 1
+    return _Group(coefficient, scale, end, kind)
+
+
+def _is_small_integer(value: Decimal) -> bool:
+    return 1 <= value <= 999 and value == value.to_integral_value()
+
+
+def _number_at(tokens: Sequence[_Token], start: int) -> tuple[list[Decimal], int]:
+    """Um numero completo a partir de `start`: (valores, indice seguinte > start)."""
+    word = tokens[start][0]
+    if word[0].isdigit() and len(_digits_value(word)) != 1:
+        # Sequencia estranha (ex.: 1.2.3): cada parte conta e nada se compoe.
+        return _digits_value(word), start + 1
+    first = _group(tokens, start)
+    if first is None:
+        return [], start + 1
+    if first.kind == "words" and first.scale == 1 and first.end == start + 1 and word in _ARTICLES:
+        return [], start + 1  # "um relatorio": artigo
+    total = first.coefficient * first.scale
+    last_scale = first.scale
+    index = first.end
+    while last_scale > 1:
+        if last_scale in _HALF_SCALES and _linked(tokens, index) and tokens[index + 1][0] == "meio":
+            total += Decimal(last_scale) / 2
+            index += 2
+            break
+        if index >= len(tokens) or not tokens[index][1]:
+            break
+        with_e = _linked(tokens, index)
+        if tokens[index][0] == "e" and not with_e:
+            break
+        following = _group(tokens, index + 1 if with_e else index)
+        if (
+            following is None
+            or following.scale >= last_scale
+            or not _is_small_integer(following.coefficient)
+            or (following.kind == "digits" and following.scale == 1 and not with_e)
+        ):
+            break
+        total += following.coefficient * following.scale
+        last_scale = following.scale
+        index = following.end
+    return [total], index
+
+
+def _line_numbers(line: str, ignore: Iterable[str]) -> set[Decimal]:
+    folded = fold(_VERB_E.sub(_BREAK, unicodedata.normalize("NFC", line)))
     for phrase in ignore:
         phrase_folded = fold(phrase)
         if phrase_folded:
-            folded = re.sub(rf"(?<!\w){re.escape(phrase_folded)}(?!\w)", " ", folded)
-    tokens = _NUMBER_TOKEN.findall(folded)
+            folded = re.sub(rf"(?<!\w){re.escape(phrase_folded)}(?!\w)", _BREAK, folded)
+    tokens: list[_Token] = []
+    previous_end: int | None = None
+    for match in _NUMBER_TOKEN.finditer(folded):
+        joined = previous_end is not None and not folded[previous_end : match.start()].strip()
+        tokens.append((match.group(0), joined))
+        previous_end = match.end()
+
     values: set[Decimal] = set()
     index = 0
     while index < len(tokens):
-        token = tokens[index]
-        following = tokens[index + 1] if index + 1 < len(tokens) else ""
-        if token[0].isdigit():
-            parts = _digits_value(token)
-            index += 1
-            if len(parts) == 1 and following in _MULTIPLIERS:
-                parts = [parts[0] * _MULTIPLIERS[following]]
-                index += 1
-            values.update(parts)
+        word = tokens[index][0]
+        if word == "cento" and index > 0 and tokens[index - 1][0] == "por":
+            index += 1  # "por cento"
             continue
-        if token in _MULTIPLIERS:
-            values.add(Decimal(_MULTIPLIERS[token]))
-            index += 1
-            continue
-        if token in _NUMBER_WORDS:
-            if token in _ARTICLES and following not in _MULTIPLIERS:
-                index += 1
-                continue
-            value = _NUMBER_WORDS[token]
-            index += 1
-            if (
-                value in _TENS
-                and index + 1 < len(tokens)
-                and tokens[index] == "e"
-                and tokens[index + 1] in _NUMBER_WORDS
-                and 1 <= _NUMBER_WORDS[tokens[index + 1]] <= 9
-            ):
-                value += _NUMBER_WORDS[tokens[index + 1]]
-                index += 2
-            if index < len(tokens) and tokens[index] in _MULTIPLIERS:
-                value *= _MULTIPLIERS[tokens[index]]
-                index += 1
-            values.add(Decimal(value))
+        if word[0].isdigit() or word in _NUMBER_START:
+            found, index = _number_at(tokens, index)
+            values.update(found)
             continue
         index += 1
+    return values
+
+
+def extract_numbers(text: str, *, ignore: Iterable[str] = ()) -> set[Decimal]:
+    """Valores numericos do texto, por algarismo ou por extenso (regra no topo da secao).
+
+    Cada linha e lida a parte. `%` e `R$` nao mudam o valor. `ignore` remove trechos
+    antes (ex.: "Falante 2"), e o trecho removido separa os numeros vizinhos.
+    """
+    values: set[Decimal] = set()
+    ignore = tuple(ignore)
+    for line in text.splitlines():
+        values |= _line_numbers(line, ignore)
     return values
 
 
@@ -280,25 +447,36 @@ _LEADING_WORDS = frozenset(
 )
 
 
+# Tratamento abreviado (decisao do Arquiteto no PR #116): o ponto nao encerra frase e a
+# abreviacao sai do nome antes da comparacao ("Dra. Helena" -> "Helena"). Sem caixa.
+_TITLE_ABBREVIATIONS = frozenset({"sr", "sra", "srs", "sras", "dr", "dra", "prof", "profa"})
+
+
 def _proper_name_candidates(text: str) -> list[str]:
     """Nomes do plano 4.5: palavra com maiuscula fora do comeco da frase, ou sequencia
     de duas ou mais. No comeco da frase, uma palavra sozinha escapa (limite do plano).
+    `:` nao abre frase: "Responsavel: Rogerio" confere "Rogerio".
     """
     text = text.replace("R$", " ")
     runs: list[tuple[bool, list[str]]] = []  # (comeca frase, palavras maiusculas seguidas)
     previous_end = 0
     previous_capitalized = False
+    previous_abbreviation = False
     for match in _WORD.finditer(text):
         gap = text[previous_end : match.start()]
         word = match.group(0)
         capitalized = word[0].isupper()
+        abbreviation_dot = previous_abbreviation and gap.strip() == "."
         if capitalized:
-            if previous_capitalized and not gap.strip():
+            if previous_capitalized and (not gap.strip() or abbreviation_dot):
                 runs[-1][1].append(word)
             else:
-                starts = previous_end == 0 or _SENTENCE_BREAK.search(gap) is not None
+                starts = previous_end == 0 or (
+                    _SENTENCE_BREAK.search(gap) is not None and not abbreviation_dot
+                )
                 runs.append((starts, [word]))
         previous_capitalized = capitalized
+        previous_abbreviation = fold(word) in _TITLE_ABBREVIATIONS
         previous_end = match.end()
 
     candidates: list[str] = []
@@ -307,20 +485,26 @@ def _proper_name_candidates(text: str) -> list[str]:
             # "A Lia": o artigo vem maiusculo por estar no comeco; o resto e o nome.
             run = run[1:]
             starts_sentence = False
-        if len(run) == 1 and starts_sentence:
+        named = [word for word in run if fold(word) not in _TITLE_ABBREVIATIONS]
+        if len(named) != len(run):
+            starts_sentence = False  # "Dra. Helena" no comeco tambem e nome
+        if not named or (len(named) == 1 and starts_sentence):
             continue  # palavra solta no comeco da frase escapa (plano 4.5)
-        candidates.append(" ".join(run))
+        candidates.append(" ".join(named))
     return candidates
 
 
 # --- V7: e-mail, URL e caminho -----------------------------------------------------------
 
+# Custo linear (review I4): os padroes que comecam por classe repetida so comecam no
+# inicio da sequencia (lookbehind), e os rotulos do dominio tem tamanho e quantidade
+# limitados. O casamento mais a esquerda continua o mesmo de antes.
 _CONTACT_OR_PATH_PATTERNS = (
-    re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
+    re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
     re.compile(r"(?:https?|ftp|file)://[^\s<>\"']+", re.IGNORECASE),
     re.compile(r"\bwww\.[^\s<>\"']+", re.IGNORECASE),
     re.compile(
-        r"\b(?:[a-z0-9-]+\.)+(?:com|br|org|net|gov|edu|io|app|dev|info|invalid)\b"
+        r"\b(?:[a-z0-9-]{1,63}\.){1,10}(?:com|br|org|net|gov|edu|io|app|dev|info|invalid)\b"
         r"(?:/[^\s<>\"']*)?",
         re.IGNORECASE,
     ),
@@ -328,7 +512,7 @@ _CONTACT_OR_PATH_PATTERNS = (
     re.compile(r"\\\\[^\s<>\"']+"),
     re.compile(r"(?<![\w/])(?:~|\.{1,2})?/[\w.-]+(?:/[\w.-]*)+"),
     re.compile(r"%[A-Za-z_][A-Za-z0-9_()]*%"),
-    re.compile(r"[\w.-]+(?:\\[\w.-]+)+"),
+    re.compile(r"(?<![\w.-])[\w.-]+(?:\\[\w.-]+)+"),
 )
 _TRAILING = ".,;:!?)]}>'\""
 
@@ -398,11 +582,44 @@ def _build_model(payload: dict[str, object], provider: MinutesProvider) -> Minut
         return None
 
 
+def _unique(ids: Sequence[str]) -> list[str]:
+    """Apelidos sem repeticao, na ordem (review I4: `s1` 500 vezes conta uma)."""
+    return list(dict.fromkeys(ids))
+
+
+class _SpeechCache:
+    """Cada fala e normalizada e tem os numeros extraidos uma vez so (review I4)."""
+
+    __slots__ = ("_context", "_folded", "_numbers")
+
+    def __init__(self, context: EvidenceContext) -> None:
+        self._context = context
+        self._folded: dict[str, str] = {}
+        self._numbers: dict[str, frozenset[Decimal]] = {}
+
+    def __repr__(self) -> str:
+        return f"_SpeechCache(folded={len(self._folded)}, numbers={len(self._numbers)})"
+
+    def folded(self, alias: str) -> str:
+        if alias not in self._folded:
+            self._folded[alias] = fold(self._context.segments[alias][1])
+        return self._folded[alias]
+
+    def numbers(self, aliases: Iterable[str]) -> set[Decimal]:
+        """Uniao dos numeros fala por fala (regra 7): nada se compoe entre duas falas."""
+        found: set[Decimal] = set()
+        for alias in aliases:
+            if alias not in self._numbers:
+                self._numbers[alias] = frozenset(extract_numbers(self._context.segments[alias][1]))
+            found |= self._numbers[alias]
+        return found
+
+
 def _evidence_texts(ids: Sequence[str], context: EvidenceContext) -> list[str]:
-    return [context.segments[alias][1] for alias in ids]
+    return [context.segments[alias][1] for alias in _unique(ids)]
 
 
-def _owner_supported(item: ActionItem, context: EvidenceContext) -> bool:
+def _owner_supported(item: ActionItem, context: EvidenceContext, speeches: _SpeechCache) -> bool:
     label = fold(item.owner_label)
     key = item.owner_speaker_key
     if label == fold(DEFAULT_OWNER_LABEL):
@@ -418,27 +635,32 @@ def _owner_supported(item: ActionItem, context: EvidenceContext) -> bool:
     if not words or not all(w[0].isupper() or w in connectors for w in words):
         return False
     return any(
-        _contains_words(fold(text), label)
-        for text in _evidence_texts(item.evidence_segment_ids, context)
+        _contains_words(speeches.folded(alias), label)
+        for alias in _unique(item.evidence_segment_ids)
     )
 
 
-def _due_supported(item: ActionItem, context: EvidenceContext) -> bool:
+def _due_supported(item: ActionItem, speeches: _SpeechCache) -> bool:
     if item.due_context is None:
         return True
     needle = fold(item.due_context).strip(" " + _TRAILING)
     if not needle:
         return False
     return any(
-        _contains_words(fold(text), needle)
-        for text in _evidence_texts(item.evidence_segment_ids, context)
+        _contains_words(speeches.folded(alias), needle)
+        for alias in _unique(item.evidence_segment_ids)
     )
 
 
-def _numbers_supported(texts: Iterable[str], haystack: str, context: EvidenceContext) -> bool:
+def _numbers_supported(
+    texts: Iterable[str], allowed: set[Decimal], context: EvidenceContext
+) -> bool:
     ignore = context.participant_names
-    allowed = extract_numbers(haystack)
     return all(extract_numbers(text, ignore=ignore) <= allowed for text in texts if text)
+
+
+def _has_letter(text: str) -> bool:
+    return any(char.isalpha() for char in text)
 
 
 def _all_texts(minutes: MinutesOut) -> list[str]:
@@ -466,7 +688,12 @@ def validate_response(
     minutes = _build_model(payload, provider)
     if minutes is None:
         raise FidelityError(RULE_SCHEMA)
+    # V1 tambem recusa resumo sem nenhuma letra ("", espacos, "-", "..."), mesmo com
+    # itens; listas vazias com resumo preenchido continuam validas.
+    if not _has_letter(minutes.summary):
+        raise FidelityError(RULE_SCHEMA)
 
+    speeches = _SpeechCache(context)
     items: list[TopicDecisionItem | ActionItem] = [
         *minutes.topics_and_decisions,
         *minutes.action_items,
@@ -480,12 +707,12 @@ def validate_response(
 
     # V3: responsavel, com chave e rotulo da mesma pessoa.
     for action in minutes.action_items:
-        if not _owner_supported(action, context):
+        if not _owner_supported(action, context, speeches):
             raise FidelityError(RULE_OWNER)
 
     # V4: prazo literal da evidencia.
     for action in minutes.action_items:
-        if not _due_supported(action, context):
+        if not _due_supported(action, speeches):
             raise FidelityError(RULE_DUE)
 
     # V7: e-mail, URL e caminho so se estiverem na transcricao.
@@ -495,19 +722,21 @@ def validate_response(
             if value.casefold() not in transcript_folded:
                 raise FidelityError(RULE_CONTACT_OR_PATH)
 
-    # V5: numeros do item na evidencia do item; do resumo, na transcricao.
-    if not _numbers_supported([minutes.summary], context.transcript, context):
+    # V5: numeros do item na evidencia do item; do resumo, na transcricao. Os numeros
+    # saem fala por fala e os conjuntos sao unidos (regra 7).
+    if not _numbers_supported([minutes.summary], speeches.numbers(context.segments), context):
         raise FidelityError(RULE_NUMBER)
     for topic in minutes.topics_and_decisions:
-        evidence = "\n".join(_evidence_texts(topic.evidence_segment_ids, context))
-        if not _numbers_supported([topic.text], evidence, context):
+        allowed = speeches.numbers(_unique(topic.evidence_segment_ids))
+        if not _numbers_supported([topic.text], allowed, context):
             raise FidelityError(RULE_NUMBER)
     for action in minutes.action_items:
-        evidence = "\n".join(_evidence_texts(action.evidence_segment_ids, context))
-        if not _numbers_supported([action.action, action.due_context or ""], evidence, context):
+        allowed = speeches.numbers(_unique(action.evidence_segment_ids))
+        if not _numbers_supported([action.action, action.due_context or ""], allowed, context):
             raise FidelityError(RULE_NUMBER)
 
-    # V6: nomes proprios na transcricao, no titulo ou nos participantes.
+    # V6: nomes proprios na transcricao, no titulo ou nos participantes. Cada nome
+    # diferente e buscado uma vez so (review I4).
     names_haystack = fold(
         "\n".join([context.transcript, context.title, *context.participant_names])
     )
@@ -516,10 +745,15 @@ def validate_response(
         name_fields.append(action.action)
         if action.due_context:
             name_fields.append(action.due_context)
+    checked_names: set[str] = set()
     for text in name_fields:
         for name in _proper_name_candidates(text):
-            if not _contains_words(names_haystack, fold(name)):
+            folded_name = fold(name)
+            if folded_name in checked_names:
+                continue
+            if not _contains_words(names_haystack, folded_name):
                 raise FidelityError(RULE_PROPER_NAME)
+            checked_names.add(folded_name)
 
     return _with_real_ids(minutes, context, provider)
 

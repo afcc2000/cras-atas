@@ -17,6 +17,7 @@ import re
 import socket
 import sqlite3
 import subprocess
+import time
 import unicodedata
 from decimal import Decimal
 from pathlib import Path
@@ -242,9 +243,41 @@ def test_chatgpt_connector_sets_chatgpt_provider_and_dedupes_evidence() -> None:
     assert result.topics_and_decisions[0].evidence_segment_ids == ["seg-real-1", "seg-real-0"]
 
 
+FILLED_SUMMARY = "O grupo conversou sobre o telhado, sem fechar nada."
+
+
+def _summary_only(summary: str) -> dict[str, object]:
+    return {"summary": summary, "topics_and_decisions": [], "action_items": []}
+
+
 def test_empty_sections_are_accepted() -> None:
-    result, _ = _run({"summary": "", "topics_and_decisions": [], "action_items": []})
+    result, _ = _run(_summary_only(FILLED_SUMMARY))
+    assert result.summary == FILLED_SUMMARY
     assert result.topics_and_decisions == [] and result.action_items == []
+    # Uma lista so vazia tambem vale.
+    answer = _good_answer()
+    answer["action_items"] = []
+    result, _ = _run(answer)
+    assert result.action_items == [] and len(result.topics_and_decisions) == 1
+
+
+@pytest.mark.parametrize(
+    "summary", ["", "   ", "...", "-"], ids=["vazio", "espacos", "reticencias", "hifen"]
+)
+def test_summary_without_letters_is_refused(summary: str) -> None:
+    _refused(_summary_only(summary), "V1")
+
+
+def test_blank_summary_is_refused_even_with_items() -> None:
+    _refused(_with(["summary"], ""), "V1")
+    _refused(_with(["summary"], " - "), "V1")
+
+
+def test_response_schema_asks_for_summary_text_but_minutes_out_keeps_empty() -> None:
+    summary_schema = minutes_ai.RESPONSE_SCHEMA["properties"]["summary"]  # type: ignore[index]
+    assert summary_schema["minLength"] == 1
+    # MinutesOut nao muda: motor local e edicao usam resumo vazio.
+    assert MinutesOut(provider=MinutesProvider.LOCAL_EXTRACTIVE, summary="").summary == ""
 
 
 def test_connector_error_is_passed_through_unchanged() -> None:
@@ -311,9 +344,7 @@ def test_input_over_limit_is_refused_before_call() -> None:
     assert MAX_DATA_JSON_CHARS == 400_000
 
     at_limit = _segments([("SPEAKER_00", "a" * room)])
-    _, connector = _run(
-        {"summary": "", "topics_and_decisions": [], "action_items": []}, segments=at_limit
-    )
+    _, connector = _run(_summary_only(FILLED_SUMMARY), segments=at_limit)
     assert len(connector.prompts[0].data_json) == MAX_DATA_JSON_CHARS
     assert connector.calls == 1
 
@@ -639,6 +670,254 @@ def test_article_um_is_not_a_number_and_labels_are_ignored() -> None:
     assert extract_numbers("um relatório e uma planilha") == set()
     assert extract_numbers("Falante 2 falou", ignore=["Falante 2"]) == set()
     assert extract_numbers("14h30 de 05/03") == {Decimal(14), Decimal(30), Decimal(5), Decimal(3)}
+
+
+# Tabelas da decisao do Arquiteto no PR #116 (ponto 1: numeros).
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("duzentos", "200"),
+        ("quinhentas telhas", "500 telhas"),
+        ("cento e vinte", "120"),
+        ("duzentos e trinta e sete", "237"),
+        ("mil e dez", "1.010"),
+        ("mil e setecentos; mil setecentos", "1.700"),
+        ("dois mil e trinta e um", "2031"),
+        ("cento e quinze mil e oitocentos", "115.800"),
+        ("um milhão e duzentos mil", "1.200.000"),
+        ("um milhão e meio", "1,5 milhão"),
+        ("3 mil e 800", "3.800"),
+        ("cento e dez por cento", "110%"),
+    ],
+)
+def test_composed_numbers_have_the_same_value(left: str, right: str) -> None:
+    assert extract_numbers(left) == extract_numbers(right)
+    assert len(extract_numbers(left)) == 1  # composto vale so pelo total (regra 6)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("entre cem e duzentos", {100, 200}),
+        ("entre mil e dois mil", {1000, 2000}),
+        ("entre mil e mil e seiscentos", {1000, 1600}),
+        ("às nove e quarenta", {9, 40}),
+        ("vinte. E cinco pessoas", {20, 5}),
+        ("trinta, mil", {30, 1000}),
+        ("quinze por cento", {15}),
+        ("2 mil 3 vezes", {2000, 3}),
+        # Casos meus, na mesma regra: quebra de linha separa (regra 7), bilhao e
+        # palavra da regra 1, "um" dentro de composto conta (regra 9) e "é" nao e "e".
+        ("vinte\ne cinco", {20, 5}),
+        ("dois bilhões", {2_000_000_000}),
+        ("dois milhões e meio", {2_500_000}),
+        ("mil e um", {1001}),
+        ("mil é dez vezes mais", {1000, 10}),
+        ("cem mil", {100_000}),
+    ],
+)
+def test_numbers_are_kept_apart_when_the_rule_says_so(text: str, expected: set[int]) -> None:
+    assert extract_numbers(text) == {Decimal(value) for value in expected}
+
+
+def _one_speech_answer(text: str) -> dict[str, object]:
+    return {
+        "summary": "O grupo tratou da compra.",
+        "topics_and_decisions": [{"text": text, "evidence_segment_ids": ["s1"]}],
+        "action_items": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("speech", "answer"),
+    [
+        ("Vamos alugar bancos para o bazar.", "Alugar duzentos bancos."),
+        ("São dois mil e setecentos reais de telha.", "Comprar telhas por R$ 2.000."),
+        ("São dois mil e setecentos reais de telha.", "Comprar telhas por setecentos reais."),
+        ("Cabem cento e vinte pessoas no galpão.", "O galpão comporta 20 pessoas."),
+    ],
+    ids=["sem-numero", "so-o-milhar", "so-a-centena", "so-a-dezena"],
+)
+def test_generate_refuses_a_number_that_only_matches_part_of_a_composed_one(
+    speech: str, answer: str
+) -> None:
+    _refused(_one_speech_answer(answer), "V5", segments=_segments([("SPEAKER_00", speech)]))
+
+
+def test_generate_accepts_a_composed_number_end_to_end() -> None:
+    segments = _segments([("SPEAKER_00", "São dois mil e setecentos reais de telha.")])
+    answer = _one_speech_answer("Comprar telhas por R$ 2.700.")
+    answer["summary"] = "O grupo fechou a telha por dois mil e setecentos reais."
+    result, _ = _run(answer, segments=segments)
+    assert result.topics_and_decisions[0].text == "Comprar telhas por R$ 2.700."
+    assert result.topics_and_decisions[0].evidence_segment_ids == ["seg-real-0"]
+
+
+def test_generate_does_not_glue_numbers_from_two_speeches() -> None:
+    segments = _segments(
+        [("SPEAKER_00", "Chegaram vinte"), ("SPEAKER_01", "e cinco pessoas vieram depois.")]
+    )
+    answer = {
+        "summary": "O grupo contou quem chegou.",
+        "topics_and_decisions": [
+            {"text": "Receber 25 pessoas.", "evidence_segment_ids": ["s1", "s2"]}
+        ],
+        "action_items": [],
+    }
+    _refused(answer, "V5", segments=segments)
+    answer["topics_and_decisions"][0]["text"] = "Receber vinte e depois cinco pessoas."  # type: ignore[index]
+    _run(answer, segments=segments)
+
+
+# Tabela da decisao do Arquiteto no PR #116 (ponto 2: maiuscula e abreviacao).
+
+_GATE_SPEECHES = [
+    ("SPEAKER_00", "O Bento sugeriu pintar o portão com tinta nova."),
+    ("SPEAKER_01", "A tarefa fica para a semana que vem."),
+]
+
+
+@pytest.mark.parametrize(
+    ("summary", "rule"),
+    [
+        ("Comprar tinta para o portão.", None),
+        ("Avisar o Bento sobre o portão.", None),
+        ("Decisão: Comprar tinta.", "V6"),
+        ("Responsável: Rogério.", "V6"),
+        ("Avisar Bento sobre o portão.", "V6"),
+        ("A tarefa ficou com a dra. Helena.", "V6"),
+    ],
+)
+def test_capital_letters_follow_the_architect_table(summary: str, rule: str | None) -> None:
+    segments = _segments(_GATE_SPEECHES)
+    if rule is None:
+        result, _ = _run(_summary_only(summary), segments=segments)
+        assert result.summary == summary
+    else:
+        _refused(_summary_only(summary), rule, segments=segments)
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "Falaram com o prof. Amancio.",
+        "O Sr. Benevides aprovou a pintura.",
+        "A pintura ficou com a Sra. Helena.",
+        "Dra. Helena aprovou a pintura.",
+        "Os srs. Bento e Rogério aprovaram.",
+    ],
+)
+def test_name_after_title_abbreviation_is_checked(summary: str) -> None:
+    segments = _segments([*_GATE_SPEECHES, ("SPEAKER_00", "O Sr. Bento vem amanhã.")])
+    _refused(_summary_only(summary), "V6", segments=segments)
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "A revisão ficou com a Dra. Helena.",
+        "Dra. Helena revisa o projeto.",
+        "A revisão ficou com a dra. Helena e o Sr Bento.",
+        "O PROF. Bento ajuda a doutora Helena.",
+    ],
+)
+def test_title_abbreviation_leaves_the_name_before_comparison(summary: str) -> None:
+    segments = _segments(
+        [
+            ("SPEAKER_00", "A doutora Helena revisa o projeto."),
+            ("SPEAKER_01", "O Bento ajuda."),
+        ]
+    )
+    result, _ = _run(_summary_only(summary), segments=segments)
+    assert result.summary == summary
+
+
+# --- Custo no pior caso (review I4) --------------------------------------------------------
+#
+# Antes da correcao, na maquina do Dev-2: 24,7 s, 13,8 s e 8,3 s. Depois: 0,09 s, 0,10 s e
+# 0,02 s. O teto abaixo e folgado de proposito (nao depende da velocidade do CI); a
+# contagem de chamadas e o que prova a correcao.
+
+_COST_CEILING_SEC = 5.0
+
+
+def _validate_timed(answer: dict[str, object], segments: dict[str, tuple[str, str]]) -> float:
+    context = fidelity.EvidenceContext(
+        title="Reunião de teste",
+        participants=(fidelity.Participant(key="SPEAKER_00", names=("Lívia Andrade",)),),
+        segments=segments,
+    )
+    started = time.perf_counter()
+    fidelity.validate_response(
+        json.dumps(answer, ensure_ascii=False), context, provider=MinutesProvider.CLAUDE
+    )
+    return time.perf_counter() - started
+
+
+def test_repeated_evidence_over_a_long_speech_is_read_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    long_speech = ("palavra comum " * 30_000)[:400_000]
+    calls: list[int] = []
+    original = fidelity.extract_numbers
+
+    def counting(text: str, **kwargs):
+        if len(text) >= 400_000:
+            calls.append(len(text))
+        return original(text, **kwargs)
+
+    monkeypatch.setattr(fidelity, "extract_numbers", counting)
+    answer = {
+        "summary": "O grupo conversou.",
+        "topics_and_decisions": [
+            {"text": "Comprar sementes.", "evidence_segment_ids": ["s1"] * 500}
+        ],
+        "action_items": [],
+    }
+    elapsed = _validate_timed(answer, {"s1": ("seg-1", long_speech)})
+    assert calls == [400_000]  # a fala longa e lida uma vez, nunca colada 500 vezes
+    assert elapsed < _COST_CEILING_SEC
+
+
+def test_same_name_is_searched_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    filler = ("conversa longa " * 30_000)[:400_000]
+    searches: list[str] = []
+    original = fidelity._contains_words
+
+    def counting(haystack: str, needle: str) -> bool:
+        if len(haystack) >= 400_000:
+            searches.append(needle)
+        return original(haystack, needle)
+
+    monkeypatch.setattr(fidelity, "_contains_words", counting)
+    text = ("Bento, " * 285)[:2000]
+    answer = {
+        "summary": "O grupo conversou.",
+        "topics_and_decisions": [{"text": text, "evidence_segment_ids": ["s1"]} for _ in range(10)],
+        "action_items": [],
+    }
+    elapsed = _validate_timed(answer, {"s1": ("seg-1", filler + " Bento.")})
+    assert searches == ["bento"]
+    assert elapsed < _COST_CEILING_SEC
+
+
+def test_contact_patterns_do_not_backtrack_on_long_dotted_text() -> None:
+    elapsed = _validate_timed(_summary_only("a." * 10_000), {"s1": ("seg-1", "Uma fala.")})
+    assert elapsed < _COST_CEILING_SEC
+    many = {
+        "summary": "O grupo conversou.",
+        "topics_and_decisions": [
+            {"text": "a." * 1000, "evidence_segment_ids": ["s1"]} for _ in range(200)
+        ],
+        "action_items": [],
+    }
+    assert _validate_timed(many, {"s1": ("seg-1", "Uma fala.")}) < _COST_CEILING_SEC
+    # O casamento continua o mesmo: endereco no meio de texto pontuado ainda e achado.
+    mail = "contato" + "@" + "outra.invalid"
+    found = fidelity.find_contacts_and_paths("a." * 50 + f" {mail} e portal.gov.br")
+    assert mail in found and "portal.gov.br" in found
 
 
 # --- Sem vazamento -------------------------------------------------------------------------

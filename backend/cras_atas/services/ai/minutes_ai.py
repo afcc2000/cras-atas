@@ -37,7 +37,7 @@ RESPONSE_SCHEMA: dict[str, object] = {
     "additionalProperties": False,
     "required": ["summary", "topics_and_decisions", "action_items"],
     "properties": {
-        "summary": {"type": "string", "maxLength": 20000},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 20000},
         "topics_and_decisions": {
             "type": "array",
             "maxItems": 200,
