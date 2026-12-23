@@ -208,7 +208,7 @@ def test_reprocess_preselects_ready_mode_and_warns_before_download():
     assert 'id: "btn-reprocess-confirm"' in source
     assert "btn-primary" not in source
     assert "asrProvider: select.value," in source
-    assert "confirmIfEdited: true," in source
+    assert "confirmIfEdited" not in VIEWS_JS
     assert 'select.addEventListener("change", sync);' in source
     # O aviso é calculado já na montagem, antes de qualquer clique.
     assert source.index("sync();") < source.index('return el("section"')

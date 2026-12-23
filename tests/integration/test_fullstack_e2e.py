@@ -965,7 +965,7 @@ def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
     app_js = client.get("/js/app.js").text
     for marker in ("asrProvider: readAsrProvider(dom.importAsr)",
                    "asrProvider: readAsrProvider(dom.consentAsr)",
-                   "confirmIfEdited && hasManualChanges(meeting.id)"):
+                   "replaceMinutesPrompt("):
         assert marker in app_js, marker
 
 
