@@ -1036,8 +1036,17 @@ def test_rename_during_failed_ai_returns_minutes_changed(
     fake.on_complete = rename
 
     _assert_error(_regenerate(client, meeting_id), 409, "minutes_changed")
-    # A ata local de reserva nao foi gravada; so a renomeacao ficou.
-    assert _raw_minutes(app, meeting_id) == before
+    # A ata local de reserva nao foi gravada; so a renomeacao ficou. A renomeacao regrava
+    # `updated_at` da ata (propaga os nomes), entao a hora fica fora da comparacao.
+    after = _raw_minutes(app, meeting_id)
+    assert before is not None
+    assert after is not None
+    before_row, after_row = json.loads(before), json.loads(after)
+    before_row.pop("updated_at")
+    after_row.pop("updated_at")
+    assert after_row == before_row
+    assert after_row["fallback_reason"] is None
+    assert after_row["requested_provider"] is None
     detail = _db(app).get_meeting_detail(meeting_id)
     assert detail is not None
     assert [s.display_name for s in detail.speakers][:1] == ["Ana"]
