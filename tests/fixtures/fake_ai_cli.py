@@ -1,0 +1,222 @@
+"""CLI falso de IA para os testes da A1 (D3). Nunca chama rede nem o CLI real.
+
+Uso (so via `command_prefix` dos testes, com `sys._base_executable`):
+
+    python -I fake_ai_cli.py <cenario.json> -- <argumentos que o conector passaria>
+
+Registra argumentos, ambiente, diretorio e `stdin` de cada execucao (uma linha JSON em
+`record`). Falha com codigo 97 se receber `login` ou `logout` (o unico `login` aceito e o
+`login status` do Codex, que so le o estado). Pode criar um neto e travar.
+
+Cenario (JSON), uma entrada por tipo de execucao (`version`, `status`, `call`):
+
+    {"record": "...", "version": {"stdout": "2.1.300 (Claude Code)"},
+     "status": {"stdout": "...", "stderr": "...", "exit": 0},
+     "call": {"lines": ["..."], "stdout": "...", "stderr": "...", "stderr_repeat": 0,
+              "stdout_repeat": 0, "exit": 0, "pid_file": "...", "hang": false}}
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+FORBIDDEN_EXIT = 97
+
+
+def _kind(args: list[str]) -> str:
+    if args == ["--version"]:
+        return "version"
+    if args in (["auth", "status"], ["login", "status"]):
+        return "status"
+    if "login" in args or "logout" in args:
+        return "forbidden"
+    return "call"
+
+
+def _schema_file(args: list[str]) -> str | None:
+    if "--output-schema" in args:
+        index = args.index("--output-schema") + 1
+        if index < len(args):
+            return args[index]
+    return None
+
+
+def _record(path: str, kind: str, args: list[str], stdin_text: str) -> None:
+    cwd = os.getcwd()
+    schema = _schema_file(args)
+    entry = {
+        "kind": kind,
+        "argv": args,
+        "env": dict(os.environ),
+        "cwd": cwd,
+        "cwd_entries": sorted(os.listdir(cwd)),
+        "parent_entries": sorted(os.listdir(os.path.dirname(cwd))),
+        "schema": Path(schema).read_text(encoding="utf-8") if schema else None,
+        "stdin": stdin_text,
+        "pid": os.getpid(),
+    }
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")
+
+
+def _spawn_grandchild(pid_file: str) -> None:
+    grandchild = subprocess.Popen(  # noqa: S603 - teste: o proprio interpretador
+        [sys.executable, "-I", os.path.abspath(__file__), "--grandchild"],
+        stdin=subprocess.DEVNULL,
+        stdout=sys.stdout.buffer,  # o neto segura o pipe, como um CLI real faria
+        stderr=sys.stderr.buffer,
+    )
+    tmp = pid_file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump({"child": os.getpid(), "grandchild": grandchild.pid}, handle)
+    os.replace(tmp, pid_file)
+
+
+def _hang() -> None:
+    while True:
+        time.sleep(0.2)
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["--grandchild"]:
+        _hang()
+    scenario_path, separator, *args = argv
+    if separator != "--":
+        return 2
+    scenario = json.loads(Path(scenario_path).read_text(encoding="utf-8"))
+    kind = _kind(args)
+    stdin_text = sys.stdin.buffer.read().decode("utf-8")
+    _record(scenario["record"], kind, args, stdin_text)
+    if kind == "forbidden":
+        sys.stderr.write("fake: login/logout recebido\n")
+        return FORBIDDEN_EXIT
+
+    spec = scenario.get(kind) or {}
+    out, err = sys.stdout.buffer, sys.stderr.buffer
+    if spec.get("pid_file"):
+        _spawn_grandchild(spec["pid_file"])
+    for line in spec.get("lines", []):
+        out.write(line.encode("utf-8") + b"\n")
+        out.flush()
+        time.sleep(spec.get("line_delay", 0))
+    out.write(spec.get("stdout", "").encode("utf-8"))
+    if spec.get("stdout_repeat"):
+        out.write(b"x" * int(spec["stdout_repeat"]))
+    out.flush()
+    err.write(spec.get("stderr", "").encode("utf-8"))
+    if spec.get("stderr_repeat"):
+        err.write(b"y" * int(spec["stderr_repeat"]))
+    err.flush()
+    if spec.get("hang"):
+        _hang()
+    return int(spec.get("exit", 0))
+
+
+# --- Lado do teste (importado por tests/unit/test_ai_*.py) --------------------------------
+
+FAKE_PATH = Path(__file__).resolve()
+_SYNCHRONIZE = 0x00100000
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_PROCESS_TERMINATE = 0x0001
+_WAIT_OBJECT_0 = 0
+
+
+class FakeCli:
+    """Cenario em disco + registro das execucoes do CLI falso."""
+
+    def __init__(self, folder: Path, **scenario: object) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        self.folder = folder
+        self.record = folder / "record.jsonl"
+        self.pid_file = folder / "pids.json"
+        self.scenario_path = folder / "scenario.json"
+        self.scenario: dict[str, object] = {}
+        self.set(**scenario)
+
+    def set(self, **scenario: object) -> None:
+        self.scenario = {"version": {"stdout": "2.1.300 (Claude Code)\n"}, **scenario}
+        self.scenario["record"] = str(self.record)
+        self.scenario_path.write_text(json.dumps(self.scenario), encoding="utf-8")
+
+    def prefix(self) -> list[str]:
+        base = getattr(sys, "_base_executable", sys.executable)  # sem o lancador do venv
+        return [base, "-I", str(FAKE_PATH), str(self.scenario_path), "--"]
+
+    def records(self) -> list[dict[str, object]]:
+        if not self.record.exists():
+            return []
+        lines = self.record.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line.strip()]
+
+    def kinds(self) -> list[str]:
+        return [str(entry["kind"]) for entry in self.records()]
+
+    def pids(self) -> dict[str, int] | None:
+        try:
+            return json.loads(self.pid_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+
+def _kernel32() -> object:
+    import ctypes
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    k.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    k.WaitForSingleObject.restype = ctypes.c_uint32
+    k.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    k.TerminateProcess.restype = ctypes.c_int
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    k.CloseHandle.restype = ctypes.c_int
+    return k
+
+
+class ProcessWatch:
+    """Handles abertos enquanto os processos vivem: o pid nao pode ser reaproveitado."""
+
+    def __init__(self, pids: dict[str, int]) -> None:
+        self._k: object = _kernel32()
+        self.pids = dict(pids)
+        self.handles: dict[str, int] = {}
+        for name, pid in pids.items():
+            handle = self._k.OpenProcess(  # type: ignore[attr-defined]
+                _SYNCHRONIZE | _PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_TERMINATE, False, pid
+            )
+            if not handle:
+                raise OSError(f"processo {name} ja tinha terminado")
+            self.handles[name] = handle
+
+    def alive(self) -> list[str]:
+        return [
+            name
+            for name, handle in self.handles.items()
+            if self._k.WaitForSingleObject(handle, 0) != _WAIT_OBJECT_0  # type: ignore[attr-defined]
+        ]
+
+    def wait_dead(self, seconds: float) -> list[str]:
+        """Espera todos terminarem; devolve os que continuam vivos."""
+        end = time.monotonic() + seconds
+        for handle in self.handles.values():
+            remaining = max(0, int((end - time.monotonic()) * 1000))
+            self._k.WaitForSingleObject(handle, remaining)  # type: ignore[attr-defined]
+        return self.alive()
+
+    def close(self) -> None:
+        """Limpeza do teste: encerra o que sobrou (so se a prova ja falhou) e fecha."""
+        for handle in self.handles.values():
+            if self._k.WaitForSingleObject(handle, 0) != _WAIT_OBJECT_0:  # type: ignore[attr-defined]
+                self._k.TerminateProcess(handle, 1)  # type: ignore[attr-defined]
+        for handle in self.handles.values():
+            self._k.CloseHandle(handle)  # type: ignore[attr-defined]
+        self.handles.clear()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
