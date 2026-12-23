@@ -13,7 +13,7 @@ A ADR-0003 também exige temperatura `0.0`, ajuste que os CLIs oficiais não ofe
 ## Decisão
 
 1. `minutes.provider` grava **quem gerou** a ata. Novos valores: `claude` e `chatgpt`. Duas colunas opcionais, `requested_provider` e `fallback_reason`, explicam o fallback e não entram na exportação.
-2. A escolha fica no SQLite (`ai_settings`), com a versão do aviso aceito e um contador `epoch`. O motor é resolvido a cada pedido; o worker não guarda gerador.
+2. A escolha fica no SQLite (`ai_settings`), com a versão do aviso aceito, a data em que o dono declarou ter conferido a opção de treino da conta e um contador `epoch`. O motor é resolvido a cada pedido; o worker não guarda gerador.
 3. `epoch`, existência da reunião e revisão da ata são conferidos na mesma transação que grava. Se algo mudou, a resposta da IA é descartada.
 4. Uma chamada por vez e uma tentativa por pedido.
 5. **Processamento:** falha da IA gera ata local com motivo. **Regeneração:** falha da IA mantém a ata atual quando ela foi editada ou gerada por IA, e a ata local é oferecida como ação separada.

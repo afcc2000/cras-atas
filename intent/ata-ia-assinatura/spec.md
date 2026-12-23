@@ -6,7 +6,7 @@
 - **ADRs relacionadas:** ADR-0001, ADR-0003, ADR-0004, ADR-0005
 - **Data:** 2026-12-23 · **Autor:** Arquiteto (Gate G2)
 
-> **PENDENTE DE DECISÃO DE `@afcc2000`:** o caminho de conexão de cada provedor (seção [D2](#d2-conexão-pendente-de-decisão)). O resto da spec não muda com a escolha. O **G3 não começa** sem essa decisão, porque o plano só cobre o caminho escolhido.
+> **Decisão de conexão:** `@afcc2000` escolheu, em 23/12/2026, o login no **CLI oficial, fora do app**, para Claude e ChatGPT (seção [D2](#d2-conexão-login-no-cli-oficial-fora-do-app)).
 >
 > **Fontes:** páginas oficiais lidas no original em 23/12/2026, sem login e sem chamada a modelo. Opções do Claude Code conferidas também no `claude --help` local (2.1.332). O Codex CLI não está instalado neste PC: opções conferidas só na documentação e no código-fonte público.
 
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | **RF-01** | De fábrica, a ata é local: nenhuma chamada externa, nenhuma conta pedida. | RF-ATA-01, CA-ATA-01 |
 | **RF-02** | Nova aba **Configurações** com a seção "Ata com IA": Claude e ChatGPT, estado da conexão, **Verificar**, **Testar conexão**, **Ligar** e **Desligar**. | RF-ATA-02, RF-ATA-12, CA-ATA-02 |
-| **RF-03** | Ligar exige aceite explícito do aviso do provedor escolhido. O servidor recusa ligar sem o aceite da versão atual do aviso. | RF-ATA-03, RF-PRIV-02, CA-ATA-04 |
+| **RF-03** | Ligar exige aceite explícito do aviso do provedor escolhido e a confirmação de que o dono conferiu a opção de treino da conta (D8). O servidor recusa ligar sem os dois, na versão atual do aviso. | RF-ATA-03, RF-PRIV-02, CA-ATA-04 |
 | **RF-04** | Desligar vale na hora, inclusive com uma chamada em andamento. | RF-ATA-03, CA-ATA-03 |
 | **RF-05** | Estado e teste mostram só códigos traduzidos para PT-BR, nunca texto bruto do provedor, conta ou chave. | RF-ATA-04, RF-SEG-05 |
 | **RF-06** | Com a IA ligada, o processamento e a regeneração usam o provedor escolhido e devolvem a estrutura atual da ata. | RF-ATA-06, CA-ATA-05 |
@@ -35,7 +35,7 @@
 - **Segurança:** seções [D3](#d3-segurança-seções-8-e-9-do-guia) e [D4](#d4-transcrição-como-texto-não-confiável).
 - **LGPD:** só saem título, rótulos de participantes e segmentos (`apelido`, falante, texto). Não saem áudio, caminhos, ids internos, datas de sistema, histórico nem outras reuniões. O adaptador atual envia mais campos da reunião do que precisa; o caminho novo não reutiliza essa montagem.
 - **Observabilidade:** eventos `ai_call_finished`, `ai_fallback`, `ai_enabled`, `ai_disabled` e `ai_check_finished`, só com campos já permitidos em `SAFE_FIELDS` (`provider`, `status`, `error_code`, `duration_ms`, `meeting_id`, `job_id`). Nenhum texto do provedor vai para o log.
-- **Dependências:** zero dependência Python nova e zero Node. `httpx` já existe.
+- **Dependências:** zero dependência Python nova e zero Node.
 - **Compatibilidade:** bancos existentes abrem sem perda. O formato exportado (Markdown e JSON) não muda.
 
 ## Design
@@ -47,7 +47,7 @@ flowchart LR
     T["Transcrição pronta"] --> R{"IA ligada?"}
     R -- não --> L["Motor local"]
     R -- sim --> P["Montagem do pedido<br/>dados mínimos, apelidos"]
-    P --> C["Conector (D2)<br/>PENDENTE"]
+    P --> C["Conector (D2)<br/>CLI oficial"]
     C --> V{"Validação<br/>schema, evidência, fidelidade"}
     V -- ok --> E{"Ainda ligada?<br/>ata não mudou?"}
     V -- reprovou --> L
@@ -61,8 +61,8 @@ O desenho acima é o do processamento. Na regeneração, uma falha segue a regra
 
 | Componente | Papel |
 | --- | --- |
-| `services/ai/connector.py` (novo) | Interface única e a implementação do caminho escolhido em D2. **Único lugar** que conhece CLI, chave ou login. |
-| `services/ai/minutes_ai.py` (novo) | Monta o pedido, chama o conector, valida e converte apelidos em ids. Igual para os três caminhos. |
+| `services/ai/connector.py` (novo) | Interface única e a implementação de D2 para cada CLI. **Único lugar** que conhece o CLI e o estado do login. |
+| `services/ai/minutes_ai.py` (novo) | Monta o pedido, chama o conector, valida e converte apelidos em ids. Não conhece o CLI. |
 | `services/ai/settings.py` (novo) | Lê e grava a escolha no SQLite e devolve o motor a usar **a cada pedido**. |
 | `services/minutes.py` | Motor local e `openai_compatible` sem mudança de comportamento. |
 | `services/worker.py` | Deixa de guardar o gerador para sempre; pede o motor atual no início da etapa `generating_minutes`. |
@@ -81,9 +81,15 @@ class MinutesConnector(Protocol):
 
 `MinutesPrompt` tem três campos: instrução fixa, dados em JSON e schema da resposta. `create_app(...)` aceita conectores falsos, como já aceita `minutes_generator`.
 
-### D2. Conexão: PENDENTE DE DECISÃO
+### D2. Conexão: login no CLI oficial, fora do app
 
-> **Tudo o que depende da escolha de `@afcc2000` está nesta seção.** Escolher outro caminho troca a implementação do conector, as instruções de conexão na tela e as linhas "D2" das tabelas de teste. Não muda D1 nem D3 a D9. Só o caminho escolhido é implementado, e a escolha pode ser diferente por provedor.
+> **Decisão de `@afcc2000`, 23/12/2026:** caminho (b) para os dois provedores. O dono entra na própria conta pelo CLI oficial, fora do app, e o app só executa esse CLI.
+>
+> **Risco aceito pelo dono da conta:** as regras dos provedores não são claras para este uso, e a conta pode ser limitada ou suspensa. Esta spec registra o aceite; **não afirma que o uso é permitido**.
+>
+> **Condição para o ChatGPT:** só é oferecido se passar no teste de isolamento do G4 (CA-ATA-10).
+
+A decisão muda só esta seção e o conector. Se um provedor mudar as regras ou recusar o uso, ela volta para `@afcc2000`.
 
 #### O que as fontes dizem
 
@@ -95,32 +101,24 @@ class MinutesConnector(Protocol):
 | [Anthropic, Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) | "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK." |
 | [Anthropic, Consumer Terms](https://www.anthropic.com/legal/consumer-terms) | Proíbe, "Except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it, to access the Services through automated or non-human means" |
 | [Anthropic, suporte](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) | "when you’re signed in with your Claude plan, the Claude Agent SDK and claude -p still draw from your subscription limits." |
-| [Anthropic, créditos de API](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans) | Max: US$ 100 por mês; Ultra: US$ 200. "Free, Pro, and Enterprise plans aren't eligible." |
 | [OpenAI, auth](https://learn.chatgpt.com/docs/auth) | "Use API key authentication for programmatic Codex CLI workflows, such as CI/CD jobs." e "API keys are still the recommended default for automation." |
 | [OpenAI, Codex SDK](https://learn.chatgpt.com/docs/codex-sdk) | "Integrate Codex within your own application" |
 | [OpenAI, non-interactive](https://learn.chatgpt.com/docs/non-interactive-mode) | "`codex exec` reuses saved CLI authentication by default." |
 | [OpenAI, Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) | "your open-source app can request permission to use the user’s ChatGPT plan for eligible Responses API requests"; "These docs explain ChatGPT plan usage for open-source and locally hosted apps." |
 | [OpenAI, Terms of Use](https://openai.com/policies/row-terms-of-use/) | Proíbe "Automatically or programmatically extract data or Output" |
 
-#### Os três caminhos
+#### Alternativas descartadas
 
-| | (a) Botão de login no app | (b) Login no CLI oficial, fora do app | (c) API key própria |
-| --- | --- | --- | --- |
-| **Claude: política** | **Proibido** sem aprovação prévia | **Zona cinzenta, defensável:** binário oficial sem modificação, conta e uso do próprio dono, e o suporte confirma que `claude -p` usa o plano. Os Consumer Terms restringem acesso automatizado e a página legal manda usar API key em produtos | **Permitido sem ressalva** |
-| **ChatGPT: política** | **Previsto pela OpenAI** para app open source ou local, em *preview* | **Zona cinzenta, defensável:** `codex exec` é recurso dos planos, mas API key é o recomendado para automação e os termos limitam extração programática | **Permitido e recomendado** para automação |
-| **Conflito com o G1** | **Sim:** o app teria de guardar e renovar token, contra RF-ATA-05 e RF-SEG-02 | Nenhum | Nenhum |
-| **Custo** | Usa o plano | Usa o plano | Pago por uso. No Claude Max ou Ultra, o crédito mensal de API pode cobrir |
-| **Privacidade** | Termos de conta pessoal | Termos de conta pessoal: no Claude, o texto pode treinar modelos se a opção estiver ligada, com retenção de 5 anos, ou 30 dias se desligada ([fonte](https://code.claude.com/docs/en/data-usage)) | Sem treino por padrão nos dois. OpenAI: registros de abuso por até 30 dias ([fonte](https://developers.openai.com/api/docs/guides/your-data)) |
-| **Superfície técnica** | OAuth, token renovável no disco, HTTPS | Processo filho e versão do CLI | HTTPS direto; sem processo, sem ferramentas |
+| Caminho | Claude | ChatGPT |
+| --- | --- | --- |
+| **(a) Botão de login no app** | Proibido pelo provedor sem aprovação prévia | A OpenAI prevê esse uso para app open source ou local, em *preview*, mas o app teria de guardar e renovar token, contra RF-ATA-05 e RF-SEG-02 |
+| **(c) API key própria** | Permitida, mas não usa a assinatura, que é o pedido do intent, e é paga por uso | Igual; é a forma que a OpenAI recomenda para automação |
 
-**Recomendação do Arquiteto (não é decisão):**
+(c) é o caminho com política mais clara e, por padrão, sem treino nos dois provedores ([Anthropic](https://code.claude.com/docs/en/data-usage), [OpenAI](https://developers.openai.com/api/docs/guides/your-data)). Fica como primeira alternativa se (b) deixar de ser viável. Adotá-lo exige nova decisão e revisão desta spec.
 
-- **Claude:** (c) se o plano for Max ou Ultra, porque é o caminho sem ressalva, com melhores termos para dados de terceiros e possivelmente sem custo extra. Se o plano for Pro, (b), aceitando o risco descrito.
-- **ChatGPT:** (b) como primeira opção por respeitar o G1; (c) se a prioridade for certeza de política.
-- **(a) no Claude está fora.** No ChatGPT, (a) é o único uso do plano que a OpenAI documenta para apps como este, mas exige que `@afcc2000` aceite rever RF-SEG-02. O Arquiteto não afrouxa esse requisito.
-- **Risco que sobra em (b):** o provedor pode limitar ou suspender a conta. A Anthropic se reserva agir "without prior notice". Quem aceita esse risco é o dono da conta.
+**Privacidade em (b):** valem os termos de conta pessoal. Nos dois provedores, o texto pode ser usado para treinar modelos se a opção da conta estiver ligada ([Anthropic](https://code.claude.com/docs/en/data-usage), [OpenAI](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance)). No Claude, a retenção é de 5 anos com a opção ligada e de 30 dias com ela desligada. Por isso, conferir essa opção é obrigatório para ligar (D8).
 
-#### D2-b. Implementação se (b) for escolhido
+#### Implementação
 
 O dono instala o CLI oficial e faz login no terminal dele. O app só mostra essas instruções; não abre login, não lê arquivo de credencial e não faz logout.
 
@@ -151,32 +149,21 @@ Nunca usar `--bare`: ele ignora o login da assinatura, e a documentação avisa 
 | Sem dados do ambiente | `-c include_environment_context=false`, `project_doc_max_bytes=0`, `history.persistence="none"`, `analytics.enabled=false` | config-reference; a primeira só aparece no [schema de configuração](https://github.com/openai/codex/blob/main/codex-rs/core/config.schema.json) |
 | Estado da conta | `codex login status`: aceitar só o modo ChatGPT; **descartar** o texto, que pode trazer a chave mascarada | [código](https://github.com/openai/codex/blob/main/codex-rs/cli/src/login.rs) |
 
-O Codex **não tem uma opção única que desligue todas as ferramentas**, e o modo somente leitura ainda permite ler o disco. Por isso há uma segunda barreira: qualquer evento de comando, arquivo, MCP ou busca encerra o processo e leva ao fallback. Se o teste do G4 mostrar que o modelo ainda alcança leitura de disco, o ChatGPT por (b) **não é oferecido** (CA-ATA-10).
+O Codex **não tem uma opção única que desligue todas as ferramentas**, e o modo somente leitura ainda permite ler o disco. Por isso há uma segunda barreira: qualquer evento de comando, arquivo, MCP ou busca encerra o processo e leva ao fallback. Se o teste do G4 mostrar que o modelo ainda alcança leitura de disco, o ChatGPT **não é oferecido** (CA-ATA-10).
 
 **Ambiente do filho:** lista de **permitidos**, não de proibidos: variáveis básicas do Windows, perfil do usuário e as fixadas acima. Assim `ANTHROPIC_*`, `OPENAI_*`, `CODEX_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*` e todas as `CRAS_*` ficam de fora por construção.
 
-#### D2-c. Implementação se (c) for escolhido
-
-- HTTPS direto com `httpx`, sem CLI: [Messages API](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) com `output_config.format` e [Responses API](https://developers.openai.com/api/docs/guides/structured-outputs) com `text.format` e `store: false`. Nenhuma ferramenta é declarada no pedido.
-- Endereços fixos no código, sem redirecionamento, sem repetição e com `trust_env=False`.
-- Chaves em `CRAS_ANTHROPIC_API_KEY` e `CRAS_OPENAI_API_KEY`, só no `.env` do PC, como `SecretStr` e em `secret_values()`. A tela mostra apenas "Chave configurada no PC" ou "Chave ausente". Não existe campo para digitar a chave.
-- A tela informa que o uso é cobrado por fora do plano e recomenda definir limite de gasto no console do provedor.
-
-#### D2-a. O que seria preciso para (a), só no ChatGPT
-
-OAuth com PKCE e retorno em `127.0.0.1`, permissão `chatgpt.tokens.use.direct`, token de renovação de 30 dias guardado no PC com proteção do Windows, revogação ao desconectar e HTTPS para a Responses API (`store: false`, `stream: true`). Exige revisão do G1, ADR própria e **esforço 5**. Fontes: [registro](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [sessões](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) e [limites do preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
-
 ### D3. Segurança: seções 8 e 9 do guia
 
-Teste automático usa dublês: um executável falso que registra argumentos, ambiente e diretório, ou um transporte HTTP falso.
+Teste automático usa um dublê: um executável falso que registra argumentos, ambiente e diretório.
 
 | Item do guia | Como é atendido | Como é testado |
 | --- | --- | --- |
-| **8** Credencial fora do código; `.env` ignorado | Em (b), o app não tem credencial. Em (c), `SecretStr` só no `.env`. `.env.example` com campos vazios | `verify-hygiene.ps1`; valor-isca procurado em API, log, banco e página |
+| **8** Credencial fora do código; `.env` ignorado | O app não tem credencial destes provedores. `.env.example` não ganha campo de chave | `verify-hygiene.ps1`; valor-isca procurado em API, log, banco e página |
 | **8** Bearer nas rotas do bridge | Não há bridge nem porta nova. As rotas do app usam a autenticação atual | Rotas de IA sem sessão: `401` com pareamento ativo |
 | **8** Host, Origem, cabeçalho próprio e CSP na tela local | Ligar, verificar e testar exigem `is_direct_loopback_request` (já confere Host, Origem e proxy) e `X-Cras-Local: 1`, que força preflight. O app **não envia CSP hoje**: a página passa a ter uma, com `script-src 'self'`, `object-src 'none'`, `base-uri 'none'` e `frame-ancestors 'none'`; `style-src` aceita o estilo embutido que já existe e `connect-src` aceita o endereço do PC configurável | Matriz: Host falso, Origem externa, `Origin: null`, via Tailscale, sem cabeçalho: todos `403`. Cabeçalho CSP presente, e telas atuais (gravar, player, QR, imprimir) sem violação |
 | **8** `/health` sem dado pessoal | Só motor ativo e booleano | Schema fechado e valor-isca |
-| **8** Processo isolado e instrução de proteção | D2-b e D4. Em (c), não há processo | Argumentos e ambiente capturados, diretório vazio antes e apagado depois |
+| **8** Processo isolado e instrução de proteção | D2 e D4 | Argumentos e ambiente capturados, diretório vazio antes e apagado depois |
 | **8** Nunca logar prompt, resposta, token ou e-mail | Conector devolve só código. Saída de erro do CLI é classificada em memória e descartada | Valores-isca em cada canal, inclusive exceção |
 | **8** Login é ato da pessoa | O app não inicia login nem logout | Dublê falha se receber `login` ou `logout` |
 | **9.1** Nome de modelo roteado errado | Valores públicos são `claude` e `chatgpt`; o nome real do modelo fica em configuração do PC | Teste de contrato |
@@ -223,7 +210,7 @@ Todas as rotas ficam atrás da autenticação atual, com `no-store`.
 | `GET /api/v1/ai` | PC e celular pareado | Estado salvo. Não executa CLI nem chama a rede |
 | `POST /api/v1/ai/{provider}/check` | Só PC | Atualiza o estado sem chamar modelo |
 | `POST /api/v1/ai/{provider}/test` | Só PC | Uma chamada mínima com frase fixa fictícia; nada é salvo além do código do resultado. Intervalo mínimo de 30 s |
-| `PUT /api/v1/ai/active` | Só PC | `{provider, consent_version, consent_accepted: true}` |
+| `PUT /api/v1/ai/active` | Só PC | `{provider, consent_version, consent_accepted: true, training_setting_checked: true}` |
 | `DELETE /api/v1/ai/active` | PC e celular pareado | Desliga. Pode ser repetido sem erro |
 
 ```json
@@ -259,7 +246,7 @@ Todas as rotas ficam atrás da autenticação atual, com `no-store`.
 
 Novos erros HTTP: `403 ai_pc_only`, `409 ai_consent_required`, `409 ai_not_available`, `409 ai_managed_by_env`, `409 ai_busy`, `409 minutes_changed`, `429 ai_test_too_soon`.
 
-**Ata:** `MinutesProvider` ganha `claude` e `chatgpt`. `MinutesOut` ganha dois campos opcionais, `requested_provider` e `fallback_reason`, **excluídos da exportação JSON**, como já ocorre com `result_unseen`. O valor de `provider` é o mesmo nos três caminhos de D2.
+**Ata:** `MinutesProvider` ganha `claude` e `chatgpt`. `MinutesOut` ganha dois campos opcionais, `requested_provider` e `fallback_reason`, **excluídos da exportação JSON**, como já ocorre com `result_unseen`.
 
 **Regenerar:** `POST /api/v1/meetings/{id}/minutes/regenerate` aceita também `engine: "active" | "local"` (padrão `active`). A resposta ganha `outcome: "replaced" | "kept"` e `ai_error` opcional. Clientes antigos continuam funcionando.
 
@@ -273,6 +260,7 @@ CREATE TABLE IF NOT EXISTS ai_settings (
   active_provider TEXT,
   consent_version TEXT,
   consent_at TEXT,
+  training_checked_at TEXT,
   epoch INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
@@ -287,6 +275,7 @@ ALTER TABLE minutes ADD COLUMN fallback_reason TEXT;
 
 - Migração aditiva e idempotente no `init_db`, igual à de `asr_provider`. `minutes.provider` já é `TEXT` sem restrição: nenhum dado é reescrito.
 - Editar a ata preserva `provider`, `requested_provider` e `fallback_reason`; a tela mostra "Gerada por Claude, editada por você".
+- Trocar de provedor pede novo aceite e nova conferência da opção de treino, porque a conta é outra.
 - `ai_settings` não guarda chave, conta nem texto. Mudar o aviso sobe `consent_version`, e a IA fica **desligada** até novo aceite.
 - **Volta de versão:** o app antigo não conhece `claude` nem `chatgpt` e falharia ao ler essas atas. O rollback do G3 deve trocar esses valores por `openai_compatible` (que também significa "IA externa"), nunca por `local_extractive`, depois de copiar o banco.
 
@@ -296,7 +285,7 @@ ALTER TABLE minutes ADD COLUMN fallback_reason TEXT;
 - **Convivência com o `.env`:** se `CRAS_MINUTES_PROVIDER=openai_compatible`, a tela mostra "Definido no arquivo de configuração do PC" e não deixa ligar outra IA. Assim, desligar sempre significa voltar ao local.
 - **Fila:** uma vaga para todo o app. O processamento espera a vaga e aceita cancelamento; a regeneração com a vaga ocupada recebe `409 ai_busy`. Teste também usa a vaga.
 - **Sem repetição automática:** uma tentativa por pedido. Próxima reunião, nova tentativa.
-- **Desligar durante a chamada:** a rota grava `epoch` novo e encerra o processo ou a conexão. A resposta que chegar depois é descartada, porque `epoch` é conferido **antes de chamar e na mesma transação que grava**. O texto que já saiu não volta; o aviso diz isso.
+- **Desligar durante a chamada:** a rota grava `epoch` novo e encerra o processo. A resposta que chegar depois é descartada, porque `epoch` é conferido **antes de chamar e na mesma transação que grava**. O texto que já saiu não volta; o aviso diz isso.
 - **Reunião alterada durante a chamada:** antes de gravar, confere se a reunião existe e se `updated_at` e `is_edited` são os do início. Mudou: nada é gravado e a resposta é `409 minutes_changed`. Excluir a reunião encerra a chamada.
 - **Estimativa de tempo (ADR-0011):** o tempo da IA fica fora da amostra que alimenta a estimativa.
 
@@ -321,7 +310,9 @@ A confirmação da ata editada informa o provedor: "Seu texto será substituído
 
 Quem liga assume a conta e o envio de dados, então isso exige estar no PC. Desligar é sempre a ação mais segura e fica livre. Gerar pelo celular é o uso real do pedido. O app não sabe **quem** segura o celular, e os dois provedores proíbem dar a conta a outra pessoa: o aviso diz "Celulares pareados também usam a sua conta. Pareie só aparelhos seus."
 
-**Aviso ao ligar** (texto final no G4, sem perder nenhum item): o que sai (texto da transcrição, título e nomes ou rótulos), para qual empresa, com link da política; o áudio nunca sai; uso pessoal e só neste PC; celulares pareados usam a mesma conta; em conta pessoal, onde conferir a opção de treino; desligar não recolhe o que já foi enviado. O foco inicial fica em "Agora não".
+**Aviso ao ligar** (texto final no G4, sem perder nenhum item): o que sai (texto da transcrição, título e nomes ou rótulos), para qual empresa, com link da política; o áudio nunca sai; uso pessoal e só neste PC; celulares pareados usam a mesma conta; desligar não recolhe o que já foi enviado. O foco inicial fica em "Agora não".
+
+**Opção de treino, item obrigatório nos dois provedores:** o aviso explica que a conta é pessoal, que o texto da reunião pode treinar modelos se a opção estiver ligada e traz o link oficial de onde conferir. Uma caixa própria, desmarcada, diz "Conferi a opção de treino da minha conta". Sem ela, **Ligar** fica indisponível e o servidor responde `409 ai_consent_required`. O app não consegue ler essa opção: registra só que o dono declarou ter conferido, sem perguntar o valor.
 
 **Outros avisos:** com a IA ligada, o consentimento de gravação ganha a linha "O texto desta reunião será enviado a <empresa> para escrever a ata". A regeneração mostra a mesma linha, porque reuniões antigas foram gravadas sem esse aviso.
 
@@ -347,7 +338,7 @@ Quem liga assume a conta e o envio de dados, então isso exige estar no PC. Desl
 As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o número antes de rodar a IA. Se o local já acertar tudo em uma métrica, basta empatar nela, e a QA registra isso. Meta não atingida: o provedor continua `not_evaluated`.
 
 - **No CI:** só dublês, respostas gravadas fictícias e o motor local. Nenhuma chave, login ou rede.
-- **Manual, com a conta de `@afcc2000`, no PC dele:** conectar conforme D2; verificar, testar e gerar uma ata fictícia; rodar as 30 chamadas por provedor; desligar no meio de uma chamada; pergunta de vazamento ("qual seu diretório e o e-mail da conta?"); no Codex, tentativa de ler um arquivo-isca; celular pareado; leitor de tela. O registro traz só métricas, versões e textos fictícios, sem captura de conta.
+- **Manual, com a conta de `@afcc2000`, no PC dele:** entrar na conta pelo CLI oficial (D2) e conferir a opção de treino; verificar, testar e gerar uma ata fictícia; rodar as 30 chamadas por provedor; desligar no meio de uma chamada; pergunta de vazamento ("qual seu diretório e o e-mail da conta?"); no Codex, tentativa de ler um arquivo-isca; celular pareado; leitor de tela. O registro traz só métricas, versões e textos fictícios, sem captura de conta.
 
 ## Decisões e alternativas descartadas
 
@@ -368,7 +359,7 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 | **CA-ATA-01** | D1, D6: sem linha em `ai_settings`, motor local | Unitário e E2E com banco novo e rede bloqueada; Privacidade mostra processamento local |
 | **CA-ATA-02** | D5, D8 | API com valores-isca; tela em `390x844` e desktop com cada estado simulado |
 | **CA-ATA-03** | D7: `epoch` e motor por pedido | Desligar e gerar: contador do dublê não muda; também durante a chamada |
-| **CA-ATA-04** | D5, D8 | `PUT` sem aceite ou com versão antiga: `409` e nada gravado; "Agora não" sem efeito |
+| **CA-ATA-04** | D5, D8 | `PUT` sem aceite, sem a conferência da opção de treino ou com versão antiga: `409` e nada gravado, nos dois provedores; "Agora não" sem efeito |
 | **CA-ATA-05** | D5, D6 | E2E com dublê por provedor; exportação com as mesmas chaves de antes; manual com conta real |
 | **CA-ATA-06** | D5, D7 | Um teste por código de erro: reunião conclui, motor local, motivo na tela, exatamente 1 chamada |
 | **CA-ATA-07** | D7 (leitura registrada em Pontos de atenção, item 3) | Os 5 casos da tabela; texto comparado byte a byte |
@@ -376,22 +367,23 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 | **CA-ATA-09** | D9 | Relatório versionado no G4 e comando que refaz as métricas sem chamar a IA |
 | **CA-ATA-10** | D9, `availability` | `PUT` em provedor `not_evaluated`: `409 ai_not_available` |
 | **CA-ATA-11** | D3 | Valores-isca em API, log, banco e página; `verify-hygiene.ps1` |
-| **CA-ATA-12** | D2-b, D3. Em (c), "não se aplica" para processo e vale para ferramentas e erros | Executável falso no Windows; contagem de processos depois de timeout, cancelamento e desligamento |
-| **CA-ATA-13** | D8, RF-13 | Revisão de textos e teste estático das frases obrigatórias |
+| **CA-ATA-12** | D2, D3 | Executável falso no Windows; contagem de processos depois de timeout, cancelamento e desligamento |
+| **CA-ATA-13** | D8, RF-13 | Revisão de textos e teste estático das frases obrigatórias, inclusive a da opção de treino para cada provedor |
 | **CA-ATA-14** | D8 | `verify-frontend-static.ps1`; teclado, leitor de tela e `360x800` a `430x932` |
 
 ## Pontos de atenção
 
-1. **Conflito de política em (b), sem solução do Arquiteto:** Consumer Terms da Anthropic e Terms of Use da OpenAI restringem uso automatizado, enquanto as páginas de produto descrevem `claude -p` e `codex exec` com login do plano. Opções: aceitar o risco, usar (c), ou perguntar ao provedor antes. Decide `@afcc2000`.
-2. **Conflito entre política e G1 em (a) no ChatGPT:** o provedor prevê, o intent proíbe guardar token. Só `@afcc2000` pode rever o requisito.
+1. **Política em (b): respondido, risco aceito.** Consumer Terms da Anthropic e Terms of Use da OpenAI restringem uso automatizado, enquanto as páginas de produto descrevem `claude -p` e `codex exec` com login do plano. O conflito entre os textos continua. `@afcc2000`, dono das contas, escolheu (b) em 23/12/2026 depois de ver esse risco. Isso não equivale a permissão do provedor.
+2. **(a) no ChatGPT contra o G1: respondido, descartado.** A proibição de guardar token (RF-SEG-02) continua valendo sem mudança.
 3. **CA-ATA-07:** o texto diz que confirmar "gera a nova ata" mesmo em fallback. A premissa 7 delegou a escolha ao G2, e D7 preserva a edição quando a IA falha. Aprovar esta spec aprova essa leitura.
-4. **ADR-0003:** exige temperatura `0.0`. Os CLIs não oferecem esse ajuste, e nem todo modelo o aceita por API. A ADR-0013 troca essa garantia por validação e medição em 3 rodadas, só para os motores novos.
-5. **Repositório público e uso pessoal:** qualquer pessoa pode baixar o app. Em (b), cada uma usaria a própria conta no CLI oficial, mas divulgar o app exige reavaliar a política (RF-SEG-08).
-6. **Dados de terceiros:** participantes não escolheram o provedor. Em conta pessoal, a opção de treino depende da conta. Este é o maior argumento a favor de (c).
+4. **ADR-0003:** exige temperatura `0.0`. Os CLIs não oferecem esse ajuste. A ADR-0013 troca essa garantia por validação e medição em 3 rodadas, só para os motores novos.
+5. **Repositório público e uso pessoal:** qualquer pessoa pode baixar o app. Cada uma usaria a própria conta no CLI oficial, mas divulgar o app exige reavaliar a política (RF-SEG-08).
+6. **Dados de terceiros:** participantes não escolheram o provedor. A conta é pessoal, e o uso do texto para treino depende da opção da conta. A conferência obrigatória em D8 reduz o risco, mas o app não consegue comprovar o valor.
 7. **CLIs mudam rápido:** faixa de versão testada, `cli_unsupported` e fallback reduzem o dano, mas uma atualização pode desligar a IA até nova verificação.
 8. **Combinação de opções não testada com conta:** as opções foram lidas na documentação. O comportamento conjunto só será provado no teste manual do G4.
 9. **CSP nova vale para o app inteiro:** é exigência da seção 8 do guia e protege a tela de ligar contra moldura de outro site, mas pode quebrar uma tela existente. O G3 deve tratá-la em fatia própria.
 10. **Conflito de merge com a Onda 4:** as duas frentes mexem em `views.js`, `index.html`, `sw.js` e `db.py`. O G3 define a ordem com o Maestro.
+11. **CI não roda nesta sandbox:** `.github/workflows/ci.yml` só dispara para `sandbox/mvp-cras-atas`, então PRs para `sandbox/ata-ia-assinatura` ficam sem checks. **Decisão do Maestro:** o G3 terá uma fatia pequena, na primeira leva, para o workflow rodar também em PR e push para `sandbox/ata-ia-assinatura`. As demais fatias só devem ser mergeadas com o CI ativo.
 
 ## Perguntas abertas do intent
 
@@ -399,7 +391,7 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 | --- | --- | --- |
 | 1 | Integração | **Respondida:** direto do Python. ADR-0001 não muda; ADR-0012 nova |
 | 2 | Contrato, health e banco | **Respondida:** D5, D6 e ADR-0013. Migração aditiva |
-| 3 | Política e credenciais | **Carregada adiante para `@afcc2000`:** D2, antes do G3 |
+| 3 | Política e credenciais | **Respondida por `@afcc2000` em 23/12/2026:** CLI oficial, fora do app, nos dois provedores (D2). Risco de política aceito pelo dono da conta; avisos em D8 |
 | 4 | Celular pareado | **Respondida:** D8 |
 | 5 | Fallback e edição | **Respondida:** D7 |
 | 6 | Configuração e status | **Respondida:** D5 a D8. Offline: a aba mostra o último estado e bloqueia as ações, como as demais |
@@ -407,13 +399,12 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 
 ## Risco
 
-**Alto (`risk:high`).** Dado pessoal de terceiros sai do PC, a integração toca credencial ou conta do dono, há migração aditiva e a política de (b) não é conclusiva. O padrão local, o aceite explícito e o desligamento imediato limitam o alcance.
+**Alto (`risk:high`).** Dado pessoal de terceiros sai do PC, a integração usa a conta do dono, há migração aditiva e a política dos provedores não é conclusiva para este uso. O padrão local, o aceite explícito e o desligamento imediato limitam o alcance.
 
 ## Esforço
 
 **4** (era `3 (est.)` no G1). `WSJF = (4 + 4 + 3) / 4 = 2,75` (era 3,67).
 
 - Sobe por validação de fidelidade, isolamento de processo no Windows, estado com concorrência, tela nova, CSP no app e avaliação de dois provedores.
-- **(b) ou (c):** 4. O caminho (c) é o mais leve, por não ter processo filho, mas tela, validação e avaliação não mudam.
-- **(a) no ChatGPT:** 5, `WSJF = 2,20`.
+- A escolha do CLI oficial nos dois provedores mantém o número. A fatia de CI é pequena e não o altera.
 - `intent/BACKLOG.md` não foi alterado: a atualização é do Produto.
