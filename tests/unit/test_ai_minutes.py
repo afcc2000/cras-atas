@@ -526,9 +526,11 @@ def test_owner_supported_forms_are_accepted(key: str | None, label: str) -> None
         "sext",  # pedaco de palavra nao e trecho literal
         "no sábado",  # existe na transcricao, mas nao na evidencia deste item
         "até sexta feira",  # hifen trocado nao e diferenca de espaco
-        "...",
+        "sem prazo",  # m4: texto que a fala nao traz continua recusado
+        "a combinar",
     ],
-    ids=["convertido", "fora-da-fronteira", "outra-fala", "hifen", "so-pontuacao"],
+    # "..." saiu daqui: sem letra nem algarismo vira null (test_blank_due_becomes_null).
+    ids=["convertido", "fora-da-fronteira", "outra-fala", "hifen", "sem-prazo", "a-combinar"],
 )
 def test_due_must_be_literal(due: str) -> None:
     _refused(_with(["action_items", 0, "due_context"], due), "V4")
@@ -786,7 +788,8 @@ _GATE_SPEECHES = [
         ("Avisar o Bento sobre o portão.", None),
         ("Decisão: Comprar tinta.", "V6"),
         ("Responsável: Rogério.", "V6"),
-        ("Avisar Bento sobre o portão.", "V6"),
+        # Segunda decisao: o verbo da lista A sai e "Bento", dito na fala, fica.
+        ("Avisar Bento sobre o portão.", None),
         ("A tarefa ficou com a dra. Helena.", "V6"),
     ],
 )
@@ -814,12 +817,46 @@ def test_name_after_title_abbreviation_is_checked(summary: str) -> None:
     _refused(_summary_only(summary), "V6", segments=segments)
 
 
+# Tabela I3 da segunda decisao do Arquiteto (PR #116), dos dois lados.
+_I3_SPEECHES = [
+    ("SPEAKER_00", "O Sr. Bento vem."),
+    ("SPEAKER_01", "A doutora Helena assina."),
+    ("SPEAKER_00", "A Rita traz a lona."),
+]
+
+
+@pytest.mark.parametrize(
+    ("summary", "rule"),
+    [
+        ("O Sr. Bento aprovou.", None),
+        ("A Dra. Helena assina.", None),
+        ("Falaram com o eng. Depois saíram.", None),  # o ponto do "eng." fecha a frase
+        ("Falaram com o prof. Amancio.", "V6"),
+        ("O parecer é do eng. Valdemar.", "V6"),
+        ("O Sr. Benevides aprovou.", "V6"),
+        ("Sr. Benevides aprovou.", "V6"),
+        ("Dona Benevides aprovou.", "V6"),
+        ("A obra fica na av. Marginal.", "V6"),
+        ("O Sr Bento aprovou.", "V6"),  # sem ponto nao e abreviacao
+    ],
+)
+def test_title_abbreviation_table_of_the_second_decision(summary: str, rule: str | None) -> None:
+    segments = _segments(_I3_SPEECHES)
+    if rule is None:
+        result, _ = _run(_summary_only(summary), segments=segments)
+        assert result.summary == summary
+    else:
+        _refused(_summary_only(summary), rule, segments=segments)
+
+
 @pytest.mark.parametrize(
     "summary",
     [
         "A revisão ficou com a Dra. Helena.",
         "Dra. Helena revisa o projeto.",
-        "A revisão ficou com a dra. Helena e o Sr Bento.",
+        # "Sr" sem ponto nao e abreviacao (lista B, segunda decisao): "Sr Bento" e
+        # conferido inteiro e reprova; com ponto, o tratamento sai.
+        "A revisão ficou com a dra. Helena e o Sr. Bento.",
         "O PROF. Bento ajuda a doutora Helena.",
     ],
 )
@@ -834,10 +871,285 @@ def test_title_abbreviation_leaves_the_name_before_comparison(summary: str) -> N
     assert result.summary == summary
 
 
+# --- Segunda decisao do Arquiteto (PR #116): tabelas I1, I2, m1 a m4 -------------------------
+
+
+def _owner_answer(label: str, *, key: str | None = None, ids=("s1",)) -> dict[str, object]:
+    return {
+        "summary": "O grupo dividiu as tarefas.",
+        "topics_and_decisions": [],
+        "action_items": [
+            {
+                "action": "Levar o material",
+                "owner_speaker_key": key,
+                "owner_label": label,
+                "due_context": None,
+                "evidence_segment_ids": list(ids),
+            }
+        ],
+    }
+
+
+_LONA = "Vou comprar a lona amanha, preciso do orcamento."
+
+
+@pytest.mark.parametrize(
+    ("label", "speech", "others", "accepted"),
+    [
+        ("Vou", _LONA, [], False),
+        ("Lona", _LONA, [], False),
+        ("Amanha", _LONA, [], False),
+        ("Orcamento", _LONA, [], False),
+        ("Preciso", _LONA, [], False),
+        ("Bento", "O Bento traz a lona.", [], True),
+        ("Bento", "Bento traz a lona.", [], True),
+        ("Bento", "bento traz a lona.", [], False),
+        ("Lona", "Lona comprada, falta a corda.", ["A lona chega na quinta."], False),
+        ("Rosa", "Rosa leva a corda.", ["A tinta rosa acabou. Falei com a Rosa."], True),
+        ("Rosa", "Rosa leva a corda.", ["A tinta rosa acabou."], False),
+        ("Amanhã", "Amanhã eu levo.", [], False),
+        ("Dona Rita", "Quem leva é a dona Rita.", [], True),
+        ("Dra. Helena", "A doutora Helena assina.", [], True),
+        ("Rita Prado", "Quem leva é a Rita.", [], False),
+    ],
+)
+def test_owner_name_must_be_capitalized_in_speech(
+    label: str, speech: str, others: list[str], accepted: bool
+) -> None:
+    segments = _segments([("SPEAKER_01", speech), *(("SPEAKER_00", text) for text in others)])
+    answer = _owner_answer(label)
+    if accepted:
+        result, _ = _run(answer, segments=segments)
+        assert result.action_items[0].owner_label == label
+        assert result.action_items[0].owner_speaker_key is None
+    else:
+        _refused(answer, "V3", segments=segments)
+
+
+def _speaker(key: str, display: str, default: str) -> SpeakerOut:
+    return SpeakerOut(
+        id=f"sp-{key}",
+        speaker_key=key,
+        default_label=default,
+        display_name=display,
+        segment_count=1,
+        talk_time_sec=5.0,
+    )
+
+
+_HOMONYMS = [
+    _speaker("SPEAKER_00", "Ana", "Falante 1"),
+    _speaker("SPEAKER_01", "Ana", "Falante 2"),
+    _speaker("SPEAKER_02", "Rui", "Falante 3"),
+]
+# A aparece como "Falante 2"; B aparece como "Rita", com rotulo padrao "Falante 2".
+_SHOWN_FIRST = [
+    _speaker("SPEAKER_00", "Falante 2", "Falante 1"),
+    _speaker("SPEAKER_01", "Rita", "Falante 2"),
+]
+# A foi renomeado para "Falante 2"; B continua "Falante 2".
+_RENAMED = [
+    _speaker("SPEAKER_00", "Falante 2", "Falante 1"),
+    _speaker("SPEAKER_01", "Falante 2", "Falante 2"),
+]
+_THREE_SPEECHES = [
+    ("SPEAKER_00", "Eu levo a lona."),
+    ("SPEAKER_01", "Eu trago a corda."),
+    ("SPEAKER_02", "Eu ajudo na montagem."),
+]
+
+
+@pytest.mark.parametrize(
+    ("speakers", "label", "key", "ids", "expected"),
+    [
+        (_HOMONYMS, "Ana", "SPEAKER_00", ["s1"], "SPEAKER_00"),
+        (_HOMONYMS, "Ana", "SPEAKER_00", ["s1", "s3"], "SPEAKER_00"),
+        (_HOMONYMS, "Ana", "SPEAKER_00", ["s2"], None),
+        (_HOMONYMS, "Ana", "SPEAKER_00", ["s1", "s2"], None),
+        (_HOMONYMS, "Ana", "SPEAKER_02", ["s1"], "V3"),
+        (_SHOWN_FIRST, "Falante 2", "SPEAKER_00", ["s1"], "SPEAKER_00"),
+        (_SHOWN_FIRST, "Falante 2", "SPEAKER_01", ["s2"], "V3"),
+        (_RENAMED, "Falante 2", "SPEAKER_00", ["s2"], None),
+    ],
+    ids=[
+        "so-A-fala",
+        "A-e-C-falam",
+        "so-B-fala",
+        "A-e-B-falam",
+        "chave-de-quem-nao-tem-o-nome",
+        "nome-exibido-antes-do-padrao",
+        "padrao-perde-para-o-exibido",
+        "renomeado-igual-ao-padrao",
+    ],
+)
+def test_homonym_owner_key_is_kept_or_cleared(
+    speakers: list[SpeakerOut], label: str, key: str, ids: list[str], expected: str | None
+) -> None:
+    segments = _segments(_THREE_SPEECHES)
+    answer = _owner_answer(label, key=key, ids=ids)
+    if expected == "V3":
+        _refused(answer, "V3", segments=segments, speakers=speakers)
+        return
+    result, _ = _run(answer, segments=segments, speakers=speakers)
+    assert result.action_items[0].owner_speaker_key == expected
+    assert result.action_items[0].owner_label == label  # o rotulo fica, sem recusar
+
+
+@pytest.mark.parametrize("due", ["", "   ", "-", "..."])
+def test_blank_due_becomes_null(due: str) -> None:
+    result, _ = _run(_with(["action_items", 0, "due_context"], due))
+    assert result.action_items[0].due_context is None
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("R$ 10 mi", 10_000_000),
+        ("R$ 10mi", 10_000_000),
+        ("1,5 bi", 1_500_000_000),
+        ("3 mi e 200 mil", 3_200_000),
+        ("3k", 3000),
+        ("10 k", 10_000),
+        ("40 m²", 40),
+        ("40 m2", 40),
+        ("quarenta metros quadrados", 40),
+        ("12 cm³", 12),
+        ("10 km", 10),
+        ("10 minutos", 10),
+    ],
+)
+def test_short_scales_and_units(text: str, value: int) -> None:
+    assert extract_numbers(text) == {Decimal(value)}
+
+
+@pytest.mark.parametrize(
+    ("speech", "answer"),
+    [
+        ("Separamos 2 bilhões para o fundo.", "Separar dois lotes."),
+        ("O teto é R$ 10 mi.", "Separar dez lotes."),
+        ("O teto é R$ 10k.", "Separar dez lotes."),
+        ("A sala tem 41 m².", "A sala tem quarenta metros quadrados."),
+    ],
+)
+def test_short_scales_and_units_are_refused_when_values_differ(speech: str, answer: str) -> None:
+    _refused(_one_speech_answer(answer), "V5", segments=_segments([("SPEAKER_00", speech)]))
+
+
+_I2_SPEECHES = [
+    ("SPEAKER_00", "A Rita compra a lona."),
+    ("SPEAKER_01", "O Bento traz a corda."),
+]
+
+
+@pytest.mark.parametrize(
+    ("summary", "rule"),
+    [
+        ("Avisar Rita sobre a lona.", None),
+        ("Cobrar Bento pela lona.", None),
+        ("Ligar Rita.", None),
+        ("Ficou Rita com a lona.", None),
+        ("Depois Rita compra a lona.", None),
+        ("Avisar Amancio sobre a lona.", "V6"),
+        ("Depois Benevides compra a lona.", "V6"),
+        ("Avisar Rita Moura.", "V6"),
+        ("Valdemar Rita compra a lona.", "V6"),
+        ("Decisão: Comprar tinta.", "V6"),
+    ],
+)
+def test_starter_word_leaves_the_name_checked(summary: str, rule: str | None) -> None:
+    segments = _segments(_I2_SPEECHES)
+    if rule is None:
+        result, _ = _run(_summary_only(summary), segments=segments)
+        assert result.summary == summary
+    else:
+        _refused(_summary_only(summary), rule, segments=segments)
+
+
+def _at(left: str, right: str) -> str:
+    return left + "@" + right
+
+
+@pytest.mark.parametrize(
+    ("answer", "speech", "accepted"),
+    [
+        (_at("ana", "exemplo.org"), _at("joana", "exemplo.org"), False),
+        ("exemplo.org", _at("joana", "exemplo.org"), False),
+        ("https://portal.exemplo.org", "https://portal.exemplo.org/editais", False),
+        ("loja.com", "superloja.com.br", False),
+        ("exemplo.xyz", "Nada parecido aqui.", False),
+        ("dados/privado/senhas.txt", "Nada parecido aqui.", False),
+        ("planilha.xlsx", "Nada parecido aqui.", False),
+        ("portal.exemplo.org/editais/", "www.portal.exemplo.org/editais", True),
+        (_at("ANA", "EXEMPLO.ORG"), _at("ana", "exemplo.org"), True),
+    ],
+)
+def test_contacts_are_compared_by_equality(answer: str, speech: str, accepted: bool) -> None:
+    segments = _segments([("SPEAKER_00", f"O contato fica {speech} para todos.")])
+    text = f"Enviar para {answer} depois."
+    if accepted:
+        result, _ = _run(_one_speech_answer(text), segments=segments)
+        assert result.topics_and_decisions[0].text == text
+    else:
+        _refused(_one_speech_answer(text), "V7", segments=segments)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["sim/não", "e/ou", "05/03", "km/h", "24/7", "seg/ter/qua", "Aprovou a compra.Depois saiu."],
+)
+def test_slashes_and_glued_sentences_are_not_contacts(text: str) -> None:
+    assert fidelity.find_contacts_and_paths(text) == []
+
+
+# --- Listas fechadas iguais as do plano ------------------------------------------------------
+
+SPEC_KIT = ROOT / "intent" / "ata-ia-assinatura" / "spec-kit.yaml"
+_LIST_LINE = re.compile(r"(?P<indent> *)(?P<key>\w+):(?: (?P<values>\[.*\]))?\s*")
+
+
+def _closed_lists_of_the_plan() -> dict[str, object]:
+    """`closed_lists` do spec-kit.yaml, sem dependencia de YAML: as listas estao em uma
+    linha cada, no formato `nome: ["a", "b"]`, que e JSON valido."""
+    lines = SPEC_KIT.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "closed_lists:")
+    base = len(lines[start]) - len(lines[start].lstrip())
+    lists: dict[str, object] = {}
+    group: dict[str, list[str]] | None = None
+    group_indent = 0
+    for line in lines[start + 1 :]:
+        indent = len(line) - len(line.lstrip())
+        if line.strip() and indent <= base:
+            break
+        match = _LIST_LINE.fullmatch(line)
+        if match is None:
+            continue
+        if match["values"] is None:  # cabecalho de grupo (sentence_starters)
+            group, group_indent = {}, indent
+            lists[match["key"]] = group
+        elif group is not None and indent > group_indent:
+            group[match["key"]] = json.loads(match["values"])
+        else:
+            group = None
+            lists[match["key"]] = json.loads(match["values"])
+    return lists
+
+
+def test_closed_lists_match_the_plan() -> None:
+    plan = _closed_lists_of_the_plan()
+    assert plan["sentence_starters"] == {
+        name: list(words) for name, words in fidelity.SENTENCE_STARTERS.items()
+    }
+    assert plan["abbreviations"] == list(fidelity.ABBREVIATIONS)
+    assert plan["titles_before_capitalized_word"] == list(fidelity.TITLES_BEFORE_CAPITALIZED_WORD)
+    assert plan["domain_suffixes"] == list(fidelity.DOMAIN_SUFFIXES)
+    assert plan["file_extensions"] == list(fidelity.FILE_EXTENSIONS)
+
+
 # --- Custo no pior caso (review I4) --------------------------------------------------------
 #
-# Antes da correcao, na maquina do Dev-2: 24,7 s, 13,8 s e 8,3 s. Depois: 0,09 s, 0,10 s e
-# 0,02 s. O teto abaixo e folgado de proposito (nao depende da velocidade do CI); a
+# Primeira rodada, na maquina do Dev-2: 24,7 s, 13,8 s e 8,3 s antes; 0,09 s, 0,10 s e
+# 0,02 s depois. Os tres piores casos do plano 4.5 (200 topicos + 200 itens de acao) estao
+# em test_validation_worst_cases_stay_under_limit. O teto abaixo e o do plano para o CI; a
 # contagem de chamadas e o que prova a correcao.
 
 _COST_CEILING_SEC = 5.0
@@ -846,7 +1158,7 @@ _COST_CEILING_SEC = 5.0
 def _validate_timed(answer: dict[str, object], segments: dict[str, tuple[str, str]]) -> float:
     context = fidelity.EvidenceContext(
         title="Reunião de teste",
-        participants=(fidelity.Participant(key="SPEAKER_00", names=("Lívia Andrade",)),),
+        participants=(fidelity.Participant(key="SPEAKER_00", display_name="Lívia Andrade"),),
         segments=segments,
     )
     started = time.perf_counter()
@@ -918,6 +1230,63 @@ def test_contact_patterns_do_not_backtrack_on_long_dotted_text() -> None:
     mail = "contato" + "@" + "outra.invalid"
     found = fidelity.find_contacts_and_paths("a." * 50 + f" {mail} e portal.gov.br")
     assert mail in found and "portal.gov.br" in found
+
+
+def _owner_bento(action: str, ids: list[str]) -> dict[str, object]:
+    return {
+        "action": action,
+        "owner_speaker_key": None,
+        "owner_label": "Bento",
+        "due_context": None,
+        "evidence_segment_ids": ids,
+    }
+
+
+# Os tres piores casos do plano 4.5, com as listas no maximo (200 topicos e 200 itens de
+# acao). Na maquina do Dev-2, sobre f116cd44: 0,18 s, 0,63 s e 0,97 s; com a segunda
+# decisao, antes do ajuste de custo: 0,34 s, 0,87 s e 2,07 s; depois: 0,24 s, 0,58 s e
+# 0,37 s (meta do plano: 2 s no PC; o teste usa o limite do CI, 5 s).
+_WORST_SPEECH = ("conversa longa " * 30_000)[:380_000] + " O Bento traz."
+_FULL_TEXT = ("Bento, " * 300)[:2000]
+_DOTS = "a." * 1000
+
+
+@pytest.mark.parametrize(
+    ("answer", "speech"),
+    [
+        (
+            {
+                "summary": "O grupo conversou.",
+                "topics_and_decisions": [
+                    {"text": "Comprar sementes.", "evidence_segment_ids": ["s1"] * 500}
+                ]
+                * 200,
+                "action_items": [_owner_bento("Trazer sementes", ["s1"] * 500)] * 200,
+            },
+            _WORST_SPEECH,
+        ),
+        (
+            {
+                "summary": "O grupo conversou.",
+                "topics_and_decisions": [{"text": _FULL_TEXT, "evidence_segment_ids": ["s1"]}]
+                * 200,
+                "action_items": [_owner_bento(_FULL_TEXT, ["s1"])] * 200,
+            },
+            _WORST_SPEECH,
+        ),
+        (
+            {
+                "summary": "a." * 10_000,
+                "topics_and_decisions": [{"text": _DOTS, "evidence_segment_ids": ["s1"]}] * 200,
+                "action_items": [_owner_bento(_DOTS, ["s1"])] * 200,
+            },
+            "O Bento traz a lona.",
+        ),
+    ],
+    ids=["mesmo-apelido-500x-em-200-itens", "nome-so-no-fim-em-200-itens", "a-ponto-repetido"],
+)
+def test_validation_worst_cases_stay_under_limit(answer: dict[str, object], speech: str) -> None:
+    assert _validate_timed(answer, {"s1": ("seg-1", speech)}) < _COST_CEILING_SEC
 
 
 # --- Sem vazamento -------------------------------------------------------------------------

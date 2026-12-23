@@ -124,6 +124,7 @@ def build_request(
     ]
     data_segments: list[dict[str, str]] = []
     evidence: dict[str, tuple[str, str]] = {}
+    speakers_of: dict[str, str] = {}  # apelido -> chave de quem fala (so para a validacao)
     for position, segment in enumerate(ordered, start=1):
         alias = f"s{position}"
         speaker = speakers_by_key.get(segment.speaker_key)
@@ -135,6 +136,7 @@ def build_request(
         text = segment.text.strip()
         data_segments.append({"id": alias, "speaker": name, "text": text})
         evidence[alias] = (segment.id, text)
+        speakers_of[alias] = segment.speaker_key
 
     data_json = json.dumps(
         {"title": meeting.title, "participants": participants, "segments": data_segments},
@@ -149,17 +151,13 @@ def build_request(
         participants=tuple(
             Participant(
                 key=speaker.speaker_key,
-                names=tuple(
-                    dict.fromkeys(
-                        name
-                        for name in (speaker.display_name.strip(), speaker.default_label.strip())
-                        if name
-                    )
-                ),
+                display_name=_speaker_name(speaker),  # o mesmo nome que a IA recebe
+                default_label=speaker.default_label.strip(),
             )
             for speaker in speakers
         ),
         segments=evidence,
+        speakers=speakers_of,
     )
     prompt = MinutesPrompt(
         instruction_path=INSTRUCTION_PATH,
