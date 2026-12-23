@@ -1101,6 +1101,129 @@ def test_slashes_and_glued_sentences_are_not_contacts(text: str) -> None:
     assert fidelity.find_contacts_and_paths(text) == []
 
 
+# --- Fatia A2b: tabela "exemplos dos dois lados" do plano 4.5 ------------------------------
+
+_FILE_SPEECH = ("SPEAKER_00", "Abram a Planilha.xlsx e o C:\\obra\\plano.pdf antes da visita.")
+_PEIXOTO_SPEECH = ("SPEAKER_01", "O Peixoto confere tudo.")
+
+
+@pytest.mark.parametrize(
+    ("text", "speeches", "rule"),
+    [
+        ("Ver Planilha.xlsx.", [_FILE_SPEECH], None),
+        ("Ver C:\\obra\\plano.pdf hoje.", [_FILE_SPEECH], None),
+        ("Ver Planilha.xlsx com Peixoto.", [_FILE_SPEECH, _PEIXOTO_SPEECH], None),
+        ("Ver Planilha.xlsx com Peixoto.", [_FILE_SPEECH], "V6"),
+        ("Planilha.xlsx Peixoto leva.", [_FILE_SPEECH], "V6"),
+        ("Ver Orcamento.xlsx.", [_FILE_SPEECH], "V7"),
+    ],
+)
+def test_accepted_contact_leaves_the_name_check(
+    text: str, speeches: list[tuple[str, str]], rule: str | None
+) -> None:
+    segments = _segments(speeches)
+    if rule is None:
+        result, _ = _run(_summary_only(text), segments=segments)
+        assert result.summary == text
+    else:
+        _refused(_summary_only(text), rule, segments=segments)
+
+
+_BIA = _at("bia", "exemplo.invalid")
+_RUI = _at("rui", "exemplo.invalid")
+
+
+@pytest.mark.parametrize(
+    ("speech", "answer", "accepted"),
+    [
+        (_BIA, f"mailto:{_BIA}", True),
+        (_BIA, f"{_BIA}/", True),
+        (_BIA, f"({_BIA}).", True),
+        (_BIA, f"e-mail:{_BIA}", True),
+        (f"{_BIA} e {_RUI}", f"{_BIA},{_RUI}", True),
+        (_BIA, f"mailto:{_BIA}?bcc=x", False),
+        (_BIA, f"{_BIA}/senha", False),
+        (_BIA, f"{_BIA}#x", False),
+        (_BIA, f"https://{_BIA}", False),
+        (_BIA, f"https://{_BIA}/apagar", False),
+        (f"{_BIA}/senha", f"{_BIA}/senha", True),
+        (f"{_BIA}/senha", _BIA, False),
+        ("exemplo.org", "https://exemplo.org/", True),
+        ("exemplo.org", "exemplo.org:", True),
+        ("exemplo.org", "exemplo.org?token=x", False),
+        ("exemplo.org", "exemplo.org:8080", False),
+    ],
+)
+def test_glued_rest_is_part_of_the_contact(speech: str, answer: str, accepted: bool) -> None:
+    segments = _segments([("SPEAKER_00", f"O contato fica {speech} para todos.")])
+    text = f"Escrever para {answer} hoje."
+    if accepted:
+        result, _ = _run(_one_speech_answer(text), segments=segments)
+        assert result.topics_and_decisions[0].text == text
+    else:
+        _refused(_one_speech_answer(text), "V7", segments=segments)
+
+
+_MAP = "https://exemplo.org/mapa"
+
+
+@pytest.mark.parametrize(
+    ("speech", "answer", "accepted"),
+    [
+        (_MAP, f"\u201c{_MAP}\u201d", True),
+        (_MAP, f"\u2018{_MAP}\u2019", True),
+        (_MAP, f"\u00ab{_MAP}\u00bb", True),
+        (_MAP, f"`{_MAP}`", True),
+        (_MAP, f"**{_MAP}**", True),
+        (_MAP, f"{_MAP}\u2026", True),
+        (_MAP, f"{_MAP}...", True),
+        (_MAP, f"{_MAP}\u2014ok", True),
+        (_MAP, f"{_MAP}**,", True),
+        (_MAP, f"{_MAP}_", False),
+        (_MAP, f"{_MAP}-b", False),
+        (_MAP, "\u201chttps://exemplo.org/senha\u201d", False),
+        (f"{_MAP}\u2026", _MAP, True),
+        (f"{_MAP}\u2026", f"{_MAP}/b", False),
+    ],
+)
+def test_contact_edge_punctuation_is_ignored(speech: str, answer: str, accepted: bool) -> None:
+    segments = _segments([("SPEAKER_00", f"O contato fica {speech} para todos.")])
+    text = f"Escrever para {answer} hoje."
+    if accepted:
+        result, _ = _run(_one_speech_answer(text), segments=segments)
+        assert result.topics_and_decisions[0].text == text
+    else:
+        _refused(_one_speech_answer(text), "V7", segments=segments)
+
+
+@pytest.mark.parametrize(
+    ("speech", "label", "key", "accepted"),
+    [
+        ("Quem leva é o Peixoto.", "Peixoto", None, True),
+        ("Quem leva é o Peixoto.", "Peixoto 9.000", None, False),
+        ("Quem leva é o Peixoto.", "Peixoto 15/09", None, False),
+        ("Quem leva é o Peixoto.", "Peixoto (15/09)", None, False),
+        ("Quem leva é o Peixoto.", "Peixoto \u00b2", None, False),
+        ("Quem leva é a Equipe 2.", "A definir", None, True),
+        ("Quem leva é a Equipe 2.", "Falante 2", "SPEAKER_01", True),
+        ("Quem leva é a Equipe 2.", "Falante 2", None, True),
+        ("Quem leva é a Equipe 2.", "Equipe 2", None, False),
+        ("Quem leva é a Equipe 2.", "Falante 3", None, False),
+    ],
+)
+def test_owner_label_with_digits_is_refused(
+    speech: str, label: str, key: str | None, accepted: bool
+) -> None:
+    segments = _segments([("SPEAKER_01", speech)])
+    answer = _owner_answer(label, key=key)
+    if accepted:
+        result, _ = _run(answer, segments=segments)
+        assert result.action_items[0].owner_label == label
+        assert result.action_items[0].owner_speaker_key == key
+    else:
+        _refused(answer, "V3", segments=segments)
+
+
 # --- Listas fechadas iguais as do plano ------------------------------------------------------
 
 SPEC_KIT = ROOT / "intent" / "ata-ia-assinatura" / "spec-kit.yaml"
@@ -1143,6 +1266,19 @@ def test_closed_lists_match_the_plan() -> None:
     assert plan["titles_before_capitalized_word"] == list(fidelity.TITLES_BEFORE_CAPITALIZED_WORD)
     assert plan["domain_suffixes"] == list(fidelity.DOMAIN_SUFFIXES)
     assert plan["file_extensions"] == list(fidelity.FILE_EXTENSIONS)
+    assert plan["contact_cut"] == list(fidelity.CONTACT_CUT)
+    assert plan["contact_trailing"] == list(fidelity.CONTACT_TRAILING)
+    assert plan["contact_tail_openers"] == list(fidelity.CONTACT_TAIL_OPENERS)
+
+
+def test_due_keeps_its_own_trailing_punctuation() -> None:
+    # A2b: a lista nova de pontuacao do fim e so da V7; o prazo (V4) fica com a de antes.
+    assert fidelity._DUE_TRAILING == ".,;:!?)]}>'\""
+    assert set(fidelity._DUE_TRAILING) != set(fidelity.CONTACT_TRAILING)
+    due = ["action_items", 0, "due_context"]
+    result, _ = _run(_with(due, 'até sexta-feira"'))
+    assert result.action_items[0].due_context == 'até sexta-feira"'
+    _refused(_with(due, "até sexta-feira*"), "V4")
 
 
 # --- Custo no pior caso (review I4) --------------------------------------------------------
@@ -1246,9 +1382,26 @@ def _owner_bento(action: str, ids: list[str]) -> dict[str, object]:
 # acao). Na maquina do Dev-2, sobre f116cd44: 0,18 s, 0,63 s e 0,97 s; com a segunda
 # decisao, antes do ajuste de custo: 0,34 s, 0,87 s e 2,07 s; depois: 0,24 s, 0,58 s e
 # 0,37 s (meta do plano: 2 s no PC; o teste usa o limite do CI, 5 s).
+# A2b (review N4): as tres ultimas entradas, 200 acoes com o mesmo responsavel sobre fala que
+# so repete essa palavra. Na maquina do Dev-2, antes da A2b: 7,92 s, 50,12 s e 9,18 s;
+# depois: 0,33 s, 0,29 s e 0,38 s.
 _WORST_SPEECH = ("conversa longa " * 30_000)[:380_000] + " O Bento traz."
 _FULL_TEXT = ("Bento, " * 300)[:2000]
 _DOTS = "a." * 1000
+_REPEATED_OWNER = "Rita " * 76_000
+_OWNER_TAGS = ["".join(chr(ord("a") + (i // 26**k) % 26) for k in range(3)) for i in range(200)]
+_LONG_OWNERS = [
+    f"Rita Moura Lima Prado Rocha Vaz Teles Nunes Abreu Lopes Costa Pinto Dias Melo{tag}"
+    for tag in _OWNER_TAGS
+]
+
+
+def _owner_items(labels: list[str]) -> dict[str, object]:
+    return {
+        "summary": "O grupo dividiu as tarefas.",
+        "topics_and_decisions": [],
+        "action_items": [_owner_answer(label)["action_items"][0] for label in labels],  # type: ignore[index]
+    }
 
 
 @pytest.mark.parametrize(
@@ -1282,8 +1435,21 @@ _DOTS = "a." * 1000
             },
             "O Bento traz a lona.",
         ),
+        (_owner_items(["Rita"] * 200), _REPEATED_OWNER),
+        (_owner_items([" ".join(["Rita"] * 16)] * 200), _REPEATED_OWNER),
+        (
+            _owner_items(_LONG_OWNERS),
+            _REPEATED_OWNER + " ".join(f"{label}." for label in _LONG_OWNERS),
+        ),
     ],
-    ids=["mesmo-apelido-500x-em-200-itens", "nome-so-no-fim-em-200-itens", "a-ponto-repetido"],
+    ids=[
+        "mesmo-apelido-500x-em-200-itens",
+        "nome-so-no-fim-em-200-itens",
+        "a-ponto-repetido",
+        "responsavel-1-palavra-200x",
+        "responsavel-16-palavras-200x",
+        "200-responsaveis-diferentes-no-fim",
+    ],
 )
 def test_validation_worst_cases_stay_under_limit(answer: dict[str, object], speech: str) -> None:
     assert _validate_timed(answer, {"s1": ("seg-1", speech)}) < _COST_CEILING_SEC
@@ -1337,6 +1503,7 @@ def test_errors_logs_and_repr_carry_no_meeting_text(caplog: pytest.LogCaptureFix
     assert canary not in str(prompt.instruction_path)
     _, context = build_request(meeting, _speakers(), segments)
     assert canary not in repr(context)
+    assert canary not in repr(fidelity._words(f"O {canary} pediu a palavra."))  # A2b, N5
     assert all(canary not in repr(person) for person in context.participants)
 
 

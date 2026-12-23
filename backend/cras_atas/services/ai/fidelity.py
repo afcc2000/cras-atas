@@ -23,6 +23,10 @@ Regras (ids do `spec-kit.yaml`, `prompt_and_validation_contract`):
 - V7 todo e-mail, URL e caminho da resposta e igual a um extraido das falas.
 
 Regras e tabelas: decisoes do Arquiteto no PR #116 (comentarios 8002923858 e 8003418684).
+Fatia A2b (review final da A2, PR #116, review 6485000078): contato com corte, pontuacao
+do fim e sobra colada fechados (V7); contato aceito sai do texto antes da V6; rotulo com
+caractere numerico de quem nao e participante e recusado (V3); cada par (rotulo, fala) e
+resolvido uma vez (custo); `_Word` sem texto no `repr`.
 """
 
 from __future__ import annotations
@@ -520,7 +524,7 @@ _DOT_LINK = re.compile(r"\.[^\S\n]*")  # ponto de abreviacao ou de inicial ("J. 
 _SPACE_LINK = re.compile(r"[^\S\n]*")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, repr=False)
 class _Word:
     text: str  # como esta no texto
     folded: str
@@ -528,6 +532,12 @@ class _Word:
     joined: bool  # ligada a palavra anterior so por espaco (ou pelo ponto de abreviacao)
     titled: bool  # logo depois de tratamento ou abreviacao, que saiu
     initial: bool  # letra maiuscula sozinha com ponto ("J.")
+
+    def __repr__(self) -> str:  # nunca expor o texto da fala (A2b, review N5)
+        return (
+            f"_Word(size={len(self.text)}, starts={self.starts}, joined={self.joined}, "
+            f"titled={self.titled}, initial={self.initial})"
+        )
 
     @property
     def name(self) -> str:
@@ -644,20 +654,59 @@ def _alternation(words: Iterable[str]) -> str:
     return "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
 
 
+# A2b (plan.md 4.5, listas `contact_cut`, `contact_trailing` e `contact_tail_openers`):
+# onde o contato acaba, o que sai do fim dele e o que abre uma sobra colada.
+CONTACT_CUT: tuple[str, ...] = (
+    "<",
+    ">",
+    '"',
+    "'",
+    "`",
+    "\u201c",  # “
+    "\u201d",  # ”
+    "\u201e",  # „
+    "\u2018",  # ‘
+    "\u2019",  # ’
+    "\u201a",  # ‚
+    "\u00ab",  # «
+    "\u00bb",  # »
+    "\u2039",  # ‹
+    "\u203a",  # ›
+    "\u2026",  # …
+    "\u2014",  # —
+    "\u2013",  # –
+)
+CONTACT_TRAILING: tuple[str, ...] = (".", ",", ";", ":", "!", "?", ")", "]", "}", "*")
+CONTACT_TAIL_OPENERS: tuple[str, ...] = ("/", "\\", "?", "#", "&", "=", "%", ":", "@")
+_CONTACT_TRAILING = "".join(CONTACT_TRAILING)
+# V4 continua com a pontuacao da A2: a lista nova e so da V7 (plan.md 4.5, A2b).
+_DUE_TRAILING = ".,;:!?)]}>'\""
+
 _SUFFIXES = _alternation(DOMAIN_SUFFIXES)
 _EXTENSIONS = _alternation(FILE_EXTENSIONS)
+_BODY = r"[^\s" + "".join(re.escape(char) for char in CONTACT_CUT) + "]"
+# Sobra colada de e-mail e dominio: comeca num caractere da lista e so conta se houver
+# letra, algarismo ou `_` antes do corte; sem isso, o caractere e so pontuacao.
+_GLUED_REST = (
+    "(?:["
+    + "".join(re.escape(char) for char in CONTACT_TAIL_OPENERS)
+    + rf"](?={_BODY}*?\w){_BODY}*)?"
+)
 # (trecho sem o qual o formato nao casa, padrao): texto sem o trecho nem passa pelo padrao
-# (custo, plan.md 4.5). O trecho e texto literal ou, no dominio, `.final` da lista.
+# (custo, plan.md 4.5). O trecho e texto literal ou um padrao curto.
 _CONTACT_FORMATS: tuple[tuple[str | re.Pattern[str], re.Pattern[str]], ...] = (
-    # 1. e-mail
-    ("@", re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
-    # 2. endereco com esquema
-    ("://", re.compile(r"(?:https?|ftp|file)://[^\s<>\"']+", re.IGNORECASE)),
-    # 3. www.
-    (".", re.compile(r"\bwww\.[^\s<>\"']+", re.IGNORECASE)),
+    # 1. endereco com esquema, inclusive `mailto:`
+    (
+        re.compile(r"://|mailto:", re.IGNORECASE),
+        re.compile(rf"(?:(?:https?|ftp|file)://|mailto:){_BODY}+", re.IGNORECASE),
+    ),
+    # 2. www., se nao vier colado depois de letra, algarismo, `@`, `.`, `+` ou `-`
+    (".", re.compile(rf"(?<![^\W_]|[@.+-])www\.{_BODY}+", re.IGNORECASE)),
+    # 3. e-mail, com a sobra colada
+    ("@", re.compile(rf"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+{_GLUED_REST}")),
     # 4. Windows: rede, unidade, variavel, barra invertida
-    ("\\\\", re.compile(r"\\\\[^\s<>\"']+")),
-    (":", re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s<>\"']*")),
+    ("\\\\", re.compile(rf"\\\\{_BODY}+")),
+    (":", re.compile(rf"(?<![\w])[A-Za-z]:[\\/]{_BODY}*")),
     ("%", re.compile(r"%[A-Za-z_][A-Za-z0-9_()]*%")),
     ("\\", re.compile(r"(?<![\w.-])[\w.-]+(?:\\[\w.-]+)+")),
     # 5. absoluto ou da pasta pessoal, com dois niveis
@@ -669,11 +718,11 @@ _CONTACT_FORMATS: tuple[tuple[str | re.Pattern[str], re.Pattern[str]], ...] = (
             rf"(?<![\w/~.-])[\w.-]+(?:/[\w.-]+)+\.(?:{_EXTENSIONS})(?![\w-])", re.IGNORECASE
         ),
     ),
-    # 7. dominio com final da lista, com ou sem caminho
+    # 7. dominio com final da lista, com a sobra colada
     (
         re.compile(rf"\.(?:{_SUFFIXES})(?![\w-])", re.IGNORECASE),
         re.compile(
-            rf"\b(?:[a-z0-9-]{{1,63}}\.){{1,10}}(?:{_SUFFIXES})(?![\w-])(?:/[^\s<>\"']*)?",
+            rf"\b(?:[a-z0-9-]{{1,63}}\.){{1,10}}(?:{_SUFFIXES})(?![\w-]){_GLUED_REST}",
             re.IGNORECASE,
         ),
     ),
@@ -683,36 +732,55 @@ _CONTACT_FORMATS: tuple[tuple[str | re.Pattern[str], re.Pattern[str]], ...] = (
         re.compile(rf"(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.(?:{_EXTENSIONS})(?![\w-])", re.IGNORECASE),
     ),
 )
-_TRAILING = ".,;:!?)]}>'\""
+# Palavra comum em minuscula que fica no lugar do contato aceito, antes da V6 (A2b): nao
+# e nome, separa os nomes vizinhos e nao abre frase.
+_CONTACT_STAND_IN = "contato"
 
 
 def _normalized_contact(value: str) -> str:
-    """Sem caixa, sem pontuacao no fim, sem `http(s)://`, sem `www.` e sem `/` no fim."""
-    value = value.casefold().rstrip(_TRAILING)
+    """Sem caixa, sem a pontuacao do fim, sem `mailto:`, sem `http(s)://` (salvo com `@`
+    antes da primeira `/` do endereco), sem `www.` e sem `/` no fim."""
+    value = value.casefold().rstrip(_CONTACT_TRAILING)
+    if value.startswith("mailto:"):
+        value = value[len("mailto:") :]
     for scheme in ("https://", "http://"):
         if value.startswith(scheme):
-            value = value[len(scheme) :]
+            address = value[len(scheme) :]
+            if "@" not in address.split("/", 1)[0]:
+                value = address
             break
     if value.startswith("www."):
         value = value[len("www.") :]
-    return value.rstrip(_TRAILING + "/")
+    return value.rstrip(_CONTACT_TRAILING + "/")
 
 
-def find_contacts_and_paths(text: str) -> list[str]:
-    """Contatos e caminhos do texto, ja normalizados, na ordem dos formatos do plano."""
+def _scan_contacts(text: str) -> tuple[list[str], str]:
+    """(contatos normalizados, texto com cada contato trocado pela palavra comum).
+
+    Formatos na ordem do plano; o que ja foi lido sai do texto. A pontuacao do fim do
+    contato fica no texto devolvido.
+    """
     found: list[str] = []
 
     def take(match: re.Match[str]) -> str:
-        value = _normalized_contact(match.group(0))
-        if value:
-            found.append(value)
-        return " "
+        raw = match.group(0)
+        value = _normalized_contact(raw)
+        if not value:
+            return " "
+        found.append(value)
+        core = raw.rstrip(_CONTACT_TRAILING)
+        return f" {_CONTACT_STAND_IN} {raw[len(core) :]}"
 
     for required, pattern in _CONTACT_FORMATS:
         present = required in text if isinstance(required, str) else required.search(text)
         if present:
             text = pattern.sub(take, text)
-    return found
+    return found, text
+
+
+def find_contacts_and_paths(text: str) -> list[str]:
+    """Contatos e caminhos do texto, ja normalizados, na ordem dos formatos do plano."""
+    return _scan_contacts(text)[0]
 
 
 # --- Validacao ---------------------------------------------------------------------------
@@ -779,7 +847,16 @@ class _SpeechCache:
     """Cada fala e lida uma vez so por forma (texto normalizado, numeros, palavras e
     contatos), e a transcricao inteira tambem (review I4)."""
 
-    __slots__ = ("_cases", "_contacts", "_context", "_folded", "_numbers", "_words")
+    __slots__ = (
+        "_cases",
+        "_contacts",
+        "_context",
+        "_folded",
+        "_numbers",
+        "_owners",
+        "_prepared",
+        "_words",
+    )
 
     def __init__(self, context: EvidenceContext) -> None:
         self._context = context
@@ -788,6 +865,8 @@ class _SpeechCache:
         self._words: dict[str, tuple[list[_Word], dict[str, list[int]]]] = {}
         self._contacts: frozenset[str] | None = None
         self._cases: dict[str, tuple[bool, bool]] | None = None
+        self._prepared: dict[str, tuple[str, dict[int, int]]] = {}
+        self._owners: dict[tuple[tuple[tuple[str, bool], ...], str], tuple[bool, bool]] = {}
 
     def __repr__(self) -> str:
         return f"_SpeechCache(folded={len(self._folded)}, numbers={len(self._numbers)})"
@@ -818,6 +897,64 @@ class _SpeechCache:
                 where.setdefault(word.folded, []).append(position)
             self._words[alias] = (words, where)
         return self._words[alias]
+
+    def prepared(self, alias: str) -> tuple[str, dict[int, int]]:
+        """A fala como palavras sem caixa e acento: espaco entre palavras ligadas, quebra
+        de linha entre as que nao estao ligadas; e onde cada palavra comeca (A2b)."""
+        if alias not in self._prepared:
+            parts: list[str] = []
+            starts: dict[int, int] = {}
+            size = 0
+            for position, word in enumerate(self.words(alias)[0]):
+                if position:
+                    parts.append(" " if word.joined else "\n")
+                    size += 1
+                starts[size] = position
+                parts.append(word.folded)
+                size += len(word.folded)
+            self._prepared[alias] = ("".join(parts), starts)
+        return self._prepared[alias]
+
+    def owner_in_speech(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
+        """(achado, so no comeco da frase) do rotulo nesta fala. Cada par (rotulo, fala)
+        e resolvido uma vez so (custo, A2b)."""
+        key = (tuple((word.folded, word.capitalized) for word in label), alias)
+        if key not in self._owners:
+            self._owners[key] = self._find_owner(label, alias)
+        return self._owners[key]
+
+    def _find_owner(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
+        words, where = self.words(alias)
+        if len(label) == 1:
+            # Uma palavra: para na primeira ocorrencia que nao abre frase.
+            wanted = label[0]
+            found = False
+            for position in where.get(wanted.folded, ()):
+                if wanted.capitalized and not words[position].capitalized:
+                    continue
+                found = True
+                if not words[position].starts:
+                    return True, False
+            return found, True
+        # Duas ou mais: busca de texto na fala ja preparada, sem pontuacao no meio.
+        text, starts = self.prepared(alias)
+        needle = " ".join(word.folded for word in label)
+        position = text.find(needle)
+        while position != -1:
+            end = position + len(needle)
+            if text[position - 1 : position] in ("", " ", "\n") and text[end : end + 1] in (
+                "",
+                " ",
+                "\n",
+            ):
+                first = starts.get(position)
+                if first is not None and all(
+                    not wanted.capitalized or words[first + offset].capitalized
+                    for offset, wanted in enumerate(label)
+                ):
+                    return True, words[first].starts
+            position = text.find(needle, position + 1)
+        return False, True
 
     def contacts(self) -> frozenset[str]:
         """Contatos de todas as falas, cada fala pela mesma funcao da resposta (V7)."""
@@ -890,22 +1027,15 @@ def _owner_named_in_speech(item: ActionItem, speeches: _SpeechCache) -> bool:
     starts_only = True
     found = False
     for alias in _unique(item.evidence_segment_ids):
-        words, where = speeches.words(alias)
-        for first in where.get(label[0].folded, ()):
-            if first + len(label) > len(words):
-                break
-            if all(
-                words[first + offset].folded == wanted.folded
-                and (offset == 0 or words[first + offset].joined)
-                and (not wanted.capitalized or words[first + offset].capitalized)
-                for offset, wanted in enumerate(label)
-            ):
-                found = True
-                starts_only = starts_only and words[first].starts
+        found_here, starts_here = speeches.owner_in_speech(label, alias)
+        if not found_here:
+            continue
+        found = True
+        starts_only = starts_only and starts_here
+        if not starts_only or len(label) > 1:
+            return True
     if not found:
         return False
-    if not starts_only or len(label) > 1:
-        return True
     capital_inside, lower = speeches.word_case(
         unicodedata.normalize("NFC", label[0].text).casefold()
     )
@@ -924,6 +1054,8 @@ def _owner_decision(
         return participant
     if item.owner_speaker_key is not None:
         return False, None
+    if any(char.isnumeric() for char in item.owner_label):
+        return False, None  # A2b: quem nao e participante vai sem numero, nem dito na fala
     return _owner_named_in_speech(item, speeches), None
 
 
@@ -934,7 +1066,7 @@ def _has_content(text: str) -> bool:
 def _due_supported(item: ActionItem, speeches: _SpeechCache) -> bool:
     if item.due_context is None or not _has_content(item.due_context):
         return True  # m4: prazo sem letra nem algarismo vira sem prazo
-    needle = fold(item.due_context).strip(" " + _TRAILING)
+    needle = fold(item.due_context).strip(" " + _DUE_TRAILING)
     return any(
         _contains_words(speeches.folded(alias), needle)
         for alias in _unique(item.evidence_segment_ids)
@@ -1008,9 +1140,12 @@ def validate_response(
             raise FidelityError(RULE_DUE)
 
     # V7: todo contato da resposta e igual a um contato extraido das falas.
+    # O texto sem os contatos, ja todos aceitos, e o que a V6 le (A2b); a V5 le o inteiro.
     allowed_contacts = speeches.contacts()
+    without_contacts: dict[str, str] = {}
     for text in _all_texts(minutes):
-        for value in find_contacts_and_paths(text):
+        values, without_contacts[text] = _scan_contacts(text)
+        for value in values:
             if value not in allowed_contacts:
                 raise FidelityError(RULE_CONTACT_OR_PATH)
 
@@ -1039,7 +1174,7 @@ def validate_response(
             name_fields.append(action.due_context)
     checked_names: set[str] = set()
     for text in name_fields:
-        for name in _proper_name_candidates(text):
+        for name in _proper_name_candidates(without_contacts.get(text, text)):
             folded_name = fold(name)
             if folded_name in checked_names:
                 continue
