@@ -728,6 +728,32 @@ function speakersForm(speakers, { onRename }) {
   return form;
 }
 
+// Tempo que toca o áudio (RF-10, CA-46.2). O botão some no PDF (`print.css` esconde `button`);
+// o `<span class="print-only">` ao lado leva o mesmo tempo para o papel (CA-46.3). Quem toca
+// é o único ouvinte de clique de app.js em `[data-play-from]`.
+function timeLink(segment) {
+  const clock = formatClock(segment.start_sec);
+  return [
+    el("button", {
+      className: "time-link",
+      text: clock,
+      attrs: { type: "button", "aria-label": `Ouvir a partir de ${clock}` },
+      dataset: {
+        playFrom: String(segment.start_sec),
+        segmentAnchor: `trecho-${segment.seq_index + 1}`,
+      },
+    }),
+    el("span", { className: "print-only", text: clock }),
+  ];
+}
+
+// Lugar do player no topo de `#apoio-transcricao`: app.js põe `player.element` antes da dica.
+function audioPlayerSlot() {
+  return el("div", { attrs: { id: "audio-player-slot" } }, [
+    offlineHint("audio-player-offline-hint"),
+  ]);
+}
+
 function transcriptSection(segments, speakers, { includeTranscript }) {
   const names = new Map(speakers.map((speaker) => [speaker.speaker_key, speakerName(speaker)]));
   const section = el("section", {
@@ -746,8 +772,10 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
     }, [
       el("div", { className: "segment-head" }, [
         el("strong", { text: names.get(segment.speaker_key) || segment.speaker_name }),
-        el("span", { text: `${formatClock(segment.start_sec)}–${formatClock(segment.end_sec)}` }),
-        el("span", { text: `trecho ${segment.seq_index + 1}` }),
+        el("span", { className: "segment-time" }, [
+          ...timeLink(segment),
+          `–${formatClock(segment.end_sec)}`,
+        ]),
       ]),
       el("p", { text: segment.text }),
     ]));
@@ -818,8 +846,11 @@ export function renderMeetingMain(
       }), [speakersForm(detail.speakers, handlers)]),
       supportCard("apoio-transcricao", el("summary", {
         className: "screen-only",
-        text: `Transcrição completa (${segmentCount} ${segmentCount === 1 ? "trecho" : "trechos"})`,
-      }), [transcriptSection(detail.segments, detail.speakers, { includeTranscript })], {
+        text: `Transcrição completa (${segmentCount} ${segmentCount === 1 ? "fala" : "falas"})`,
+      }), [
+        audioPlayerSlot(),
+        transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
+      ], {
         className: includeTranscript ? "card support-card" : "card support-card print-exclude",
         open: Boolean(includeTranscript),
       }),
@@ -832,16 +863,25 @@ export function renderMeetingMain(
 
 // --- Ata: leitura ----------------------------------------------------------------------------
 
+// Evidência da ata: "(em 01:05, 02:10)", cada tempo toca a fala (CA-46.2). Evidência que não
+// aponta para uma fala desta reunião não vira botão nem texto, como antes.
 function evidenceNote(ids, segmentIndex) {
-  const numbers = (ids || [])
+  const found = (ids || [])
     .map((id) => segmentIndex.get(id))
-    .filter((value) => value !== undefined)
-    .sort((a, b) => a - b);
-  if (numbers.length === 0) {
+    .filter((segment) => segment !== undefined)
+    .sort((a, b) => a.seq_index - b.seq_index);
+  if (found.length === 0) {
     return null;
   }
-  const label = numbers.length === 1 ? "trecho" : "trechos";
-  return el("span", { className: "evidence", text: ` (${label} ${numbers.join(", ")})` });
+  const parts = [" (em "];
+  found.forEach((segment, position) => {
+    if (position > 0) {
+      parts.push(", ");
+    }
+    parts.push(...timeLink(segment));
+  });
+  parts.push(")");
+  return el("span", { className: "evidence" }, parts);
 }
 
 function minutesSection(title, content, { className = "" } = {}) {
@@ -854,7 +894,7 @@ function placeholder() {
 
 function minutesArticle(detail) {
   const { meeting, speakers, segments, minutes } = detail;
-  const segmentIndex = new Map(segments.map((segment) => [segment.id, segment.seq_index + 1]));
+  const segmentIndex = new Map(segments.map((segment) => [segment.id, segment]));
   const names = new Map(speakers.map((speaker) => [speaker.speaker_key, speakerName(speaker)]));
   const article = el("article", { className: "minutes", attrs: { "aria-labelledby": "minutes-heading" } });
   // Em tela o título já está no cabeçalho compacto (#38, sem cabeçalho duplicado); no PDF ele abre a ata.

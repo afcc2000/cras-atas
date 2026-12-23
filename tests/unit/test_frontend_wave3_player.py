@@ -2,7 +2,7 @@
 
 Contrato do plan.md §4.6 (spec D4.3, RF-10; CA-46.1 e CA-46.4 no lado do módulo):
 
-- módulo isolado, com URL, cross-origin e erro de mídia injetados; ninguém o importa até a F3;
+- módulo isolado, com URL, cross-origin e erro de mídia injetados; só app.js o importa (F3);
 - `new Audio()` fora do DOM, `preload="none"`, fonte só no primeiro tocar, credenciais antes da
   fonte, duração do backend (nunca a do elemento de mídia);
 - `playFrom` antes dos metadados guarda a posição e a aplica em `loadedmetadata`;
@@ -10,7 +10,10 @@ Contrato do plan.md §4.6 (spec D4.3, RF-10; CA-46.1 e CA-46.4 no lado do módul
 - `play()` rejeitado: `AbortError` ignorado, outro erro chama `onMediaError`;
 - `stop()` solta o arquivo: `pause()`, remove a fonte, `load()`, esconde o erro, volta a 00:00;
 - `setDisabled(true)` encerra um arraste em curso; o primeiro tocar no fim recomeça do zero;
-- zero `innerHTML`, zero estilo inline.
+- zero `innerHTML`, zero estilo inline;
+- review do PR #91 (fechado na F3): teclas com modificador não movem o áudio; o arraste acaba
+  em `stop()`, na troca de reunião e com o botão já solto; "Tentar de novo" devolve o foco ao
+  Tocar; o controle deslizante tem alvo de 44 px e `touch-action: none`.
 
 Sem Node no host: as checagens leem o código-fonte servido (mesmo padrão das fatias anteriores).
 O comportamento no navegador real fica registrado no PR (tocar, pausar, avançar, erro e descarte).
@@ -26,6 +29,7 @@ FRONTEND = ROOT / "frontend"
 PLAYER_PATH = FRONTEND / "js" / "player.js"
 PLAYER_JS = PLAYER_PATH.read_text(encoding="utf-8")
 SW_JS = (FRONTEND / "sw.js").read_text(encoding="utf-8")
+APP_JS = (FRONTEND / "js" / "app.js").read_text(encoding="utf-8")
 CSS = "\n".join(
     (FRONTEND / "css" / name).read_text(encoding="utf-8") for name in ("tokens.css", "app.css")
 )
@@ -83,7 +87,7 @@ def _ordered(body: str, *needles: str) -> None:
 # --- Isolamento --------------------------------------------------------------------------------
 
 
-def test_player_module_is_isolated_and_not_wired_yet() -> None:
+def test_player_module_is_isolated_and_wired_only_by_app() -> None:
     imports = re.findall(r'^import .*?from "([^"]+)";', CODE, flags=re.MULTILINE)
     assert imports == ["./views.js"]
     assert 'import { el, formatClock } from "./views.js";' in CODE
@@ -96,11 +100,20 @@ def test_player_module_is_isolated_and_not_wired_yet() -> None:
     assert returned, "a fábrica deve terminar devolvendo o objeto público"
     assert {name.strip() for name in returned.group(1).split(",") if name.strip()} == PUBLIC_METHODS
 
-    # Ligar na ata é da F3: nenhuma tela importa o módulo e ele ainda não está no App Shell.
-    for path in FRONTEND.rglob("*"):
-        if path.is_file() and path.suffix in {".js", ".html"} and path != PLAYER_PATH:
-            assert "player.js" not in path.read_text(encoding="utf-8"), path.relative_to(ROOT)
-    assert "/js/player.js" not in SW_JS
+    # Ligado na ata pela F3 (plan.md §4.8): só app.js importa o módulo, uma vez, e ele entra no
+    # App Shell sem trocar o CACHE_NAME.
+    users = sorted(
+        path.relative_to(FRONTEND).as_posix()
+        for path in FRONTEND.rglob("*")
+        if path.is_file() and path.suffix in {".js", ".html"} and path != PLAYER_PATH
+        and "player.js" in path.read_text(encoding="utf-8")
+    )
+    assert users == ["js/app.js", "sw.js"], users
+    assert APP_JS.count('from "./player.js";') == 1
+    assert 'import { createMeetingPlayer } from "./player.js";' in APP_JS
+    assert APP_JS.count("createMeetingPlayer(") == 1
+    assert SW_JS.count('"/js/player.js",') == 1
+    assert 'const CACHE_NAME = "cras-atas-shell-v4";' in SW_JS
 
     # Dependências injetadas, nunca globais da aplicação.
     assert "function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {})" in CODE
@@ -311,7 +324,10 @@ def test_disabling_mid_drag_ends_the_drag() -> None:
              "slider.hasPointerCapture(pointerId)", "slider.releasePointerCapture(pointerId);")
     # Nenhum pointermove seguinte muda a posição: a guarda vem antes de qualquer seekTo.
     move = _function("handlePointerMove")
-    guard_first = r"^\{\s*if \(!dragging \|\| disabled\) \{\s*return;\s*\}\s*seekTo\("
+    guard_first = (
+        r"^\{\s*if \(!dragging \|\| disabled\) \{\s*return;\s*\}\s*"
+        r"if \(event\.buttons === 0\) \{\s*endDrag\(\);\s*return;\s*\}\s*seekTo\("
+    )
     assert re.search(guard_first, move), move
     assert move.count("seekTo(") == 1
     # pointerup/pointercancel usam o mesmo caminho de encerramento.
@@ -366,3 +382,49 @@ def test_player_stop_releases_the_source() -> None:
     load = _function("load")
     _ordered(load, "if (id !== meetingId)", "releaseSource();", "meetingId = id;")
     assert load.count("releaseSource();") == 1
+
+
+# --- Review do PR #91, fechado na F3 -----------------------------------------------------------
+
+
+def test_slider_ignores_keys_with_modifiers() -> None:
+    # Alt+Seta (voltar no navegador), Ctrl+Home, Cmd+Seta: atalhos do sistema, não do áudio.
+    keys = _function("handleSliderKey")
+    assert re.search(
+        r"if \(event\.altKey \|\| event\.ctrlKey \|\| event\.metaKey\) \{\s*return;\s*\}", keys
+    ), keys
+    _ordered(keys, "if (disabled)", "event.altKey", "const steps", "seekTo(",
+             "event.preventDefault();")
+    assert keys.count("event.preventDefault();") == 1
+
+
+def test_drag_ends_on_stop_meeting_change_and_released_button() -> None:
+    # stop() e a troca de reunião encerram o arraste antes de soltar o arquivo.
+    stop = _function("stop")
+    assert stop.lstrip("{ \n").startswith("endDrag();"), stop
+    _ordered(stop, "endDrag();", "releaseSource();", "hideError();", "position = 0;")
+    change = _if_block(_function("load"), "id !== meetingId")
+    _ordered(change, "endDrag();", "releaseSource();", "meetingId = id;")
+    assert _function("load").count("endDrag();") == 1
+    # Botão solto fora da janela (sem pointerup): o próximo movimento encerra, sem mover.
+    move = _function("handlePointerMove")
+    buttons = _if_block(move, "event.buttons === 0")
+    _ordered(buttons, "endDrag();", "return;")
+    assert "seekTo(" not in buttons
+
+
+def test_retry_moves_focus_to_play_button() -> None:
+    # "Tentar de novo" some com o erro: o foco não pode cair no <body>.
+    retry = _function("retry")
+    _ordered(retry, "if (!canPlay())", "releaseSource();", "resume();", "toggleButton.focus();")
+    assert retry.count(".focus(") == 1
+    assert re.search(r"\[errorText, retryButton\]", CODE)
+
+
+def test_slider_has_touch_target_and_no_touch_scroll() -> None:
+    match = re.search(r"\.audio-player-slider \{([^}]*)\}", CSS)
+    assert match, "regra .audio-player-slider ausente"
+    rule = match.group(1)
+    assert "touch-action: none;" in rule
+    assert "min-height: var(--target-min);" in rule
+    assert re.search(r"--target-min:\s*44px", CSS)

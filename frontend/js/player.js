@@ -1,7 +1,7 @@
 // Player do áudio da reunião (Onda 3, fatia P1; plan.md §4.6, spec D4.3, RF-10).
 //
 // Módulo isolado: recebe por injeção a URL do áudio, a política de cross-origin e o tratamento
-// de erro de mídia. Não importa api.js nem app.js; quem liga o player na ata é a fatia F3.
+// de erro de mídia. Não importa api.js nem app.js; quem liga o player na ata é app.js (F3).
 //
 // - O elemento de áudio é criado com `new Audio()` e nunca entra no DOM: a tela da reunião é
 //   recriada ao renomear e tirar um elemento de mídia do DOM pausa a reprodução. Só `element`
@@ -311,11 +311,14 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     }
     releaseSource();
     resume();
+    // O botão "Tentar de novo" some junto com o erro; o foco vai para Tocar/Pausar.
+    toggleButton.focus();
   }
 
   // Sair ou excluir: solta o arquivo e some com o erro da tentativa anterior. `load()` com o
   // mesmo id (renomear) não mexe no erro, que continua válido.
   function stop() {
+    endDrag();
     releaseSource();
     hideError();
     position = 0;
@@ -325,6 +328,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   function load(nextMeetingId, nextDurationSec) {
     const id = nextMeetingId === null || nextMeetingId === undefined ? null : String(nextMeetingId);
     if (id !== meetingId) {
+      endDrag();
       releaseSource();
       hideError();
       meetingId = id;
@@ -369,6 +373,10 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
 
   function handleSliderKey(event) {
     if (disabled) {
+      return;
+    }
+    // Atalhos do navegador e do leitor de tela (Alt+Seta, Ctrl+Home...) não movem o áudio.
+    if (event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
     const steps = {
@@ -416,6 +424,11 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
 
   function handlePointerMove(event) {
     if (!dragging || disabled) {
+      return;
+    }
+    // Botão solto fora da janela sem pointerup: o arraste acaba no próximo movimento.
+    if (event.buttons === 0) {
+      endDrag();
       return;
     }
     seekTo(positionFromPointer(event));

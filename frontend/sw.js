@@ -13,6 +13,7 @@ const APP_SHELL = [
   "/js/recorder.js",
   "/js/views.js",
   "/js/export.js",
+  "/js/player.js",
   "/icons/favicon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png"
@@ -20,7 +21,8 @@ const APP_SHELL = [
 const SHELL_PATHS = new Set(APP_SHELL);
 // Ids de reunião são UUID v4 em minúsculas (como o backend gera). Nada fora disso vira URL.
 const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// Prazo para a página confirmar o "open-meeting" antes de cair na navegação, que recarrega.
+// Prazo para a página confirmar o "open-meeting": limita só a espera do service worker. A
+// mensagem continua na fila da página, que a trata quando voltar a rodar.
 const OPEN_MEETING_ACK_MS = 3000;
 
 self.addEventListener("install", (event) => {
@@ -88,7 +90,7 @@ self.addEventListener("fetch", (event) => {
 
 // Pede à página aberta que mostre a reunião trocando só o hash. Resolve `true` quando a
 // página confirma pelo MessageChannel; `false` sem resposta no prazo (aba ainda carregando
-// código sem o ouvinte, ou JS parado) ou se a mensagem não pôde ser enviada.
+// ou JS parado: a mensagem segue na fila e é tratada ao destravar) ou se não pôde ser enviada.
 function askPageToOpen(client, id) {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
@@ -127,17 +129,11 @@ self.addEventListener("notificationclick", (event) => {
       } catch {
         // Sem permissão de foco: a mensagem segue para a mesma janela.
       }
-      // Sem navigate() direto: na URL já aberta ele recarrega a aba e perde a ata em edição,
-      // a gravação e o envio pendente. A página troca só o hash (review do PR #96).
-      if (await askPageToOpen(focused, id)) {
-        return;
-      }
-      // Sem confirmação (página antiga ou ainda carregando): o toque não fica sem efeito.
-      try {
-        await focused.navigate(target);
-      } catch {
-        // Janela sem controle do service worker: fica focada onde está.
-      }
+      // Nunca navigate(): ele recarrega a aba e perde a ata em edição, a gravação e o envio
+      // pendente, mesmo quando a página só demorou a responder. A página troca só o hash; sem
+      // confirmação no prazo, a janela fica focada e a mensagem é tratada quando a página
+      // destravar (review do PR #96, verificado no navegador na F3).
+      await askPageToOpen(focused, id);
       return;
     }
     await self.clients.openWindow(target);

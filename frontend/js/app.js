@@ -2,6 +2,7 @@
 // polling de status, edição, exportação, histórico e exclusão definitiva.
 
 import * as api from "./api.js";
+import { createMeetingPlayer } from "./player.js";
 import {
   copyMinutesToClipboard,
   shareMinutes,
@@ -140,6 +141,9 @@ const OFFLINE_CAPTURE_HINT = "Conecte ao PC local para gravar ou enviar";
 const OFFLINE_ACTION_HINT = "Conecte ao PC local para usar esta ação.";
 const CAPTURE_HINT_IDS = new Set(["capture-offline-hint", "consent-offline-hint"]);
 const CONNECTION_TEST_TIMEOUT_MS = 8000;
+// Erro de mídia com o PC respondendo (CA-46.4): a ata e a transcrição seguem utilizáveis.
+const AUDIO_ERROR_MESSAGE =
+  "Não foi possível abrir o áudio desta reunião. A transcrição e a ata continuam disponíveis.";
 
 const state = {
   route: { name: "gravar", id: null },
@@ -169,6 +173,18 @@ const state = {
 };
 
 const recorder = new MeetingRecorder();
+
+// Player da ata (RF-10, plan.md §4.8): um só por página, reanexado ao slot a cada render. A
+// sessão do áudio vai no cookie; `crossOrigin()` só é verdadeiro com a API em outra origem,
+// onde o `Cross-Origin-Resource-Policy: same-origin` da rota bloquearia um pedido sem CORS.
+const player = createMeetingPlayer({
+  audioUrl: (meetingId) => api.meetingAudioUrl(meetingId),
+  crossOrigin: () => api.isCrossOrigin(),
+  onMediaError: (meetingId) => handlePlayerMediaError(meetingId),
+});
+// Reunião carregada no player e contador de paradas: um erro de mídia que chega depois de
+// sair, excluir, reprocessar ou desconectar não aparece em outra tela.
+const playerState = { meetingId: null, epoch: 0 };
 
 // --- Utilidades de mensagem ---------------------------------------------------------------------
 
@@ -452,6 +468,8 @@ function applyConnectivityLock() {
   }
   syncCaptureLock();
   syncImportLock();
+  // O player nasce e segue travado sem o PC, com a dica visível do slot (CA-43.1).
+  player.setDisabled(offline, "audio-player-offline-hint");
 }
 
 // Captação, reenvio e o diálogo de aviso travam quando o PC cai, inclusive com o diálogo aberto.
@@ -589,6 +607,8 @@ async function saveConnection(event) {
       });
     }
     api.setApiBase(base);
+    // A fonte do áudio aponta para o endereço antigo: o próximo "Tocar" usa o novo.
+    stopPlayer();
     closeConnectionDialog();
     announce("Endereço do PC salvo.");
     await retryConnection();
@@ -623,6 +643,7 @@ function bindConnection() {
   });
   dom.connectionReset.addEventListener("click", async () => {
     api.resetApiBase();
+    stopPlayer();
     closeConnectionDialog();
     announce("Usando a mesma origem desta página.");
     await retryConnection();
@@ -900,6 +921,7 @@ function updateCaptureVisibility() {
 }
 
 function leaveMeeting() {
+  stopPlayer();
   stopPolling();
   state.detail = null;
   state.editing = false;
@@ -1351,9 +1373,89 @@ function renderCurrentMeeting() {
     includeTranscript: state.includeTranscript,
     health: state.health,
   });
+  mountPlayer(detail);
   // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
   applyConnectivityLock();
   document.title = `${detail.meeting.title || "Reunião"} · cras.atas`;
+}
+
+// --- Player da ata (RF-10, CA-46.1 a CA-46.4) -------------------------------------------------
+
+function stopPlayer() {
+  playerState.epoch += 1;
+  player.stop();
+}
+
+// Depois de cada render: o mesmo elemento volta ao topo de `#apoio-transcricao`. Renomear não
+// interrompe o áudio (o `<audio>` nunca entra no DOM); sem slot (reunião em processamento),
+// o áudio para.
+function mountPlayer(detail) {
+  const slot = $("audio-player-slot");
+  if (!slot) {
+    stopPlayer();
+    return;
+  }
+  playerState.meetingId = detail.meeting.id;
+  player.load(detail.meeting.id, detail.meeting.duration_sec);
+  slot.prepend(player.element);
+}
+
+// O elemento de mídia não diz o motivo do erro: o status da reunião diz. 401 abre o
+// pareamento; falha de rede fica com o banner offline; o resto mostra a mensagem e
+// "Tentar de novo". Reunião e sessão são conferidas de novo depois de cada espera.
+async function handlePlayerMediaError(meetingId) {
+  const epoch = playerState.epoch;
+  const stillShowing = () => epoch === playerState.epoch
+    && playerState.meetingId === meetingId
+    && isCurrentMeeting(meetingId)
+    && Boolean(state.detail)
+    && state.detail.meeting.id === meetingId;
+  let failure = null;
+  try {
+    await api.getMeetingStatus(meetingId);
+  } catch (error) {
+    failure = error;
+  }
+  if (!isAbort(failure)) {
+    noteBackendResult(failure);
+  }
+  if (!stillShowing() || isNetworkError(failure)) {
+    return;
+  }
+  if (failure instanceof api.ApiError && failure.status === 401) {
+    state.paired = false;
+    const paired = await requestPairing();
+    // Pareado de novo: o próximo "Tocar" pede o arquivo outra vez, sem mensagem de erro.
+    if (paired || !stillShowing()) {
+      return;
+    }
+  }
+  player.showError(AUDIO_ERROR_MESSAGE);
+}
+
+// Um só ouvinte para todos os tempos da tela (CA-46.2). Toca no mesmo gesto do clique e não
+// redesenha a tela: a ata em edição fica como está. Evidência da ata abre a transcrição e leva
+// o foco à fala.
+function bindMeetingPlayer() {
+  dom.meetingView.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-play-from]") : null;
+    if (!button || !dom.meetingView.contains(button)) {
+      return;
+    }
+    const seconds = Number(button.dataset.playFrom);
+    if (!Number.isFinite(seconds)) {
+      return;
+    }
+    player.playFrom(seconds);
+    const anchor = button.dataset.segmentAnchor ? $(button.dataset.segmentAnchor) : null;
+    if (anchor && !anchor.contains(button)) {
+      const transcript = $("apoio-transcricao");
+      if (transcript) {
+        transcript.open = true;
+      }
+      focusElement(anchor);
+    }
+  });
 }
 
 function isCurrentMeeting(meetingId) {
@@ -1465,6 +1567,9 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false, k
 }
 
 function purgeMeetingState(meetingId) {
+  if (playerState.meetingId === meetingId) {
+    stopPlayer();
+  }
   if (state.poll && state.poll.id === meetingId) {
     stopPolling();
   }
@@ -1556,6 +1661,8 @@ async function handleReprocess(meeting, button, { asrProvider = null, confirmIfE
     }
   }
   button.disabled = true;
+  // O áudio vai ser relido pelo processamento: o player solta o arquivo antes.
+  stopPlayer();
   try {
     await callApi(() => api.reprocessMeeting(meeting.id, {
       expectedSpeakers: meeting.expected_speakers ?? null,
@@ -1589,6 +1696,8 @@ async function handleDelete(meeting, opener) {
   if (opener && opener.isConnected) {
     opener.disabled = true;
   }
+  // Antes do DELETE: no Windows um arquivo aberto pela leitura do áudio não sai da pasta.
+  stopPlayer();
   try {
     await callApi(() => api.deleteMeeting(meeting.id));
   } catch (error) {
@@ -2243,6 +2352,7 @@ function bindHistory() {
 }
 
 function purgeAllState() {
+  stopPlayer();
   leaveMeeting();
   // Logout: o observador para e os ids acompanhados somem da memória (RF-07).
   stopFinishWatcher();
@@ -2257,6 +2367,8 @@ function purgeAllState() {
 function bindPrivacy() {
   dom.btnLogout.addEventListener("click", async () => {
     dom.btnLogout.disabled = true;
+    // Desconectar: nenhum áudio segue tocando depois da sessão encerrada.
+    stopPlayer();
     try {
       await api.logout();
       state.paired = false;
@@ -2377,6 +2489,7 @@ async function init() {
   bindImport();
   bindHistory();
   bindPrivacy();
+  bindMeetingPlayer();
   updateRecorderUi();
   renderTimer(0);
   syncAsrControls({ resetImport: true, resetConsent: true });
