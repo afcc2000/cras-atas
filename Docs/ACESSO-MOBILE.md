@@ -92,6 +92,16 @@ Adicionar o atalho não instala um aplicativo da loja. No iPhone, o modo de exib
 
 Os nomes e a posição dos comandos do navegador podem variar entre versões. Para gravação pelo microfone, mantenha o acesso HTTPS. Fontes: [Apple, WWDC23 — What's new in web apps](https://developer.apple.com/videos/play/wwdc2023/10120/) e [WebKit — WebKit Features in Safari 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/).
 
+### Aviso quando a ata ficar pronta
+
+Na tela de uma reunião em processamento, **Avisar quando terminar** pede ao navegador permissão para um aviso local. O aviso mostra só a data e a hora da reunião, nunca o título, e é gerado pelo próprio app aberto no aparelho; não há push do servidor. Ele tem limites:
+
+- **App fechado:** não há aviso. Ao reabrir, a reunião aparece com o selo **nova** no Histórico.
+- **iPhone e iPad:** só com o Cras Atas instalado na Tela de Início (iOS/iPadOS 16.4 ou mais novo), só depois do toque em **Avisar quando terminar** e só enquanto o app está aberto ou recém-suspenso. No Safari comum, não há aviso. Se o app ficou suspenso por muito tempo, o aviso chega quando você volta a ele.
+- **HTTP na rede local (`-ExposeLan`):** sem HTTPS, o navegador não permite o aviso; o selo **nova** no Histórico continua funcionando.
+- **Computador:** funciona com a aba aberta, mesmo em segundo plano; o navegador pode espaçar as consultas da aba.
+- **Só reuniões vistas nesta página:** o app acompanha uma reunião que viu em processamento desde que a página foi aberta e consulta a lista a cada 10 segundos enquanto houver uma assim. Recarregar a página ou desconectar faz o app esquecer essas reuniões.
+
 ## 6. Se o celular não conectar
 
 1. **Confira o computador:** a janela do PowerShell ainda deve estar aberta, com o servidor em execução.

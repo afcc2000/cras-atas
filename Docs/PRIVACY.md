@@ -4,7 +4,7 @@
 
 **Escopo desta declaração:** versão local do MVP descrita neste repositório. O aplicativo ainda não é uma publicação da Google Play Store.
 
-**Última revisão:** 22 de dezembro de 2026
+**Última revisão:** 23 de dezembro de 2026
 
 ## Em resumo
 
@@ -19,7 +19,7 @@ Quando o usuário grava ou importa uma reunião, o aplicativo pode tratar:
 - áudio de voz e conteúdo falado pelos participantes;
 - transcrição, identificação técnica de falantes e rótulos editáveis;
 - título, data, duração, estado de processamento, ata e alterações feitas pelo usuário;
-- tempo de processamento de cada reunião, gravado ao concluir, ao falhar ou quando o processamento é interrompido (só o das concluídas entra na estimativa de tempo restante), e a marca de resultado ainda não visto;
+- tempo de processamento de cada reunião, gravado quando o processamento conclui ou falha (só o das concluídas entra na estimativa de tempo restante), e a marca de resultado ainda não visto;
 - horário de confirmação do aviso de gravação;
 - token local de pareamento, quando o acesso fora do computador está habilitado.
 
@@ -72,18 +72,18 @@ A estimativa de tempo restante é calculada só com o histórico local do própr
 
 Quando uma reunião termina ou falha, ela fica marcada como "não vista" no banco local do computador, não no celular. A rota `POST /api/v1/meetings/{id}/seen` (só com sessão válida) desliga a marca.
 
-### Na tela: o que a Onda 3 define e ainda não está disponível
+### Na tela: player, estimativa, destaque e aviso (`RF-06`, `RF-07`, `RF-10`)
 
-Os itens abaixo estão definidos na especificação da Onda 3 e descrevem o que a pessoa verá no app. A rota e o cálculo acima já existem; a parte da tela, não.
-
-- **Botão para tocar o áudio na ata:** **ainda não disponível nesta versão.** Pela especificação, nada é baixado antes de a pessoa tocar, e o app para a leitura antes de excluir a reunião.
-- **Estimativa de tempo restante na tela:** **ainda não disponível nesta versão.** Pela especificação, aparece junto da barra de progresso, sem conteúdo da reunião.
-- **Destaque de reunião "não vista" no Histórico:** **ainda não disponível nesta versão.** Pela especificação, o Histórico mostra um selo com texto ("Ata pronta · nova" ou "Falhou · nova") até a reunião ser aberta; ao abrir, o app chama a rota `seen`.
-- **Aviso do navegador ao terminar:** **ainda não disponível nesta versão.** Pela especificação:
+- **Botão para tocar o áudio na ata:** nada é baixado antes de a pessoa tocar (o player só define a fonte no primeiro toque). A URL do áudio não leva token: a sessão vai no cookie. O app para a leitura e solta o áudio antes de excluir ou reprocessar a reunião, ao sair da tela dela, ao trocar o endereço da API e ao desconectar. Na impressão e no PDF da ata, o player não aparece; os tempos das falas e das evidências viram texto.
+- **Estimativa de tempo restante na tela:** aparece junto da barra de progresso, calculada como descrito acima, sem conteúdo da reunião.
+- **Destaque de reunião "não vista" no Histórico:** o Histórico mostra um selo com texto ("Ata pronta · nova" ou "Falhou · nova") até a reunião ser aberta; ao abrir, com a tela visível, o app chama a rota `seen`.
+- **Aviso do navegador ao terminar:**
   - **Só se a pessoa pedir:** o aviso existe apenas depois de um clique em "Avisar quando terminar" e da permissão concedida pelo navegador; a permissão não é pedida ao abrir o app.
   - **Sem título:** o aviso mostra só a data e a hora da reunião (por exemplo, "Ata pronta: reunião de 22/12 às 10:00"), nunca o título, para não expor o assunto na tela de bloqueio.
   - **Local:** o aviso é gerado pelo próprio app aberto no aparelho; não há push de servidor nem serviço externo de notificação.
+  - **Só para reunião já conhecida nesta sessão da página:** o app só avisa sobre uma reunião que viu em processamento desde que a página foi aberta (ao enviar, abrir a reunião ou listar o Histórico). Enquanto houver uma assim, fora da tela dela, o app consulta a lista de reuniões a cada 10 segundos. Os ids ficam só na memória da página, não são gravados no aparelho e se perdem ao recarregar a página ou desconectar; uma reunião iniciada em outro aparelho e nunca vista nesta página não gera aviso.
   - **App fechado:** não há aviso; o destaque no Histórico aparece ao reabrir.
+  - **Computador:** funciona com a aba aberta, mesmo em segundo plano (o navegador pode espaçar as consultas).
   - **iPhone e iPad:** só com o Cras Atas instalado na Tela de Início (iOS/iPadOS 16.4 ou mais novo) e enquanto o app está aberto ou recém-suspenso; no Safari comum, não há aviso.
   - **HTTP na rede local:** sem conexão segura (HTTPS), não há aviso; o destaque no Histórico continua funcionando.
 
