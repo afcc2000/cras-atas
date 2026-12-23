@@ -302,9 +302,10 @@ def test_notification_click_opens_meeting():
         "event.waitUntil(",
         'self.clients.matchAll({ type: "window" })',
         "client.focus()",
-        ".navigate(target)",
+        "askPageToOpen(focused, id)",
         "self.clients.openWindow(target)",
     ))
+    assert ".navigate(" not in click
     assert "event.notification.title" not in click
     # Id inválido também é barrado na página, com o mesmo formato do sw.js.
     page_pattern = re.search(r"^const MEETING_ID_PATTERN = /(.+)/;$", APP_JS, flags=re.MULTILINE)
@@ -323,19 +324,26 @@ def test_notification_click_keeps_open_page():
     """Review do PR #96 (Important): tocar no aviso não recarrega a aba aberta.
 
     `client.navigate()` para a URL já aberta recarrega a página e perde a ata em edição. O
-    sw.js pede a rota por mensagem; a página troca só o hash. `navigate()` fica só como
-    reserva quando a página não confirma (código antigo ou aba ainda carregando).
+    sw.js pede a rota por mensagem; a página troca só o hash. Na F3 a reserva com
+    `navigate()` saiu: com a página travada, a mensagem fica na fila e é tratada ao destravar
+    (provado no navegador com a ata em edição). Uma falha do `focus()` não impede a mensagem.
     """
     click = _listener_body(SW_JS, 'self.addEventListener("notificationclick", (event) => {')
     _assert_in_order(click, (
-        "client.focus()",
-        "if (await askPageToOpen(focused, id)) {",
-        "return;",
-        "await focused.navigate(target);",
+        "let focused = client;",
+        "try {",
+        "focused = (await client.focus()) || client;",
+        "} catch {",
+        "}",
+        "await askPageToOpen(focused, id);",
         "return;",
         "self.clients.openWindow(target)",
     ))
-    assert click.count(".navigate(") == 1
+    assert ".navigate(" not in SW_JS
+    focus = click[click.index("let focused = client;"):click.index("await askPageToOpen(")]
+    assert re.search(
+        r"try \{\s*focused = \(await client\.focus\(\)\) \|\| client;\s*\} catch \{", focus
+    ), focus
     # `client.url` fica desatualizado depois de trocas de hash: não serve de critério.
     assert "client.url" not in SW_JS
     assert "const OPEN_MEETING_ACK_MS = 3000;" in SW_JS
