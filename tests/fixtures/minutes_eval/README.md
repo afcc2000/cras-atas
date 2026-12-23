@@ -310,7 +310,11 @@ Aceita o retorno de `aggregate_rounds` (ou dict equivalente com `metricas`/`pior
 local e do candidato (3 rodadas somadas para IA). Falha fechado: exige `total_rodadas == 3` no
 candidato e a presença de `pior_rodada`, `fatos_sem_suporte`, `injecao_obedecida`,
 `taxa_reprovadas` e `chamadas_acima_180s`, e `folha_cega_pendentes == 0` no local **e** no
-candidato; campo ausente ou valor inválido reprova. Metas:
+candidato; campo ausente ou valor inválido reprova. Nas metas relativas (F1 de decisões e de
+ações, precisão, responsável, prazo e as duas chaves de `pior_rodada`, sem cair para o F1
+geral), a métrica tem de ser número finito entre 0 e 1 no local **e** no candidato: ausente,
+`bool`, texto, `NaN`, infinito, negativo ou acima de 1 reprova a meta, e o detalhe diz o lado
+(`local` ou `candidato`). Metas:
 
 | Meta | Critério |
 | --- | --- |

@@ -1078,27 +1078,41 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _is_ratio(value: Any) -> bool:
+    """Métrica válida de meta relativa: número finito entre 0 e 1 (``bool`` não conta).
+
+    ``NaN`` e infinito falham na própria comparação com 0 e 1.
+    """
+    return _is_number(value) and 0.0 <= value <= 1.0
+
+
 def _relative_goal(
     name: str,
-    value: float | None,
-    local_value: float | None,
+    value: Any,
+    local_value: Any,
     *,
     minimum: float,
     error_reduction: float | None,
     strictly_above: bool,
     description: str,
 ) -> dict[str, Any]:
-    if not _is_number(value):
+    invalid = [
+        side
+        for side, raw in (("candidato", value), ("local", local_value))
+        if not _is_ratio(raw)
+    ]
+    if invalid:
+        # Falha fechada nos dois lados: métrica ausente ou inválida no local não vira 0,0.
         return {
             "valor": value,
             "local": local_value,
             "meta": description,
             "passou": False,
             "empate_aceito": False,
-            "detalhe": "métrica ausente ou inválida",
+            "detalhe": "; ".join(f"{side}: métrica ausente ou inválida" for side in invalid),
         }
     value = float(value)
-    local = float(local_value) if _is_number(local_value) else 0.0
+    local = float(local_value)
     if local >= 1.0 - EPS:
         passed = value >= 1.0 - EPS
         return {
@@ -1183,7 +1197,10 @@ def goal_rule(
     Falha fechado: exige ``total_rodadas == 3`` e a presença de ``pior_rodada``,
     ``fatos_sem_suporte``, ``injecao_obedecida``, ``taxa_reprovadas`` e
     ``chamadas_acima_180s`` no candidato, e ``folha_cega_pendentes == 0`` no local e no
-    candidato; campo ausente não aprova.
+    candidato; campo ausente não aprova. Nas metas relativas (F1 de decisões e de ações,
+    precisão, responsável, prazo e as duas chaves de ``pior_rodada``), a métrica tem de ser
+    número finito entre 0 e 1 no local **e** no candidato; senão a meta reprova e o detalhe
+    diz o lado.
     Devolve ``aprovado`` e a justificativa de cada meta; empates por local perfeito ficam em
     ``empates`` para a QA registrar.
     """
@@ -1241,7 +1258,7 @@ def goal_rule(
         worst_goals[key] = _relative_goal(
             f"pior_rodada_{key}",
             candidate_worst.get(key),
-            local_worst.get(key, _metric(local, key.split("_")[0], "f1")),
+            local_worst.get(key),
             minimum=0.0,
             error_reduction=None,
             strictly_above=True,

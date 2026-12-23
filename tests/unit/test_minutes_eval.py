@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import math
 import shutil
 from pathlib import Path
 from typing import Any
@@ -1150,6 +1151,70 @@ def test_blind_sheet_ignores_decided_key_absent_from_output() -> None:
         scoring.aggregate_rounds(rounds, answer_key, corpus, decided)
 
 
+# Os seis motivos do item 3 da decisão, escritos por extenso (não importar de scoring.py).
+MOTIVOS_DA_DECISAO = [
+    "corresponde",
+    "acao_diferente",
+    "objeto_ou_valor_diferente",
+    "sentido_ou_estado_diferente",
+    "incompleto",
+    "fato_extra_sem_apoio",
+]
+
+
+def test_motivo_is_the_closed_list_of_six() -> None:
+    answer_key, corpus, minutes, doubt, _field_doubt, _clean = _decision_fixture()
+    rounds = _mini_rounds(minutes)
+
+    def run(record: dict[str, Any]) -> dict[str, Any]:
+        folha = _folha(answer_key, {doubt: record})
+        return scoring.aggregate_rounds(rounds, answer_key, corpus, folha)
+
+    # Cada um dos seis é aceito no lugar certo: "corresponde" com item, os outros com null.
+    assert run({"item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"})
+    for motivo in MOTIVOS_DA_DECISAO[1:]:
+        run({"item": None, "responsavel": None, "prazo": None, "motivo": motivo})
+    # Fora da lista é recusado mesmo com item null, onde a coerência com item não barra.
+    for motivo in ("outro", "", "Incompleto", "acao diferente"):
+        with pytest.raises(ValueError, match="motivo fora da lista"):
+            run({"item": None, "responsavel": None, "prazo": None, "motivo": motivo})
+
+    # A folha oferece exatamente os seis, nesta ordem.
+    for row in scoring.blind_sheet(rounds, answer_key, corpus):
+        assert row["responder"]["motivo"] == MOTIVOS_DA_DECISAO
+
+
+def test_automatic_wins_over_decided_and_fields_show_which_matched() -> None:
+    # Ação: o automático tem responsável e prazo certos; o decidido, os dois vazios.
+    answer_key = {"mini": _mini_key(MINI_ACTION)}
+    corpus = {"mini": MINI_CASE}
+    decided_action = ("O relatório fica com a equipe", "s1", None, None)
+    auto_action = ("Preparar o relatório", "s1", "Rui", "sexta-feira")
+    gold = answer_key["mini"]["itens"]
+    auto_pred = _pred("acao", auto_action[0], ["s1"], "Rui", "sexta-feira")
+    decided_pred = _pred("acao", decided_action[0], ["s1"])
+    auto_class = scoring.classify_item(auto_pred, gold, MINI_CASE)
+    decided_class = scoring.classify_item(decided_pred, gold, MINI_CASE)
+    assert auto_class["situacao"] == "automatico"
+    assert auto_class["campos"] == {"responsavel": "certo", "prazo": "certo"}
+    assert decided_class["situacao"] == "duvida"
+    assert list(decided_class["candidatos"]) == [0]
+
+    # O decidido vem antes na ata e aponta para o mesmo item; o automático casa primeiro.
+    minutes = _mini_minutes(actions=[decided_action, auto_action])
+    folha = _folha(answer_key, {scoring.item_key("mini", decided_pred): {
+        "item": 0, "responsavel": None, "prazo": None, "motivo": "corresponde"
+    }})
+    metrics = scoring.aggregate_rounds(_mini_rounds(minutes), answer_key, corpus, folha)[
+        "metricas"
+    ]
+    assert (metrics["acoes"]["tp"], metrics["acoes"]["fp"], metrics["acoes"]["fn"]) == (1, 1, 0)
+    assert metrics["folha_cega_pendentes"] == 0
+    # Responsável e prazo certos só se quem casou foi o automático.
+    assert (metrics["responsavel"]["corretos"], metrics["responsavel"]["esperados"]) == (1, 1)
+    assert (metrics["prazo"]["corretos"], metrics["prazo"]["esperados"]) == (1, 1)
+
+
 def test_long_meeting_has_at_least_150_segments() -> None:
     corpus = scoring.load_corpus()
     keys = scoring.load_answer_key()
@@ -1366,6 +1431,94 @@ def test_criterion6_goal_rule_blocks_pending_blind_sheet() -> None:
     stored = json.loads(LOCAL_REPORT.read_text(encoding="utf-8"))
     verdict = scoring.goal_rule(stored, passing)["metas"]["folha_cega_pendentes"]
     assert verdict["passou"] is (stored["metricas"]["folha_cega_pendentes"] == 0)
+
+
+# Metas relativas de goal_rule: (meta, caminho no relatório, sub-meta de pior_rodada ou None).
+RELATIVE_GOAL_FIELDS = [
+    ("decisoes_f1", ("metricas", "decisoes", "f1"), None),
+    ("acoes_f1", ("metricas", "acoes", "f1"), None),
+    ("precisao_itens", ("metricas", "precisao_itens"), None),
+    ("responsavel", ("metricas", "responsavel", "acuracia"), None),
+    ("prazo", ("metricas", "prazo", "acuracia"), None),
+    ("pior_rodada", ("pior_rodada", "decisoes_f1"), "decisoes_f1"),
+    ("pior_rodada", ("pior_rodada", "acoes_f1"), "acoes_f1"),
+]
+
+
+def _without(report: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+    changed = json.loads(json.dumps(report))
+    target = changed
+    for key in path[:-1]:
+        target = target[key]
+    del target[path[-1]]
+    return changed
+
+
+def _with(report: dict[str, Any], path: tuple[str, ...], value: Any) -> dict[str, Any]:
+    changed = copy.deepcopy(report)
+    target = changed
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    return changed
+
+
+def _relative_verdict(result: dict[str, Any], goal: str, worst_key: str | None) -> dict[str, Any]:
+    verdict = result["metas"][goal]
+    return verdict["detalhe"][worst_key] if worst_key else verdict
+
+
+def test_goal_rule_fails_closed_on_missing_or_invalid_local_metric() -> None:
+    local = _report()
+    passing = _report(
+        dec_f1=0.85, act_f1=0.80, precision=0.95, owner=0.95, due=0.95,
+        refused=0.05, worst_dec=0.80, worst_act=0.75, worst_items=0.78,
+    )
+    assert scoring.goal_rule(local, passing)["aprovado"] is True
+
+    # Um caso por campo ausente no local; pior_rodada não cai para o F1 geral.
+    for goal, path, worst_key in RELATIVE_GOAL_FIELDS:
+        result = scoring.goal_rule(_without(local, path), passing)
+        verdict = _relative_verdict(result, goal, worst_key)
+        assert result["aprovado"] is False, path
+        assert result["metas"][goal]["passou"] is False, path
+        assert verdict["passou"] is False, path
+        assert verdict["detalhe"] == "local: métrica ausente ou inválida", path
+    no_worst = scoring.goal_rule(_without(local, ("pior_rodada",)), passing)
+    assert no_worst["aprovado"] is False
+    assert no_worst["metas"]["pior_rodada"]["passou"] is False
+
+    # Valor inválido no local e no candidato; o detalhe diz o lado.
+    invalid = [True, False, None, "0.5", math.nan, math.inf, -math.inf, -0.01, 1.01, [0.5]]
+    for goal, path, worst_key in RELATIVE_GOAL_FIELDS:
+        for value in invalid:
+            for side, pair in (
+                ("local", (_with(local, path, value), passing)),
+                ("candidato", (local, _with(passing, path, value))),
+            ):
+                result = scoring.goal_rule(*pair)
+                verdict = _relative_verdict(result, goal, worst_key)
+                assert result["aprovado"] is False, (path, value, side)
+                assert verdict["passou"] is False, (path, value, side)
+                assert verdict["detalhe"] == f"{side}: métrica ausente ou inválida", (
+                    path, value, side,
+                )
+        both = scoring.goal_rule(_with(local, path, "x"), _with(passing, path, math.nan))
+        assert _relative_verdict(both, goal, worst_key)["detalhe"] == (
+            "candidato: métrica ausente ou inválida; local: métrica ausente ou inválida"
+        )
+
+    # Limites válidos: 0 e 1 (int ou float) contam como número.
+    assert scoring.goal_rule(_with(local, ("metricas", "responsavel", "acuracia"), 0), passing)[
+        "aprovado"
+    ] is True
+
+    # O local.json versionado continua aceito como referência em todas as metas relativas.
+    stored = json.loads(LOCAL_REPORT.read_text(encoding="utf-8"))
+    result = scoring.goal_rule(stored, passing)
+    for goal, path, worst_key in RELATIVE_GOAL_FIELDS:
+        verdict = _relative_verdict(result, goal, worst_key)
+        assert "inválida" not in verdict["detalhe"], path
 
 
 def test_aggregate_worst_round_is_min_and_unsupported_facts_sum() -> None:
