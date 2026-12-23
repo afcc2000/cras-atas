@@ -421,6 +421,9 @@ class Database:
 
     @staticmethod
     def _fingerprint(conn: sqlite3.Connection, meeting_id: str) -> str | None:
+        # Fora de transacao os tres SELECT nao formam um snapshot: quem chama abre a transacao.
+        if not conn.in_transaction:
+            raise RuntimeError("_fingerprint precisa de uma transacao aberta")
         meeting = conn.execute("SELECT status FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
         if meeting is None:
             return None
@@ -917,9 +920,17 @@ class Database:
 
     def get_minutes_fingerprint(self, meeting_id: str) -> str | None:
         """SHA-256 do JSON canonico: linha inteira de `minutes` (ou nulo), `meetings.status` e
-        `(speaker_key, display_name)` ordenados. `None` se a reuniao nao existe."""
+        `(speaker_key, display_name)` ordenados. `None` se a reuniao nao existe.
+
+        Os tres SELECT leem um so snapshot (transacao de leitura): uma escrita no meio nao
+        mistura estados. Na gravacao, `replace_minutes` chama `_fingerprint` dentro da
+        propria transacao, sem abrir outra."""
         with self.connect() as conn:
-            return self._fingerprint(conn, meeting_id)
+            conn.execute("BEGIN")
+            try:
+                return self._fingerprint(conn, meeting_id)
+            finally:
+                conn.execute("COMMIT")
 
     # --- Ata com IA (D6) -----------------------------------------------------------------
 

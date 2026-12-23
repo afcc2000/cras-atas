@@ -8,12 +8,14 @@ from __future__ import annotations
 import dataclasses
 import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+import scripts.rollback_ai_minutes as rollback_script
 from pydantic import ValidationError
 from scripts.rollback_ai_minutes import backup_path_for
 from scripts.rollback_ai_minutes import main as rollback_main
@@ -113,10 +115,10 @@ def _save(
     return meeting
 
 
-def _rows(db_path: Path, sql: str) -> list[tuple[Any, ...]]:
+def _rows(db_path: Path, sql: str, *params: Any) -> list[tuple[Any, ...]]:
     conn = sqlite3.connect(db_path)
     try:
-        return [tuple(r) for r in conn.execute(sql).fetchall()]
+        return [tuple(r) for r in conn.execute(sql, params).fetchall()]
     finally:
         conn.close()
 
@@ -436,6 +438,81 @@ def test_fingerprint_tracks_minutes_status_and_names(
     assert db.get_minutes_fingerprint(meeting.id) not in {first, edited, renamed}
 
 
+class _WriteMidRead:
+    """Conexao que dispara uma escrita de outra conexao logo depois do primeiro SELECT."""
+
+    def __init__(self, conn: sqlite3.Connection, write: Callable[[], None]) -> None:
+        self._conn = conn
+        self._write = write
+        self.fired = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+    def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        cur = self._conn.execute(sql, *args)
+        if not self.fired and sql.startswith("SELECT status FROM meetings"):
+            self.fired = True
+            self._write()
+        return cur
+
+
+def test_fingerprint_reads_one_snapshot(
+    db: Database,
+    make_meeting: MakeMeeting,
+    pipeline_data: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meeting = _save(db, make_meeting, pipeline_data)
+    before = db.get_minutes_fingerprint(meeting.id)
+
+    def concurrent_edit() -> None:
+        other = sqlite3.connect(db.db_path, timeout=5.0, isolation_level=None)
+        try:
+            other.execute(
+                "UPDATE minutes SET summary = ? WHERE meeting_id = ?",
+                ("Resumo ficticio gravado no meio da leitura.", meeting.id),
+            )
+        finally:
+            other.close()
+
+    original = Database.connect
+    proxies: list[_WriteMidRead] = []
+
+    @contextmanager
+    def connect_with_write(self: Database) -> Iterator[Any]:
+        with original(self) as conn:
+            proxy = _WriteMidRead(conn, concurrent_edit)
+            proxies.append(proxy)
+            yield proxy
+
+    monkeypatch.setattr(Database, "connect", connect_with_write)
+    during = db.get_minutes_fingerprint(meeting.id)
+    monkeypatch.undo()
+
+    assert proxies and proxies[0].fired
+    # A escrita entrou depois do primeiro SELECT: o snapshot ainda e o de antes.
+    assert during == before
+    assert db.get_minutes_fingerprint(meeting.id) != before
+    assert _rows(db.db_path, "SELECT summary FROM minutes WHERE meeting_id = ?", meeting.id) == [
+        ("Resumo ficticio gravado no meio da leitura.",)
+    ]
+
+
+def test_fingerprint_needs_open_transaction_and_write_does_not_nest(
+    db: Database, make_meeting: MakeMeeting, pipeline_data: dict[str, Any]
+) -> None:
+    meeting = _save(db, make_meeting, pipeline_data)
+    with db.connect() as conn, pytest.raises(RuntimeError):
+        Database._fingerprint(conn, meeting.id)
+    # Na gravacao a conferencia roda dentro da transacao de `replace_minutes`, sem outra.
+    fresh = db.get_minutes_fingerprint(meeting.id)
+    replaced = db.replace_minutes(
+        meeting.id, _minutes(MinutesProvider.CHATGPT, "Ata ficticia"), expected_fingerprint=fresh
+    )
+    assert replaced is not None and replaced.provider is MinutesProvider.CHATGPT
+
+
 def test_replace_minutes_refuses_when_fingerprint_changed(
     db: Database, make_meeting: MakeMeeting, pipeline_data: dict[str, Any]
 ) -> None:
@@ -623,3 +700,139 @@ def test_rollback_script_rejects_missing_database(tmp_path: Path) -> None:
     assert rollback_main(["--db", str(tmp_path / "nao-existe.sqlite3")]) == 2
     name = backup_path_for(tmp_path / "cras_atas.sqlite3", datetime(2026, 12, 23, 9, 8, 7)).name
     assert name == "cras_atas.antes-rollback-20261223-090807.sqlite3"
+
+
+def test_rollback_script_says_it_does_not_detect_idle_app(
+    db: Database,
+    make_meeting: MakeMeeting,
+    pipeline_data: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    doc = rollback_script.__doc__ or ""
+    assert "NAO detecta o app aberto e parado" in doc
+    assert "FECHE O APP ANTES" in doc
+    _rollback_fixture(db, make_meeting, pipeline_data)
+    # O app aberto e parado nao segura conexao: o script roda. Por isso o aviso na saida.
+    assert rollback_main(["--db", str(db.db_path)]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == rollback_script.CLOSE_APP_NOTICE
+    assert "NAO detecta o app aberto e parado" in out
+    assert "Feche o app antes" in out
+
+
+def test_rollback_script_prints_copy_path_before_rewriting(
+    db: Database,
+    make_meeting: MakeMeeting,
+    pipeline_data: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _rollback_fixture(db, make_meeting, pipeline_data)
+    assert rollback_main(["--db", str(db.db_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    (copy,) = db.db_path.parent.glob("cras_atas.antes-rollback-*.sqlite3")
+    copy_line = lines.index(f"Copia de seguranca conferida: {copy}")
+    count_line = next(i for i, line in enumerate(lines) if line.startswith("Atas trocadas"))
+    assert copy_line < count_line
+
+
+def _assert_no_traceback(err: str) -> None:
+    assert "Traceback" not in err
+    for name in ("OperationalError", "DatabaseError", "IntegrityError"):
+        assert name not in err
+
+
+def test_rollback_script_rejects_file_that_is_not_a_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = tmp_path / "cras_atas.sqlite3"
+    fake.write_bytes(b"isto nao e um banco ficticio " * 64)
+    code = rollback_main(["--db", str(fake)])
+    err = capsys.readouterr().err
+    assert code == rollback_script.EXIT_DB_ERROR
+    assert "Nada foi alterado" in err
+    _assert_no_traceback(err)
+    assert list(tmp_path.glob("*antes-rollback*")) == []
+    assert fake.read_bytes() == b"isto nao e um banco ficticio " * 64
+
+
+def test_rollback_script_reports_copy_when_minutes_table_is_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_path = tmp_path / "cras_atas.sqlite3"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE meetings (id TEXT PRIMARY KEY)")
+    conn.execute("INSERT INTO meetings VALUES ('reuniao-ficticia')")
+    conn.commit()
+    conn.close()
+
+    code = rollback_main(["--db", str(db_path)])
+    captured = capsys.readouterr()
+    (copy,) = tmp_path.glob("cras_atas.antes-rollback-*.sqlite3")
+    assert code == rollback_script.EXIT_DB_ERROR
+    assert f"Copia de seguranca conferida: {copy}" in captured.out
+    assert str(copy) in captured.err
+    assert "APAGUE" in captured.err
+    _assert_no_traceback(captured.err)
+    assert _rows(db_path, "SELECT id FROM meetings") == [("reuniao-ficticia",)]
+
+
+def test_rollback_script_reports_copy_when_update_fails(
+    db: Database,
+    make_meeting: MakeMeeting,
+    pipeline_data: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _rollback_fixture(db, make_meeting, pipeline_data)
+    conn = sqlite3.connect(db.db_path)
+    conn.execute(
+        "CREATE TRIGGER trava_ficticia BEFORE UPDATE ON minutes "
+        "BEGIN SELECT RAISE(ABORT, 'troca recusada no teste'); END"
+    )
+    conn.commit()
+    conn.close()
+    before = _rows(db.db_path, "SELECT * FROM minutes ORDER BY meeting_id")
+
+    code = rollback_main(["--db", str(db.db_path)])
+    err = capsys.readouterr().err
+    (copy,) = db.db_path.parent.glob("cras_atas.antes-rollback-*.sqlite3")
+    assert code == rollback_script.EXIT_DB_ERROR
+    assert "troca recusada no teste" in err
+    assert str(copy) in err and "APAGUE" in err
+    _assert_no_traceback(err)
+    # A transacao foi desfeita: nada mudou.
+    assert _rows(db.db_path, "SELECT * FROM minutes ORDER BY meeting_id") == before
+
+
+def test_rollback_script_existing_copy_message_has_path_and_warning(
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    taken = db.db_path.with_name("cras_atas.antes-rollback-20261223-090807.sqlite3")
+    taken.write_bytes(b"copia ficticia anterior")
+    monkeypatch.setattr(rollback_script, "backup_path_for", lambda _db, _when: taken)
+
+    assert rollback_main(["--db", str(db.db_path)]) == rollback_script.EXIT_USAGE
+    err = capsys.readouterr().err
+    assert str(taken) in err
+    assert "ja existe" in err and "APAGUE" in err
+    assert taken.read_bytes() == b"copia ficticia anterior"
+
+
+def test_rollback_script_integrity_message_has_copy_path(
+    db: Database,
+    make_meeting: MakeMeeting,
+    pipeline_data: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _rollback_fixture(db, make_meeting, pipeline_data)
+    answers = iter([True, False])  # copia ok; banco reprovado depois da troca
+    monkeypatch.setattr(rollback_script, "_integrity_ok", lambda _conn: next(answers))
+
+    assert rollback_main(["--db", str(db.db_path)]) == rollback_script.EXIT_INTEGRITY
+    err = capsys.readouterr().err
+    (copy,) = db.db_path.parent.glob("cras_atas.antes-rollback-*.sqlite3")
+    assert f"restaure a copia {copy}\n" in err
+    assert "APAGUE" in err
+    _assert_no_traceback(err)
