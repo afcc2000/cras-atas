@@ -687,6 +687,284 @@ def test_ready_provider_requires_approved_report(harness: Harness) -> None:
     assert problems() == []
 
 
+# --- Proximo passo no terminal (roteiro 5.4) ------------------------------------------------
+
+PROVIDERS = ("claude", "chatgpt")
+
+
+def cmd(command: str, provider: str, round_no: int | None = None) -> str:
+    return rme.command_line(command, provider, round_no=round_no)
+
+
+def suggested(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Comandos sugeridos na saida (linhas que comecam com o comando do roteiro)."""
+    captured = capsys.readouterr()
+    lines = (captured.out + captured.err).splitlines()
+    return [line.strip() for line in lines if line.strip().startswith(rme.COMMAND_PREFIX)]
+
+
+def test_suggested_commands_are_complete_and_ready_to_copy() -> None:
+    prefix = "uv run --locked python scripts/run_minutes_eval.py"
+    assert cmd("isolation", "claude") == (
+        f"{prefix} isolation --provider claude --confirmo-uso-da-minha-conta"
+    )
+    assert cmd("run", "chatgpt", 2) == (
+        f"{prefix} run --provider chatgpt --round 2 --confirmo-uso-da-minha-conta"
+    )
+    assert cmd("blind", "chatgpt") == f"{prefix} blind --provider chatgpt"
+    assert cmd("score", "claude") == f"{prefix} score --provider claude"
+    assert cmd("check", "chatgpt") == f"{prefix} check --provider chatgpt"
+    # O que a linha sugere e aceito pelo proprio script.
+    args = rme.build_parser().parse_args(cmd("run", "chatgpt", 2).split()[5:])
+    assert (args.command, args.provider, args.round, args.confirmed) == ("run", "chatgpt", 2, True)
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_check_points_to_isolation_then_to_the_missing_round(
+    harness: Harness,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    fake = FakeConnector()
+    if provider == "chatgpt":  # versao ainda nao fixada: o check passa e segue o roteiro
+        fake.status = AIStatus.CLI_UNSUPPORTED
+    env = FakeEnv(fake)
+
+    def check() -> list[str]:
+        capsys.readouterr()
+        assert harness.main("check", "--provider", provider, env=env) == rme.EXIT_OK
+        return suggested(capsys)
+
+    assert check() == [cmd("isolation", provider)]
+
+    fake.status = AIStatus.CONNECTED
+    harness.isolate(env, provider)
+    assert check() == [cmd("run", provider, 1)]
+
+    # Rodada feita fora de ordem: o check aponta a primeira que falta.
+    assert harness.run_round(env, 2, provider) == rme.EXIT_OK
+    assert check() == [cmd("run", provider, 1)]
+
+    monkeypatch.setattr(rme, "MAX_CALLS_PER_PART", 4)
+    assert harness.run_round(env, 1, provider) == rme.EXIT_OK
+    capsys.readouterr()
+    assert harness.main("check", "--provider", provider, env=env) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "continuar a rodada 1 de onde parou" in out
+    assert cmd("run", provider, 1) in out
+
+    calls = len(fake.calls)
+    for _ in range(4):
+        check()
+    assert len(fake.calls) == calls  # o check so sugere; nada roda sozinho
+
+
+def test_check_after_failed_isolation_suggests_no_round(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeConnector()
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    env = FakeEnv(fake)
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    out = capsys.readouterr().out
+    assert "Próximo passo: nenhum comando com o claude" in out
+    assert "Avise o Maestro" in out
+
+    assert harness.main("check", "--provider", "claude", env=env) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Próximo passo: nenhum comando com o claude" in out
+    assert rme.COMMAND_PREFIX not in out
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_isolation_and_run_point_to_the_next_missing_round(
+    harness: Harness, capsys: pytest.CaptureFixture[str], provider: str
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    assert harness.main("isolation", "--provider", provider, CONFIRM, env=env) == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("run", provider, 1)]
+
+    # Fora de ordem: 3, depois 1, depois 2.
+    assert harness.run_round(env, 3, provider) == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("run", provider, 1)]
+    assert harness.run_round(env, 1, provider) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Rodada 1 completa" in out
+    assert "em outro momento" in out
+    assert cmd("run", provider, 2) in out
+
+    # Rodada ja completa: "Nada foi chamado." e o mesmo proximo passo.
+    calls = len(fake.calls)
+    assert harness.run_round(env, 3, provider) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Nada foi chamado." in out
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("run", provider, 2)
+    ]
+    assert len(fake.calls) == calls
+
+    assert harness.run_round(env, 2, provider) == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("blind", provider)]
+    assert harness.run_round(env, 1, provider) == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("blind", provider)]
+    assert len(fake.calls) == calls + len(CASE_IDS)
+
+
+def test_partial_part_and_stop_point_to_the_same_round(
+    harness: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    harness.isolate(env, "chatgpt")
+    monkeypatch.setattr(rme, "MAX_CALLS_PER_PART", 4)
+    capsys.readouterr()
+
+    assert harness.run_round(env, 1, "chatgpt") == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("run", "chatgpt", 1)]
+
+    fake.failures[CASE_IDS[5]] = [ConnectorError(AIStatus.USAGE_LIMIT)]
+    assert harness.run_round(env, 1, "chatgpt") == rme.EXIT_STOPPED
+    assert suggested(capsys) == [cmd("run", "chatgpt", 1)]
+
+
+def test_blind_points_to_score_or_to_the_missing_round(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeConnector(with_doubtful_item(local_answer, CASE_IDS[0]))
+    env = FakeEnv(fake)
+    harness.isolate(env)
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+    capsys.readouterr()
+
+    # Folha parcial: a QA ja pode responder, mas antes do score faltam rodadas.
+    blind = ("blind", "--provider", "claude", "--saida", str(harness.qa_dir))
+    assert harness.main(*blind, env=NoModelEnv()) == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("run", "claude", 2)]
+
+    for round_no in (2, 3):
+        assert harness.run_round(env, round_no) == rme.EXIT_OK
+    capsys.readouterr()
+    assert harness.main(*blind, env=NoModelEnv()) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Entregue a folha à QA" in out
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("score", "claude")
+    ]
+
+
+def test_blind_without_doubts_points_to_score(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.three_rounds(FakeEnv(FakeConnector(local_answer)))
+    capsys.readouterr()
+    assert harness.main("blind", "--provider", "claude", "--saida", str(harness.qa_dir),
+                        env=NoModelEnv()) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Nenhum item precisa da folha cega" in out
+    assert cmd("score", "claude") in out
+    assert not harness.qa_dir.exists()
+
+
+def test_score_with_missing_round_or_pending_sheet_points_to_it(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeConnector(with_doubtful_item(local_answer, CASE_IDS[0]))
+    env = FakeEnv(fake)
+    harness.isolate(env)
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+    assert harness.run_round(env, 3) == rme.EXIT_OK
+    capsys.readouterr()
+
+    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "só conta com as 3 rodadas" in out
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("run", "claude", 2)
+    ]
+
+    assert harness.run_round(env, 2) == rme.EXIT_OK
+    capsys.readouterr()
+    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert "há itens esperando a QA" in out
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("blind", "claude")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("provider", "answer", "verdict"),
+    [
+        ("claude", ideal_answer, "o claude atingiu as metas de D9"),
+        ("chatgpt", ideal_answer, "o chatgpt atingiu as metas de D9"),
+        ("claude", local_answer, "o claude não atingiu as metas de D9"),
+        ("chatgpt", local_answer, "o chatgpt não atingiu as metas de D9"),
+    ],
+)
+def test_score_result_points_to_step_8_and_to_the_other_provider(
+    harness: Harness,
+    capsys: pytest.CaptureFixture[str],
+    provider: str,
+    answer: Answer,
+    verdict: str,
+) -> None:
+    other = "chatgpt" if provider == "claude" else "claude"
+    harness.three_rounds(FakeEnv(FakeConnector(answer)), provider)
+    assert harness.main("blind", "--provider", provider, "--saida", str(harness.qa_dir),
+                        env=NoModelEnv()) == rme.EXIT_OK
+    capsys.readouterr()
+
+    def score() -> str:
+        assert harness.main("score", "--provider", provider, env=NoModelEnv()) == rme.EXIT_OK
+        return capsys.readouterr().out
+
+    out = score()
+    assert f"Próximo passo: {verdict}" in out
+    assert "Avise o Maestro" in out
+    assert "passo 8" in out
+    # O outro provedor ainda nao comecou: o roteiro recomeca pelo check dele.
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("check", other)
+    ]
+
+    # O outro com uma rodada so: falta a proxima rodada dele.
+    other_env = FakeEnv(FakeConnector(ideal_answer))
+    harness.isolate(other_env, other)
+    assert harness.run_round(other_env, 1, other) == rme.EXIT_OK
+    capsys.readouterr()
+    out = score()
+    assert f"Falta terminar o {other}" in out
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("run", other, 2)
+    ]
+
+    # O outro completo, mas sem score: falta o score dele. Depois do score, nada mais.
+    for round_no in (2, 3):
+        assert harness.run_round(other_env, round_no, other) == rme.EXIT_OK
+    capsys.readouterr()
+    assert [line.strip() for line in score().splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("score", other)
+    ]
+    assert harness.main("score", "--provider", other, env=NoModelEnv()) == rme.EXIT_OK
+    capsys.readouterr()
+    out = score()
+    assert f"Próximo passo: {verdict}" in out
+    assert rme.COMMAND_PREFIX not in out
+
+
+@pytest.mark.parametrize("command", ["blind", "score"])
+def test_blind_and_score_without_report_point_to_isolation(
+    harness: Harness, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    assert harness.main(command, "--provider", "chatgpt", env=NoModelEnv()) == rme.EXIT_USAGE
+    assert suggested(capsys) == [cmd("isolation", "chatgpt")]
+    assert not harness.report_dir.exists()
+
+
 # --- Travas e ambiente real -----------------------------------------------------------------
 
 

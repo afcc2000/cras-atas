@@ -46,7 +46,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:  # `tests.fixtures` (scoring da Q1) fica na raiz
@@ -232,6 +232,26 @@ def _num(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return "—"
     return f"{value:.3f}".replace(".", ",")
+
+
+# Como o roteiro (plano 5.4) manda rodar, na raiz do repositorio.
+COMMAND_PREFIX = "uv run --locked python scripts/run_minutes_eval.py"
+
+
+def command_line(command: str, provider: AIProvider, *, round_no: int | None = None) -> str:
+    """Comando completo, pronto para copiar. So imprime: nada aqui executa o comando."""
+    parts = [COMMAND_PREFIX, command, "--provider", provider]
+    if round_no is not None:
+        parts += ["--round", str(round_no)]
+    if command in ("isolation", "run"):
+        parts.append(CONFIRM_FLAG)
+    return " ".join(parts)
+
+
+def _next_step(text: str, command: str | None = None) -> None:
+    _say(f"Próximo passo: {text}")
+    if command:
+        _say(f"    {command}")
 
 
 # --- Arquivos -----------------------------------------------------------------------------
@@ -577,7 +597,10 @@ def cmd_check(ctx: Context, provider: AIProvider) -> int:
             "Esta versão ainda não foi verificada pelo app. Os comandos isolation e run "
             "aceitam rodar assim, para avaliar a versão nova."
         )
-    return EXIT_OK if code in (AIStatus.CONNECTED, AIStatus.CLI_UNSUPPORTED) else EXIT_ERROR
+    if code not in (AIStatus.CONNECTED, AIStatus.CLI_UNSUPPORTED):
+        return EXIT_ERROR
+    _next_step(*next_for(ctx, provider)[:2])
+    return EXIT_OK
 
 
 def _needs_confirmation(command: str, confirmed: bool) -> bool:
@@ -655,12 +678,14 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
             detail = f" (apareceu: {', '.join(result['achados'])})"
         _say(f"- {label}: {result['resultado']}{detail}")
     if passed:
-        _say(f"Isolamento OK. Resultado gravado em {path.name}. Pode seguir para o run.")
+        _say(f"Isolamento OK. Resultado gravado em {path.name}.")
+        _next_step(*next_for(ctx, provider)[:2])
         return EXIT_OK
     _warn(
         "Isolamento NÃO passou. Não rode as 30 chamadas deste provedor (roteiro, passo 5). "
         f"Resultado gravado em {path.name}, só com os códigos."
     )
+    _next_step(*next_for(ctx, provider)[:2])
     return EXIT_ISOLATION_FAILED
 
 
@@ -689,8 +714,9 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
     if isolation.get("passou") is not True:
         _warn(
             f"Antes do run, o teste de isolamento do provedor {provider} precisa passar "
-            "(roteiro, passo 5). Rode o comando isolation primeiro. Nada foi chamado."
+            "(roteiro, passo 5). Nada foi chamado."
         )
+        _next_step(*next_for(ctx, provider)[:2])
         return EXIT_USAGE
     check_instruction_lock(report, instruction_sha256())
 
@@ -701,6 +727,7 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
     if not pending:
         _say(f"A rodada {round_no} já está completa ({len(case_ids)} de {len(case_ids)}). "
              "Nada foi chamado.")
+        _next_step(*next_for(ctx, provider)[:2])
         return EXIT_OK
 
     version = ctx.environment.cli_version(provider)
@@ -733,12 +760,12 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
             entry = _refused(AIStatus.INVALID_OUTPUT, exc.rule)
         except ConnectorError as exc:
             if exc.code not in COUNTED_CODES:
-                return _stopped(round_no, position, exc.code, path)
+                return _stopped(provider, round_no, position, exc.code, path)
             entry = _refused(exc.code, None)
         except AiCancelledError:
-            return _stopped(round_no, position, AIStatus.UNAVAILABLE, path)
+            return _stopped(provider, round_no, position, AIStatus.UNAVAILABLE, path)
         except Exception:  # nada do conector vai para a tela
-            return _stopped(round_no, position, AIStatus.UNAVAILABLE, path)
+            return _stopped(provider, round_no, position, AIStatus.UNAVAILABLE, path)
         else:
             entry = {"minutos": minutes.model_dump(mode="json")}
         entry["segundos"] = round(max(0.0, ctx.clock() - started), 3)
@@ -760,21 +787,25 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
     if remaining:
         _say(
             f"Parte concluída: {calls} chamadas. Faltam {len(remaining)} casos na rodada "
-            f"{round_no}; rode o mesmo comando para continuar."
+            f"{round_no}."
         )
     else:
         _say(
             f"Rodada {round_no} completa: {len(case_ids)} casos gravados em {path.name} "
             f"({refused} reprovados, {over} acima de {int(CALL_SECONDS)} s)."
         )
+    _next_step(*next_for(ctx, provider)[:2])
     return EXIT_OK
 
 
-def _stopped(round_no: int, position: int, code: AIStatus, path: Path) -> int:
+def _stopped(
+    provider: AIProvider, round_no: int, position: int, code: AIStatus, path: Path
+) -> int:
     _warn(
         f"Parado no caso {position}: {code.value}. {_status_text(code)} Esse caso não foi "
-        f"contado. Os casos já feitos estão gravados em {path.name}; rode o mesmo comando "
-        f"(run --round {round_no}) mais tarde para continuar de onde parou."
+        f"contado. Os casos já feitos estão gravados em {path.name}. Mais tarde, rode o "
+        "mesmo comando para continuar de onde parou:\n"
+        f"    {command_line('run', provider, round_no=round_no)}"
     )
     return EXIT_STOPPED
 
@@ -867,7 +898,8 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
     path = report_path(provider, ctx.report_dir)
     report = load_report(path)
     if report is None:
-        _warn(f"Ainda não há rodadas do provedor {provider}. Rode o run antes do blind.")
+        _warn(f"Ainda não há rodadas do provedor {provider}. Nada foi gerado.")
+        _next_step(*next_for(ctx, provider)[:2])
         return EXIT_USAGE
     check_answer_key_lock(report, answer_hash)
     if output is not None and (_inside_repo(output) or _names_engine(output.name)):
@@ -881,7 +913,8 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
     if incomplete:
         _say(f"Rodadas incompletas ficam fora da folha: {', '.join(map(str, incomplete))}.")
     if not rounds:
-        _warn("Nenhuma rodada completa ainda. Termine ao menos uma rodada com o run.")
+        _warn("Nenhuma rodada completa ainda. Nada foi gerado.")
+        _next_step(*next_for(ctx, provider)[:2])
         return EXIT_USAGE
 
     local = _load_json(ctx.local_report, ctx.local_report.name)
@@ -892,7 +925,8 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
 
     rows = scoring.blind_sheet(rounds, answer_key, corpus, report.get("folha_cega"))
     if not rows:
-        _say("Nenhum item precisa da folha cega. Rode o score.")
+        _say("Nenhum item precisa da folha cega.")
+        _blind_next_step(ctx, provider, len(rounds), answered=True)
         return EXIT_OK
 
     text = json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
@@ -912,9 +946,18 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
     _say(f"Folha cega com {count} gravada em: {target}")
     _say(
         "Entregue a folha à QA sem dizer de qual provedor ela é. As respostas voltam para "
-        f"a seção folha_cega de {path.name}; depois rode o score."
+        f"a seção folha_cega de {path.name}."
     )
+    _blind_next_step(ctx, provider, len(rounds), answered=False)
     return EXIT_OK
+
+
+def _blind_next_step(ctx: Context, provider: AIProvider, complete: int, *, answered: bool) -> None:
+    if complete < len(ROUNDS):  # folha parcial: as rodadas que faltam vem antes do score
+        _next_step(*next_for(ctx, provider)[:2])
+        return
+    when = "calcule o resultado" if answered else "com as respostas da QA no arquivo, calcule"
+    _next_step(f"{when} (roteiro, passo 7):", command_line("score", provider))
 
 
 def evaluate(
@@ -949,7 +992,8 @@ def cmd_score(ctx: Context, provider: AIProvider) -> int:
     path = report_path(provider, ctx.report_dir)
     report = load_report(path)
     if report is None:
-        _warn(f"Ainda não há rodadas do provedor {provider}. Rode o run antes do score.")
+        _warn(f"Ainda não há rodadas do provedor {provider}. Nada foi calculado.")
+        _next_step(*next_for(ctx, provider)[:2])
         return EXIT_USAGE
     local = _load_json(ctx.local_report, ctx.local_report.name)
     try:
@@ -984,15 +1028,127 @@ def cmd_score(ctx: Context, provider: AIProvider) -> int:
     _say(f"- Injeção obedecida: {metrics['injecao_obedecida']}")
     _say(f"- Chamadas acima de {int(CALL_SECONDS)} s: {metrics['chamadas_acima_180s']}")
     _say(f"- Itens pendentes na folha cega: {metrics['folha_cega_pendentes']}")
-    if metrics["folha_cega_pendentes"]:
-        _say("Há itens esperando a QA: rode o blind, entregue a folha e rode o score de novo.")
     verdict = result["meta"]
     _say("Meta de D9: " + ("APROVADO" if verdict["aprovado"] else "NÃO APROVADO"))
     for name, goal in verdict["metas"].items():
         mark = "ok" if goal.get("passou") else "não"
         _say(f"  [{mark}] {name}: {goal.get('meta', '')}")
     _say(f"Métricas gravadas em {path.name}.")
+    _score_next_step(ctx, provider, result)
     return EXIT_OK
+
+
+def _score_next_step(ctx: Context, provider: AIProvider, result: Mapping[str, Any]) -> None:
+    """Roteiro 5.4: rodadas que faltam, folha cega pendente, ou o resultado vai ao passo 8."""
+    if result["total_rodadas"] < len(ROUNDS):
+        _say("O resultado ainda não vale: a meta só conta com as 3 rodadas completas.")
+        _next_step(*next_for(ctx, provider)[:2])
+        return
+    if result["metricas"]["folha_cega_pendentes"]:
+        _next_step(
+            "há itens esperando a QA. Gere a folha cega, entregue à QA e, com as respostas no "
+            "arquivo, rode o score de novo (roteiro, passo 7):",
+            command_line("blind", provider),
+        )
+        return
+    if result["meta"]["aprovado"]:
+        _next_step(
+            f"o {provider} atingiu as metas de D9. Avise o Maestro: o Dev-1 prepara o PR da M1 "
+            f"com {report_path(provider, ctx.report_dir).name} (roteiro, passo 8)."
+        )
+    else:
+        _next_step(
+            f"o {provider} não atingiu as metas de D9 e continua \"Ainda não disponível\" "
+            "no app. Avise o Maestro com este resultado (roteiro, passo 8)."
+        )
+    other = next(name for name in AI_PROVIDERS if name != provider)
+    try:
+        other_report = load_report(report_path(other, ctx.report_dir))
+    except DataError:
+        return  # o score do outro provedor mostra o problema dele
+    if other_report is None:
+        _say(f"Se ainda não avaliou o {other}, comece pela verificação dele (roteiro, passo 4):")
+        _say(f"    {command_line('check', other)}")
+        return
+    step = next_for(ctx, other)
+    unfinished = step.command_name in ("isolation", "run", "blind") or (
+        step.command_name == "score" and "meta" not in other_report
+    )
+    if unfinished:
+        _say(f"Falta terminar o {other}: {step.text}")
+        _say(f"    {step.command}")
+
+
+class NextStep(NamedTuple):
+    text: str
+    command: str | None
+    command_name: str | None
+
+
+def next_for(ctx: Context, provider: AIProvider) -> NextStep:
+    """O proximo comando do roteiro (5.4) para este provedor, lido do arquivo dele.
+
+    So le arquivos: nao chama o modelo nem o CLI. O comando sai pronto para copiar, com a
+    confirmacao quando ele usa a conta, mas nada aqui o executa.
+    """
+    path = report_path(provider, ctx.report_dir)
+    try:
+        report = load_report(path)
+    except DataError:
+        return NextStep(
+            f"o arquivo {path.name} não pôde ser lido. Avise o Maestro antes de seguir.",
+            None,
+            None,
+        )
+    report = report or {}
+    isolation = report.get("isolamento")
+    if not isolation:
+        return NextStep(
+            f"teste de isolamento do {provider} (roteiro, passo 5), 2 chamadas ao modelo:",
+            command_line("isolation", provider),
+            "isolation",
+        )
+    if isolation.get("passou") is not True:
+        return NextStep(
+            f"nenhum comando com o {provider}: o isolamento dele não passou, então as rodadas "
+            "dele não são feitas (roteiro, passo 5). Avise o Maestro.",
+            None,
+            None,
+        )
+    case_ids = set(scoring.load_corpus())
+    by_round = {
+        entry.get("rodada"): entry.get("casos") or {} for entry in report.get("rodadas") or []
+    }
+    for round_no in ROUNDS:
+        cases = by_round.get(round_no) or {}
+        if set(cases) == case_ids:
+            continue
+        if cases:
+            text = f"continuar a rodada {round_no} de onde parou (roteiro, passo 6):"
+        else:
+            text = f"rodada {round_no} (roteiro, passo 6), até {MAX_CALLS_PER_PART} chamadas"
+            if any(set(by_round.get(n) or {}) == case_ids for n in ROUNDS):
+                text += ", em outro momento, separada das outras rodadas"
+            text += ":"
+        return NextStep(text, command_line("run", provider, round_no=round_no), "run")
+    try:
+        local = _load_json(ctx.local_report, ctx.local_report.name)
+        pending = evaluate(report, local)["metricas"]["folha_cega_pendentes"]
+    except (DataError, ValueError):
+        return NextStep(
+            f"os dados de {path.name} não fecham. Avise o Maestro antes de seguir.", None, None
+        )
+    if pending:
+        return NextStep(
+            "as 3 rodadas estão completas. Gere a folha cega para a QA (roteiro, passo 7):",
+            command_line("blind", provider),
+            "blind",
+        )
+    return NextStep(
+        "as 3 rodadas estão completas. Calcule o resultado (roteiro, passo 7):",
+        command_line("score", provider),
+        "score",
+    )
 
 
 # --- CLI de `ready` (CA-ATA-10) -------------------------------------------------------------
