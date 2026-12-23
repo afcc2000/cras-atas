@@ -54,7 +54,7 @@ EXPECTED_COLUMNS = {
     ],
     "minutes": [
         "meeting_id", "provider", "summary", "topics_decisions_json", "action_items_json",
-        "is_edited", "updated_at",
+        "is_edited", "updated_at", "requested_provider", "fallback_reason",
     ],
     "processing_jobs": [
         "id", "meeting_id", "status", "asr_model", "diarization_model", "duration_ms",
