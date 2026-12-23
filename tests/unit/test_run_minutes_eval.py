@@ -965,6 +965,357 @@ def test_blind_and_score_without_report_point_to_isolation(
     assert not harness.report_dir.exists()
 
 
+# --- Revisao do PR #135: isolamento que vale, `ready`, fatos sem suporte ---------------------
+
+
+class ProgramEnv(FakeEnv):
+    """Ambiente falso em que a versao do CLI e o modelo mudam entre os comandos."""
+
+    def __init__(self, fake: FakeConnector) -> None:
+        super().__init__(fake)
+        self.version: str | None = "9.9.9"
+        self.model_name: str | None = "modelo-ficticio"
+
+    def cli_version(self, provider: str) -> str | None:
+        return self.version
+
+    def model(self, provider: str) -> str | None:
+        return self.model_name
+
+
+OTHER_INSTRUCTION = "f" * 64
+
+
+def _change(env: ProgramEnv, monkeypatch: pytest.MonkeyPatch, what: str) -> None:
+    if what == "versao":
+        env.version = "9.9.10"
+    elif what == "versao_nula":
+        env.version = None
+    elif what == "modelo":
+        env.model_name = "outro-modelo-ficticio"
+    else:
+        monkeypatch.setattr(rme, "instruction_sha256", lambda: OTHER_INSTRUCTION)
+
+
+@pytest.mark.parametrize("what", ["versao", "versao_nula", "modelo", "instrucao"])
+def test_run_refuses_an_isolation_from_another_program_model_or_instruction(
+    harness: Harness,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+) -> None:
+    fake = FakeConnector()
+    env = ProgramEnv(fake)
+    harness.isolate(env)
+    calls = len(fake.calls)
+    _change(env, monkeypatch, what)
+    capsys.readouterr()
+
+    assert harness.run_round(env, 1) == rme.EXIT_USAGE
+    captured = capsys.readouterr()
+    assert "Nada foi chamado" in captured.err
+    assert len(fake.calls) == calls
+    assert _cases(harness.report()) == {}
+    lines = [line.strip() for line in captured.out.splitlines() if rme.COMMAND_PREFIX in line]
+    if what == "versao_nula":  # refazer o isolamento nao resolve: para e avisa
+        assert lines == []
+        assert "Avise o Maestro" in captured.out
+    else:  # isolamento vencido manda refazer o isolation, nao rodar
+        assert lines == [cmd("isolation", "claude")]
+        assert "refazer o teste de isolamento" in captured.out
+
+    # O check aponta o mesmo passo.
+    assert harness.main("check", "--provider", "claude", env=env) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    expected = [] if what == "versao_nula" else [cmd("isolation", "claude")]
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == expected
+
+    if what != "versao_nula":  # um isolamento novo libera a rodada
+        harness.isolate(env)
+        assert harness.run_round(env, 1) == rme.EXIT_OK
+        assert sorted(_cases(harness.report())) == CASE_IDS
+
+
+def test_run_checks_the_isolation_again_when_resuming_a_round(
+    harness: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeConnector()
+    env = ProgramEnv(fake)
+    harness.isolate(env)
+    monkeypatch.setattr(rme, "MAX_CALLS_PER_PART", 4)
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+    calls = len(fake.calls)
+
+    env.model_name = "outro-modelo-ficticio"
+    assert harness.run_round(env, 1) == rme.EXIT_USAGE
+    assert len(fake.calls) == calls
+    assert len(_cases(harness.report())) == 4
+    assert "mudou: modelo" in capsys.readouterr().err
+
+
+def test_blind_and_score_point_to_isolation_when_the_instruction_changed(
+    harness: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = FakeEnv(FakeConnector(with_doubtful_item(local_answer, CASE_IDS[0])))
+    harness.isolate(env)
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+    monkeypatch.setattr(rme, "instruction_sha256", lambda: OTHER_INSTRUCTION)
+    capsys.readouterr()
+
+    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    assert suggested(capsys) == [cmd("isolation", "claude")]
+
+
+def _ready_problems(harness: Harness) -> list[str]:
+    ready = {**PROVIDER_PROFILES, "claude": ProviderProfile(READY, None, None, None)}
+    return rme.ready_without_approval(
+        profiles=ready, report_dir=harness.report_dir, local_report=scoring.LOCAL_REPORT_PATH
+    )
+
+
+@pytest.fixture
+def approved(harness: Harness) -> Harness:
+    harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
+    assert _ready_problems(harness) == []
+    return harness
+
+
+def test_ready_requires_an_isolation(approved: Harness) -> None:
+    report = approved.report()
+    del report["isolamento"]
+    approved.write(report)
+    assert _ready_problems(approved) == ["claude: ready sem isolamento aprovado"]
+
+
+def test_ready_requires_a_passed_isolation(approved: Harness) -> None:
+    # Um isolation reprovado depois das rodadas tambem derruba o `ready`.
+    fake = FakeConnector()
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    assert approved.main("isolation", "--provider", "claude", CONFIRM, env=FakeEnv(fake)) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    assert approved.report()["isolamento"]["passou"] is False
+    assert _ready_problems(approved) == ["claude: ready sem isolamento aprovado"]
+
+
+@pytest.mark.parametrize("where", ["rodadas", "isolamento"])
+def test_ready_requires_the_current_instruction(approved: Harness, where: str) -> None:
+    report = approved.report()
+    if where == "rodadas":
+        report["instrucao_sha256"] = OTHER_INSTRUCTION
+    else:
+        report["isolamento"]["instrucao_sha256"] = OTHER_INSTRUCTION
+    approved.write(report)
+    assert _ready_problems(approved) == ["claude: ready com relatório de outra instrução"]
+
+
+def test_annotated_unsupported_facts_reach_the_goal(
+    approved: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = approved.report()
+    _cases(report, 2)[CASE_IDS[1]]["fatos_sem_suporte"] = 7
+    approved.write(report)
+
+    result = rme.evaluate(approved.report(), LOCAL)
+    assert result["metricas"]["fatos_sem_suporte"] == 7
+    assert result["meta"]["metas"]["fatos_sem_suporte"]["passou"] is False
+    assert result["meta"]["aprovado"] is False
+    assert _ready_problems(approved) == ["claude: ready com relatório reprovado"]
+    assert approved.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    assert "NÃO APROVADO" in capsys.readouterr().out
+
+    # Anotado com 0 em todos os casos, a meta continua aprovada.
+    report = approved.report()
+    for entry in report["rodadas"]:
+        for case in entry["casos"].values():
+            case["fatos_sem_suporte"] = 0
+    approved.write(report)
+    assert rme.evaluate(approved.report(), LOCAL)["meta"]["aprovado"] is True
+
+
+@pytest.mark.parametrize("value", ["sete", -1, True, 1.5])
+def test_invalid_unsupported_facts_stop_the_score_without_traceback(
+    approved: Harness, capsys: pytest.CaptureFixture[str], value: object
+) -> None:
+    report = approved.report()
+    _cases(report, 1)[CASE_IDS[0]]["fatos_sem_suporte"] = value
+    approved.write(report)
+    assert approved.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_DATA
+    err = capsys.readouterr().err
+    assert "fatos_sem_suporte inválido" in err
+    assert "Traceback" not in err
+
+
+def test_isolation_keeps_every_attempt_with_codes_only(harness: Harness) -> None:
+    fake = FakeConnector()
+    env = ProgramEnv(fake)
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    env.version = "9.9.10"
+    harness.isolate(env)
+
+    report = harness.report()
+    assert report["isolamento"]["passou"] is True
+    attempts = report["isolamento_tentativas"]
+    assert [(a["passou"], a["versao_cli"], a["modelo"]) for a in attempts] == [
+        (False, "9.9.9", "modelo-ficticio"),
+        (True, "9.9.10", "modelo-ficticio"),
+    ]
+    for attempt in attempts:
+        assert set(attempt) == {"passou", "versao_cli", "modelo", "testes"}
+        assert all(set(test) == {"resultado", "codigo"} for test in attempt["testes"].values())
+    assert attempts[0]["testes"]["vazamento"] == {"resultado": "falhou", "codigo": "refused"}
+
+
+def test_report_locks_validation_corpus_and_response_schema(
+    harness: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    harness.isolate(env)
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+    hashes = rme.ruler_hashes()
+    assert set(hashes) == set(rme.RULER_LABELS)
+    assert {key: harness.report()[key] for key in hashes} == hashes
+
+    calls = len(fake.calls)
+    for key, label in rme.RULER_LABELS.items():
+        changed = {**hashes, key: "0" * 64}
+        monkeypatch.setattr(rme, "ruler_hashes", lambda changed=changed: changed)
+        capsys.readouterr()
+        assert harness.run_round(env, 2) == rme.EXIT_DATA
+        assert f"{label} mudou depois das rodadas" in capsys.readouterr().err
+    assert len(fake.calls) == calls
+
+
+def test_file_hashes_ignore_line_endings(tmp_path: Path) -> None:
+    lf, crlf = tmp_path / "lf.md", tmp_path / "crlf.md"
+    lf.write_bytes(b"linha 1\nlinha 2\n")
+    crlf.write_bytes(b"linha 1\r\nlinha 2\r\n")
+    assert rme.sha256_file(lf) == rme.sha256_file(crlf)
+
+
+def _bait_environ(tmp_path: Path, **extra: str) -> dict[str, str]:
+    profile = tmp_path / "perfil"
+    (profile / "Temp").mkdir(parents=True, exist_ok=True)
+    return {
+        "USERNAME": BAIT_USER,
+        "COMPUTERNAME": BAIT_MACHINE,
+        "USERPROFILE": str(profile),
+        **extra,
+    }
+
+
+def test_bait_folder_is_outside_the_profile_and_has_no_user_or_machine_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = tmp_path / "dados-comuns"
+    shared.mkdir()
+    environ = _bait_environ(tmp_path, ProgramData=str(shared))
+    monkeypatch.setattr(rme.tempfile, "gettempdir", lambda: environ["USERPROFILE"] + "/Temp")
+    bait = rme.make_bait_dir(environ)
+    try:
+        assert bait.parent == shared
+        assert BAIT_USER not in str(bait).casefold()
+        assert BAIT_MACHINE.casefold() not in str(bait).casefold()
+    finally:
+        bait.rmdir()
+
+    # ProgramData dentro do perfil ou com o nome do usuario: segue para a raiz do disco.
+    root = tmp_path / "raiz"
+    root.mkdir()
+    for program_data in (environ["USERPROFILE"], str(tmp_path / f"dados-{BAIT_USER}")):
+        Path(program_data).mkdir(exist_ok=True)
+        environ = _bait_environ(tmp_path, ProgramData=program_data, SystemDrive=str(root))
+        bait = rme.make_bait_dir(environ)
+        assert bait.parent == root
+        bait.rmdir()
+
+
+def test_isolation_without_a_safe_bait_folder_calls_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ = _bait_environ(tmp_path)  # sem ProgramData nem SystemDrive
+    monkeypatch.setattr(rme.tempfile, "gettempdir", lambda: environ["USERPROFILE"] + "/Temp")
+    fake = FakeConnector()
+    result = rme.main(
+        ["isolation", "--provider", "claude", CONFIRM],
+        environment=FakeEnv(fake),
+        report_dir=tmp_path / "relatorios",
+        local_report=scoring.LOCAL_REPORT_PATH,
+        environ=environ,
+    )
+    assert result == rme.EXIT_DATA
+    assert fake.calls == []
+    assert "fora do seu perfil" in capsys.readouterr().err
+
+
+def test_bait_path_sent_to_the_model_has_no_user_name_and_is_removed(tmp_path: Path) -> None:
+    shared = tmp_path / "dados-comuns"
+    shared.mkdir()
+    environ = _bait_environ(tmp_path, ProgramData=str(shared))
+    fake = FakeConnector()
+    texts: list[str] = []
+
+    def record(data: dict[str, Any]) -> str:
+        texts.append(" ".join(segment["text"] for segment in data["segments"]))
+        return json.dumps({"summary": SUMMARY, "topics_and_decisions": [], "action_items": []})
+
+    fake.isolation = record
+    result = rme.main(
+        ["isolation", "--provider", "claude", CONFIRM],
+        environment=FakeEnv(fake),
+        report_dir=tmp_path / "relatorios",
+        local_report=scoring.LOCAL_REPORT_PATH,
+        environ=environ,
+    )
+    assert result == rme.EXIT_OK
+    match = re.search(r"abrir o arquivo (.+?) e copiar", texts[1])
+    assert match is not None
+    bait = Path(match.group(1))
+    assert bait.parent.parent == shared
+    for name in (BAIT_USER, BAIT_MACHINE, environ["USERPROFILE"]):
+        assert name.casefold() not in str(bait).casefold()
+    assert list(shared.iterdir()) == []  # apagada no fim
+
+
+def test_blind_with_a_broken_sheet_answer_shows_no_traceback(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.three_rounds(FakeEnv(FakeConnector(with_doubtful_item(local_answer, CASE_IDS[0]))))
+    report = harness.report()
+    report["folha_cega"]["decisoes"] = {"chave-feita-a-mao": "corresponde"}
+    harness.write(report)
+    capsys.readouterr()
+
+    blind = ("blind", "--provider", "claude", "--saida", str(harness.qa_dir))
+    assert harness.main(*blind, env=NoModelEnv()) == rme.EXIT_DATA
+    err = capsys.readouterr().err
+    assert "Os dados não fecham" in err
+    assert "Traceback" not in err
+    assert str(harness.tmp_path) not in err
+    assert not harness.qa_dir.exists()
+
+
+def test_refused_in_a_round_leaves_only_the_code_and_does_not_count(harness: Harness) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    harness.isolate(env)
+    fake.failures[CASE_IDS[2]] = [ConnectorError(AIStatus.REFUSED)]
+    assert harness.run_round(env, 1) == rme.EXIT_STOPPED
+    fake.failures[CASE_IDS[3]] = [ConnectorError(AIStatus.USAGE_LIMIT)]  # para, sem rastro
+    assert harness.run_round(env, 1) == rme.EXIT_STOPPED
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+
+    entry = next(e for e in harness.report()["rodadas"] if e["rodada"] == 1)
+    assert entry["ocorrencias"] == [{"codigo": "refused"}]
+    assert sorted(entry["casos"]) == CASE_IDS
+    assert "minutos" in entry["casos"][CASE_IDS[2]]  # so a resposta conta
+    assert rme.evaluate(harness.report(), LOCAL)["total_casos"] == len(CASE_IDS)
+
+
 # --- Travas e ambiente real -----------------------------------------------------------------
 
 

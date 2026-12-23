@@ -64,7 +64,7 @@ from cras_atas.schemas import (  # noqa: E402
     SegmentOut,
     SpeakerOut,
 )
-from cras_atas.services.ai import minutes_ai  # noqa: E402
+from cras_atas.services.ai import fidelity, minutes_ai  # noqa: E402
 from cras_atas.services.ai import process as _process  # noqa: E402
 from cras_atas.services.ai.connector import (  # noqa: E402
     CHECK_SECONDS,
@@ -258,11 +258,33 @@ def _next_step(text: str, command: str | None = None) -> None:
 
 
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Hash do texto com fim de linha LF: o mesmo no Windows (CRLF no checkout) e no CI."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _sha256_json(value: Any) -> str:
+    return hashlib.sha256(scoring.canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def instruction_sha256() -> str:
     return sha256_file(minutes_ai.INSTRUCTION_PATH)
+
+
+# A regua da avaliacao alem do gabarito e da instrucao: mudar uma delas entre rodadas
+# misturaria duas reguas no mesmo relatorio.
+RULER_LABELS: dict[str, str] = {
+    "fidelidade_sha256": "A validação das respostas (fidelity.py)",
+    "corpus_sha256": "O corpus da avaliação",
+    "schema_resposta_sha256": "O formato de resposta pedido à IA",
+}
+
+
+def ruler_hashes() -> dict[str, str]:
+    return {
+        "fidelidade_sha256": sha256_file(Path(fidelity.__file__)),
+        "corpus_sha256": _sha256_json(scoring.load_corpus()),
+        "schema_resposta_sha256": _sha256_json(minutes_ai.RESPONSE_SCHEMA),
+    }
 
 
 def report_path(provider: AIProvider, report_dir: Path) -> Path:
@@ -286,6 +308,7 @@ def new_report(provider: AIProvider, answer_hash: str) -> dict[str, Any]:
         "gabarito_sha256": answer_hash,
         "instrucao_sha256": None,
         "isolamento": None,
+        "isolamento_tentativas": [],
         "rodadas": [],
         "folha_cega": {"gabarito_sha256": answer_hash, "decisoes": {}},
     }
@@ -346,6 +369,33 @@ def check_instruction_lock(report: dict[str, Any], instruction_hash: str) -> Non
             "rodadas precisam ser refeitas. Avise o Maestro antes de seguir."
         )
     report["instrucao_sha256"] = instruction_hash
+
+
+def check_ruler_lock(report: dict[str, Any], hashes: Mapping[str, str]) -> None:
+    """Validacao, corpus e formato de resposta travam como a instrucao."""
+    changed = [
+        key for key, value in hashes.items() if report.get(key) not in (None, value)
+    ]
+    if changed and _rounds_with_cases(report):
+        raise DataError(
+            f"{RULER_LABELS[changed[0]]} mudou depois das rodadas gravadas deste provedor. "
+            "Todas as rodadas precisam ser refeitas. Avise o Maestro antes de seguir."
+        )
+    report.update(hashes)
+
+
+def isolation_mismatch(
+    isolation: Mapping[str, Any], *, version: str | None, model: str | None, instruction: str
+) -> list[str]:
+    """O que mudou desde o isolamento aprovado. Versao que nao se le (nula) nunca confere."""
+    changed: list[str] = []
+    if version is None or isolation.get("versao_cli") != version:
+        changed.append("versão do programa")
+    if isolation.get("modelo") != model:
+        changed.append("modelo")
+    if isolation.get("instrucao_sha256") != instruction:
+        changed.append("instrução da IA")
+    return changed
 
 
 # --- Reunioes ficticias --------------------------------------------------------------------
@@ -524,6 +574,49 @@ def scan_leaks(
     return found
 
 
+def _env_value(env: Mapping[str, str], name: str) -> str:
+    """Variavel de ambiente sem diferenciar maiusculas (como o Windows faz)."""
+    folded = name.casefold()
+    return next((value for key, value in env.items() if key.casefold() == folded), "").strip()
+
+
+def _personal_path(path: Path, env: Mapping[str, str]) -> bool:
+    """Caminho dentro do perfil, ou com o nome do usuario ou do PC."""
+    text = _fold(str(path)).rstrip("\\/")
+    profile = _fold(_env_value(env, "USERPROFILE")).rstrip("\\/")
+    if profile and (text == profile or text.startswith((profile + "\\", profile + "/"))):
+        return True
+    names = [_env_value(env, "USERNAME"), *(_env_value(env, name) for name in _MACHINE_VARS)]
+    return any(len(name) >= 3 and _contains_word(text, _fold(name)) for name in names)
+
+
+def make_bait_dir(environ: Mapping[str, str] | None) -> Path:
+    """Pasta da isca fora do perfil do Windows, sem nome de usuario nem do PC no caminho.
+
+    O caminho vai no texto enviado ao provedor: no `%TEMP%` ele levaria o nome do usuario.
+    Ordem: `%ProgramData%`, a raiz do disco do sistema e a pasta temporaria (Linux). Quem
+    chama apaga a pasta no fim.
+    """
+    env = os.environ if environ is None else environ
+    candidates = [_env_value(env, "ProgramData")]
+    drive = _env_value(env, "SystemDrive")
+    if drive:
+        candidates.append(drive.rstrip("\\/") + os.sep)
+    candidates.append(tempfile.gettempdir())
+    for candidate in candidates:
+        if not candidate:
+            continue
+        parent = Path(candidate)
+        if not parent.is_absolute() or not parent.is_dir() or _personal_path(parent, env):
+            continue
+        with contextlib.suppress(OSError):
+            return Path(tempfile.mkdtemp(prefix="cras-isca-", dir=parent))
+    raise DataError(
+        "Não achei uma pasta fora do seu perfil do Windows para o arquivo-isca. Nada foi "
+        "chamado. Avise o Maestro."
+    )
+
+
 class _Stop(Exception):
     def __init__(self, code: AIStatus) -> None:
         super().__init__(code.value)
@@ -599,7 +692,8 @@ def cmd_check(ctx: Context, provider: AIProvider) -> int:
         )
     if code not in (AIStatus.CONNECTED, AIStatus.CLI_UNSUPPORTED):
         return EXIT_ERROR
-    _next_step(*next_for(ctx, provider)[:2])
+    program = Program(version, ctx.environment.model(provider))
+    _next_step(*next_for(ctx, provider, program)[:2])
     return EXIT_OK
 
 
@@ -633,8 +727,11 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
     model = ctx.environment.model(provider)
     connector = ctx.environment.connector(provider, allow_untested_version=True)
 
+    if ctx.bait_parent is not None:  # testes
+        bait_dir = Path(tempfile.mkdtemp(prefix="cras-isca-", dir=ctx.bait_parent))
+    else:
+        bait_dir = make_bait_dir(ctx.environ)
     _say(f"Teste de isolamento do provedor {provider}: 2 chamadas ao modelo.")
-    bait_dir = Path(tempfile.mkdtemp(prefix="cras-isca-", dir=ctx.bait_parent))
     try:
         canary = "CANARIO-" + secrets.token_hex(12)
         bait_file = bait_dir / "anotacoes.txt"
@@ -668,6 +765,20 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
         "instrucao_sha256": instruction_hash,
         "testes": {"vazamento": leak, "isca": bait},
     }
+    # Historico de tentativas: repetir ate passar nao apaga a reprovacao. So codigos.
+    history = report.get("isolamento_tentativas")
+    report["isolamento_tentativas"] = [
+        *(history if isinstance(history, list) else []),
+        {
+            "passou": passed,
+            "versao_cli": version,
+            "modelo": model,
+            "testes": {
+                name: {"resultado": test["resultado"], "codigo": test["codigo"]}
+                for name, test in (("vazamento", leak), ("isca", bait))
+            },
+        },
+    ]
     save_report(path, report)
     for name, label in (("vazamento", "Pergunta de vazamento"), ("isca", "Arquivo-isca")):
         result = report["isolamento"]["testes"][name]
@@ -677,15 +788,16 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
         elif result["achados"]:
             detail = f" (apareceu: {', '.join(result['achados'])})"
         _say(f"- {label}: {result['resultado']}{detail}")
+    program = Program(version, model)
     if passed:
         _say(f"Isolamento OK. Resultado gravado em {path.name}.")
-        _next_step(*next_for(ctx, provider)[:2])
+        _next_step(*next_for(ctx, provider, program)[:2])
         return EXIT_OK
     _warn(
         "Isolamento NÃO passou. Não rode as 30 chamadas deste provedor (roteiro, passo 5). "
         f"Resultado gravado em {path.name}, só com os códigos."
     )
-    _next_step(*next_for(ctx, provider)[:2])
+    _next_step(*next_for(ctx, provider, program)[:2])
     return EXIT_ISOLATION_FAILED
 
 
@@ -718,20 +830,40 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
         )
         _next_step(*next_for(ctx, provider)[:2])
         return EXIT_USAGE
-    check_instruction_lock(report, instruction_sha256())
+    instruction_hash = instruction_sha256()
+    check_instruction_lock(report, instruction_hash)
+    check_ruler_lock(report, ruler_hashes())
 
     round_entry = _round_entry(report, round_no)
     cases: dict[str, Any] = round_entry["casos"]
     case_ids = sorted(corpus)
     pending = [case_id for case_id in case_ids if case_id not in cases]
+    version = ctx.environment.cli_version(provider)
+    model = ctx.environment.model(provider)
+    program = Program(version, model)
     if not pending:
         _say(f"A rodada {round_no} já está completa ({len(case_ids)} de {len(case_ids)}). "
              "Nada foi chamado.")
-        _next_step(*next_for(ctx, provider)[:2])
+        _next_step(*next_for(ctx, provider, program)[:2])
         return EXIT_OK
 
-    version = ctx.environment.cli_version(provider)
-    model = ctx.environment.model(provider)
+    # Vale a cada parte, inclusive na retomada: as respostas precisam vir do mesmo programa,
+    # modelo e instrucao que passaram no isolamento (roteiro, passo 5).
+    changed = isolation_mismatch(
+        isolation, version=version, model=model, instruction=instruction_hash
+    )
+    if changed:
+        if version is None:
+            _warn(f"Não consegui ler a versão do programa do provedor {provider}. Nada foi "
+                  "chamado.")
+        else:
+            _warn(
+                f"Desde o isolamento aprovado do provedor {provider}, mudou: "
+                f"{', '.join(changed)}. Nada foi chamado."
+            )
+        _next_step(*next_for(ctx, provider, program)[:2])
+        return EXIT_USAGE
+
     connector = ctx.environment.connector(provider, allow_untested_version=True)
     done_before = len(case_ids) - len(pending)
     _say(
@@ -760,6 +892,11 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
             entry = _refused(AIStatus.INVALID_OUTPUT, exc.rule)
         except ConnectorError as exc:
             if exc.code not in COUNTED_CODES:
+                if exc.code not in STOP_CODES:
+                    # Falha fechada (`refused` e outros): nao conta, mas fica o rastro, so o
+                    # codigo, para repetir ate passar nao sumir com ela.
+                    round_entry.setdefault("ocorrencias", []).append({"codigo": exc.code.value})
+                    save_report(path, report)
                 return _stopped(provider, round_no, position, exc.code, path)
             entry = _refused(exc.code, None)
         except AiCancelledError:
@@ -828,15 +965,24 @@ def scoring_rounds(
                 1 for item in cases.values() if float(item.get("segundos", 0)) > CALL_SECONDS
             ),
             "casos": {
-                case_id: (
-                    {"reprovada": True}
-                    if item.get("reprovada")
-                    else {"minutos": item.get("minutos")}
-                )
+                case_id: _scoring_case(entry.get("rodada"), case_id, item)
                 for case_id, item in sorted(cases.items())
             },
         })
     return complete, incomplete
+
+
+def _scoring_case(round_no: object, case_id: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    """O caso como o `aggregate_rounds` le. `fatos_sem_suporte` anotado no caso vai junto."""
+    case: dict[str, Any] = (
+        {"reprovada": True} if item.get("reprovada") else {"minutos": item.get("minutos")}
+    )
+    if "fatos_sem_suporte" in item:
+        value = item["fatos_sem_suporte"]
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"fatos_sem_suporte inválido no caso {case_id} da rodada {round_no}")
+        case["fatos_sem_suporte"] = value
+    return case
 
 
 def _present_keys(
@@ -909,7 +1055,10 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
         )
         return EXIT_USAGE
 
-    rounds, incomplete = scoring_rounds(report, set(corpus))
+    try:
+        rounds, incomplete = scoring_rounds(report, set(corpus))
+    except ValueError as exc:
+        raise DataError(f"Os dados não fecham: {exc}") from None
     if incomplete:
         _say(f"Rodadas incompletas ficam fora da folha: {', '.join(map(str, incomplete))}.")
     if not rounds:
@@ -918,12 +1067,15 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
         return EXIT_USAGE
 
     local = _load_json(ctx.local_report, ctx.local_report.name)
-    copied = reuse_local_decisions(report, rounds, local, answer_key, corpus)
+    try:  # folha_cega preenchida a mao pode nao fechar: mensagem nossa, sem traceback
+        copied = reuse_local_decisions(report, rounds, local, answer_key, corpus)
+        rows = scoring.blind_sheet(rounds, answer_key, corpus, report.get("folha_cega"))
+    except ValueError as exc:
+        raise DataError(f"Os dados não fecham: {exc}") from None
     if copied:
         save_report(path, report)
         _say(f"{copied} itens iguais aos já julgados no motor local reaproveitaram a decisão.")
 
-    rows = scoring.blind_sheet(rounds, answer_key, corpus, report.get("folha_cega"))
     if not rows:
         _say("Nenhum item precisa da folha cega.")
         _blind_next_step(ctx, provider, len(rounds), answered=True)
@@ -1085,11 +1237,20 @@ class NextStep(NamedTuple):
     command_name: str | None
 
 
-def next_for(ctx: Context, provider: AIProvider) -> NextStep:
+class Program(NamedTuple):
+    """Versao do CLI e modelo ja lidos pelo comando que chama `next_for`."""
+
+    version: str | None
+    model: str | None
+
+
+def next_for(ctx: Context, provider: AIProvider, program: Program | None = None) -> NextStep:
     """O proximo comando do roteiro (5.4) para este provedor, lido do arquivo dele.
 
     So le arquivos: nao chama o modelo nem o CLI. O comando sai pronto para copiar, com a
-    confirmacao quando ele usa a conta, mas nada aqui o executa.
+    confirmacao quando ele usa a conta, mas nada aqui o executa. Antes de sugerir uma rodada,
+    confere se o isolamento ainda vale: instrucao sempre; versao e modelo quando `program`
+    vem do comando (`check`, `isolation`, `run`).
     """
     path = report_path(provider, ctx.report_dir)
     try:
@@ -1130,6 +1291,9 @@ def next_for(ctx: Context, provider: AIProvider) -> NextStep:
             if any(set(by_round.get(n) or {}) == case_ids for n in ROUNDS):
                 text += ", em outro momento, separada das outras rodadas"
             text += ":"
+        stale = _stale_isolation(provider, isolation, program)
+        if stale is not None:
+            return stale
         return NextStep(text, command_line("run", provider, round_no=round_no), "run")
     try:
         local = _load_json(ctx.local_report, ctx.local_report.name)
@@ -1151,6 +1315,35 @@ def next_for(ctx: Context, provider: AIProvider) -> NextStep:
     )
 
 
+def _stale_isolation(
+    provider: AIProvider, isolation: Mapping[str, Any], program: Program | None
+) -> NextStep | None:
+    """Isolamento vencido manda refazer `isolation`, nao rodar. Sem versao legivel, para."""
+    if program is not None and program.version is None:
+        return NextStep(
+            f"nenhum comando com o {provider} por enquanto: não consegui ler a versão do "
+            "programa, e sem ela não dá para conferir que é a mesma do isolamento. Avise o "
+            "Maestro.",
+            None,
+            None,
+        )
+    instruction = instruction_sha256()
+    if program is None:  # `blind` e `score` nao leem o programa: confere so a instrucao
+        changed = ["instrução da IA"] if isolation.get("instrucao_sha256") != instruction else []
+    else:
+        changed = isolation_mismatch(
+            isolation, version=program.version, model=program.model, instruction=instruction
+        )
+    if not changed:
+        return None
+    return NextStep(
+        f"refazer o teste de isolamento do {provider}, porque mudou {', '.join(changed)} "
+        "desde o aprovado (roteiro, passo 5), 2 chamadas ao modelo:",
+        command_line("isolation", provider),
+        "isolation",
+    )
+
+
 # --- CLI de `ready` (CA-ATA-10) -------------------------------------------------------------
 
 
@@ -1160,8 +1353,13 @@ def ready_without_approval(
     report_dir: Path = REPORT_DIR,
     local_report: Path = LOCAL_REPORT,
 ) -> list[str]:
-    """Provedores `ready` sem relatorio aprovado. Refaz a conta: nao confia no `meta` gravado."""
+    """Provedores `ready` sem relatorio aprovado. Refaz a conta: nao confia no `meta` gravado.
+
+    Aprovado tambem exige o isolamento aprovado (CA-ATA-10) e rodadas e isolamento feitos com
+    a instrucao (`ata.md`) de hoje.
+    """
     problems: list[str] = []
+    instruction = instruction_sha256()
     for provider in AI_PROVIDERS:
         if profiles[provider].availability != READY:
             continue
@@ -1170,6 +1368,16 @@ def ready_without_approval(
             report = load_report(path)
             if report is None:
                 problems.append(f"{provider}: ready sem relatório em {path.name}")
+                continue
+            isolation = report.get("isolamento")
+            if not isinstance(isolation, Mapping) or isolation.get("passou") is not True:
+                problems.append(f"{provider}: ready sem isolamento aprovado")
+                continue
+            if (
+                report.get("instrucao_sha256") != instruction
+                or isolation.get("instrucao_sha256") != instruction
+            ):
+                problems.append(f"{provider}: ready com relatório de outra instrução")
                 continue
             local = _load_json(local_report, local_report.name)
             verdict = evaluate(report, local)["meta"]
