@@ -35,6 +35,13 @@ NOTICE_SHA256_BY_VERSION = {
     "2026-12": "fe39b09dc3955e248545e7c6800c8c752ecba7d7e1fd6095fe1d41ee2f157643",
 }
 
+# F1b (review do PR #126, ai-text.js:95): resumo com o `.env` valendo, verdadeiro com e sem
+# `CRAS_ALLOW_EXTERNAL_LLM`.
+ENV_SUMMARY = (
+    "Definida no arquivo de configuração do PC. A IA desta aba não é usada; o arquivo decide"
+    " se a ata é escrita neste PC ou por um serviço externo."
+)
+
 STATUS_CODES = (
     "unknown",
     "connected",
@@ -389,7 +396,7 @@ def test_old_settings_read_never_overwrites_newer_action() -> None:
 
 
 def test_env_managed_summary_never_promises_local_minutes() -> None:
-    # Review I3: com o `.env` valendo, a ata não é escrita neste PC nem por um provedor da aba.
+    # Review I3: com o `.env` valendo, a tela não promete ata neste PC nem por um provedor da aba.
     normalize = _function_body(AI_SETTINGS, "function normalizeSettings(raw)")
     assert "const managedByEnv = raw.managed_by_env === true;" in normalize
     assert "active: !managedByEnv && AI_PROVIDER_ORDER.includes(raw.active_provider)" in normalize
@@ -398,10 +405,22 @@ def test_env_managed_summary_never_promises_local_minutes() -> None:
     assert "return T.summaryEnv;" in summary
     match = re.search(r'^  summaryEnv: "([^"]+)",$', _object_block("AI_SETTINGS_TEXT"), re.M)
     assert match, "summaryEnv sem texto"
-    assert "neste PC" not in match.group(1)
-    assert "Definida no arquivo de configuração do PC." in match.group(1)
+    # F1b: o texto deixa o `.env` decidir; não diz que a ata fica só neste PC.
+    assert match.group(1) == ENV_SUMMARY
     render = _function_body(AI_SETTINGS, "function render()")
     assert "!data.managedByEnv && data.canManage && data.consentVersion" in render
+
+
+def test_env_summary_is_true_with_or_without_external_service() -> None:
+    # Com o `.env` em openai_compatible e o serviço externo desligado, a ata sai neste PC:
+    # nenhum texto da aba pode afirmar que o serviço do arquivo escreve a ata.
+    settings_text = _object_block("AI_SETTINGS_TEXT")
+    assert f'  summaryEnv: "{ENV_SUMMARY}",\n' in settings_text
+    for claim in ("escritas pelo serviço", "escrita pelo serviço", "serviço indicado"):
+        assert claim not in AI_TEXT, claim
+    # O detalhe de cada provedor gerenciado pelo `.env` continua neutro.
+    assert '  managedByEnv: "Definido no arquivo de configuração do PC.",\n' in settings_text
+    assert 'ai_managed_by_env: "Definido no arquivo de configuração do PC.",' in AI_TEXT
 
 
 def test_focus_survives_rerender_and_returns_by_key() -> None:
