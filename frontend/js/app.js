@@ -1416,6 +1416,11 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false, k
       trackActiveMeeting(detail.meeting);
       startPolling(meetingId);
     }
+    if (isTerminal(status) && !announceResult) {
+      // Terminou antes do próximo tick e já está na tela: o observador não anuncia nem avisa
+      // depois (review do PR #96). Reprocessar a recoloca em `active` via trackActiveMeeting.
+      state.watch.active.delete(meetingId);
+    }
     if (announceResult) {
       announce(status === "completed" ? "Ata pronta." : "O processamento falhou.");
       if (isTerminal(status)) {

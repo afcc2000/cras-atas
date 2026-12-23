@@ -372,6 +372,27 @@ def test_notification_click_keeps_open_page():
     assert init.index("bindOpenMeetingMessages();") < init.index("await ")
 
 
+def test_opened_finished_meeting_is_not_announced_later():
+    """Review do PR #96 (Nit): ativa que terminou e foi aberta antes do tick não gera aviso."""
+    load = _function_source(APP_JS, "async function loadMeeting(")
+    _assert_in_order(load, (
+        "trackActiveMeeting(detail.meeting);",
+        "startPolling(meetingId);",
+        "if (isTerminal(status) && !announceResult) {",
+        "state.watch.active.delete(meetingId);",
+        "if (announceResult) {",
+        "handleMeetingFinished(detail.meeting, { announced: true });",
+        "markSeenWhenVisible(detail.meeting);",
+    ))
+    # Fim acompanhado na tela (polling) segue avisando uma vez; reprocessar rearma o aviso.
+    track = _function_source(APP_JS, "function trackActiveMeeting(")
+    _assert_in_order(track, ("state.watch.active.add(meeting.id);",
+                             "state.watch.notified.delete(meeting.id);"))
+    finished = _function_source(APP_JS, "function handleMeetingFinished(")
+    _assert_in_order(finished, ("if (watch.notified.has(meeting.id)) {",
+                                "notifyMeetingFinished(meeting);"))
+
+
 # --- RF-07: destaque no Histórico e "vista" (CA-31.4, CA-31.5) ---------------------------------
 
 
