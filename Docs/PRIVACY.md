@@ -19,7 +19,7 @@ Quando o usuário grava ou importa uma reunião, o aplicativo pode tratar:
 - áudio de voz e conteúdo falado pelos participantes;
 - transcrição, identificação técnica de falantes e rótulos editáveis;
 - título, data, duração, estado de processamento, ata e alterações feitas pelo usuário;
-- tempo de processamento de cada reunião concluída (usado na estimativa de tempo restante) e a marca de resultado ainda não visto;
+- tempo de processamento de cada reunião, gravado ao concluir, ao falhar ou quando o processamento é interrompido (só o das concluídas entra na estimativa de tempo restante), e a marca de resultado ainda não visto;
 - horário de confirmação do aviso de gravação;
 - token local de pareamento, quando o acesso fora do computador está habilitado.
 
