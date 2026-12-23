@@ -1131,6 +1131,7 @@ def test_accepted_contact_leaves_the_name_check(
 
 _BIA = _at("bia", "exemplo.invalid")
 _RUI = _at("rui", "exemplo.invalid")
+_SITE_SPEECH = "exemplo.invalid e exemplo.invalid/@bia"  # A2c: os dois sites ditos
 
 
 @pytest.mark.parametrize(
@@ -1152,6 +1153,34 @@ _RUI = _at("rui", "exemplo.invalid")
         ("exemplo.org", "exemplo.org:", True),
         ("exemplo.org", "exemplo.org?token=x", False),
         ("exemplo.org", "exemplo.org:8080", False),
+        # A2c (review Minor 1): `www.` fica quando ha `@` antes da primeira `/`.
+        (_BIA, _BIA, True),
+        (_BIA, f"mailto:{_BIA}", True),
+        (_BIA, f"www.{_BIA}", False),
+        (_BIA, f"WWW.{_BIA}", False),
+        (_BIA, f"mailto:www.{_BIA}", False),
+        (f"www.{_BIA}", f"www.{_BIA}", True),
+        (f"www.{_BIA}", _BIA, False),
+        (_SITE_SPEECH, "www.exemplo.invalid", True),
+        (_SITE_SPEECH, "https://www.exemplo.invalid/", True),
+        (_SITE_SPEECH, "www.exemplo.invalid/@bia", True),
+        (_SITE_SPEECH, f"www.{_BIA}", False),
+        # A2c (review Minor 2): pontos antes da sobra colada fazem parte do contato.
+        ("exemplo.org", "exemplo.org.", True),
+        ("exemplo.org", "exemplo.org./", True),
+        ("exemplo.org", "exemplo.org...", True),
+        ("exemplo.org", "exemplo.org.)", True),
+        ("exemplo.org", "exemplo.org./apagar", False),
+        ("exemplo.org", "exemplo.org../apagar", False),
+        ("exemplo.org", "exemplo.org.#x", False),
+        ("exemplo.org", "exemplo.org.:8080", False),
+        (_BIA, f"{_BIA}.", True),
+        (_BIA, f"{_BIA}./", True),
+        (_BIA, f"{_BIA}./senha", False),
+        ("exemplo.org./mapa", "exemplo.org./mapa", True),
+        ("exemplo.org./mapa", "https://exemplo.org./mapa", True),
+        ("exemplo.org./mapa", "exemplo.org", False),
+        ("exemplo.org./mapa", "exemplo.org/mapa", False),
     ],
 )
 def test_glued_rest_is_part_of_the_contact(speech: str, answer: str, accepted: bool) -> None:
@@ -1394,6 +1423,25 @@ _LONG_OWNERS = [
     f"Rita Moura Lima Prado Rocha Vaz Teles Nunes Abreu Lopes Costa Pinto Dias Melo{tag}"
     for tag in _OWNER_TAGS
 ]
+# A2c (review Minor 3): rotulos de duas ou mais palavras sobre fala que repete as mesmas
+# letras com a caixa errada; todos os rotulos ditos no fim, separados por ponto. Na maquina
+# do Dev-2, antes da A2c: 7,30 s, 9,58 s e 15,90 s; depois: 0,55 s, 0,59 s e 0,58 s.
+_SHOUT_2_TO_40 = [" ".join(["B"] * size) for size in range(2, 41)]
+_SHOUT_11_TO_40 = [" ".join(["B"] * size) for size in range(11, 41)]
+_B_AND_E = [
+    "B" + "".join(f" {'E' if (mask >> bit) & 1 else 'e'} B" for bit in range(8))
+    for mask in range(200)
+]
+
+
+def _repeated_to_200(labels: list[str]) -> list[str]:
+    return (labels * (200 // len(labels) + 1))[:200]
+
+
+def _said_at_the_end(filler: str, labels: list[str]) -> str:
+    return (filler * (380_000 // len(filler) + 1))[:380_000] + " ".join(
+        f"{label}." for label in dict.fromkeys(labels)
+    )
 
 
 def _owner_items(labels: list[str]) -> dict[str, object]:
@@ -1441,6 +1489,15 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
             _owner_items(_LONG_OWNERS),
             _REPEATED_OWNER + " ".join(f"{label}." for label in _LONG_OWNERS),
         ),
+        (
+            _owner_items(_repeated_to_200(_SHOUT_2_TO_40)),
+            _said_at_the_end("b ", _SHOUT_2_TO_40),
+        ),
+        (
+            _owner_items(_repeated_to_200(_SHOUT_11_TO_40)),
+            _said_at_the_end("B B B B B B B B B B b ", _SHOUT_11_TO_40),
+        ),
+        (_owner_items(_B_AND_E), _said_at_the_end("b e ", _B_AND_E)),
     ],
     ids=[
         "mesmo-apelido-500x-em-200-itens",
@@ -1449,6 +1506,9 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
         "responsavel-1-palavra-200x",
         "responsavel-16-palavras-200x",
         "200-responsaveis-diferentes-no-fim",
+        "responsavel-2-a-40-B-sobre-b",
+        "responsavel-11-a-40-B-sobre-dez-B-e-um-b",
+        "200-responsaveis-B-e-E-sobre-b-e",
     ],
 )
 def test_validation_worst_cases_stay_under_limit(answer: dict[str, object], speech: str) -> None:

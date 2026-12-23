@@ -686,9 +686,11 @@ _SUFFIXES = _alternation(DOMAIN_SUFFIXES)
 _EXTENSIONS = _alternation(FILE_EXTENSIONS)
 _BODY = r"[^\s" + "".join(re.escape(char) for char in CONTACT_CUT) + "]"
 # Sobra colada de e-mail e dominio: comeca num caractere da lista e so conta se houver
-# letra, algarismo ou `_` antes do corte; sem isso, o caractere e so pontuacao.
+# letra, algarismo ou `_` antes do corte; sem isso, o caractere e so pontuacao. A2c: um ou
+# mais pontos logo antes desse caractere entram na sobra (`exemplo.org./apagar` e um
+# contato so); ponto sem sobra depois continua sendo pontuacao do fim.
 _GLUED_REST = (
-    "(?:["
+    r"(?:\.*["
     + "".join(re.escape(char) for char in CONTACT_TAIL_OPENERS)
     + rf"](?={_BODY}*?\w){_BODY}*)?"
 )
@@ -737,19 +739,23 @@ _CONTACT_FORMATS: tuple[tuple[str | re.Pattern[str], re.Pattern[str]], ...] = (
 _CONTACT_STAND_IN = "contato"
 
 
+def _at_before_first_slash(address: str) -> bool:
+    return "@" in address.split("/", 1)[0]
+
+
 def _normalized_contact(value: str) -> str:
-    """Sem caixa, sem a pontuacao do fim, sem `mailto:`, sem `http(s)://` (salvo com `@`
-    antes da primeira `/` do endereco), sem `www.` e sem `/` no fim."""
+    """Sem caixa, sem a pontuacao do fim, sem `mailto:`, sem `http(s)://` e sem `www.`
+    (os dois ficam se houver `@` antes da primeira `/` do endereco, A2c) e sem `/` no fim."""
     value = value.casefold().rstrip(_CONTACT_TRAILING)
     if value.startswith("mailto:"):
         value = value[len("mailto:") :]
     for scheme in ("https://", "http://"):
         if value.startswith(scheme):
             address = value[len(scheme) :]
-            if "@" not in address.split("/", 1)[0]:
+            if not _at_before_first_slash(address):
                 value = address
             break
-    if value.startswith("www."):
+    if value.startswith("www.") and not _at_before_first_slash(value):
         value = value[len("www.") :]
     return value.rstrip(_CONTACT_TRAILING + "/")
 
@@ -843,11 +849,36 @@ def _unique(ids: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+# A2c: so a palavra com mais ocorrencias que isso na fala guarda o inteiro das posicoes;
+# as outras montam o dela na hora, para nao gastar memoria.
+_FREQUENT_WORD = 1_000
+
+
+def _bit_mask(positions: Iterable[int], size: int) -> int:
+    """Inteiro com o bit `p` ligado para cada posicao `p`, montado de uma vez (A2c)."""
+    raw = bytearray((size >> 3) + 1)
+    for position in positions:
+        raw[position >> 3] |= 1 << (position & 7)
+    return int.from_bytes(raw, "little")
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _SpeechBits:
+    capitalized: int  # palavras com maiuscula
+    joined: int  # palavras ligadas a anterior
+    frequent: dict[str, int]  # posicoes das palavras com mais de _FREQUENT_WORD ocorrencias
+    spaced: bool  # alguma palavra tem espaco na forma sem acento
+
+    def __repr__(self) -> str:  # nunca expor o texto da fala
+        return f"_SpeechBits(frequent={len(self.frequent)}, spaced={self.spaced})"
+
+
 class _SpeechCache:
     """Cada fala e lida uma vez so por forma (texto normalizado, numeros, palavras e
     contatos), e a transcricao inteira tambem (review I4)."""
 
     __slots__ = (
+        "_bits",
         "_cases",
         "_contacts",
         "_context",
@@ -860,6 +891,7 @@ class _SpeechCache:
 
     def __init__(self, context: EvidenceContext) -> None:
         self._context = context
+        self._bits: dict[str, _SpeechBits] = {}
         self._folded: dict[str, str] = {}
         self._numbers: dict[str, frozenset[Decimal]] = {}
         self._words: dict[str, tuple[list[_Word], dict[str, list[int]]]] = {}
@@ -898,9 +930,31 @@ class _SpeechCache:
             self._words[alias] = (words, where)
         return self._words[alias]
 
+    def bits(self, alias: str) -> _SpeechBits:
+        """Posicoes da fala em inteiros, um bit por palavra (A2c)."""
+        if alias not in self._bits:
+            words, where = self.words(alias)
+            size = len(words)
+            self._bits[alias] = _SpeechBits(
+                capitalized=_bit_mask(
+                    (position for position, word in enumerate(words) if word.capitalized), size
+                ),
+                joined=_bit_mask(
+                    (position for position, word in enumerate(words) if word.joined), size
+                ),
+                frequent={
+                    folded: _bit_mask(positions, size)
+                    for folded, positions in where.items()
+                    if len(positions) > _FREQUENT_WORD
+                },
+                spaced=any(" " in folded for folded in where),
+            )
+        return self._bits[alias]
+
     def prepared(self, alias: str) -> tuple[str, dict[int, int]]:
         """A fala como palavras sem caixa e acento: espaco entre palavras ligadas, quebra
-        de linha entre as que nao estao ligadas; e onde cada palavra comeca (A2b)."""
+        de linha entre as que nao estao ligadas; e onde cada palavra comeca (A2b). So para
+        palavra cuja forma sem acento tem espaco (A2c)."""
         if alias not in self._prepared:
             parts: list[str] = []
             starts: dict[int, int] = {}
@@ -936,7 +990,32 @@ class _SpeechCache:
                 if not words[position].starts:
                     return True, False
             return found, True
-        # Duas ou mais: busca de texto na fala ja preparada, sem pontuacao no meio.
+        bits = self.bits(alias)
+        if bits.spaced or any(" " in word.folded for word in label):
+            return self._find_owner_by_text(label, alias)
+        # Duas ou mais (A2c): a palavra `k` do rotulo vale nas posicoes dela, so com
+        # maiuscula se o rotulo tem maiuscula, so ligada se `k > 0`; deslocada `k` bits, todas
+        # se cruzam. O menor bit que sobra e a primeira ocorrencia. O tempo depende do
+        # tamanho da fala, nao de quantas vezes o trecho se repete com a caixa errada.
+        found_at = -1  # todos os bits ligados
+        for offset, wanted in enumerate(label):
+            mask = bits.frequent.get(wanted.folded)
+            if mask is None:
+                mask = _bit_mask(where.get(wanted.folded, ()), len(words))
+            if wanted.capitalized:
+                mask &= bits.capitalized
+            if offset:
+                mask &= bits.joined
+            found_at &= mask >> offset
+            if not found_at:
+                return False, True
+        first = (found_at & -found_at).bit_length() - 1
+        return True, words[first].starts
+
+    def _find_owner_by_text(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
+        """Busca da A2b, para palavra cuja forma sem acento tem espaco: ai a palavra nao e
+        uma posicao so, e a busca por bits poderia mudar o resultado."""
+        words = self.words(alias)[0]
         text, starts = self.prepared(alias)
         needle = " ".join(word.folded for word in label)
         position = text.find(needle)
