@@ -1,0 +1,690 @@
+schema_version: 1
+spec_version: 1
+slug: demo-e-acabamento-ui
+title: "Onda 4: exemplo de ata, acabamento da tela e confirmação antes de substituir a ata"
+issue: "https://github.com/afcc2000/cras-atas/issues/101"
+related_issues: [29, 36, 37, 99, 100]
+out_of_scope_issues: [27, 35, 48, 105]
+scope_cut_notes:
+  - "DC-17 (W1) e a primeira fatia de produto porque evita perda de ata; nao pode ser cortada."
+  - "Se faltar tempo, a #100 (RF-07) sai primeiro, dentro da W5."
+  - "A mensagem de diarizacao fica no BACKLOG: aprovado pelo Maestro no G2, em modo autonomo."
+  - "A ata com IA (#105) nao e dependencia; ver ata_ia_sync."
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/demo-e-acabamento-ui"
+base_sha: "b98c1dd287227223d21a11b9277bc65bac79bc82"
+spec_merge_sha: "b98c1dd287227223d21a11b9277bc65bac79bc82"
+risk: baixo
+effort: 3
+wsjf: 3.00
+locked_at: "2026-12-23T15:22:27-03:00"
+
+artifacts:
+  intent: "intent/demo-e-acabamento-ui/intent.md"
+  spec: "intent/demo-e-acabamento-ui/spec.md"
+  plan: "intent/demo-e-acabamento-ui/plan.md"
+  adrs: []
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    forbidden_packages: ["playwright", "selenium", "fonttools"]
+  forbidden_runtimes: ["node"]
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/cohere-transcribe-asr"
+    - "sandbox/ata-confiavel"
+    - "sandbox/acesso-mobile"
+    - "sandbox/hierarquia-ata-ui"
+    - "sandbox/confianca-e-ergonomia-ui"
+    - "sandbox/ata-ia-assinatura"
+    - "release/hierarquia-ata-ui"
+    - "release/confianca-e-ergonomia-ui"
+  autonomous_sandbox_branch: "sandbox/demo-e-acabamento-ui"
+  branch_pattern: "feat/onda4-<fatia>"
+  merge_method: "merge commit (gh pr merge --merge); squash e rebase proibidos"
+  merge_gate: "W0 primeiro; as demais so com o job verify ativo e verde no ultimo commit"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero gravacoes, transcricoes, atas ou PII reais em fixtures, testes, PRs e capturas"
+    - "Zero segredos, credenciais, IPs privados ou hostnames de tailnet"
+    - "O endereco de e-mail da licenca da Cinzel so existe em frontend/fonts/OFL-CinzelDecorative.txt"
+  agents_never:
+    - "usar o banco real, tocar em main ou mudar arquivo fora da lista da fatia"
+
+waves:
+  - { wave: 1, slices: [W0, W1, W2], merge_condition: "W0 entra primeiro; W1 e W2 depois de atualizar a branch e com CI verde" }
+  - { wave: 2, slices: [W3, W4], merge_condition: "W1 mergeada para a W3; W0 mergeada para a W4" }
+  - { wave: 3, slices: [W5], merge_condition: "W3 mergeada" }
+  - { wave: 4, slices: [W6], merge_condition: "W5, W2 e W4 mergeadas" }
+critical_path: [W0, W1, W3, W5, W6]
+max_parallel_slices: 3
+same_dev_queue: { slices: [W1, W3, W5, W6], suggested_dev: Dev-3, reason: "dividem frontend/js/app.js" }
+
+# ---------------------------------------------------------------------------
+# Contratos travados (plan.md, secao 4). Textos de tela: literais da spec.md.
+# ---------------------------------------------------------------------------
+replace_minutes_contract:
+  slice: W1
+  function: "replaceMinutesPrompt(action, detail) -> { title, message, confirmLabel, strong } | null"
+  actions:
+    - "{ type: 'reprocess', modeLabel }"
+    - "{ type: 'regenerate', editedElsewhere?: true }"
+  rules:
+    - { action: reprocess, when: "ata editada, participante renomeado ou state.editing", prompt: forte }
+    - { action: reprocess, when: "detail.minutes existe", prompt: simples_tudo }
+    - { action: reprocess, when: "nenhum dos anteriores", prompt: null }
+    - { action: regenerate, when: "editedElsewhere, ata editada ou state.editing", prompt: forte }
+    - { action: regenerate, when: "detail.minutes existe", prompt: simples_so_ata }
+    - { action: regenerate, when: "sem ata", prompt: null }
+  force: "Boolean(prompt && prompt.strong)"
+  on_409_minutes_edited: "prompt forte com editedElsewhere; repetir com force true so apos confirmar"
+  after_server_accepts: "state.editing = false"
+  on_failure: "a edicao aberta continua na tela"
+  confirm_with_dialog: "aceita opener; os dois handlers passam o botao tocado"
+  removed: ["confirmIfEdited"]
+  max_dialogs_per_tap: 1
+
+browser_test_contract:
+  slice: W1
+  harness: "tests/integration/browser_harness.py"
+  dependencies: "biblioteca padrao do Python"
+  server: "ThreadingHTTPServer em 127.0.0.1, porta 0; frontend real; /api/v1 simulada e registrada"
+  browser_order: [edge, chrome]
+  profile: "pasta temporaria nova por abertura"
+  timeout_seconds: 30
+  without_browser: { pc: "skip com aviso", ci: "falha quando CI=true" }
+
+fonts_contract:
+  slice: W2
+  max_total_bytes: 125000
+  files:
+    - path: "frontend/fonts/CinzelDecorative-Regular.ttf"
+      bytes: 60408
+      source_commit: "5d2cc6c36247e1cc7077899a7f12eb92471a7d00"
+      git_blob: "2308d3465b2363164b4a7ee58b1a107fa7a90ff2"
+      css: { weight: "400", style: normal }
+    - path: "frontend/fonts/CormorantGaramond-MediumItalic-latin.woff2"
+      bytes: 23924
+      css: { weight: "500", style: italic }
+    - path: "frontend/fonts/RobotoFlex-wght300-700-latin.woff2"
+      bytes: 34672
+      css: { weight: "300 700", style: normal }
+  licenses:
+    - { path: "frontend/fonts/OFL-CinzelDecorative.txt", source_commit: "5d2cc6c36247e1cc7077899a7f12eb92471a7d00", sha256: "1e5d6660366ddcfca4f2fc10e2acfba9fa4d97d40aec80d7dbfd41d730a420ae" }
+    - { path: "frontend/fonts/OFL-CormorantGaramond.txt", source_commit: "28bc5f04830e4c1355ed94d407e545c36f412a9e", sha256: "60700d351cac4650c51f3f9db318d2a420f8b45052dba2715eb5fec41f0f6956" }
+    - { path: "frontend/fonts/OFL-RobotoFlex.txt", source_commit: "ea38d571f5afd617cab890d5e86377c75ced3e99", sha256: "9cbaed04b20c853f99840efe5dc96956f6f6120ed83a0ade35f9281a2b63e5d0" }
+  gitattributes: "OFL-*.txt -text -whitespace"
+  hygiene_exception:
+    rule: "personal email address"
+    path: "frontend/fonts/OFL-CinzelDecorative.txt"
+    address_sha256: "3b6ab71a091f26379cc13688cda85e6025b25504e2c0154ae892b0755dba6b7f"
+    anything_else: falha
+
+speakers_contract:
+  slice: W3
+  prefixes: [import, consent]
+  radio_values: ["1", "2", "3", "4+", ""]
+  default: ""
+  exact_select: { visible_when: "4+", options: "vazio e 4 a 20" }
+  read: { "1": 1, "2": 2, "3": 3, "4+ sem numero": null, "4+ com numero": "o numero", "vazio": null }
+
+error_messages_contract:
+  slices: [W4, W6]
+  codes: [asr_model_unavailable, asr_failed]
+  source: "spec.md, D5"
+  screen_rule: "texto por error_code; depois error_message; depois o texto atual"
+  hint_for_both: "O áudio original continua guardado no PC."
+
+player_contract:
+  slice: W5
+  on_media_error: "onMediaError(meetingId, source)"
+  is_current_source: "sourceSet && source === generation"
+  still_showing_requires: "player.isCurrentSource(source)"
+  note_backend_result: "continua antes, tambem para fonte antiga"
+  scroll: "so se a fala focada estava visivel antes do erro; sem focus() e sem animacao"
+  viewports: ["640x400", "195x422", "390x844", "1280x800"]
+  must_fail_on_old_code: ["640x400", "195x422"]
+
+service_worker_cache:
+  slice: W6
+  from: "cras-atas-shell-v4"
+  to: "cras-atas-shell-v5"
+  shell_items: 18
+  only_exact_test: "tests/unit/test_frontend_shell_cache.py"
+  other_tests_pattern: "cras-atas-shell-v\\d+"
+  never_reuse: ["v6", "v7", "v8"]
+  next_free_for_partial_rollback: "cras-atas-shell-v9"
+
+ata_ia_sync:
+  waits_for_ata_ia: false
+  branch: "integ/ata-ia-onda4-sync-<data>"
+  target: "sandbox/ata-ia-assinatura"
+  owner: "Dev da fila W1-W3-W5-W6; Maestro em Docs/STATE.md e intent/BACKLOG.md"
+  recommended_order: [G4 da Onda 4, sync, F2]
+  forbidden_while_open: [S1, F1, F2]
+  must_pass:
+    - "standard_test_commands e CI verde"
+    - "CA-DC17.1 a CA-DC17.6 executados, sem skip"
+    - "revisao do diff de app.js por quem escreveu a W1"
+  conflicts:
+    - { path: "frontend/js/app.js", resolution: "somar askConsent e ROUTE_TITLES; decisao de confirmar so em replaceMinutesPrompt" }
+    - { path: "frontend/js/views.js", resolution: "manter confirmWithDialog(opener) e texto por error_code; confirmIfEdited nao volta" }
+    - { path: "frontend/index.html", resolution: "manter os dois lados; linha da IA logo antes da caixa de consentimento" }
+    - { path: "frontend/sw.js", resolution: "uniao do APP_SHELL; cache = maior + 1" }
+    - { path: "tests/unit/test_frontend_shell_cache.py", resolution: "fica o da ata com IA, com numero novo e lista unida" }
+    - { path: ".github/workflows/ci.yml", resolution: "as duas sandboxes nos gatilhos" }
+    - { path: "Docs/STATE.md", resolution: "Maestro une" }
+    - { path: "intent/BACKLOG.md", resolution: "Maestro une" }
+
+ci_contract:
+  slice: W0
+  triggers_added: { pull_request: "sandbox/demo-e-acabamento-ui", push: "sandbox/demo-e-acabamento-ui" }
+  test_step: "uv run pytest tests/unit tests/integration -m \"not ml_e2e\" -v"
+  static_step: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+  secrets_added: false
+  permissions_changed: false
+  timeout_minutes: 15
+
+security_and_lgpd_rules:
+  - { id: SEC-01, rule: "Nenhum pedido a origem externa: fontes, exemplo e testes sao locais." }
+  - { id: SEC-02, rule: "A excecao da auditoria vale para um caminho, uma regra e um hash." }
+  - { id: SEC-03, rule: "Um 401 em quiet so muda state.paired; sem laco e sem pareamento automatico." }
+  - { id: SEC-04, rule: "Mensagem de erro sem caminho, nome de biblioteca ou excecao." }
+  - { id: LGPD-01, rule: "O exemplo e estatico, ficticio e nao entra no historico nem no banco." }
+  - { id: LGPD-02, rule: "A tela nao faz promessa nova sobre nuvem ou privacidade." }
+
+testable_invariants:
+  - "Nenhum arquivo aparece em duas fatias da mesma leva; no maximo 3 fatias por leva."
+  - "pyproject.toml, uv.lock, rotas, schemas, db.py, diarization.py e auth.py permanecem inalterados."
+  - "Nenhuma ata existente e substituida sem confirmacao, em nenhum botao."
+  - "force: true so depois do dialogo forte."
+  - "CACHE_NAME muda uma unica vez na onda, na W6."
+  - "Testes existentes so mudam conforme allowed_test_changes."
+  - "app.js continua com uma unica chamada player.showError(AUDIO_ERROR_MESSAGE)."
+
+standard_test_commands: &std
+  - "uv run ruff check backend tests"
+  - "uv run pytest tests/unit tests/integration -m \"not ml_e2e\" -v"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+  - "git diff --check"
+
+slices:
+  - id: W0
+    name: "CI nesta sandbox"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: []
+    branch: "feat/onda4-w0"
+    files:
+      - { path: ".github/workflows/ci.yml", action: alterado }
+    covers_rfs: []
+    covers_cas: []
+    test_commands: *std
+    evidence: "job verify verde no proprio PR"
+    rollback: { requires_reverted_first: [W6, W5, W4, W3, W2, W1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: W1
+    name: "DC-17: confirmar antes de substituir a ata"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [W0]
+    branch: "feat/onda4-w1"
+    files:
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "tests/integration/browser_harness.py", action: novo }
+      - { path: "tests/integration/test_frontend_wave4_browser.py", action: novo }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave4_replace_minutes.py", action: novo }
+      - { path: "tests/unit/test_frontend_wave2_safety.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_wave2_safety.py"
+        exhaustive: true
+        changes:
+          - { test: "reprocessar com outro modo", action: trocar_checagem, from: "confirmIfEdited: true, presente", to: "confirmIfEdited ausente de views.js" }
+      - path: "tests/integration/test_fullstack_e2e.py"
+        exhaustive: true
+        changes:
+          - { test: "marcadores da tela", action: trocar_literal, from: "confirmIfEdited && hasManualChanges(meeting.id)", to: "replaceMinutesPrompt(" }
+    covers_rfs: [RF-11]
+    covers_cas: [CA-DC17.1, CA-DC17.2, CA-DC17.3, CA-DC17.4, CA-DC17.5, CA-DC17.6]
+    test_commands: *std
+    browser_check: "plan.md 5.3, N6"
+    evidence: "teste de navegador falhando no codigo antigo e passando no novo"
+    rollback: { requires_reverted_first: [W6, W5, W3], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; volta a substituicao sem aviso" }
+
+  - id: W2
+    name: "Fontes e licencas"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: "Dev livre"
+    risk: baixo
+    depends_on: [W0]
+    branch: "feat/onda4-w2"
+    files:
+      - { path: "frontend/fonts/.gitattributes", action: novo }
+      - { path: "frontend/fonts/README.md", action: novo }
+      - { path: "frontend/fonts/CinzelDecorative-Regular.ttf", action: novo }
+      - { path: "frontend/fonts/CormorantGaramond-MediumItalic-latin.woff2", action: novo }
+      - { path: "frontend/fonts/RobotoFlex-wght300-700-latin.woff2", action: novo }
+      - { path: "frontend/fonts/OFL-CinzelDecorative.txt", action: novo }
+      - { path: "frontend/fonts/OFL-CormorantGaramond.txt", action: novo }
+      - { path: "frontend/fonts/OFL-RobotoFlex.txt", action: novo }
+      - { path: "frontend/css/tokens.css", action: alterado }
+      - { path: "scripts/verify-hygiene.ps1", action: alterado }
+      - { path: "tests/unit/test_frontend_fonts.py", action: novo }
+    covers_rfs: [RF-04]
+    covers_cas: [CA-36.1, CA-36.3]
+    test_commands: *std
+    evidence: "bytes e hashes no README; hygiene com e sem os dois casos proibidos"
+    rollback: { requires_reverted_first: [W6], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: W3
+    name: "Exemplo e participantes"
+    wave: 2
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [W1]
+    branch: "feat/onda4-w3"
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "tests/unit/test_frontend_wave4_example_speakers.py", action: novo }
+    covers_rfs: [RF-01, RF-02, RF-03]
+    covers_cas: [CA-29.1, CA-29.2, CA-29.3, CA-29.4, CA-37.1, CA-37.2, CA-37.3]
+    test_commands: *std
+    browser_check: "plan.md 5.3, N1 e N2"
+    evidence: "capturas em 390x844 e desktop com dados ficticios"
+    rollback: { requires_reverted_first: [W6, W5], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: W4
+    name: "Mensagens do backend"
+    wave: 2
+    dev_profile: padrao
+    suggested_dev: "Dev livre"
+    risk: baixo
+    depends_on: [W0]
+    branch: "feat/onda4-w4"
+    files:
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "backend/cras_atas/services/asr_cohere.py", action: alterado }
+      - { path: "scripts/start-local.ps1", action: alterado }
+      - { path: "tests/unit/test_wave4_backend_messages.py", action: novo }
+    covers_rfs: [RF-08, RF-10]
+    covers_cas: [CA-ERR.1, CA-ERR.3, CA-N51.2]
+    test_commands: *std
+    evidence: "diff so com constantes e comentario"
+    rollback: { requires_reverted_first: [W6], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: W5
+    name: "Erro do player"
+    wave: 3
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [W3]
+    branch: "feat/onda4-w5"
+    files:
+      - { path: "frontend/js/player.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "tests/integration/test_frontend_wave4_browser.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave4_player.py", action: novo }
+      - { path: "tests/unit/test_frontend_wave3_transcript.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_player.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_wave3_player.py"
+        exhaustive: true
+        changes:
+          - { test: "PUBLIC_METHODS", action: acrescentar, to: "isCurrentSource" }
+          - { test: "erro do play", action: trocar_literal, from: "reportMediaError(meetingId)", to: "reportMediaError(meetingId, source)" }
+      - path: "tests/unit/test_frontend_wave3_transcript.py"
+        exhaustive: true
+        changes:
+          - { test: "test_media_error_checks_status_before_message", action: trocar_assinatura, from: "(meetingId)", to: "(meetingId, source); stillShowing exige player.isCurrentSource(source)" }
+    covers_rfs: [RF-06, RF-07]
+    covers_cas: [CA-99.1, CA-99.2, CA-99.3, CA-100.1, CA-100.2, CA-100.3]
+    test_commands: *std
+    evidence: "os dois testes marcados falhando no codigo antigo e passando no novo"
+    rollback: { requires_reverted_first: [W6], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: W6
+    name: "Acabamento e cache"
+    wave: 4
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [W5, W2, W4]
+    branch: "feat/onda4-w6"
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_frontend_wave4_finish.py", action: novo }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: novo }
+      - { path: "tests/unit/test_frontend_wave2_safety.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_player.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_progress.py", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_wave2_safety.py"
+        exhaustive: true
+        changes:
+          - { test: "test_service_worker_cache_bumped_to_v4_and_guards_kept", action: renomear, to: "test_service_worker_cache_is_versioned_and_guards_kept" }
+          - { test: "numero do cache", action: trocar_por_padrao, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+      - path: "tests/unit/test_frontend_wave3_player.py"
+        exhaustive: true
+        changes:
+          - { test: "numero do cache", action: trocar_por_padrao, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+      - path: "tests/unit/test_frontend_wave3_progress.py"
+        exhaustive: true
+        changes:
+          - { test: "numero do cache", action: trocar_por_padrao, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+      - path: "tests/integration/test_fullstack_e2e.py"
+        exhaustive: true
+        changes:
+          - { test: "_assert_pwa_ships_engine_ui", action: trocar_por_padrao, from: "cras-atas-shell-v4", to: "cras-atas-shell-v\\d+" }
+    covers_rfs: [RF-04, RF-05, RF-08, RF-09]
+    covers_cas: [CA-36.2, CA-36.4, CA-ERR.1, CA-ERR.2, CA-ERR.3, CA-N51.1]
+    test_commands: *std
+    browser_check: "plan.md 5.3, N3, N4 e N5"
+    evidence: "troca de v4 para v5 em perfil que ja tinha o app"
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; volta a v4" }
+
+rollback:
+  fastest: "git revert -m 1 --no-edit <merge da onda>"
+  full_order: [W6, W5, W4, W3, W2, W1, W0]
+  partial: "reverter fatia do meio exige CACHE_NAME nunca usado e o teste do cache no mesmo PR"
+  database: "nenhum passo"
+
+acceptance_criteria:
+  - id: AC-29.1
+    rf: [RF-01]
+    ca: [CA-29.1]
+    description: "Botao na primeira tela abre o exemplo sem servidor nem gravacao."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_example_opens_from_first_screen_without_api"
+    manual: "plan.md 5.3, N1"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-29.2
+    rf: [RF-01]
+    ca: [CA-29.2]
+    description: "Exemplo rotulado e ficticio."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_example_is_labeled_and_fictional"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-29.3
+    rf: [RF-01]
+    ca: [CA-29.3]
+    description: "Exemplo so para leitura; foco volta ao botao; historico igual."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_example_is_read_only_and_returns_focus"
+    manual: "plan.md 5.3, N1"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-29.4
+    rf: [RF-01]
+    ca: [CA-29.4]
+    description: "Exemplo sem jargao, legivel e offline."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_example_has_no_jargon"
+    manual: "plan.md 5.3, N1"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-37.1
+    rf: [RF-02]
+    ca: [CA-37.1]
+    description: "Cinco opcoes nativas por formulario, com Nao sei marcado."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_speaker_choice_markup"
+    manual: "plan.md 5.3, N2"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-37.2
+    rf: [RF-03]
+    ca: [CA-37.2]
+    description: "Cada escolha gera o valor certo em importar e gravar."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_read_speakers_mapping_and_both_submissions"
+      - "tests/unit/test_meetings_api.py"
+    manual: "plan.md 5.3, N2"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py tests/unit/test_meetings_api.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-37.3
+    rf: [RF-02]
+    ca: [CA-37.3]
+    description: "Grupo com nome, dica e reinicio."
+    tests:
+      - "tests/unit/test_frontend_wave4_example_speakers.py::test_speaker_choice_accessible_and_resets"
+    manual: "plan.md 5.3, N2"
+    command: "uv run pytest tests/unit/test_frontend_wave4_example_speakers.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-36.1
+    rf: [RF-04]
+    ca: [CA-36.1]
+    description: "Tres fontes locais dentro do limite de peso."
+    tests:
+      - "tests/unit/test_frontend_fonts.py::test_font_faces_are_local_and_within_budget"
+    manual: "plan.md 5.3, N3"
+    command: "uv run pytest tests/unit/test_frontend_fonts.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-36.2
+    rf: [RF-04]
+    ca: [CA-36.2]
+    description: "Fontes no shell e cache novo, tambem offline."
+    tests:
+      - "tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache"
+    manual: "plan.md 5.3, N3"
+    command: "uv run pytest tests/unit/test_frontend_shell_cache.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-36.3
+    rf: [RF-04]
+    ca: [CA-36.3]
+    description: "Licencas com hash igual; excecao da auditoria exata."
+    tests:
+      - "tests/unit/test_frontend_fonts.py::test_licenses_and_hashes_match_readme"
+      - "tests/unit/test_frontend_fonts.py::test_hygiene_exception_is_exact"
+    command: "uv run pytest tests/unit/test_frontend_fonts.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-36.4
+    rf: [RF-05]
+    ca: [CA-36.4]
+    description: "Titulos do produto por rota."
+    tests:
+      - "tests/unit/test_frontend_wave4_finish.py::test_titles"
+    command: "uv run pytest tests/unit/test_frontend_wave4_finish.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-99.1
+    rf: [RF-06]
+    ca: [CA-99.1]
+    description: "Erro atrasado de fonte antiga nao aparece."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_late_error_from_old_source_is_ignored"
+      - "tests/unit/test_frontend_wave4_player.py::test_error_belongs_to_a_source"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py tests/unit/test_frontend_wave4_player.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-99.2
+    rf: [RF-06]
+    ca: [CA-99.2]
+    description: "Erro da fonte atual, 401 e queda de rede continuam avisando."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_current_source_errors_still_reach_the_user"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-99.3
+    rf: [RF-06]
+    ca: [CA-99.3]
+    description: "A corrida e provada com resposta retida."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_late_error_from_old_source_is_ignored"
+      - "tests/unit/test_frontend_wave4_player.py::test_error_belongs_to_a_source"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py tests/unit/test_frontend_wave4_player.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-100.1
+    rf: [RF-07]
+    ca: [CA-100.1]
+    description: "Fala com foco fica inteira e visivel apos o erro."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-100.2
+    rf: [RF-07]
+    ca: [CA-100.2]
+    description: "Anuncio e foco preservados."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_error_announcement_and_focus_are_preserved"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-100.3
+    rf: [RF-07]
+    ca: [CA-100.3]
+    description: "Medido em quatro tamanhos; sem salto quando a fala esta longe."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-ERR.1
+    rf: [RF-08]
+    ca: [CA-ERR.1]
+    description: "Textos simples e iguais no worker e na tela."
+    tests:
+      - "tests/unit/test_wave4_backend_messages.py::test_transcription_messages_are_plain"
+      - "tests/unit/test_frontend_wave4_finish.py::test_worker_and_screen_texts_match"
+    command: "uv run pytest tests/unit/test_wave4_backend_messages.py tests/unit/test_frontend_wave4_finish.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-ERR.2
+    rf: [RF-08]
+    ca: [CA-ERR.2]
+    description: "Registro antigo aparece com o texto novo."
+    tests:
+      - "tests/unit/test_frontend_wave4_finish.py::test_error_text_comes_from_code"
+    manual: "plan.md 5.3, N4"
+    command: "uv run pytest tests/unit/test_frontend_wave4_finish.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-ERR.3
+    rf: [RF-08]
+    ca: [CA-ERR.3]
+    description: "Falha e reprocessamento seguem iguais."
+    tests:
+      - "tests/unit/test_meetings_api.py"
+      - "tests/integration/test_fullstack_e2e.py"
+    command: "uv run pytest tests/unit/test_meetings_api.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-N51.1
+    rf: [RF-09]
+    ca: [CA-N51.1]
+    description: "401 em quiet zera paired sem pareamento automatico."
+    tests:
+      - "tests/unit/test_frontend_wave4_finish.py::test_quiet_401_clears_paired"
+    manual: "plan.md 5.3, N5"
+    command: "uv run pytest tests/unit/test_frontend_wave4_finish.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-N51.2
+    rf: [RF-10]
+    ca: [CA-N51.2]
+    description: "Comentario correto e script sem erro de sintaxe."
+    tests:
+      - "tests/unit/test_wave4_backend_messages.py::test_start_local_header_and_syntax"
+    command: "uv run pytest tests/unit/test_wave4_backend_messages.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-DC17.1
+    rf: [RF-11]
+    ca: [CA-DC17.1]
+    description: "Reprocessar com ata pergunta antes."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_replace_prompt_texts_and_single_decision_point"
+    manual: "plan.md 5.3, N6"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py tests/unit/test_frontend_wave4_replace_minutes.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-DC17.2
+    rf: [RF-11]
+    ca: [CA-DC17.2]
+    description: "Gerar de novo com ata pergunta antes."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_replace_prompt_texts_and_single_decision_point"
+    manual: "plan.md 5.3, N6"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py tests/unit/test_frontend_wave4_replace_minutes.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-DC17.3
+    rf: [RF-11]
+    ca: [CA-DC17.3]
+    description: "Edicao, renomeacao ou editor aberto leva so ao dialogo forte."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_replace_prompt_texts_and_single_decision_point"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py tests/unit/test_frontend_wave4_replace_minutes.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-DC17.4
+    rf: [RF-11]
+    ca: [CA-DC17.4]
+    description: "Sem ata nao pergunta; falha com ata guardada pergunta."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-DC17.5
+    rf: [RF-11]
+    ca: [CA-DC17.5]
+    description: "Cancelar nao envia nada, mantem o audio e devolve o foco."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
+    manual: "plan.md 5.3, N6"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py -v"
+    expected: "Exit 0; sem skip."
+
+  - id: AC-DC17.6
+    rf: [RF-11]
+    ca: [CA-DC17.6]
+    description: "force true so apos o dialogo forte, inclusive no 409."
+    tests:
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_force_only_after_strong_prompt"
+    command: "uv run pytest tests/integration/test_frontend_wave4_browser.py tests/unit/test_frontend_wave4_replace_minutes.py -v"
+    expected: "Exit 0; sem skip."
