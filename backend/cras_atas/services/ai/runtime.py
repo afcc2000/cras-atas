@@ -1,0 +1,455 @@
+"""Runtime da ata com IA: vaga unica, cancelamento, estado e parada (plano 4.6, fatia B1).
+
+Regras de 4.6 que moram aqui:
+
+1. Motor efetivo resolvido a cada pedido (`active`), sem gerador em cache.
+2. Uma vaga para todo o app, usada por `generate`, `check` e `test`. `wait=True` confere o
+   cancelamento a cada 0,2 s no maximo; `wait=False` com a vaga ocupada levanta
+   `AiBusyError`. O prazo comeca quando a vaga e obtida e o `epoch` e conferido de novo
+   nesse instante, antes de abrir processo.
+3. Desligar grava o `epoch` novo e so depois encerra a chamada em andamento.
+4. `check`, `test` e `generate` gravam `connected` ou um codigo de conexao. Os codigos que
+   nao falam da conexao nao sobrescrevem o estado.
+7. `shutdown` encerra a chamada em andamento; o app o chama antes do worker.
+
+Nada aqui registra prompt, resposta, conta, caminho ou texto do CLI: so codigos.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Literal
+
+from cras_atas.config import Settings
+from cras_atas.db import Database, now_iso
+from cras_atas.schemas import (
+    AIStatus,
+    MeetingSourceType,
+    MeetingStatus,
+    MeetingSummaryOut,
+    MinutesOut,
+    MinutesProvider,
+    SegmentOut,
+    SpeakerOut,
+)
+from cras_atas.services.ai import minutes_ai
+from cras_atas.services.ai.connector import CliConnector
+from cras_atas.services.ai.contracts import (
+    AI_PROVIDERS,
+    PROVIDER_PROFILES,
+    AiBusyError,
+    AiCancelledError,
+    AIProvider,
+    ConnectorError,
+    MinutesConnector,
+    ProviderProfile,
+)
+from cras_atas.services.ai.settings import (
+    AIProviderOut,
+    AIStateOut,
+    build_state,
+    is_ready,
+    profile_availability,
+    read_engine,
+)
+
+SLOT_POLL_SEC = 0.2  # regra 2: consulta do cancelamento enquanto espera a vaga
+TEST_MIN_INTERVAL_SEC = 30.0
+SHUTDOWN_WAIT_SEC = 5.0  # igual ao --timeout-graceful-shutdown do start-local.ps1
+
+# Regra 4: nao falam da conexao; aparecem so na resposta. `unknown` = chamada interrompida.
+NOT_PERSISTED: frozenset[AIStatus] = frozenset(
+    {
+        AIStatus.INVALID_OUTPUT,
+        AIStatus.INPUT_TOO_LARGE,
+        AIStatus.TIMEOUT,
+        AIStatus.REFUSED,
+        AIStatus.TURNED_OFF,
+        AIStatus.UNKNOWN,
+    }
+)
+
+StopReason = Literal["turned_off", "cancelled", "shutdown"]
+CallKind = Literal["generate", "check", "test"]
+
+
+class AiTestTooSoonError(Exception):
+    """`test` repetido antes de 30 s (`429 ai_test_too_soon`)."""
+
+
+@dataclass(eq=False, slots=True)
+class _Call:
+    """Uma chamada registrada, esperando a vaga ou dentro dela."""
+
+    kind: CallKind
+    meeting_id: str | None = None
+    reason: StopReason | None = field(default=None)
+
+    def stop(self, reason: StopReason) -> None:
+        # Cancelamento (nao gravar) vence `turned_off` (gravar a local com motivo).
+        if self.reason is None or (self.reason == "turned_off" and reason != "turned_off"):
+            self.reason = reason
+
+
+# --- Pedido fixo do `test` ----------------------------------------------------------------
+# Frase ficticia e curta: o teste nunca envia texto de reuniao do usuario.
+
+_TEST_SPEAKER_KEY = "SPEAKER_00"
+_TEST_TEXT = "Vamos testar a conexão do aplicativo."
+
+
+def _test_request() -> tuple[MeetingSummaryOut, list[SpeakerOut], list[SegmentOut]]:
+    meeting = MeetingSummaryOut(
+        id="teste-de-conexao",
+        title="Teste de conexão",
+        source_type=MeetingSourceType.UPLOAD,
+        audio_mime="audio/wav",
+        audio_bytes=0,
+        status=MeetingStatus.COMPLETED,
+        progress_pct=100,
+        stage_label="Concluída",
+        created_at="2026-01-01T00:00:00Z",
+        updated_at="2026-01-01T00:00:00Z",
+    )
+    speakers = [
+        SpeakerOut(
+            id="teste-falante",
+            speaker_key=_TEST_SPEAKER_KEY,
+            default_label="Falante 1",
+            display_name="Falante 1",
+            segment_count=1,
+            talk_time_sec=3.0,
+        )
+    ]
+    segments = [
+        SegmentOut(
+            id="teste-trecho",
+            seq_index=0,
+            start_sec=0.0,
+            end_sec=3.0,
+            speaker_key=_TEST_SPEAKER_KEY,
+            speaker_name="Falante 1",
+            text=_TEST_TEXT,
+            confidence=1.0,
+        )
+    ]
+    return meeting, speakers, segments
+
+
+class AiRuntime:
+    """Estado da conexao, vaga unica e cancelamento da IA para todo o app.
+
+    `connectors` e `profiles` so sao passados por testes (`create_app(ai_connectors=...,
+    ai_profiles=...)`). Sem eles, cada chamada monta um `CliConnector` novo a partir do
+    `.env`, com o perfil do codigo.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        db: Database,
+        *,
+        connectors: Mapping[AIProvider, MinutesConnector] | None = None,
+        profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._settings = settings
+        self._db = db
+        self._connectors = dict(connectors) if connectors is not None else None
+        self._profiles: Mapping[AIProvider, ProviderProfile] = (
+            profiles if profiles is not None else PROVIDER_PROFILES
+        )
+        self._clock = clock
+        self._slot = threading.Lock()
+        self._state = threading.Lock()  # protege _calls, _closed e _last_test
+        self._calls: list[_Call] = []
+        self._closed = False
+        self._last_test: float | None = None
+
+    def __repr__(self) -> str:
+        return "AiRuntime()"
+
+    # --- Leitura -------------------------------------------------------------------------
+
+    @property
+    def profiles(self) -> Mapping[AIProvider, ProviderProfile]:
+        return self._profiles
+
+    def active(self) -> tuple[MinutesProvider, int]:
+        """Motor efetivo e `epoch`. Qualquer duvida: `local_extractive`."""
+        return read_engine(self._settings, self._db, self._profiles)
+
+    def state(self, *, can_manage: bool) -> AIStateOut:
+        return build_state(self._settings, self._db, self._profiles, can_manage=can_manage)
+
+    def is_ready(self, provider: str) -> bool:
+        return is_ready(self._profiles, provider)
+
+    # --- Ligar e desligar ----------------------------------------------------------------
+
+    def turn_on(self, provider: AIProvider, consent_version: str) -> int:
+        """Grava a escolha (novo `epoch`) e encerra a geracao feita com o `epoch` antigo."""
+        epoch = self._db.turn_on_ai(provider, consent_version)
+        self._stop_calls("turned_off", kinds=("generate",))
+        return epoch
+
+    def turn_off(self) -> int:
+        """Regra 3: grava o `epoch` novo **antes** de encerrar a chamada em andamento."""
+        epoch = self._db.turn_off_ai()
+        self._stop_calls("turned_off", kinds=("generate", "test"))
+        return epoch
+
+    def cancel_meeting(self, meeting_id: str) -> None:
+        """Reuniao excluida: a chamada dela recebe `AiCancelledError` e nao grava nada."""
+        with self._state:
+            for call in self._calls:
+                if call.meeting_id == meeting_id:
+                    call.stop("cancelled")
+
+    def shutdown(self) -> None:
+        """Parada do app: recusa chamadas novas, encerra a atual e espera a vaga (ate 5 s)."""
+        with self._state:
+            self._closed = True
+            for call in self._calls:
+                call.stop("shutdown")
+        if self._slot.acquire(timeout=SHUTDOWN_WAIT_SEC):
+            self._slot.release()
+
+    # --- Chamadas ------------------------------------------------------------------------
+
+    def generate(
+        self,
+        *,
+        provider: MinutesProvider | AIProvider,
+        epoch: int,
+        meeting: MeetingSummaryOut,
+        speakers: Sequence[SpeakerOut],
+        segments: Sequence[SegmentOut],
+        cancelled: Callable[[], bool],
+        wait: bool,
+    ) -> MinutesOut:
+        """Ata da IA validada. Levanta `ConnectorError`, `AiBusyError` ou `AiCancelledError`.
+
+        `ConnectorError(turned_off)`: a IA foi desligada ou trocada antes ou durante a
+        chamada; quem chama grava a ata local com esse motivo (4.7).
+        """
+        ai_provider = self._ai_provider(provider)
+        call = _Call("generate", meeting_id=meeting.id)
+        self._register(call)
+        try:
+            self._acquire(call, cancelled, wait=wait)
+            try:
+                deadline = self._clock() + self._settings.ai_timeout_sec
+                # Regra 2: o epoch e conferido de novo com a vaga na mao, antes do processo.
+                if self.active() != (MinutesProvider(ai_provider), epoch):
+                    raise ConnectorError(AIStatus.TURNED_OFF)
+                return self._run_generate(
+                    call, ai_provider, meeting, speakers, segments, cancelled, deadline
+                )
+            finally:
+                self._slot.release()
+        finally:
+            self._unregister(call)
+
+    def check(self, provider: AIProvider) -> AIProviderOut:
+        """Versao e forma de login, sem modelo. Aceito em `not_evaluated`."""
+        ai_provider = self._ai_provider(provider)
+        call = _Call("check")
+        self._register(call)
+        try:
+            self._acquire(call, _never, wait=False)
+            try:
+                try:
+                    code = AIStatus(self._connector(ai_provider).check())
+                except ConnectorError as exc:
+                    code = exc.code
+                except Exception:  # nada do conector sobe, nem texto
+                    code = AIStatus.UNAVAILABLE
+                if call.reason is not None:
+                    code = AIStatus.UNKNOWN
+                return self._record(ai_provider, code)
+            finally:
+                self._slot.release()
+        finally:
+            self._unregister(call)
+
+    def test(self, provider: AIProvider) -> AIProviderOut:
+        """Uma chamada minima com frase ficticia; guarda so o codigo. 30 s entre testes."""
+        ai_provider = self._ai_provider(provider)
+        call = _Call("test")
+        self._register(call)
+        try:
+            with self._state:
+                now = self._clock()
+                if self._last_test is not None and now - self._last_test < TEST_MIN_INTERVAL_SEC:
+                    raise AiTestTooSoonError
+                if not self._slot.acquire(blocking=False):
+                    raise AiBusyError
+                self._last_test = now
+            try:
+                code = self._run_test(call, ai_provider, deadline=now + self._timeout())
+                return self._record(ai_provider, code)
+            finally:
+                self._slot.release()
+        finally:
+            self._unregister(call)
+
+    # --- Interno -------------------------------------------------------------------------
+
+    def _timeout(self) -> float:
+        return float(self._settings.ai_timeout_sec)
+
+    @staticmethod
+    def _ai_provider(provider: MinutesProvider | str) -> AIProvider:
+        value = str(provider.value if isinstance(provider, MinutesProvider) else provider)
+        if value not in AI_PROVIDERS:
+            raise ValueError("provedor de IA desconhecido")
+        return value  # type: ignore[return-value]
+
+    def _connector(self, provider: AIProvider) -> MinutesConnector:
+        if self._connectors is not None:
+            connector = self._connectors.get(provider)
+            if connector is None:
+                raise ConnectorError(AIStatus.CLI_MISSING)
+            return connector
+        if provider == "claude":
+            cli_path, model = self._settings.ai_claude_cli_path, self._settings.ai_claude_model
+        else:
+            cli_path, model = self._settings.ai_codex_cli_path, self._settings.ai_chatgpt_model
+        return CliConnector(
+            provider,
+            cli_path=cli_path,
+            model=model.strip() or None,
+            profile=self._profiles.get(provider),
+        )
+
+    def _register(self, call: _Call) -> None:
+        with self._state:
+            if self._closed:
+                raise AiCancelledError
+            self._calls.append(call)
+
+    def _unregister(self, call: _Call) -> None:
+        with self._state:
+            if call in self._calls:
+                self._calls.remove(call)
+
+    def _stop_calls(self, reason: StopReason, *, kinds: tuple[CallKind, ...]) -> None:
+        with self._state:
+            for call in self._calls:
+                if call.kind in kinds:
+                    call.stop(reason)
+
+    @staticmethod
+    def _raise_if_stopped(call: _Call, cancelled: Callable[[], bool]) -> None:
+        if call.reason in ("cancelled", "shutdown") or cancelled():
+            raise AiCancelledError
+        if call.reason == "turned_off":
+            raise ConnectorError(AIStatus.TURNED_OFF)
+
+    def _acquire(self, call: _Call, cancelled: Callable[[], bool], *, wait: bool) -> None:
+        self._raise_if_stopped(call, cancelled)
+        if not wait:
+            if not self._slot.acquire(blocking=False):
+                raise AiBusyError
+        else:
+            while not self._slot.acquire(timeout=SLOT_POLL_SEC):
+                self._raise_if_stopped(call, cancelled)
+        try:
+            self._raise_if_stopped(call, cancelled)
+        except BaseException:
+            self._slot.release()
+            raise
+
+    def _run_generate(
+        self,
+        call: _Call,
+        provider: AIProvider,
+        meeting: MeetingSummaryOut,
+        speakers: Sequence[SpeakerOut],
+        segments: Sequence[SegmentOut],
+        cancelled: Callable[[], bool],
+        deadline: float,
+    ) -> MinutesOut:
+        def stop() -> bool:
+            return call.reason is not None or cancelled()
+
+        failure: ConnectorError | None = None
+        result: MinutesOut | None = None
+        try:
+            result = minutes_ai.generate(
+                self._connector(provider),
+                meeting,
+                speakers,
+                segments,
+                deadline=deadline,
+                cancelled=stop,
+            )
+        except ConnectorError as exc:
+            failure = exc
+        except AiCancelledError:
+            failure = None
+        except Exception:  # erro inesperado vira codigo, sem texto
+            failure = ConnectorError(AIStatus.UNAVAILABLE)
+        # Parado durante a chamada: a resposta, se veio, e descartada.
+        self._raise_if_stopped(call, cancelled)
+        if failure is not None:
+            self._save_status(provider, failure.code)
+            raise failure from None
+        if result is None:  # conector cancelou sem pedido de parada: nao gravar
+            raise AiCancelledError
+        self._save_status(provider, AIStatus.CONNECTED)
+        return result
+
+    def _run_test(self, call: _Call, provider: AIProvider, *, deadline: float) -> AIStatus:
+        meeting, speakers, segments = _test_request()
+        code = AIStatus.CONNECTED
+        try:
+            minutes_ai.generate(
+                self._connector(provider),
+                meeting,
+                speakers,
+                segments,
+                deadline=deadline,
+                cancelled=lambda: call.reason is not None,
+            )
+        except ConnectorError as exc:
+            code = exc.code
+        except AiCancelledError:
+            code = AIStatus.UNKNOWN
+        except Exception:
+            code = AIStatus.UNAVAILABLE
+        if call.reason == "turned_off":
+            return AIStatus.TURNED_OFF
+        if call.reason is not None:
+            return AIStatus.UNKNOWN
+        return code
+
+    def _save_status(self, provider: AIProvider, code: AIStatus) -> None:
+        if code in NOT_PERSISTED:
+            return
+        with self._state:
+            if self._closed:
+                return
+        self._db.save_ai_provider_status(provider, code)
+
+    def _record(self, provider: AIProvider, code: AIStatus) -> AIProviderOut:
+        """Grava se for codigo de conexao e devolve o objeto do provedor desta tentativa."""
+        self._save_status(provider, code)
+        saved = self._db.get_ai_provider_statuses().get(provider)
+        checked_at = (
+            saved.checked_at if saved is not None and code not in NOT_PERSISTED else now_iso()
+        )
+        return AIProviderOut(
+            id=provider,
+            availability=profile_availability(self._profiles, provider),
+            status=code,
+            checked_at=checked_at,
+        )
+
+
+def _never() -> bool:
+    return False

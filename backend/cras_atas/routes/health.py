@@ -15,7 +15,12 @@ from cras_atas.config import (
     Settings,
     get_settings,
 )
-from cras_atas.schemas import ASRProvider, ASRProviderStatusOut, HealthResponse
+from cras_atas.schemas import (
+    ASRProvider,
+    ASRProviderStatusOut,
+    HealthResponse,
+    MinutesProvider,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
 
@@ -32,6 +37,23 @@ def _free_disk_mb(path: Path) -> int:
         return max(0, shutil.disk_usage(candidate).free // (1024 * 1024))
     except OSError:
         return 0
+
+
+def _minutes_engine(request: Request, settings: Settings) -> tuple[MinutesProvider, bool]:
+    """Motor ativo de verdade (D5): o do runtime de IA, que le o banco a cada pedido.
+
+    So o nome publico do motor e um booleano; nada sobre conta, versao ou erro.
+    """
+    runtime: Any = getattr(request.app.state, "ai_runtime", None)
+    if runtime is None:
+        return MinutesProvider(settings.minutes_provider), settings.is_external_llm_active()
+    engine, _epoch = runtime.active()
+    engine = MinutesProvider(engine)
+    if engine in (MinutesProvider.CLAUDE, MinutesProvider.CHATGPT):
+        return engine, True
+    if engine == MinutesProvider.OPENAI_COMPATIBLE:
+        return engine, settings.is_external_llm_active()
+    return MinutesProvider.LOCAL_EXTRACTIVE, False
 
 
 def _queue_depth(request: Request) -> int:
@@ -63,14 +85,15 @@ def get_health(request: Request) -> HealthResponse:
         cohere_ready or settings.cohere_auto_download
     )
     disk_free_mb = _free_disk_mb(settings.data_dir)
+    minutes_provider, external_llm_active = _minutes_engine(request, settings)
     return HealthResponse(
         status="ok" if diarization_ready and asr_ready and disk_free_mb > 0 else "degraded",
         version=__version__,
         auth_required=settings.auth_required,
         asr_model=settings.effective_asr_model(),
         diarization_ready=diarization_ready,
-        minutes_provider=settings.minutes_provider,
-        external_llm_active=settings.is_external_llm_active(),
+        minutes_provider=minutes_provider,
+        external_llm_active=external_llm_active,
         queue_depth=_queue_depth(request),
         disk_free_mb=disk_free_mb,
         asr_provider=default_provider,
