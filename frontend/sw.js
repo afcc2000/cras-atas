@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "cras-atas-shell-v6";
+const CACHE_NAME = "cras-atas-shell-v7";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -14,6 +14,8 @@ const APP_SHELL = [
   "/js/views.js",
   "/js/export.js",
   "/js/player.js",
+  "/js/ai-settings.js",
+  "/js/ai-text.js",
   "/icons/favicon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png"

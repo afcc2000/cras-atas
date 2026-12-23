@@ -2,6 +2,8 @@
 // polling de status, edição, exportação, histórico e exclusão definitiva.
 
 import * as api from "./api.js";
+import { createAiSettings } from "./ai-settings.js";
+import { AI_SETTINGS_TEXT } from "./ai-text.js";
 import { createMeetingPlayer } from "./player.js";
 import {
   copyMinutesToClipboard,
@@ -33,6 +35,8 @@ const ROUTE_TITLES = {
   gravar: "Gravar",
   historico: "Histórico",
   privacidade: "Privacidade",
+  // A rota segue `configuracoes`; na tela a aba se chama "Ajustes" (plan.md, decisão 13).
+  configuracoes: AI_SETTINGS_TEXT.tabName,
   reuniao: "Reunião",
 };
 
@@ -133,6 +137,7 @@ const dom = {
   qrSvgHost: $("qr-svg-host"),
   qrCountdown: $("qr-countdown"),
   btnHideQr: $("btn-hide-qr"),
+  settingsHeading: $("settings-heading"),
 };
 
 // Texto visível de cada grupo de ações sem o PC (#43, CA-43.1): a captação fala de gravar e
@@ -185,6 +190,30 @@ const player = createMeetingPlayer({
 // Reunião carregada no player e contador de paradas: um erro de mídia que chega depois de
 // sair, excluir, reprocessar ou desconectar não aparece em outra tela.
 const playerState = { meetingId: null, epoch: 0 };
+
+// Aba Ajustes, seção "Ata com IA" (RF-02 a RF-05, RF-11): estado só em memória, ações pelo
+// mesmo `callApi` (pareamento e selo de conexão) e o mesmo bloqueio sem o PC (#43).
+const aiSettings = createAiSettings({
+  dom: {
+    intro: $("ai-settings-intro"),
+    error: $("ai-settings-error"),
+    status: $("ai-settings-status"),
+    panel: $("ai-settings-panel"),
+    consentDialog: $("ai-consent-dialog"),
+    consentForm: $("ai-consent-form"),
+    consentHeading: $("ai-consent-heading"),
+    consentItems: $("ai-consent-items"),
+    consentTraining: $("ai-consent-training"),
+    consentTrainingText: $("ai-consent-training-text"),
+    consentError: $("ai-consent-error"),
+    consentCancel: $("ai-consent-cancel"),
+    consentConfirm: $("ai-consent-confirm"),
+  },
+  callApi: (operation) => callApi(operation),
+  isOffline: () => isOffline(),
+  isNetworkError: (error) => isNetworkError(error),
+  applyConnectivityLock: () => applyConnectivityLock(),
+});
 
 // --- Utilidades de mensagem ---------------------------------------------------------------------
 
@@ -468,6 +497,7 @@ function applyConnectivityLock() {
   }
   syncCaptureLock();
   syncImportLock();
+  aiSettings.syncConnectivity();
   // O player nasce e segue travado sem o PC, com a dica visível do slot (CA-43.1).
   player.setDisabled(offline, "audio-player-offline-hint");
 }
@@ -529,6 +559,8 @@ function reloadCurrentView() {
     }
   } else if (route.name === "privacidade") {
     refreshAuthUi();
+  } else if (route.name === "configuracoes") {
+    aiSettings.load();
   }
 }
 
@@ -903,7 +935,7 @@ function parseRoute() {
     }
     return { name: "reuniao", id };
   }
-  if (name === "historico" || name === "privacidade") {
+  if (name === "historico" || name === "privacidade" || name === "configuracoes") {
     return { name, id: null };
   }
   return { name: "gravar", id: null, focusImport: name === "importar" };
@@ -956,6 +988,10 @@ function applyRoute() {
   if (route.name !== "privacidade") {
     hideQr();
   }
+  // Sair de Ajustes fecha o aviso de ligar sem gravar nada (CA-ATA-04).
+  if (previous.name === "configuracoes" && route.name !== "configuracoes") {
+    aiSettings.leave();
+  }
   document.title = `${ROUTE_TITLES[route.name]} · cras.atas`;
   updateCaptureVisibility();
 
@@ -971,6 +1007,11 @@ function applyRoute() {
     refreshAuthUi();
     if (moveFocus) {
       focusElement(dom.privacyHeading);
+    }
+  } else if (route.name === "configuracoes") {
+    aiSettings.load();
+    if (moveFocus) {
+      focusElement(dom.settingsHeading);
     }
   } else if (route.name === "reuniao") {
     if (!sameMeeting) {
@@ -2362,6 +2403,8 @@ function purgeAllState() {
   state.history = { items: [], total: 0, offset: 0, q: "", seq: state.history.seq + 1 };
   views.clear(dom.historyList);
   dom.historyStatus.textContent = "";
+  // O último estado da ata com IA também sai da memória.
+  aiSettings.reset();
 }
 
 function bindPrivacy() {

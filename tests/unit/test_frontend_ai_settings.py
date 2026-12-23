@@ -1,0 +1,305 @@
+"""Aba Ajustes, seção "Ata com IA" (F1; plan.md §4.9; RF-02 a RF-05, RF-11, RF-13).
+
+Leitura estática do código da PWA (sem Node no CI), como os demais testes do frontend.
+A rota continua `configuracoes`; na tela a aba se chama "Ajustes" (decisão 13 do plano).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+from cras_atas.services.ai.contracts import AI_CONSENT_VERSION
+
+ROOT = Path(__file__).resolve().parents[2]
+FRONTEND = ROOT / "frontend"
+
+
+def _read(relative: str) -> str:
+    # O checkout no Windows pode trazer CRLF (core.autocrlf): compara sempre em LF.
+    return (FRONTEND / relative).read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+AI_TEXT = _read("js/ai-text.js")
+AI_SETTINGS = _read("js/ai-settings.js")
+API_JS = _read("js/api.js")
+APP_JS = _read("js/app.js")
+INDEX = _read("index.html")
+APP_CSS = _read("css/app.css")
+SW_JS = _read("sw.js")
+
+# SHA-256 do trecho entre `// aviso:inicio` e `// aviso:fim` por versão do aviso. Mudou o texto?
+# Suba AI_CONSENT_VERSION no front e no backend e acrescente a linha nova: nunca troque a antiga.
+NOTICE_SHA256_BY_VERSION = {
+    "2026-12": "fe39b09dc3955e248545e7c6800c8c752ecba7d7e1fd6095fe1d41ee2f157643",
+}
+
+STATUS_CODES = (
+    "unknown",
+    "connected",
+    "cli_missing",
+    "cli_unsupported",
+    "not_logged_in",
+    "session_expired",
+    "auth_method_mismatch",
+    "usage_limit",
+    "refused",
+    "timeout",
+    "unavailable",
+    "network",
+    "invalid_output",
+    "input_too_large",
+    "turned_off",
+)
+
+HTTP_ERROR_CODES = (
+    "ai_pc_only",
+    "ai_consent_required",
+    "ai_not_available",
+    "ai_managed_by_env",
+    "ai_busy",
+    "minutes_changed",
+    "ai_test_too_soon",
+)
+
+
+def _notice_excerpt() -> str:
+    match = re.search(r"// aviso:inicio\n(.*?)// aviso:fim\n", AI_TEXT, re.S)
+    assert match, "trecho do aviso sem os marcadores // aviso:inicio e // aviso:fim"
+    return match.group(1)
+
+
+def _object_block(name: str) -> str:
+    match = re.search(rf"export const {name} = Object\.freeze\(\{{\n(.*?)\n\}}\);", AI_TEXT, re.S)
+    assert match, f"{name} não encontrado em ai-text.js"
+    return match.group(1)
+
+
+def _function_body(source: str, signature: str) -> str:
+    start = source.index(signature)
+    depth = 0
+    # A chave do corpo é a de ") {" no fim da assinatura, não a de um parâmetro `{ signal }`.
+    for index in range(source.index(") {\n", start) + 2, len(source)):
+        char = source[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start : index + 1]
+    raise AssertionError(f"corpo de {signature!r} sem fim")
+
+
+def _element(markup: str, element_id: str) -> str:
+    match = re.search(rf'<[a-z0-9]+ [^>]*id="{element_id}"[^>]*>', markup)
+    assert match, f"#{element_id} não encontrado"
+    return match.group(0)
+
+
+# --- Textos por estado (RF-05, CA-ATA-13) ---------------------------------------------------
+
+
+def test_every_status_has_portuguese_text() -> None:
+    statuses = _object_block("AI_STATUS_TEXT")
+    for code in STATUS_CODES:
+        match = re.search(rf'^  {code}: "([^"]+)",$', statuses, re.M)
+        assert match, f"estado {code} sem texto na tela"
+        text = match.group(1)
+        assert text[0].isupper() and text.endswith("."), f"{code}: frase em português completa"
+        assert code not in text, f"{code}: a tela nunca mostra o código cru"
+    errors = _object_block("AI_HTTP_ERROR_TEXT")
+    for code in HTTP_ERROR_CODES:
+        assert re.search(rf'^  {code}: "[^"]+\.",$', errors, re.M), f"erro {code} sem texto"
+    # Código desconhecido cai num texto genérico, nunca no código vindo do servidor.
+    assert "Object.hasOwn(AI_STATUS_TEXT, code)" in AI_TEXT
+    assert ": AI_SETTINGS_TEXT.unknownStatus;" in AI_TEXT
+    assert ": AI_SETTINGS_TEXT.actionFailed;" in AI_TEXT
+    assert 'AI_NOT_EVALUATED_TEXT = "Ainda não disponível."' in AI_TEXT
+    # A tela só usa esses textos: nunca a mensagem que veio na resposta do servidor.
+    assert ".message" not in AI_SETTINGS
+    assert "error.payload" not in AI_SETTINGS
+
+
+def test_get_failure_explains_and_offers_no_action() -> None:
+    load = _function_body(AI_SETTINGS, "async function load()")
+    assert "renderExplanation(T.notFound)" in load
+    assert "renderExplanation(T.loadFailed)" in load
+    assert "renderExplanation(T.offline)" in load
+    explanation = _function_body(AI_SETTINGS, "function renderExplanation(message)")
+    assert 'dom.panel.replaceChildren(el("p"' in explanation
+    assert "button" not in explanation
+    # Resposta sem o formato do contrato também vira explicação, sem botões.
+    assert 'throw new TypeError("Resposta da ata com IA inválida.")' in AI_SETTINGS
+    assert "notFound:" in AI_TEXT and "loadFailed:" in AI_TEXT
+
+
+def test_phone_sees_pc_only_hint_and_keeps_turn_off() -> None:
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    manage = item.index("if (data.canManage) {")
+    pc_only = item.index('lines.push(el("p", { className: "ai-pc-only", text: T.pcOnly }));')
+    turn_off = item.index('buttons.push(actionButton("off", provider));')
+    # "Desligar" fica fora do `if (canManage)`: o celular pareado também desliga (D8).
+    assert manage < pc_only < turn_off
+    assert item.index("if (active) {") > pc_only
+    assert 'pcOnly: "Faça isso no PC' in AI_TEXT
+
+
+def test_turn_on_only_when_ready_and_not_managed_by_env() -> None:
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    assert "const canTurnOn = ready && !active && !data.managedByEnv" in item
+    assert "&& data.consentVersion === AI_CONSENT_VERSION;" in item
+    assert 'managedByEnv: "Definido no arquivo de configuração do PC."' in AI_TEXT
+
+
+# --- Diálogo de ligar (RF-03, CA-ATA-04) ----------------------------------------------------
+
+
+def test_turn_on_button_needs_training_box() -> None:
+    assert re.search(
+        r'<button type="submit" id="ai-consent-confirm" class="btn-primary" disabled>', INDEX
+    )
+    checkbox = _element(INDEX, "ai-consent-training")
+    assert 'type="checkbox"' in checkbox and "checked" not in checkbox
+    sync = _function_body(AI_SETTINGS, "function syncConnectivity()")
+    assert "dom.consentConfirm.disabled = !dom.consentTraining.checked || offline" in sync
+    opened = _function_body(AI_SETTINGS, "function openConsent(providerId)")
+    assert "dom.consentTraining.checked = false;" in opened
+    confirm = _function_body(AI_SETTINGS, "async function confirmConsent()")
+    assert "!dom.consentTraining.checked" in confirm.split("\n")[2]
+    assert 'dom.consentTraining.addEventListener("change", syncConnectivity);' in AI_SETTINGS
+
+
+def test_not_now_has_no_side_effect() -> None:
+    give_up = _function_body(AI_SETTINGS, "function giveUpConsent()")
+    assert "api." not in give_up and "callApi" not in give_up
+    assert "closeDialog(dom.consentDialog);" in give_up
+    assert 'dom.consentCancel.addEventListener("click", giveUpConsent);' in AI_SETTINGS
+    # Esc fecha pelo mesmo caminho; sair da aba também.
+    assert 'dom.consentDialog.addEventListener("cancel", (event) => {' in AI_SETTINGS
+    leave = _function_body(AI_SETTINGS, "function leave()")
+    assert "giveUpConsent();" in leave
+    assert "aiSettings.leave();" in APP_JS
+    # Só o envio do formulário grava, e só pelo PUT com a versão do aviso.
+    assert AI_SETTINGS.count("api.turnOnAi(") == 1
+    confirm = _function_body(AI_SETTINGS, "async function confirmConsent()")
+    assert "api.turnOnAi(consent.providerId, AI_CONSENT_VERSION)" in confirm
+    opened = _function_body(AI_SETTINGS, "function openConsent(providerId)")
+    assert "openDialog(dom.consentDialog, { focus: dom.consentCancel });" in opened
+    assert "AI_NOTICE_NOT_NOW" in opened
+
+
+def test_turn_on_sends_full_consent_body_with_pc_header() -> None:
+    turn_on = _function_body(API_JS, "export function turnOnAi(provider, consentVersion,")
+    for field in (
+        '"/ai/active"',
+        'method: "PUT"',
+        "headers: PC_ONLY_HEADERS",
+        "consent_version: consentVersion",
+        "consent_accepted: true",
+        "training_setting_checked: true",
+    ):
+        assert field in turn_on
+    assert 'PC_ONLY_HEADERS = Object.freeze({ "X-Cras-Local": "1" })' in API_JS
+    for name in ("checkAiProvider", "testAiProvider"):
+        assert "headers: PC_ONLY_HEADERS" in _function_body(API_JS, f"export function {name}(")
+    # Ler e desligar valem também no celular pareado: sem o cabeçalho do PC.
+    assert "PC_ONLY_HEADERS" not in _function_body(API_JS, "export function getAiSettings(")
+    assert "PC_ONLY_HEADERS" not in _function_body(API_JS, "export function turnOffAi(")
+
+
+def test_consent_notice_has_every_required_item() -> None:
+    notice = _notice_excerpt()
+    for item in ("N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"):
+        assert f'{{ id: "{item}",' in notice, f"item {item} do aviso ausente"
+    for text in (
+        "O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC"
+        " e vão para a ${provider.company}.",
+        "Política de privacidade da ${provider.company}",
+        "O áudio nunca sai do PC.",
+        "Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar"
+        " este uso.",
+        "Celulares pareados também usam a sua conta. Pareie só aparelhos seus.",
+        "Desligar não recolhe o que já foi enviado.",
+        "A sua conta é pessoal. Se a opção de treino estiver ligada, o texto da reunião pode"
+        " treinar modelos. Confira antes de ligar.",
+        "https://www.anthropic.com/legal/privacy",
+        "https://openai.com/policies/privacy-policy/",
+        "https://claude.ai/settings/data-privacy-controls",
+        "https://help.openai.com/en/articles/"
+        "5722486-how-your-data-is-used-to-improve-model-performance",
+        "Settings > Data controls > Improve the model for everyone",
+        # N9 e N10
+        'AI_NOTICE_TRAINING_CHECK = "Conferi a opção de treino da minha conta"',
+        'AI_NOTICE_NOT_NOW = "Agora não"',
+        'AI_NOTICE_TURN_ON = "Ligar"',
+    ):
+        assert text in notice, f"texto do aviso ausente: {text!r}"
+    # Links externos abrem fora do app, sem passar a página de origem.
+    assert 'target: "_blank", rel: "noopener noreferrer"' in AI_SETTINGS
+
+
+def test_notice_text_is_tied_to_consent_version() -> None:
+    notice = _notice_excerpt()
+    match = re.search(r'^export const AI_CONSENT_VERSION = "([^"]+)";$', notice, re.M)
+    assert match, "AI_CONSENT_VERSION fica dentro do trecho do aviso"
+    version = match.group(1)
+    assert version == AI_CONSENT_VERSION, "front e backend com a mesma versão do aviso"
+    assert version in NOTICE_SHA256_BY_VERSION, "versão nova do aviso sem hash registrado"
+    digest = hashlib.sha256(notice.encode("utf-8")).hexdigest()
+    assert digest == NOTICE_SHA256_BY_VERSION[version], (
+        "o texto do aviso mudou: suba AI_CONSENT_VERSION e registre o novo hash"
+    )
+
+
+# --- Rota, acessibilidade e casca -----------------------------------------------------------
+
+
+def test_settings_route_is_named_ajustes_on_screen() -> None:
+    assert '<a href="#/configuracoes" data-tab="configuracoes">Ajustes</a>' in INDEX
+    assert re.search(
+        r'<section id="view-configuracoes" data-view="configuracoes" '
+        r'aria-labelledby="settings-heading" hidden>',
+        INDEX,
+    )
+    assert '<h2 id="settings-heading" tabindex="-1">Ajustes</h2>' in INDEX
+    assert 'tabName: "Ajustes"' in AI_TEXT
+    assert "configuracoes: AI_SETTINGS_TEXT.tabName," in APP_JS
+    assert 'name === "configuracoes"' in APP_JS
+    assert "Configurações" not in INDEX
+
+
+def test_settings_view_is_accessible() -> None:
+    assert re.search(r'id="ai-settings-error" class="notice is-error" role="alert" hidden', INDEX)
+    assert re.search(r'id="ai-settings-status" class="field-hint" role="status"', INDEX)
+    # Ações travam sem o PC como as demais, com a dica visível do grupo (#43).
+    assert '<p id="ai-settings-offline-hint" class="offline-action-hint"></p>' in INDEX
+    assert '<p id="ai-consent-offline-hint" class="offline-action-hint"></p>' in INDEX
+    assert '"data-requires-server": true' in AI_SETTINGS
+    assert "aiSettings.syncConnectivity();" in APP_JS
+    # Cada botão diz o provedor no nome acessível; o foco nunca cai no <body>.
+    assert '"aria-label": label' in AI_SETTINGS
+    assert '`ai-provider-${item.id}-name`, tabindex: "-1"' in AI_SETTINGS
+    assert "focusElement(dom.settingsHeading);" in APP_JS
+    assert '<dialog id="ai-consent-dialog" class="ai-consent-dialog" aria-labelledby=' in INDEX
+    assert '<label class="check-row" for="ai-consent-training">' in INDEX
+    # Alvos de 44px: links do aviso e abas no celular.
+    assert re.search(r"\.ai-notice-link \{[^}]*min-height: var\(--target-min\);", APP_CSS)
+    assert "--target-min: 44px" in _read("css/tokens.css")
+    # CSP: nada de HTML montado como texto.
+    for source in (AI_TEXT, AI_SETTINGS):
+        for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "javascript:"):
+            assert forbidden not in source
+
+
+def test_settings_never_shows_account_details() -> None:
+    texts = AI_TEXT + AI_SETTINGS
+    for forbidden in ("senha", "token", "e-mail", "email", "assinatura", "plano "):
+        assert forbidden not in texts.lower(), f"a aba não fala de {forbidden}"
+
+
+def test_shell_cache_lists_the_new_files() -> None:
+    for path in ("/js/ai-settings.js", "/js/ai-text.js"):
+        assert f'  "{path}",\n' in SW_JS
+    assert (FRONTEND / "js" / "ai-settings.js").is_file()
+    assert (FRONTEND / "js" / "ai-text.js").is_file()
