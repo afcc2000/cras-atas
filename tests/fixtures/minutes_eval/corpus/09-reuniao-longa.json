@@ -2,7 +2,7 @@
   "id": "09-reuniao-longa",
   "categoria": "reunião longa",
   "titulo": "Reunião longa — cinco pontos das oficinas comunitárias",
-  "descricao": "Reunião extensa com orçamento, cronograma, voluntários, espaço e comunicação.",
+  "descricao": "Reunião extensa com 159 falas: orçamento, cronograma, voluntários, espaço e comunicação.",
   "ficticio": true,
   "speakers": [
     {
@@ -11,14 +11,14 @@
       "default_label": "Falante 1"
     },
     {
-      "speaker_key": "SPEAKER_03",
-      "display_name": "Bia Fictícia",
-      "default_label": "Falante 3"
-    },
-    {
       "speaker_key": "SPEAKER_02",
       "display_name": "Rui Fictício",
       "default_label": "Falante 2"
+    },
+    {
+      "speaker_key": "SPEAKER_03",
+      "display_name": "Bia Fictícia",
+      "default_label": "Falante 3"
     },
     {
       "speaker_key": "SPEAKER_04",
@@ -40,40 +40,40 @@
       "seq_index": 1,
       "start_sec": 10.0,
       "end_sec": 19.0,
-      "speaker_key": "SPEAKER_03",
-      "text": "Sobre o orçamento, o caixa atual cobre as oficinas de março e sobra uma reserva pequena para imprevistos."
+      "speaker_key": "SPEAKER_02",
+      "text": "Bom dia, Nina. A reunião está marcada para terminar às onze horas?"
     },
     {
       "id": "s03",
       "seq_index": 2,
       "start_sec": 20.0,
       "end_sec": 29.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "O cronograma das oficinas começa no dia três de março e termina no dia vinte e oito."
+      "speaker_key": "SPEAKER_01",
+      "text": "Sim, temos até as onze horas, e os slides ficam disponíveis no mural do projeto depois do encontro."
     },
     {
       "id": "s04",
       "seq_index": 3,
       "start_sec": 30.0,
       "end_sec": 39.0,
-      "speaker_key": "SPEAKER_04",
-      "text": "A parceria com a associação do bairro pode fornecer mesas e cadeiras emprestadas."
+      "speaker_key": "SPEAKER_03",
+      "text": "Sobre o orçamento, o caixa atual cobre as oficinas de março e sobra uma reserva pequena para imprevistos."
     },
     {
       "id": "s05",
       "seq_index": 4,
       "start_sec": 40.0,
       "end_sec": 49.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "Ótimo. Fica decidido que aceitamos as mesas e cadeiras emprestadas da associação do bairro."
+      "speaker_key": "SPEAKER_03",
+      "text": "O saldo disponível hoje é de dezoito mil e quatrocentos reais, já descontadas as contas fixas de março."
     },
     {
       "id": "s06",
       "seq_index": 5,
       "start_sec": 50.0,
       "end_sec": 59.0,
-      "speaker_key": "SPEAKER_04",
-      "text": "Eu confirmo por escrito o empréstimo das mesas até amanhã."
+      "speaker_key": "SPEAKER_02",
+      "text": "Esse saldo inclui a verba das oficinas ou é só a reserva geral?"
     },
     {
       "id": "s07",
@@ -81,23 +81,23 @@
       "start_sec": 60.0,
       "end_sec": 69.0,
       "speaker_key": "SPEAKER_03",
-      "text": "Também precisamos fechar a compra dos materiais de papelaria. O orçamento da Gráfica Sol de Papel Fictícia ficou em R$ 2.300,00."
+      "text": "Inclui a verba das oficinas; a reserva geral é de três mil e cem reais."
     },
     {
       "id": "s08",
       "seq_index": 7,
       "start_sec": 70.0,
       "end_sec": 79.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "A outra proposta ficou em R$ 2.900,00 e entrega depois do carnaval."
+      "speaker_key": "SPEAKER_04",
+      "text": "A associação do bairro tem experiência com oficinas de música e de horta."
     },
     {
       "id": "s09",
       "seq_index": 8,
       "start_sec": 80.0,
       "end_sec": 89.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "Então fica decidido que a compra da papelaria será feita na Gráfica Sol de Papel Fictícia, por R$ 2.300,00."
+      "speaker_key": "SPEAKER_02",
+      "text": "O cronograma das oficinas começa no dia três de março e termina no dia vinte e oito."
     },
     {
       "id": "s10",
@@ -105,15 +105,15 @@
       "start_sec": 90.0,
       "end_sec": 99.0,
       "speaker_key": "SPEAKER_03",
-      "text": "Eu emito a nota de empenho para a gráfica até quarta-feira."
+      "text": "O período tem alguma data com feriado local?"
     },
     {
       "id": "s11",
       "seq_index": 10,
       "start_sec": 100.0,
       "end_sec": 109.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "Agora os voluntários. Temos trinta inscritos para as oficinas, mas só doze confirmaram presença."
+      "speaker_key": "SPEAKER_02",
+      "text": "Não há feriado local entre três e vinte e oito de março; o calendário escolar está normal."
     },
     {
       "id": "s12",
@@ -121,7 +121,7 @@
       "start_sec": 110.0,
       "end_sec": 119.0,
       "speaker_key": "SPEAKER_04",
-      "text": "A associação consegue mais cinco voluntários para a recepção dos alunos."
+      "text": "A parceria com a associação do bairro pode fornecer mesas e cadeiras emprestadas."
     },
     {
       "id": "s13",
@@ -129,181 +129,1173 @@
       "start_sec": 120.0,
       "end_sec": 129.0,
       "speaker_key": "SPEAKER_01",
-      "text": "Vamos aceitar os cinco voluntários e distribuir as escalas por turno."
+      "text": "Quantas mesas e cadeiras a associação consegue emprestar?"
     },
     {
       "id": "s14",
       "seq_index": 13,
       "start_sec": 130.0,
       "end_sec": 139.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "Eu monto a escala dos voluntários até sexta-feira e compartilho com a Nina."
+      "speaker_key": "SPEAKER_04",
+      "text": "A associação dispõe de vinte mesas e quarenta cadeiras dobráveis para empréstimo."
     },
     {
       "id": "s15",
       "seq_index": 14,
       "start_sec": 140.0,
       "end_sec": 149.0,
-      "speaker_key": "SPEAKER_03",
-      "text": "O espaço da biblioteca ainda está sem forro novo, então precisamos definir onde serão as oficinas."
+      "speaker_key": "SPEAKER_02",
+      "text": "As mesas são redondas ou retangulares?"
     },
     {
       "id": "s16",
       "seq_index": 15,
       "start_sec": 150.0,
       "end_sec": 159.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "A quadra coberta está livre no período da manhã. Fica decidido que as oficinas acontecem na quadra coberta."
+      "speaker_key": "SPEAKER_04",
+      "text": "São mesas retangulares de plástico reforçado, adequadas para oficinas com seis alunos."
     },
     {
       "id": "s17",
       "seq_index": 16,
       "start_sec": 160.0,
       "end_sec": 169.0,
-      "speaker_key": "SPEAKER_04",
-      "text": "Eu verifico a liberação da quadra com a direção até amanhã."
+      "speaker_key": "SPEAKER_01",
+      "text": "Ótimo. Fica decidido que aceitamos as mesas e cadeiras emprestadas da associação do bairro."
     },
     {
       "id": "s18",
       "seq_index": 17,
       "start_sec": 170.0,
       "end_sec": 179.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "E a sala de leitura fica reservada para a exposição final."
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu confirmo por escrito o empréstimo das mesas até amanhã."
     },
     {
       "id": "s19",
       "seq_index": 18,
       "start_sec": 180.0,
       "end_sec": 189.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "Certo. Sobre a comunicação, precisamos divulgar as inscrições nas escolas e nas redes locais."
+      "speaker_key": "SPEAKER_03",
+      "text": "A retirada das mesas e cadeiras pode ser feita na sede da associação?"
     },
     {
       "id": "s20",
       "seq_index": 19,
       "start_sec": 190.0,
       "end_sec": 199.0,
-      "speaker_key": "SPEAKER_03",
-      "text": "O cartaz impresso pode ficar pronto na terça-feira, se o texto estiver aprovado."
+      "speaker_key": "SPEAKER_04",
+      "text": "A sede fica a duas quadras do Instituto e tem espaço para carregar a van."
     },
     {
       "id": "s21",
       "seq_index": 20,
       "start_sec": 200.0,
       "end_sec": 209.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "Aprovo o texto do cartaz. Fica decidido que a divulgação começa na próxima segunda-feira."
+      "speaker_key": "SPEAKER_03",
+      "text": "Sobre a compra dos materiais de papelaria, o orçamento da Gráfica Sol de Papel Fictícia ficou em R$ 2.300,00."
     },
     {
       "id": "s22",
       "seq_index": 21,
       "start_sec": 210.0,
       "end_sec": 219.0,
-      "speaker_key": "SPEAKER_04",
-      "text": "Eu publico o convite nas redes locais no mesmo dia."
+      "speaker_key": "SPEAKER_02",
+      "text": "A outra proposta ficou em R$ 2.900,00 e entrega depois do carnaval."
     },
     {
       "id": "s23",
       "seq_index": 22,
       "start_sec": 220.0,
       "end_sec": 229.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "Eu levo os cartazes impressos para as três escolas até quarta-feira."
+      "speaker_key": "SPEAKER_03",
+      "text": "A proposta da outra gráfica inclui apenas metade dos cadernos previstos."
     },
     {
       "id": "s24",
       "seq_index": 23,
       "start_sec": 230.0,
       "end_sec": 239.0,
-      "speaker_key": "SPEAKER_03",
-      "text": "Também sugiro cobrar uma taxa de inscrição simbólica."
+      "speaker_key": "SPEAKER_01",
+      "text": "Qual é o prazo de entrega da Gráfica Sol de Papel Fictícia?"
     },
     {
       "id": "s25",
       "seq_index": 24,
       "start_sec": 240.0,
       "end_sec": 249.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "A taxa deixaria famílias de fora; então descartamos a cobrança de inscrição."
+      "speaker_key": "SPEAKER_03",
+      "text": "A Gráfica Sol de Papel Fictícia entrega em cinco dias úteis, antes do início das oficinas."
     },
     {
       "id": "s26",
       "seq_index": 25,
       "start_sec": 250.0,
       "end_sec": 259.0,
-      "speaker_key": "SPEAKER_03",
-      "text": "Sem taxa, então eu atualizo a planilha de custos sem essa receita até quinta-feira."
+      "speaker_key": "SPEAKER_01",
+      "text": "Então fica decidido que a compra da papelaria será feita na Gráfica Sol de Papel Fictícia, por R$ 2.300,00."
     },
     {
       "id": "s27",
       "seq_index": 26,
       "start_sec": 260.0,
       "end_sec": 269.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "A exposição final está marcada para o dia vinte e oito de março, às dezoito horas."
+      "speaker_key": "SPEAKER_03",
+      "text": "Eu emito a nota de empenho para a gráfica até quarta-feira."
     },
     {
       "id": "s28",
       "seq_index": 27,
       "start_sec": 270.0,
       "end_sec": 279.0,
-      "speaker_key": "SPEAKER_04",
-      "text": "Eu confirmo os equipamentos de som e projetor para a exposição até sexta-feira."
+      "speaker_key": "SPEAKER_02",
+      "text": "Qual número de processo entra na nota de empenho?"
     },
     {
       "id": "s29",
       "seq_index": 28,
       "start_sec": 280.0,
       "end_sec": 289.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "A associação do bairro também pode emprestar as cadeiras para a exposição."
+      "speaker_key": "SPEAKER_03",
+      "text": "O processo da papelaria é o cento e quatro, já aberto no protocolo."
     },
     {
       "id": "s30",
       "seq_index": 29,
       "start_sec": 290.0,
       "end_sec": 299.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "A mesma associação já vai ceder as mesas e cadeiras das oficinas, certo?"
+      "speaker_key": "SPEAKER_04",
+      "text": "Os materiais de papelaria ficam guardados na sala dos professores?"
     },
     {
       "id": "s31",
       "seq_index": 30,
       "start_sec": 300.0,
       "end_sec": 309.0,
-      "speaker_key": "SPEAKER_04",
-      "text": "Sim, o mesmo empréstimo vale para as oficinas e para a exposição."
+      "speaker_key": "SPEAKER_03",
+      "text": "Ficam na sala de apoio, ao lado da secretaria, até a véspera das oficinas."
     },
     {
       "id": "s32",
       "seq_index": 31,
       "start_sec": 310.0,
       "end_sec": 319.0,
-      "speaker_key": "SPEAKER_03",
-      "text": "Precisamos lembrar de devolver tudo na segunda-feira seguinte ao evento."
+      "speaker_key": "SPEAKER_01",
+      "text": "Agora os voluntários. Temos trinta inscritos para as oficinas, mas só doze confirmaram presença."
     },
     {
       "id": "s33",
       "seq_index": 32,
       "start_sec": 320.0,
       "end_sec": 329.0,
-      "speaker_key": "SPEAKER_01",
-      "text": "O Rui fica responsável por devolver as mesas e cadeiras na segunda-feira seguinte à exposição."
+      "speaker_key": "SPEAKER_04",
+      "text": "A inscrição foi feita em formulário de papel e também por mensagem?"
     },
     {
       "id": "s34",
       "seq_index": 33,
       "start_sec": 330.0,
       "end_sec": 339.0,
-      "speaker_key": "SPEAKER_02",
-      "text": "Combinado, eu devolvo os itens e peço o recibo para a associação."
+      "speaker_key": "SPEAKER_01",
+      "text": "As duas formas: vinte e duas inscrições vieram pelo formulário e oito por mensagem."
     },
     {
       "id": "s35",
       "seq_index": 34,
       "start_sec": 340.0,
       "end_sec": 349.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Os doze confirmados já escolheram os turnos?"
+    },
+    {
+      "id": "s36",
+      "seq_index": 35,
+      "start_sec": 350.0,
+      "end_sec": 359.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Seis pediram o turno da manhã e seis não indicaram preferência."
+    },
+    {
+      "id": "s37",
+      "seq_index": 36,
+      "start_sec": 360.0,
+      "end_sec": 369.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A associação consegue mais cinco voluntários para a recepção dos alunos."
+    },
+    {
+      "id": "s38",
+      "seq_index": 37,
+      "start_sec": 370.0,
+      "end_sec": 379.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Esses cinco voluntários são da mesma equipe que ajudou no ano passado?"
+    },
+    {
+      "id": "s39",
+      "seq_index": 38,
+      "start_sec": 380.0,
+      "end_sec": 389.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Sim, quatro participaram no ano passado e uma é nova no grupo."
+    },
+    {
+      "id": "s40",
+      "seq_index": 39,
+      "start_sec": 390.0,
+      "end_sec": 399.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Qual é a experiência deles com alunos pequenos?"
+    },
+    {
+      "id": "s41",
+      "seq_index": 40,
+      "start_sec": 400.0,
+      "end_sec": 409.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Dois já trabalharam em recreação infantil e três têm experiência com recepção de eventos."
+    },
+    {
+      "id": "s42",
+      "seq_index": 41,
+      "start_sec": 410.0,
+      "end_sec": 419.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Vamos aceitar os cinco voluntários e distribuir as escalas por turno."
+    },
+    {
+      "id": "s43",
+      "seq_index": 42,
+      "start_sec": 420.0,
+      "end_sec": 429.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Eu monto a escala dos voluntários até sexta-feira e compartilho com a Nina."
+    },
+    {
+      "id": "s44",
+      "seq_index": 43,
+      "start_sec": 430.0,
+      "end_sec": 439.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A escala dos voluntários fica no mural interno ou no sistema?"
+    },
+    {
+      "id": "s45",
+      "seq_index": 44,
+      "start_sec": 440.0,
+      "end_sec": 449.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A escala fica no mural da sala de apoio e também na pasta compartilhada do projeto."
+    },
+    {
+      "id": "s46",
+      "seq_index": 45,
+      "start_sec": 450.0,
+      "end_sec": 459.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Os voluntários novos recebem crachá para circular no Instituto?"
+    },
+    {
+      "id": "s47",
+      "seq_index": 46,
+      "start_sec": 460.0,
+      "end_sec": 469.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Os crachás de visitante ficam na portaria e valem só para o dia da oficina."
+    },
+    {
+      "id": "s48",
+      "seq_index": 47,
+      "start_sec": 470.0,
+      "end_sec": 479.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O espaço da biblioteca ainda está sem forro novo, então o local das oficinas ainda está em aberto."
+    },
+    {
+      "id": "s49",
+      "seq_index": 48,
+      "start_sec": 480.0,
+      "end_sec": 489.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A reforma do forro da biblioteca começa em que mês?"
+    },
+    {
+      "id": "s50",
+      "seq_index": 49,
+      "start_sec": 490.0,
+      "end_sec": 499.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A troca do forro está marcada para abril, depois da feira de ciências."
+    },
+    {
+      "id": "s51",
+      "seq_index": 50,
+      "start_sec": 500.0,
+      "end_sec": 509.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A quadra coberta está livre no período da manhã?"
+    },
+    {
+      "id": "s52",
+      "seq_index": 51,
+      "start_sec": 510.0,
+      "end_sec": 519.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A quadra coberta está livre no período da manhã. Fica decidido que as oficinas acontecem na quadra coberta."
+    },
+    {
+      "id": "s53",
+      "seq_index": 52,
+      "start_sec": 520.0,
+      "end_sec": 529.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu verifico a liberação da quadra com a direção até amanhã."
+    },
+    {
+      "id": "s54",
+      "seq_index": 53,
+      "start_sec": 530.0,
+      "end_sec": 539.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A quadra tem tomadas suficientes para os equipamentos?"
+    },
+    {
+      "id": "s55",
+      "seq_index": 54,
+      "start_sec": 540.0,
+      "end_sec": 549.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A quadra tem quatro tomadas nas laterais e duas no palco."
+    },
+    {
+      "id": "s56",
+      "seq_index": 55,
+      "start_sec": 550.0,
+      "end_sec": 559.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A cobertura da quadra protege da chuva?"
+    },
+    {
+      "id": "s57",
+      "seq_index": 56,
+      "start_sec": 560.0,
+      "end_sec": 569.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A cobertura é de policarbonato e cobre toda a área das mesas."
+    },
+    {
+      "id": "s58",
+      "seq_index": 57,
+      "start_sec": 570.0,
+      "end_sec": 579.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "E a sala de leitura fica reservada para a exposição final."
+    },
+    {
+      "id": "s59",
+      "seq_index": 58,
+      "start_sec": 580.0,
+      "end_sec": 589.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A sala de leitura tem quantas estantes móveis?"
+    },
+    {
+      "id": "s60",
+      "seq_index": 59,
+      "start_sec": 590.0,
+      "end_sec": 599.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A sala de leitura tem seis estantes móveis e três mesas grandes."
+    },
+    {
+      "id": "s61",
+      "seq_index": 60,
+      "start_sec": 600.0,
+      "end_sec": 609.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A exposição final usa as mesas grandes da sala de leitura?"
+    },
+    {
+      "id": "s62",
+      "seq_index": 61,
+      "start_sec": 610.0,
+      "end_sec": 619.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Usa as três mesas grandes e os painéis de madeira que já estão na sala."
+    },
+    {
+      "id": "s63",
+      "seq_index": 62,
+      "start_sec": 620.0,
+      "end_sec": 629.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Os painéis de madeira são os mesmos da feira do ano passado?"
+    },
+    {
+      "id": "s64",
+      "seq_index": 63,
+      "start_sec": 630.0,
+      "end_sec": 639.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "São os mesmos painéis, guardados no depósito da escola desde dezembro."
+    },
+    {
+      "id": "s65",
+      "seq_index": 64,
+      "start_sec": 640.0,
+      "end_sec": 649.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A biblioteca continua fechada para empréstimos durante a reforma?"
+    },
+    {
+      "id": "s66",
+      "seq_index": 65,
+      "start_sec": 650.0,
+      "end_sec": 659.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A biblioteca está fechada para empréstimos até a troca do forro, mas a sala de leitura segue liberada para eventos."
+    },
+    {
+      "id": "s67",
+      "seq_index": 66,
+      "start_sec": 660.0,
+      "end_sec": 669.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O piso da sala de leitura está em boas condições?"
+    },
+    {
+      "id": "s68",
+      "seq_index": 67,
+      "start_sec": 670.0,
+      "end_sec": 679.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "O piso foi revisado em janeiro e não tem tábuas soltas."
+    },
+    {
+      "id": "s69",
+      "seq_index": 68,
+      "start_sec": 680.0,
+      "end_sec": 689.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A limpeza da quadra e da sala de leitura entra na escala da equipe da escola?"
+    },
+    {
+      "id": "s70",
+      "seq_index": 69,
+      "start_sec": 690.0,
+      "end_sec": 699.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A limpeza de rotina da escola acontece na véspera e no dia seguinte às oficinas."
+    },
+    {
+      "id": "s71",
+      "seq_index": 70,
+      "start_sec": 700.0,
+      "end_sec": 709.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Certo. Sobre a comunicação, as escolas e as redes locais são os canais previstos para a divulgação das inscrições."
+    },
+    {
+      "id": "s72",
+      "seq_index": 71,
+      "start_sec": 710.0,
+      "end_sec": 719.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "As redes locais são grupos de bairro e a página da associação?"
+    },
+    {
+      "id": "s73",
+      "seq_index": 72,
+      "start_sec": 720.0,
+      "end_sec": 729.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "São os grupos de bairro, a página da associação e o mural das três escolas."
+    },
+    {
+      "id": "s74",
+      "seq_index": 73,
+      "start_sec": 730.0,
+      "end_sec": 739.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O cartaz impresso pode ficar pronto na terça-feira, se o texto estiver aprovado."
+    },
+    {
+      "id": "s75",
+      "seq_index": 74,
+      "start_sec": 740.0,
+      "end_sec": 749.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "O cartaz tem espaço para o código de inscrição?"
+    },
+    {
+      "id": "s76",
+      "seq_index": 75,
+      "start_sec": 750.0,
+      "end_sec": 759.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O cartaz tem um espaço reservado para o código, que será preenchido à mão."
+    },
+    {
+      "id": "s77",
+      "seq_index": 76,
+      "start_sec": 760.0,
+      "end_sec": 769.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A impressão do cartaz sai da verba da papelaria?"
+    },
+    {
+      "id": "s78",
+      "seq_index": 77,
+      "start_sec": 770.0,
+      "end_sec": 779.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A impressão de trezentos cartazes está incluída no orçamento da Gráfica Sol de Papel Fictícia."
+    },
+    {
+      "id": "s79",
+      "seq_index": 78,
+      "start_sec": 780.0,
+      "end_sec": 789.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Trezentos cartazes cobrem as três escolas e a associação?"
+    },
+    {
+      "id": "s80",
+      "seq_index": 79,
+      "start_sec": 790.0,
+      "end_sec": 799.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Cobrem: cem para cada escola, com sobra de dez para a associação."
+    },
+    {
+      "id": "s81",
+      "seq_index": 80,
+      "start_sec": 800.0,
+      "end_sec": 809.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Aprovo o texto do cartaz."
+    },
+    {
+      "id": "s82",
+      "seq_index": 81,
+      "start_sec": 810.0,
+      "end_sec": 819.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Fica decidido que a divulgação começa na próxima segunda-feira."
+    },
+    {
+      "id": "s83",
+      "seq_index": 82,
+      "start_sec": 820.0,
+      "end_sec": 829.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu publico o convite nas redes locais no mesmo dia."
+    },
+    {
+      "id": "s84",
+      "seq_index": 83,
+      "start_sec": 830.0,
+      "end_sec": 839.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Eu levo os cartazes impressos para as três escolas até quarta-feira."
+    },
+    {
+      "id": "s85",
+      "seq_index": 84,
+      "start_sec": 840.0,
+      "end_sec": 849.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A divulgação nas redes locais usa a mesma arte do cartaz impresso?"
+    },
+    {
+      "id": "s86",
+      "seq_index": 85,
+      "start_sec": 850.0,
+      "end_sec": 859.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Usa a mesma arte, com o texto reduzido para leitura no celular."
+    },
+    {
+      "id": "s87",
+      "seq_index": 86,
+      "start_sec": 860.0,
+      "end_sec": 869.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Os grupos de bairro aceitam imagem e texto no mesmo dia?"
+    },
+    {
+      "id": "s88",
+      "seq_index": 87,
+      "start_sec": 870.0,
+      "end_sec": 879.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Os grupos aceitam imagem e texto, e a publicação fica fixada até o dia das oficinas."
+    },
+    {
+      "id": "s89",
+      "seq_index": 88,
+      "start_sec": 880.0,
+      "end_sec": 889.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "As escolas divulgam nos murais internos a partir de segunda?"
+    },
+    {
+      "id": "s90",
+      "seq_index": 89,
+      "start_sec": 890.0,
+      "end_sec": 899.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Os murais internos recebem o cartaz na segunda-feira de manhã."
+    },
+    {
+      "id": "s91",
+      "seq_index": 90,
+      "start_sec": 900.0,
+      "end_sec": 909.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Também sugiro cobrar uma taxa de inscrição simbólica."
+    },
+    {
+      "id": "s92",
+      "seq_index": 91,
+      "start_sec": 910.0,
+      "end_sec": 919.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A taxa ajudaria a cobrir o lanche dos voluntários?"
+    },
+    {
+      "id": "s93",
+      "seq_index": 92,
+      "start_sec": 920.0,
+      "end_sec": 929.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A ideia era pedir cinco reais por participante para o lanche."
+    },
+    {
+      "id": "s94",
+      "seq_index": 93,
+      "start_sec": 930.0,
+      "end_sec": 939.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "No ano passado a taxa de cinco reais afastou algumas famílias?"
+    },
+    {
+      "id": "s95",
+      "seq_index": 94,
+      "start_sec": 940.0,
+      "end_sec": 949.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "No ano passado, a taxa de cinco reais fez três famílias desistirem da oficina de horta."
+    },
+    {
+      "id": "s96",
+      "seq_index": 95,
+      "start_sec": 950.0,
+      "end_sec": 959.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A taxa deixaria famílias de fora; então descartamos a cobrança de inscrição."
+    },
+    {
+      "id": "s97",
+      "seq_index": 96,
+      "start_sec": 960.0,
+      "end_sec": 969.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O lanche dos voluntários sai da verba de alimentação?"
+    },
+    {
+      "id": "s98",
+      "seq_index": 97,
+      "start_sec": 970.0,
+      "end_sec": 979.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O lanche sai da verba de alimentação da escola, que já está reservada."
+    },
+    {
+      "id": "s99",
+      "seq_index": 98,
+      "start_sec": 980.0,
+      "end_sec": 989.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Sem taxa, então eu atualizo a planilha de custos sem essa receita até quinta-feira."
+    },
+    {
+      "id": "s100",
+      "seq_index": 99,
+      "start_sec": 990.0,
+      "end_sec": 999.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A planilha de custos tem uma linha separada para lanches?"
+    },
+    {
+      "id": "s101",
+      "seq_index": 100,
+      "start_sec": 1000.0,
+      "end_sec": 1009.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Tem três linhas: materiais, lanches e transporte; a receita de taxas sai da linha de taxas."
+    },
+    {
+      "id": "s102",
+      "seq_index": 101,
+      "start_sec": 1010.0,
+      "end_sec": 1019.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O transporte dos voluntários está contando na planilha?"
+    },
+    {
+      "id": "s103",
+      "seq_index": 102,
+      "start_sec": 1020.0,
+      "end_sec": 1029.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O transporte de van está orçado em duzentos e cinquenta reais, na linha de transporte."
+    },
+    {
+      "id": "s104",
+      "seq_index": 103,
+      "start_sec": 1030.0,
+      "end_sec": 1039.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A exposição final está marcada para o dia vinte e oito de março, às dezoito horas."
+    },
+    {
+      "id": "s105",
+      "seq_index": 104,
+      "start_sec": 1040.0,
+      "end_sec": 1049.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O horário das dezoito horas permite a visita das famílias?"
+    },
+    {
+      "id": "s106",
+      "seq_index": 105,
+      "start_sec": 1050.0,
+      "end_sec": 1059.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Permite: a maioria dos responsáveis sai do trabalho às dezessete horas."
+    },
+    {
+      "id": "s107",
+      "seq_index": 106,
+      "start_sec": 1060.0,
+      "end_sec": 1069.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A exposição usa o mesmo cartaz de divulgação das oficinas?"
+    },
+    {
+      "id": "s108",
+      "seq_index": 107,
+      "start_sec": 1070.0,
+      "end_sec": 1079.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A exposição tem um convite próprio, com a arte derivada do cartaz principal."
+    },
+    {
+      "id": "s109",
+      "seq_index": 108,
+      "start_sec": 1080.0,
+      "end_sec": 1089.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu confirmo os equipamentos de som e projetor para a exposição até sexta-feira."
+    },
+    {
+      "id": "s110",
+      "seq_index": 109,
+      "start_sec": 1090.0,
+      "end_sec": 1099.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A quadra tem ponto de energia para o projetor?"
+    },
+    {
+      "id": "s111",
+      "seq_index": 110,
+      "start_sec": 1100.0,
+      "end_sec": 1109.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A quadra tem dois pontos de energia no palco, com extensão para o projetor."
+    },
+    {
+      "id": "s112",
+      "seq_index": 111,
+      "start_sec": 1110.0,
+      "end_sec": 1119.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O projetor da escola está disponível na data da exposição?"
+    },
+    {
+      "id": "s113",
+      "seq_index": 112,
+      "start_sec": 1120.0,
+      "end_sec": 1129.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O projetor da escola está em manutenção e volta na véspera da exposição."
+    },
+    {
+      "id": "s114",
+      "seq_index": 113,
+      "start_sec": 1130.0,
+      "end_sec": 1139.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O som da escola é suficiente para a quadra?"
+    },
+    {
+      "id": "s115",
+      "seq_index": 114,
+      "start_sec": 1140.0,
+      "end_sec": 1149.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O som da escola tem duas caixas e um microfone sem fio."
+    },
+    {
+      "id": "s116",
+      "seq_index": 115,
+      "start_sec": 1150.0,
+      "end_sec": 1159.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A associação do bairro também pode emprestar as cadeiras para a exposição."
+    },
+    {
+      "id": "s117",
+      "seq_index": 116,
+      "start_sec": 1160.0,
+      "end_sec": 1169.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A associação já vai ceder as mesas e cadeiras das oficinas?"
+    },
+    {
+      "id": "s118",
+      "seq_index": 117,
+      "start_sec": 1170.0,
+      "end_sec": 1179.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A associação confirmou que o mesmo empréstimo das mesas e cadeiras cobre as oficinas e a exposição."
+    },
+    {
+      "id": "s119",
+      "seq_index": 118,
+      "start_sec": 1180.0,
+      "end_sec": 1189.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A devolução dos itens fica para a segunda-feira seguinte ao evento."
+    },
+    {
+      "id": "s120",
+      "seq_index": 119,
+      "start_sec": 1190.0,
+      "end_sec": 1199.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O Rui fica responsável por devolver as mesas e cadeiras na segunda-feira seguinte à exposição."
+    },
+    {
+      "id": "s121",
+      "seq_index": 120,
+      "start_sec": 1200.0,
+      "end_sec": 1209.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Combinado, eu devolvo os itens na segunda-feira seguinte à exposição."
+    },
+    {
+      "id": "s122",
+      "seq_index": 121,
+      "start_sec": 1210.0,
+      "end_sec": 1219.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Também peço o recibo de devolução para a associação."
+    },
+    {
+      "id": "s123",
+      "seq_index": 122,
+      "start_sec": 1220.0,
+      "end_sec": 1229.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O recibo de empréstimo é emitido pela associação na devolução?"
+    },
+    {
+      "id": "s124",
+      "seq_index": 123,
+      "start_sec": 1230.0,
+      "end_sec": 1239.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "O recibo é emitido pela associação na devolução, com a lista das mesas e cadeiras."
+    },
+    {
+      "id": "s125",
+      "seq_index": 124,
+      "start_sec": 1240.0,
+      "end_sec": 1249.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A lista de equipamentos da associação confere com a nossa contagem?"
+    },
+    {
+      "id": "s126",
+      "seq_index": 125,
+      "start_sec": 1250.0,
+      "end_sec": 1259.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A lista confere: vinte mesas e quarenta cadeiras."
+    },
+    {
+      "id": "s127",
+      "seq_index": 126,
+      "start_sec": 1260.0,
+      "end_sec": 1269.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O seguro da escola cobre os itens emprestados dentro do prédio?"
+    },
+    {
+      "id": "s128",
+      "seq_index": 127,
+      "start_sec": 1270.0,
+      "end_sec": 1279.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O seguro da escola cobre bens de terceiros dentro do prédio durante eventos autorizados."
+    },
+    {
+      "id": "s129",
+      "seq_index": 128,
+      "start_sec": 1280.0,
+      "end_sec": 1289.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "As oficinas têm quantos alunos por turma?"
+    },
+    {
+      "id": "s130",
+      "seq_index": 129,
+      "start_sec": 1290.0,
+      "end_sec": 1299.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Cada oficina tem vinte alunos e duas turmas por dia, uma de manhã e outra à tarde."
+    },
+    {
+      "id": "s131",
+      "seq_index": 130,
+      "start_sec": 1300.0,
+      "end_sec": 1309.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Os voluntários novos trabalham nos dois turnos?"
+    },
+    {
+      "id": "s132",
+      "seq_index": 131,
+      "start_sec": 1310.0,
+      "end_sec": 1319.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Os voluntários novos trabalham só pela manhã, na recepção dos alunos."
+    },
+    {
+      "id": "s133",
+      "seq_index": 132,
+      "start_sec": 1320.0,
+      "end_sec": 1329.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O café dos voluntários está previsto na verba de alimentação?"
+    },
+    {
+      "id": "s134",
+      "seq_index": 133,
+      "start_sec": 1330.0,
+      "end_sec": 1339.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O café dos voluntários está previsto na verba de alimentação, junto com os lanches."
+    },
+    {
+      "id": "s135",
+      "seq_index": 134,
+      "start_sec": 1340.0,
+      "end_sec": 1349.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A associação divulgou as oficinas para os associados?"
+    },
+    {
+      "id": "s136",
+      "seq_index": 135,
+      "start_sec": 1350.0,
+      "end_sec": 1359.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A associação divulga nos grupos de bairro a partir de segunda, junto com o convite."
+    },
+    {
+      "id": "s137",
+      "seq_index": 136,
+      "start_sec": 1360.0,
+      "end_sec": 1369.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Os cartazes das escolas têm a mesma data de início?"
+    },
+    {
+      "id": "s138",
+      "seq_index": 137,
+      "start_sec": 1370.0,
+      "end_sec": 1379.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Os três cartazes têm a mesma data de início e o mesmo horário de inscrição."
+    },
+    {
+      "id": "s139",
+      "seq_index": 138,
+      "start_sec": 1380.0,
+      "end_sec": 1389.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "As inscrições continuam abertas durante as oficinas?"
+    },
+    {
+      "id": "s140",
+      "seq_index": 139,
+      "start_sec": 1390.0,
+      "end_sec": 1399.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "As inscrições ficam abertas até o dia vinte e oito de março, enquanto houver vaga."
+    },
+    {
+      "id": "s141",
+      "seq_index": 140,
+      "start_sec": 1400.0,
+      "end_sec": 1409.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "As oficinas de música usam os instrumentos da escola?"
+    },
+    {
+      "id": "s142",
+      "seq_index": 141,
+      "start_sec": 1410.0,
+      "end_sec": 1419.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "As oficinas de música usam os instrumentos da escola e dois violões da associação."
+    },
+    {
+      "id": "s143",
+      "seq_index": 142,
+      "start_sec": 1420.0,
+      "end_sec": 1429.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Os instrumentos da associação estão listados no recibo de empréstimo?"
+    },
+    {
+      "id": "s144",
+      "seq_index": 143,
+      "start_sec": 1430.0,
+      "end_sec": 1439.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Os violões estão listados em um recibo separado da associação."
+    },
+    {
+      "id": "s145",
+      "seq_index": 144,
+      "start_sec": 1440.0,
+      "end_sec": 1449.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A sala de música fica ao lado da quadra?"
+    },
+    {
+      "id": "s146",
+      "seq_index": 145,
+      "start_sec": 1450.0,
+      "end_sec": 1459.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A sala de música fica no bloco administrativo, com acesso pelo corredor principal."
+    },
+    {
+      "id": "s147",
+      "seq_index": 146,
+      "start_sec": 1460.0,
+      "end_sec": 1469.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O ensaio dos voluntários acontece antes da primeira oficina?"
+    },
+    {
+      "id": "s148",
+      "seq_index": 147,
+      "start_sec": 1470.0,
+      "end_sec": 1479.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A reunião de orientação da associação com os voluntários está marcada para o sábado anterior."
+    },
+    {
+      "id": "s149",
+      "seq_index": 148,
+      "start_sec": 1480.0,
+      "end_sec": 1489.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "O portão da quadra abre para a associação no sábado?"
+    },
+    {
+      "id": "s150",
+      "seq_index": 149,
+      "start_sec": 1490.0,
+      "end_sec": 1499.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A portaria recebe a lista de voluntários e libera a entrada pelo portão lateral."
+    },
+    {
+      "id": "s151",
+      "seq_index": 150,
+      "start_sec": 1500.0,
+      "end_sec": 1509.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A lista de presença dos alunos fica com a recepção?"
+    },
+    {
+      "id": "s152",
+      "seq_index": 151,
+      "start_sec": 1510.0,
+      "end_sec": 1519.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A lista de presença dos alunos fica na recepção de cada turno."
+    },
+    {
+      "id": "s153",
+      "seq_index": 152,
+      "start_sec": 1520.0,
+      "end_sec": 1529.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "O lanche dos alunos também está na verba de alimentação?"
+    },
+    {
+      "id": "s154",
+      "seq_index": 153,
+      "start_sec": 1530.0,
+      "end_sec": 1539.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O lanche dos alunos está na verba da escola e não usa o orçamento das oficinas."
+    },
+    {
+      "id": "s155",
+      "seq_index": 154,
+      "start_sec": 1540.0,
+      "end_sec": 1549.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A quadra coberta tem vestiário disponível para os voluntários?"
+    },
+    {
+      "id": "s156",
+      "seq_index": 155,
+      "start_sec": 1550.0,
+      "end_sec": 1559.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O vestiário da quadra fica aberto para os voluntários durante as oficinas."
+    },
+    {
+      "id": "s157",
+      "seq_index": 156,
+      "start_sec": 1560.0,
+      "end_sec": 1569.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "A associação já recebeu a pauta das oficinas?"
+    },
+    {
+      "id": "s158",
+      "seq_index": 157,
+      "start_sec": 1570.0,
+      "end_sec": 1579.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A associação já recebeu a pauta das oficinas e o calendário de março."
+    },
+    {
+      "id": "s159",
+      "seq_index": 158,
+      "start_sec": 1580.0,
+      "end_sec": 1589.0,
       "speaker_key": "SPEAKER_01",
       "text": "Ótimo, então estão definidos os cinco pontos. Encerramos a reunião."
     }

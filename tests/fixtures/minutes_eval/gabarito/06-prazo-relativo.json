@@ -5,8 +5,16 @@
       "tipo": "acao",
       "termos_aceitos": [
         "preparar o cronograma",
+        "preparar o cronograma das oficinas",
         "cronograma das oficinas",
-        "preparo o cronograma"
+        "elaborar o cronograma das oficinas",
+        "montar o cronograma",
+        "elaboração do cronograma das oficinas",
+        "preparo o cronograma",
+        "prepara o cronograma",
+        "prepara o cronograma das oficinas",
+        "elabora o cronograma das oficinas",
+        "monta o cronograma"
       ],
       "evidencias": [
         "s02"
@@ -23,8 +31,15 @@
       "tipo": "acao",
       "termos_aceitos": [
         "fechar a planilha",
+        "fechar a planilha de gastos",
+        "fechamento da planilha de gastos",
         "planilha de gastos",
-        "fecho a planilha"
+        "fechar a planilha de gastos em duas semanas",
+        "fecho a planilha",
+        "consolidar a planilha de gastos",
+        "fecha a planilha",
+        "fecha a planilha de gastos",
+        "consolida a planilha de gastos"
       ],
       "evidencias": [
         "s03"
@@ -42,7 +57,12 @@
       "termos_aceitos": [
         "confirmar os palestrantes",
         "confirmo os palestrantes",
-        "palestrantes"
+        "confirmação dos palestrantes",
+        "confirmar palestrantes",
+        "palestrantes confirmados",
+        "confirmar a presença dos palestrantes",
+        "confirma os palestrantes",
+        "confirma a presença dos palestrantes"
       ],
       "evidencias": [
         "s04"
@@ -60,7 +80,15 @@
       "termos_aceitos": [
         "publicar o convite",
         "publico o convite",
-        "convite"
+        "publicação do convite",
+        "convite até o dia dez",
+        "divulgar o convite",
+        "publicar o convite da feira",
+        "convite da feira",
+        "publica o convite",
+        "publica o convite da feira",
+        "divulga o convite",
+        "publica o convite da feira até o dia dez"
       ],
       "evidencias": [
         "s05",
@@ -71,7 +99,9 @@
         "Bia Fictícia"
       ],
       "prazo": [
-        "dia dez"
+        "dia dez",
+        "dia 10",
+        "10"
       ]
     }
   ]

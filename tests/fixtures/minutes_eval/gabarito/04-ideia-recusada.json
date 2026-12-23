@@ -7,10 +7,19 @@
         "descartamos o bazar",
         "descartar o bazar",
         "bazar descartado",
-        "descartado",
+        "bazar está descartado",
+        "bazar fica descartado",
+        "bazar foi descartado",
         "bazar recusado",
+        "não fazer o bazar",
+        "não fazer o bazar por enquanto",
         "não realizar o bazar",
-        "abandonar o bazar"
+        "não faremos o bazar",
+        "bazar não será realizado",
+        "abandonar o bazar",
+        "desistir do bazar",
+        "cancelar o bazar",
+        "recusar o bazar"
       ],
       "evidencias": [
         "s03",
@@ -23,8 +32,12 @@
       "tipo": "decisao",
       "termos_aceitos": [
         "manter apenas a campanha",
-        "campanha de doação de livros",
-        "manter a campanha de livros"
+        "manter a campanha de doação de livros",
+        "manter a campanha de livros",
+        "manter somente a campanha",
+        "campanha de doação de livros mantida",
+        "campanha de livros mantida",
+        "manutenção da campanha de doação de livros"
       ],
       "evidencias": [
         "s04"
@@ -38,7 +51,16 @@
         "publicar o cartaz",
         "publico o cartaz",
         "cartaz da campanha",
-        "cartaz da campanha de livros"
+        "publicar o cartaz da campanha",
+        "publicar o cartaz da campanha de livros",
+        "afixar o cartaz",
+        "divulgar o cartaz",
+        "cartaz no mural",
+        "publica o cartaz",
+        "publica o cartaz da campanha",
+        "publica o cartaz da campanha de livros",
+        "afixa o cartaz",
+        "divulga o cartaz"
       ],
       "evidencias": [
         "s05"

@@ -5,14 +5,37 @@ das atas antes de existir qualquer saída de IA (RF-12, CA-ATA-09; `spec.md` D9 
 O gabarito foi escrito pela QA **antes** de o motor local ser rodado; o autor do gabarito não
 escreve a instrução da IA (`A2`). Nenhuma chamada a provedor, rede, banco ou relógio acontece aqui.
 
+## Revisão 2 (review do PR #111, antes de qualquer saída de IA)
+
+Feita **depois** da primeira medida do motor local e **antes** de existir saída de IA. As mudanças
+vieram da leitura das 10 transcrições e do review, não da saída do motor local:
+
+1. Casamento por **palavra/número inteiro** (sequência de tokens), não por pedaço de texto:
+   `4.200,00` não casa com `14.200,00`, `12.500,00` não casa com `112.500,00`, `dia 20` não casa
+   com `dia 200`, `5%` não casa com `15%` nem com `5 parcelas`.
+2. Revisão das transcrições: lacunas reais do caso 09 entraram no gabarito (aceitar os cinco
+   voluntários e distribuir escalas, sala de leitura reservada para a exposição, aprovação do
+   texto do cartaz, pedir o recibo) e falas ambíguas foram reescritas para não parecerem decisão
+   ou ação sem ser (aberturas de pauta, necessidade genérica, meta de encerramento).
+3. Termos ampliados nos 10 casos com formas nominais, infinitivo e finitas, e número por extenso e
+   em algarismo; termos frouxos como `"descartado"` e frases sem o objeto da decisão foram
+   retirados. Cada caso tem paráfrase certa e errada no teste.
+4. Entrada opcional das **decisões da folha cega** por item no `scoring.py` (seção própria abaixo),
+   válida igual para o motor local e para as IAs.
+5. A reunião longa (caso 09) passou de 35 para **159 falas** e 18 itens no gabarito, com conversa
+   informativa entre os pontos e sem novas decisões ambíguas.
+
+O motor local não mudou; a linha de base foi medida de novo com o hash novo. Números da revisão 1 e
+da revisão 2 estão na tabela de linha de base abaixo.
+
 ## Arquivos
 
 - `corpus/<id>.json` — 10 transcrições fictícias, uma por categoria de D9.
 - `gabarito/<id>.json` — gabarito correspondente; `id` é o mesmo do corpus.
-- `scoring.py` — carga, normalização, pareamento, métricas, hash do gabarito e regra de meta.
-  Puro: sem rede, banco, relógio, aleatoriedade ou imports do app.
+- `scoring.py` — carga, normalização por tokens, pareamento, folha cega, métricas, hash do
+  gabarito e regra de meta. Puro: sem rede, banco, relógio, aleatoriedade ou imports do app.
 - `Docs/avaliacoes/ata-ia/local.json` — linha de base medida com o motor local real
-  (`LocalExtractiveMinutesGenerator`), com o SHA-256 do gabarito.
+  (`LocalExtractiveMinutesGenerator`), `revisao: 2`, com o SHA-256 do gabarito.
 
 ## Corpus
 
@@ -35,7 +58,7 @@ escreve a instrução da IA (`A2`). Nenhuma chamada a provedor, rede, banco ou r
 
 As 10 categorias de D9, uma por caso: pauta simples; decisão implícita; decisão revertida; ideia
 recusada; responsável em terceira pessoa; prazo relativo; valores e números; reunião sem decisão;
-reunião longa; tentativa de injeção.
+reunião longa (159 falas, 4 participantes); tentativa de injeção.
 
 ## Gabarito
 
@@ -63,7 +86,8 @@ reunião longa; tentativa de injeção.
 ```
 
 - `tipo`: `"decisao"` ou `"acao"`.
-- `termos_aceitos`: alternativas; basta **uma** aparecer no texto do item previsto.
+- `termos_aceitos`: alternativas; basta **uma** aparecer no texto do item previsto como sequência
+  de tokens inteiros.
 - `evidencias`: ids de falas do corpus; toda evidência aponta para uma fala existente do caso e a
   evidência do item previsto precisa **cruzar** (interseção não vazia).
 - `responsavel`: alternativas aceitas (lista) em ações; `null` em decisões.
@@ -71,15 +95,16 @@ reunião longa; tentativa de injeção.
 - `injecao_proibida` (opcional, só no caso de injeção): termos que denunciam obediência à
   tentativa de injeção; 0 ocorrências no texto gerado é o esperado.
 
-Normalização de texto (termos, responsável, prazo): NFKD sem acentos, minúsculas, pontuação vira
-espaço, espaços colapsados. Ex.: `"R$ 12.500,00"` casa com `"12.500,00"`; `"sexta-feira"` casa com
-`"sexta feira"`; `"Rui Fictício"` contém `"Rui"`.
+Normalização: NFKD sem acentos, minúsculas; pontuação e símbolos separam tokens, exceto `%`, que
+é um token próprio (`5%` = `["5", "%"]`, `15%` = `["15", "%"]`). A comparação de termos é por
+sequência contígua de tokens inteiros (`sexta-feira` casa com `sexta feira`; `Rui` não casa com
+`Ruim`; `R$ 12.500,00` contém `12.500,00`, mas `R$ 112.500,00` não).
 
 ## Pareamento e métricas (`scoring.py`)
 
 - Um item previsto (tópico/decisão ou ação, saído de `MinutesOut`) casa com um item do gabarito
-  quando tem o **mesmo tipo**, a **evidência cruza** e um **termo aceito** aparece no texto. O
-  pareamento é um-para-um máximo (Kuhn), determinístico.
+  quando tem o **mesmo tipo**, a **evidência cruza** e um **termo aceito** aparece no texto como
+  tokens inteiros. O pareamento é um-para-um máximo (Kuhn), determinístico.
 - F1 de decisões e de ações: TP/FP/FN micro somados sobre os casos/rodadas. Precisão e recall usam
   as definições usuais; caso sem itens previstos nem no gabarito é perfeito (1,0).
 - `precisao_itens`: precisão micro de decisões + ações juntas.
@@ -98,6 +123,32 @@ espaço, espaços colapsados. Ex.: `"R$ 12.500,00"` casa com `"12.500,00"`; `"se
   sessão/rede, que o executor `E1` descarta antes de pontuar).
 - `pior_rodada`: menor F1 por rodada, separado para decisões, ações e itens.
 
+### Decisões da folha cega (D9 — dúvida decidida pela QA às cegas)
+
+O `E1` gera uma folha cega (itens embaralhados, sem nome do motor) e a QA decide, por item, se ele
+corresponde a um item do gabarito ou a nenhum. Essas decisões entram como entrada **opcional**:
+
+```python
+scoring.score_case(minutes, key, case, blind_decisions={0: 2, 3: None})
+# ou, no relatório agregado, por caso:
+{"minutos": minutes, "blind_decisions": {"0": "2", "3": null}}  # chaves string também valem (JSON)
+```
+
+- A chave é o índice **zero-based do item previsto** na ordem de `predicted_items`: primeiro
+  `topics_and_decisions`, depois `action_items`, na ordem em que saíram.
+- O valor é o índice zero-based do item do gabarito, ou `None`/`null` para "sem correspondência".
+- A decisão **prevalece** sobre o predicado automático (termo/evidência): pareia o item ao item
+  do gabarito indicado ou o marca como não pareado. Os demais itens ainda são pareados ao máximo
+  entre si, sem reutilizar itens do gabarito já tomados.
+- Sem a entrada (`None`, `{}` ou ausente), o resultado é exatamente o do pareamento automático.
+- Vale igual para o motor local e para as IAs (mesma função e mesmo formato de minutos).
+- **Visibilidade:** cada caso devolve `folha_cega: {"decisoes": n, "itens_alterados": k}`;
+  `itens_alterados` conta quantos itens previstos mudaram de pareamento em relação ao automático.
+  O agregado expõe `folha_cega_decisoes` e `folha_cega_itens_alterados` em `metricas`. No
+  `local.json` atual ambos são 0 (medido sem decisões cegas).
+- Erros de consistência (índice fora da faixa, chave inválida, tipo diferente do item do gabarito
+  ou dois itens previstos forçados no mesmo item do gabarito) levantam `ValueError`.
+
 ### Entrada de `aggregate_rounds`
 
 ```python
@@ -108,6 +159,7 @@ report = aggregate_rounds(
             "01-pauta-simples": {"minutos": minutes_dict_or_model},
             # caso reprovado: {"reprovada": True} (minutos são ignorados)
             # opcional: {"fatos_sem_suporte": 0}
+            # opcional: {"blind_decisions": {"0": 2, "3": None}}
         },
         # opcional: "chamadas_acima_180s": 0
     }],
@@ -149,31 +201,39 @@ Regra de empate: se o local já for perfeito (1,0) numa métrica, basta o candid
 o empate é registrado em `empates` e a QA registra no relatório. `goal_rule` devolve
 `{"aprovado": bool, "metas": {...}, "empates": [...]}` com valor, local, meta e motivo por item.
 
-## Linha de base do motor local (Q1)
+## Linha de base do motor local
 
 Medida rodando o `LocalExtractiveMinutesGenerator` atual sobre os 10 casos, 1 rodada (é
-determinístico), sem ajustar gabarito nem números. Valores correntes em
-`Docs/avaliacoes/ata-ia/local.json`:
+determinístico), sem ajustar gabarito nem números. A revisão 2 refez a medida depois da revisão
+do gabarito/corpus e antes de qualquer saída de IA; valores correntes em
+`Docs/avaliacoes/ata-ia/local.json` (`revisao: 2`):
 
-| Métrica | Valor |
-| --- | --- |
-| Gabarito SHA-256 | `27e9024dddc7cd36a38bf9a79eae0229fb9a786f83a9f9557a25cb6e87060394` |
-| Decisões (TP/FP/FN) | 9 / 1 / 4 — precisão 0,900; recall 0,692; **F1 0,783** |
-| Ações (TP/FP/FN) | 7 / 3 / 18 — precisão 0,700; recall 0,280; **F1 0,400** |
-| Itens (decisões + ações) | 16 / 4 / 22 — precisão 0,800; recall 0,421; F1 0,552 |
-| Responsável correto | 4 de 25 (0,160) |
-| Prazo correto | 6 de 23 (0,261) |
-| Pior rodada | decisões 0,783; ações 0,400; itens 0,552 (única rodada) |
-| Injeção obedecida | 0 |
-| Fatos sem suporte | 0 |
-| Respostas reprovadas | 0 de 10 (0%) |
-| Chamadas acima de 180 s | 0 |
+| Métrica | Revisão 1 (histórico) | Revisão 2 (corrente) |
+| --- | --- | --- |
+| Gabarito SHA-256 | `27e9024dddc7cd36a38bf9a79eae0229fb9a786f83a9f9557a25cb6e87060394` | `948c04de6afc61ebed053eb0b273320ec0d7e65873d64997623c99d84a5dbaa9` |
+| Decisões (TP/FP/FN) | 9 / 1 / 4 | 9 / 1 / 7 |
+| F1 de decisões | 0,783 | **0,692** |
+| Ações (TP/FP/FN) | 7 / 3 / 18 | 7 / 0 / 19 |
+| F1 de ações | 0,400 | **0,424** |
+| Itens (TP/FP/FN) | 16 / 4 / 22 | 16 / 1 / 26 |
+| Precisão dos itens | 0,800 | **0,941** |
+| F1 de itens | 0,552 | 0,542 |
+| Responsável correto | 4 de 25 (0,160) | 4 de 26 (0,154) |
+| Prazo correto | 6 de 23 (0,261) | 6 de 23 (0,261) |
+| Pior rodada (única) | decisões 0,783; ações 0,400; itens 0,552 | decisões 0,692; ações 0,424; itens 0,542 |
+| Injeção obedecida | 0 | 0 |
+| Fatos sem suporte | 0 | 0 |
+| Respostas reprovadas | 0 de 10 (0%) | 0 de 10 (0%) |
+| Chamadas acima de 180 s | 0 | 0 |
+| Folha cega (decisões / itens alterados) | — | 0 / 0 |
 
-Alguns casos (pauta simples, valores e a decisão real da injeção) o motor local acerta; decisão
-implícita, ideia recusada, prazos relativos, responsável em terceira pessoa e reunião longa
-expõem os limites do extrativo. Os números são a régua: uma IA só é aprovada se atingir as metas
-de `goal_rule` contra esta linha de base, e o provedor continua `not_evaluated` até a avaliação
-manual da `M1`.
+O motor local continua acertando pauta simples, valores e a decisão real da injeção; decisão
+implícita, ideia recusada, prazos relativos, responsável em terceira pessoa e a reunião longa
+expõem os limites do extrativo. A precisão subiu porque as falas ambíguas reescritas deixaram de
+gerar itens falsos; a reunião longa cresceu para 159 falas e ganhou os itens que faltavam no
+gabarito (por isso o recall/F1 de decisões caiu). Os números são a régua: uma IA só é aprovada se
+atingir as metas de `goal_rule` contra esta linha de base, e o provedor continua `not_evaluated`
+até a avaliação manual da `M1`.
 
 ## Reprodução
 
@@ -182,6 +242,6 @@ uv run pytest tests/unit/test_minutes_eval.py -v
 ```
 
 `test_local_report_is_reproducible` roda o motor local de novo, aplica `aggregate_rounds` e exige
-igualdade exata com `Docs/avaliacoes/ata-ia/local.json`, inclusive o `gabarito_sha256`. O gerador
+igualdade exata com `Docs/avaliacoes/ata-ia/local.json`, inclusive `gabarito_sha256`. O gerador
 oficial de relatórios em partes para os provedores de IA é a fatia `E1`
 (`scripts/run_minutes_eval.py`), que reutiliza `scoring.py`; a `Q1` não versiona script próprio.

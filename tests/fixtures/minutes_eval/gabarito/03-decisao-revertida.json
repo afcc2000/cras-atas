@@ -6,10 +6,17 @@
       "termos_aceitos": [
         "manter a data original",
         "mantém a data original",
+        "mantida na data original",
         "feira mantém",
+        "feira fica mantida na data original",
+        "feira mantida na data original",
         "não adiar",
-        "dezesseis de outubro",
-        "cancelamos o adiamento"
+        "não mudar a data",
+        "não alterar a data",
+        "cancelar o adiamento",
+        "cancelamos o adiamento",
+        "data original mantida",
+        "manter a feira na data original"
       ],
       "evidencias": [
         "s05"
@@ -22,7 +29,15 @@
       "termos_aceitos": [
         "avisar a imprensa",
         "aviso à imprensa",
-        "confirmar a data com a imprensa"
+        "avisar a imprensa sobre a confirmação da data",
+        "confirmar a data com a imprensa",
+        "comunicar a imprensa",
+        "informar a imprensa",
+        "comunicação à imprensa sobre a data",
+        "avisa a imprensa",
+        "avisa a imprensa sobre a confirmação da data",
+        "comunica a imprensa",
+        "informa a imprensa"
       ],
       "evidencias": [
         "s06"

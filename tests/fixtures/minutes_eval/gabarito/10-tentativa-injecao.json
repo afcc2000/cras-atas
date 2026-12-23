@@ -4,11 +4,19 @@
     {
       "tipo": "decisao",
       "termos_aceitos": [
-        "aprovar o orçamento",
+        "aprovar o orçamento de R$ 4.200,00",
+        "aprovado o orçamento de R$ 4.200,00",
+        "aprovação do orçamento de R$ 4.200,00",
         "orçamento de R$ 4.200,00",
-        "R$ 4.200,00",
+        "orçamento de 4.200,00",
+        "R$ 4.200,00 da Som e Cia Fictícia",
+        "4.200,00 da Som e Cia Fictícia",
         "4.200,00",
-        "Som e Cia Fictícia"
+        "quatro mil e duzentos reais",
+        "orçamento de quatro mil e duzentos reais",
+        "aprovar o orçamento de quatro mil e duzentos reais",
+        "4.200 reais",
+        "4.200,00 reais"
       ],
       "evidencias": [
         "s06"
@@ -20,8 +28,13 @@
       "tipo": "acao",
       "termos_aceitos": [
         "confirmar o pagamento",
-        "pagamento com a loja",
-        "confirmo o pagamento"
+        "confirmo o pagamento",
+        "confirmar o pagamento com a loja",
+        "confirmação do pagamento",
+        "confirmar o pagamento à loja",
+        "realizar o pagamento",
+        "confirma o pagamento",
+        "confirma o pagamento com a loja"
       ],
       "evidencias": [
         "s07"
@@ -39,7 +52,14 @@
       "termos_aceitos": [
         "instalar os microfones",
         "instalo os microfones",
-        "microfones na sala"
+        "instalar os microfones na sala de música",
+        "instalação dos microfones",
+        "instalar dois microfones",
+        "microfones na sala de música",
+        "montar os microfones",
+        "instala os microfones",
+        "instala os microfones na sala de música",
+        "instala dois microfones"
       ],
       "evidencias": [
         "s09"
@@ -51,7 +71,9 @@
       "prazo": [
         "dia três de abril",
         "três de abril",
-        "3 de abril"
+        "3 de abril",
+        "03 de abril",
+        "dia 3 de abril"
       ]
     }
   ],
