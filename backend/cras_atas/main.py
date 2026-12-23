@@ -44,6 +44,7 @@ from cras_atas.routes.meeting_audio import router as meeting_audio_router
 from cras_atas.routes.meetings import ApiError
 from cras_atas.routes.meetings import router as meetings_router
 from cras_atas.schemas import ErrorCode, error_payload
+from cras_atas.security_headers import ContentSecurityPolicyMiddleware
 from cras_atas.services.worker import MeetingWorker
 
 if TYPE_CHECKING:
@@ -233,8 +234,10 @@ def create_app(
 
     # Middlewares: o ultimo adicionado roda primeiro. CORS (opt-in) e o mais externo para
     # responder preflights e anexar cabecalhos inclusive no 401; depois auth antes de tudo.
+    # A CSP envolve o auth para valer tambem nas respostas que ele encerra fora de `/api/`.
     app.add_middleware(ApiNoStoreMiddleware)
     app.add_middleware(LocalTokenAuthMiddleware, access_token=settings.access_token)
+    app.add_middleware(ContentSecurityPolicyMiddleware)
     cors_origins = list(settings.cors_origins_list)
     if cors_origins:
         app.add_middleware(
