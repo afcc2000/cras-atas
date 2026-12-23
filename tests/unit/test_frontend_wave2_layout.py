@@ -122,7 +122,7 @@ def test_render_meeting_main_puts_minutes_first_then_three_closed_accordions():
         "speakersForm(detail.speakers, handlers)",
         'supportCard("apoio-transcricao"',
         'className: "screen-only"',
-        '`Transcrição completa (${segmentCount} ${segmentCount === 1 ? "trecho" : "trechos"})`',
+        '`Transcrição completa (${segmentCount} ${segmentCount === 1 ? "fala" : "falas"})`',
         "transcriptSection(detail.segments, detail.speakers, { includeTranscript })",
         'className: includeTranscript ? "card support-card" : '
         '"card support-card print-exclude"',

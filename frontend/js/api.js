@@ -303,6 +303,14 @@ export function getMeeting(meetingId, { signal } = {}) {
   return request(meetingPath(meetingId), { signal });
 }
 
+/**
+ * URL do áudio original para o elemento de mídia do player (RF-10). A sessão vai no cookie,
+ * como nas demais chamadas: nada de token na URL, que ficaria no histórico e nos logs.
+ */
+export function meetingAudioUrl(meetingId) {
+  return buildUrl(meetingPath(meetingId, "/audio"));
+}
+
 export function getMeetingStatus(meetingId, { signal } = {}) {
   return request(meetingPath(meetingId, "/status"), { signal });
 }

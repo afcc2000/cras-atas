@@ -84,6 +84,11 @@
     display: block !important;
   }
 
+  /* Tempo da fala e da evidência: o botão some, o mesmo tempo fica no texto (CA-46.3). */
+  span.print-only {
+    display: inline !important;
+  }
+
   .delivery-actions-bar,
   .editor-sticky-bar,
   .danger-footer,

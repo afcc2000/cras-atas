@@ -13,6 +13,7 @@ const APP_SHELL = [
   "/js/recorder.js",
   "/js/views.js",
   "/js/export.js",
+  "/js/player.js",
   "/icons/favicon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png"
