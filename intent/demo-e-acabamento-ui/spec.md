@@ -3,6 +3,7 @@
 - **Slug:** `demo-e-acabamento-ui`
 - **Issue viva:** [#101](https://github.com/afcc2000/cras-atas/issues/101) (`Refs #29, #36, #37, #99, #100` e 2 Nits da `#51`)
 - **Intent aprovado (G1):** [`intent.md`](intent.md) (PR #102 mergeado)
+- **Escopo acrescentado depois do G1:** confirmação antes de substituir a ata (achado DC-17), por decisão de `@afcc2000` em 23/12/2026, registrada na [#101](https://github.com/afcc2000/cras-atas/issues/101). O `intent.md` fica como foi aprovado; o item vive aqui, em `RF-11` e [D8](#d8-dc-17-confirmar-antes-de-substituir-a-ata)
 - **Base:** `sandbox/demo-e-acabamento-ui` @ `64191f36ddc0b939c1f6f32eae7aafd09dc93822` (código da Onda 3 com G4 PASS)
 - **ADRs novos:** nenhum ([motivo](#decisões-e-alternativas-descartadas)) · **Relacionados:** ADR-0001, ADR-0002, ADR-0005, ADR-0006, ADR-0010
 - **Data:** 2026-12-23 · **Autor:** Arquiteto (Gate G2)
@@ -11,9 +12,10 @@
 >
 > 1. O exemplo de ata é um `<dialog>` estático no `index.html`, aberto por um botão na primeira tela.
 > 2. `expected_speakers` é número **exato** na diarização. Por isso `4+` envia **`null`**, com um número exato opcional (4 a 20) escolhido em lista. A opção `1` entra na seleção.
-> 3. As três fontes têm licença SIL OFL 1.1 confirmada na fonte oficial e são embarcadas: 119.004 bytes, cache `cras-atas-shell-v5`. A da Cinzel pede uma exceção restrita na auditoria de e-mails ([ponto de atenção 1](#pontos-de-atenção)).
+> 3. As três fontes têm licença SIL OFL 1.1 confirmada na fonte oficial e são embarcadas: 119.004 bytes, cache `cras-atas-shell-v5`. A Cinzel foi aprovada pelo André, com exceção restrita na auditoria de e-mails ([ponto de atenção 1](#pontos-de-atenção)).
 > 4. O erro de áudio passa a pertencer a uma fonte. Erro de fonte antiga é ignorado; erro da fonte atual realinha a fala focada sem mexer no foco.
 > 5. A tela escolhe a mensagem de erro de transcrição pelo `error_code`. Mensagens antigas do banco deixam de aparecer sem migração.
+> 6. Se já existe ata, `"Reprocessar reunião"` e `"Gerar ata novamente"` sempre pedem confirmação, em **um** diálogo que diz o que será refeito. Sem ata, seguem direto.
 >
 > **Correções em critérios do intent, sem mudar o escopo:** `CA-37.2` (valor de `4+`) e `CA-100.1` (o erro fica **acima** da fala, dentro do player). Ver [Critérios ajustados](#critérios-ajustados).
 
@@ -31,6 +33,7 @@
 | **RF-08** | Mensagens de transcrição sem jargão, inclusive para reuniões que falharam antes desta onda. | `RF-O4-02`, `CA-ERR.1`–`ERR.3` |
 | **RF-09** | 401 em `ensurePaired({ quiet: true })` zera `state.paired`. | `RF-O4-10`, `CA-N51.1` |
 | **RF-10** | O cabeçalho de `scripts/start-local.ps1` descreve o token do `.env`. | `RF-O4-11`, `CA-N51.2` |
+| **RF-11** | Nenhuma ata existente é substituída por reprocessamento ou nova geração sem confirmação. O diálogo diz se tudo será refeito a partir do áudio ou se só a ata muda. Sem ata, a ação segue direto. Cancelar não muda nada e devolve o foco ao botão. | **Fora do intent.** Decisão do André em 23/12/2026, depois do G1 (DC-17, #101); `CA-DC17.1`–`DC17.6` |
 
 ## Requisitos não funcionais
 
@@ -143,7 +146,7 @@ As três são **SIL Open Font License 1.1**: permite redistribuir e embutir, des
 
 - O subconjunto `latin` cobre `U+0000–00FF` e a pontuação usada no app; todos os acentos do PT-BR estão nele. O único caractere da interface fora dele é `→`, que usa a fonte de reserva. Nomes com letras fora do `latin` também usam a reserva.
 - Cada família tem seu `OFL-<Familia>.txt`, copiado sem alteração. O `FONTLOG.txt` da Cinzel é recomendado pelo projeto, não exigido pela licença: fica só o link no `README.md`. Um `frontend/fonts/README.md` registra URL de origem, data, bytes e SHA-256 de cada arquivo.
-- **Exceção necessária em `verify-hygiene.ps1`:** o aviso de copyright obrigatório da Cinzel contém o e-mail público do autor, e a auditoria barra e-mails. A exceção vale só para o caminho `frontend/fonts/OFL-CinzelDecorative.txt` e só para esse endereço literal; as demais regras e qualquer outro e-mail continuam barrados, inclusive nesse arquivo. Cormorant e Roboto Flex não precisam dela.
+- **Exceção necessária em `verify-hygiene.ps1`:** o aviso de copyright obrigatório da Cinzel contém o e-mail público do autor, e a auditoria barra e-mails. A exceção, **aprovada pelo André em 23/12/2026**, vale só para o caminho `frontend/fonts/OFL-CinzelDecorative.txt` e só para esse endereço literal; as demais regras e qualquer outro e-mail continuam barrados, inclusive nesse arquivo. Cormorant e Roboto Flex não precisam dela.
 - Se o arquivo baixado no G4 divergir do peso acima, o Dev registra o peso real. O limite de 125.000 bytes continua valendo.
 - **Nenhuma fonte foi baixada nem versionada neste PR.** Nenhum substituto é necessário.
 
@@ -151,7 +154,7 @@ As três são **SIL Open Font License 1.1**: permite redistribuir e embutir, des
 
 - Três `@font-face` em `frontend/css/tokens.css`, com URL local, `font-display: swap` e os pesos reais (`400`; `500` com `font-style: italic`; `300 700`). As pilhas `--f-logo`, `--f-display` e `--f-body` não mudam, então Georgia e `system-ui` continuam como reserva.
 - `APP_SHELL` ganha os três arquivos: de cerca de 244 KB para cerca de 363 KB (medido pela soma dos principais arquivos atuais). Os textos de licença ficam fora do `APP_SHELL`.
-- `CACHE_NAME` passa de `cras-atas-shell-v4` para **`cras-atas-shell-v5`**, uma única vez na onda. Atualizam-se os quatro testes que fixam `v4`: `test_fullstack_e2e.py`, `test_frontend_wave2_safety.py`, `test_frontend_wave3_player.py` e `test_frontend_wave3_progress.py`.
+- `CACHE_NAME` passa de `cras-atas-shell-v4` para **`cras-atas-shell-v5`**, uma única vez na onda. Atualizam-se os quatro testes que fixam `v4`: `test_fullstack_e2e.py`, `test_frontend_wave2_safety.py`, `test_frontend_wave3_player.py` e `test_frontend_wave3_progress.py`. Na sandbox da ata com IA eles já viraram padrão `v\d+`: no sync, fica o padrão.
 - O PDF continua em Georgia (`print.css`).
 
 #### D3.4 Título
@@ -219,7 +222,82 @@ Só o modo alternativo levanta esses dois erros hoje (`asr_cohere.py`), então o
 
 Nenhuma rota, campo, tabela ou dependência muda. Só o **texto** de `error_message` muda, para dois códigos.
 
+### D8. `DC-17`: confirmar antes de substituir a ata
+
+**O que o código faz hoje** (`app.js` e `views.js` iguais nesta sandbox e na da ata com IA, em `a3dbbdf`):
+
+- `handleReprocess` (`app.js:1652`) só confirma com ata editada ou participante renomeado, e só quando a chamada traz `confirmIfEdited`. Os botões da tela de falha não trazem.
+- `handleRegenerate` (`app.js:1777`) só confirma com ata editada. O servidor guarda uma versão só: a anterior se perde.
+- **A tela de falha pode ter ata.** O servidor só apaga o resultado anterior quando o novo fica pronto (`save_pipeline_result`) ou quando não há fala (`clear_pipeline_result`). Se um reprocessamento falha por outro motivo, a ata antiga continua no banco, mas a tela mostra só a falha. Por isso a regra olha **se a ata existe**, não qual tela está aberta.
+
+**Regra.** Um toque abre no máximo um diálogo, escolhido nesta ordem (a única exceção é o `409`, abaixo):
+
+| Ação | Estado de `state.detail` | Diálogo |
+| --- | --- | --- |
+| Reprocessar (qualquer botão, inclusive na falha) | Ata editada, participante renomeado ou edição aberta na tela | **Forte**, texto atual |
+| Reprocessar | Ata existe, sem nada disso | **Simples: tudo** |
+| Reprocessar | Sem ata e sem renomeação | Nenhum |
+| Gerar ata novamente | Ata editada ou edição aberta na tela | **Forte**, texto atual |
+| Gerar ata novamente | Ata existe, sem edição | **Simples: só a ata** |
+| Gerar ata | Sem ata | Nenhum |
+
+**Textos**
+
+| Diálogo | Título | Mensagem | Botão |
+| --- | --- | --- | --- |
+| Simples: tudo | `"Reprocessar e substituir a ata?"` | `"Reprocessar com <modo> refaz tudo a partir do áudio guardado no PC: transcrição, participantes e ata. O resultado atual será substituído e não dá para recuperá-lo."` | `"Reprocessar e substituir"` |
+| Simples: só a ata | `"Substituir a ata atual?"` | `"Só a ata será refeita, a partir da transcrição. A transcrição e os nomes dos participantes não mudam. A ata atual será substituída e não dá para recuperá-la."` | `"Substituir ata"` |
+| Forte: reprocessar | `"Descartar as edições e reprocessar?"` | Sem mudança | `"Reprocessar e descartar edições"` |
+| Forte: gerar | `"Substituir a ata editada?"` | Sem mudança | `"Substituir edições"` |
+
+**Implementação**
+
+- Uma função em `app.js`, `replaceMinutesPrompt(action, detail)`, devolve `{ title, message, confirmLabel, strong }` ou `null`. Os dois handlers só perguntam a ela. É o ponto único que a ata com IA vai completar.
+- `confirmIfEdited` sai de `handleReprocess` e de `views.js`: quem decide é o estado, não o botão. Mudam os dois testes que fixam esse nome (`test_frontend_wave2_safety.py` e `test_fullstack_e2e.py`).
+- `force: true` só é enviado depois de um diálogo **forte**. O simples envia `force: false`. Se a ata foi editada em outro aparelho, o servidor responde `409 minutes_edited` e o diálogo forte aparece. É o único caso com dois diálogos, e o segundo traz informação nova.
+- `confirmWithDialog` ganha `opener` opcional, e os dois handlers passam o botão tocado. Hoje ele devolve o foco a `document.activeElement`. Se o toque não deu foco ao botão, o foco volta ao `body`: observado em 23/12/2026 no Edge headless, com o `views.js` real e o foco retirado antes de abrir. O Safari costuma se comportar assim ao tocar em botões.
+- O foco inicial continua em `"Cancelar"`; `Esc` cancela. O áudio só para, e o botão só é desabilitado, depois da confirmação, como hoje.
+
+#### Convivência com a ata com IA (`D7` e fatia `F2`)
+
+**Divisão:** a Onda 4 entrega a regra e os textos do motor local. A `F2` só completa a mensagem **dentro do mesmo diálogo**, porque só ela conhece o provedor ativo. Nenhuma das duas cria um segundo diálogo.
+
+| Caso com a IA ligada | Regra desta onda | O que a `F2` muda no texto |
+| --- | --- | --- |
+| Gerar de novo, ata local sem edição | Confirma | Soma a linha de envio à empresa |
+| Gerar de novo, ata de IA sem edição | Confirma | Soma a linha de envio e troca o fim por "Se a IA falhar, a ata atual fica como está." |
+| Gerar de novo, ata editada | Confirma, forte | Usa a frase da `D7` e a linha de envio |
+| "Gerar com o motor local" depois da falha | Confirma: a ata existe e é outra ação | Diz que a ata será refeita no PC, sem linha de envio |
+| Reprocessar | Confirma | Soma a linha de envio: o processamento também manda o texto à IA |
+
+A `D7` já exige confirmação para ata editada. Esta regra a amplia para a ata sem edição e não muda nenhum resultado da tabela de lá.
+
+**Sync.** `handleRegenerate` vira o **terceiro ponto real de conflito** em `app.js`, junto de `askConsent` e `ROUTE_TITLES`.
+
+- **Ordem recomendada:** mergear esta onda e fazer o sync antes de abrir a `F2`. Assim a `F2` já parte de `replaceMinutesPrompt`.
+- **Se a `F2` entrar antes:** quem faz o sync mantém o `engine`, o `outcome` e os textos dela e põe a decisão de confirmar em `replaceMinutesPrompt`. Escolher um lado inteiro do conflito é errado: um perde a confirmação, o outro perde o aviso de envio.
+- **Trava:** os testes `CA-DC17.*` precisam passar depois do sync, nas duas ordens. Eles conferem comportamento e contam os diálogos.
+
+**Proposta para os artefatos da ata com IA, sem alterá-los aqui.** Depois deste G2, um PR curto no `plan.md` dela, antes de a `F2` começar:
+
+1. §2.2: incluir `handleRegenerate` e `handleReprocess` como ponto de conflito, com a regra acima.
+2. `F2`: usar `replaceMinutesPrompt` e somar o teste `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice`.
+3. Texto `T1` (envio à empresa): mostrar também ao reprocessar. Hoje o plano cita só gravação e regeneração.
+
+## Critérios do item novo (`DC-17`)
+
+| CA | Critério |
+| --- | --- |
+| **CA-DC17.1** | Com ata sem edição, `"Reprocessar reunião"` abre um diálogo que cita áudio, transcrição, participantes e ata. Nada é enviado antes de confirmar. |
+| **CA-DC17.2** | Com ata sem edição, `"Gerar ata novamente"` abre um diálogo que diz que só a ata muda. Nada é enviado antes de confirmar. |
+| **CA-DC17.3** | Com ata editada, participante renomeado (ao reprocessar) ou edição aberta, aparece **só** o diálogo forte. |
+| **CA-DC17.4** | Sem ata e sem renomeação, `"Gerar ata"` e os botões da tela de falha seguem com 1 toque. Se a reunião falhou e ainda tem ata guardada, confirma. |
+| **CA-DC17.5** | `"Cancelar"` e `Esc` não enviam nada, não param o áudio, não mudam a tela e devolvem o foco ao botão tocado, mesmo se o toque não o focou. |
+| **CA-DC17.6** | A confirmação simples envia `force: false`. Com `409 minutes_edited`, aparece o diálogo forte; cancelar ali preserva a edição. |
+
 ## Critérios ajustados
+
+Aceitos pelo André em 23/12/2026, junto das demais recomendações desta spec. O escopo não muda.
 
 | CA | Texto do intent | Passa a valer |
 | --- | --- | --- |
@@ -252,12 +330,15 @@ Nenhuma rota, campo, tabela ou dependência muda. Só o **texto** de `error_mess
 | CA-ERR.3 | `U`/`I`: testes atuais de falha e reprocessamento em `test_meetings_api.py` e `test_fullstack_e2e.py`. |
 | CA-N51.1 | `U`: ordem no ramo `quiet`. `N`: sessão caducada com ticket inválido mantém o aviso; repetir com rede caída e com ticket válido. |
 | CA-N51.2 | `[System.Management.Automation.Language.Parser]::ParseFile` sem erros e diff só dentro do bloco de comentário. |
+| CA-DC17.1 a DC17.6 | `I`: `tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation`, no método de D4, com as seis linhas da tabela de D8, falha com ata guardada, `409`, cancelar e `Esc`; conta diálogos e requisições. **As linhas "simples" falham no código atual.** |
+| CA-DC17.1 a DC17.3, DC17.6 | `U`: `tests/unit/test_frontend_wave4_replace_minutes.py::test_replace_prompt_texts_and_single_decision_point` (textos exatos, uma decisão, `confirmIfEdited` ausente) e `::test_force_only_after_strong_prompt`. |
+| CA-DC17.5 | `N`: `390x844` e desktop, por toque e por teclado. iPhone: aparelho real. |
 | Todos | `ruff`, `pytest`, `verify-frontend-static.ps1 -Stage all`, `verify-hygiene.ps1` e `git diff --check` com exit 0. |
 
 ### Só se prova em aparelho real
 
 - NVDA, VoiceOver e TalkBack: anúncio do erro de áudio, do grupo de participantes e do exemplo.
-- iPhone e iPad (Safari): fontes, atualização de `v4` para `v5` na PWA instalada e rolagem do diálogo.
+- iPhone e iPad (Safari): foco de volta ao botão ao cancelar a substituição da ata, fontes, atualização de `v4` para `v5` na PWA instalada e rolagem do diálogo.
 - Android: toque nos rádios e na lista, e a mesma atualização da PWA.
 - Zoom de 200% pelo menu do navegador. A janela reduzida simula o tamanho, não o zoom.
 
@@ -276,17 +357,22 @@ Nenhuma rota, campo, tabela ou dependência muda. Só o **texto** de `error_mess
 | Roboto Flex só com eixo `wght` | O app usa quatro pesos | Arquivo completo (1,8 MB); versão com `opsz` (84.764 bytes) |
 | Identificador da fonte no player | Reusa `generation` e cobre todas as esperas | Checar `audio.paused` em `showError` (falha com áudio ainda carregando); incrementar `epoch` a cada toque (mistura saída de tela com troca de fonte) |
 | Rolar sem mexer no foco | Não interrompe o anúncio | Chamar `focus()` de novo; aumentar `scroll-margin-top` (vetado no intent) |
+| Confirmar pela existência da ata | Cobre também a falha com ata guardada | Decidir pela tela ou por parâmetro do botão (foi o que deixou a lacuna) |
+| Um diálogo, com texto por estado | Diz o que muda sem somar toques | Diálogo simples seguido do forte; botão "Desfazer" ou histórico de versões (exige guardar versões no banco: outra feature) |
+| Regra aqui, texto do provedor na `F2` | Protege já e não antecipa a IA | Deixar tudo para a `F2` (a perda continua até lá); pôr textos de IA nesta onda (não há provedor aqui) |
 | Texto por `error_code` na tela | Corrige as reuniões antigas sem tocar no banco | `UPDATE` no banco (migração por causa de texto); só trocar constantes (mantém o jargão antigo) |
 
 ## Pontos de atenção
 
-1. **Auditoria de e-mail contra licença da Cinzel.** A auditoria do repositório público barra qualquer e-mail, e a OFL obriga a manter o aviso de copyright, que traz um. **Opções:** exceção restrita ao arquivo e ao endereço (proposta, em D3.2); ou não embarcar a Cinzel e usar Georgia no logotipo, o que muda a identidade e o `CA-36.2`. É um contato publicado pelo próprio autor na licença, não dado de usuário. O Maestro confirma no gate.
-2. **Mensagem de diarização ainda cita um script.** `DIARIZATION_FAILED_MESSAGE` diz `"scripts/download-models.ps1"` e não tem acentos; as de áudio e de falha inesperada também não têm. Estão fora de `RF-O4-02`. **Proposta:** item pequeno no BACKLOG, para o Maestro decidir.
+1. **Auditoria de e-mail contra licença da Cinzel: decidido.** A auditoria barra qualquer e-mail, e a OFL obriga a manter o aviso de copyright, que traz um. **Decisão do André em 23/12/2026:** a Cinzel Decorative entra, com exceção restrita ao arquivo `frontend/fonts/OFL-CinzelDecorative.txt` e só àquele endereço (D3.2). É um contato publicado pelo próprio autor na licença, não dado de usuário. `CA-36.3` prova que qualquer outro caso continua barrado.
+2. **Mensagem de diarização ainda cita um script.** `DIARIZATION_FAILED_MESSAGE` diz `"scripts/download-models.ps1"` e não tem acentos; as de áudio e de falha inesperada também não têm. Estão fora de `RF-O4-02`. **Encaminhamento:** item pequeno no BACKLOG, fora desta onda, como recomendado e aceito em 23/12/2026.
 3. **Contagem automática pode errar.** `4+` sem número depende do limiar atual. Melhorar isso é a `#48`.
 4. **Reuniões já gravadas** mantêm o número antigo ao reprocessar.
 5. **Tipo MIME.** Neste PC, o Python não reconhece `.woff2` nem `.ttf` e pode servi-los com tipo genérico. Navegadores aceitam fontes assim; `CA-36.2` comprova. Não mudar o backend por isso.
 6. **CI.** O workflow roda só em PRs para `sandbox/mvp-cras-atas` e só `tests/unit`. O teste de navegador depende do G4 até o CI mudar.
 7. **Nome do produto (`#35`).** Se o nome mudar, título e exemplo precisam de revisão. Não bloqueia.
+8. **Ata escondida depois de um reprocessamento que falhou.** Ela continua no banco, mas a tela de falha não a mostra nem permite exportá-la. Esta onda só impede que seja substituída sem aviso. **Encaminhamento:** mostrar a ata anterior na tela de falha é item próprio de BACKLOG; não bloqueia este gate.
+9. **Edição em outro aparelho ao reprocessar.** Só `regenerate` responde `409` para ata editada; `reprocess` não. Se a tela estiver desatualizada, aparece o diálogo simples, que já avisa que todo o resultado será substituído. Mudar o contrato do servidor fica fora desta onda.
 
 ## Perguntas abertas do intent
 
@@ -300,12 +386,15 @@ Nenhuma rota, campo, tabela ou dependência muda. Só o **texto** de `error_mess
 | 6 | 401 em `quiet` | **Respondida (D6):** sugestão do PR #74 confirmada; `pairWithTicket` não muda e `noteBackendResult` permanece. | Usar `callApi` no ramo `quiet` (abriria o pareamento sobre o aviso) |
 | 7 | `start-local.ps1` | **Respondida (D6):** só o cabeçalho. Não há verificador de AST hoje; prova por comando. | Criar verificador novo |
 
+**Decisões abertas para o gate:** nenhuma. As aprovações do André em 23/12/2026 fecharam a exceção da Cinzel, os três critérios ajustados e a entrada do `DC-17`.
+
 ## Rollback e cache
 
 - **Onda inteira:** na branch em que ela for mergeada, `git revert -m 1 --no-edit <merge>`. Sem passo de banco: não há migração.
 - **Cache:** o revert devolve `sw.js` a `v4`. O navegador vê o arquivo diferente, instala `v4` de novo e apaga `v5`.
-- **Reverter só uma fatia:** se ela muda arquivo do `APP_SHELL` e o revert não altera `sw.js`, o mesmo PR precisa subir `CACHE_NAME` para `cras-atas-shell-v6`. Sem isso, a PWA instalada continua com o arquivo antigo.
+- **Reverter só uma fatia:** se ela muda arquivo do `APP_SHELL` e o revert não altera `sw.js`, o mesmo PR precisa subir `CACHE_NAME` para um número nunca usado. `v6` a `v8` são da ata com IA, então o primeiro livre hoje é `cras-atas-shell-v9`. Sem isso, a PWA instalada continua com o arquivo antigo.
 - **Mensagens:** reuniões que falharem durante a onda guardam o texto novo, que continua legível após o rollback.
+- **Confirmação da ata:** o revert traz de volta a substituição sem aviso. Nenhum dado muda.
 - **Participantes:** `null` e 1 a 20 já eram aceitos pela versão anterior.
 
 ## Risco: baixo
@@ -313,16 +402,20 @@ Nenhuma rota, campo, tabela ou dependência muda. Só o **texto** de `error_mess
 - Sem migração, contrato novo, dado pessoal novo ou mudança irreversível.
 - **Autenticação:** o RF-09 toca no estado de pareamento da **tela**, não na autenticação. A mudança só faz a tela parar de afirmar uma sessão que o servidor já recusou. Mesmo assim, essa fatia deve ter revisão atenta do caminho de pareamento.
 - Maior risco técnico: `#99`/`#100`, por ser corrida assíncrona. O teste já demonstrou que distingue o código atual do corrigido.
-- Maior risco externo: licença das fontes, conferida em D3.1. Falta só o aval à exceção da auditoria.
+- Maior risco externo: licença das fontes, conferida em D3.1, com a exceção da auditoria já aprovada.
+- **DC-17:** reduz risco de perda de dado e não muda servidor nem contrato. O cuidado é o sync com a `F2` (D8).
 
 ## Esforço: 3
 
-`WSJF = (valor + urgência + redução de risco) / esforço`. Valor, urgência e risco são os do intent; só o esforço foi recalculado.
+`WSJF = (valor + urgência + redução de risco) / esforço`. Valor, urgência e risco são os do intent; só o esforço foi recalculado. O `DC-17` não estava no intent: os valores dele são deste G2.
+
+**Reavaliado com o `DC-17`: nada muda no total.** O esforço fica em 3 porque o item reusa o diálogo existente, toca dois handlers em arquivos que a onda já altera e não mexe em servidor, banco ou contrato. O teste de navegador reusa o método de D4. O WSJF fica em 3,00 porque valor, urgência e risco da onda são as notas do conjunto aprovadas no G1. A ordem das frentes também não mudaria: a onda já está à frente da ata com IA (2,75).
 
 | Item | V + U + R | Esforço | WSJF | Prévia |
 | --- | --- | --- | --- | --- |
 | **Onda 4** | 3 + 3 + 3 | **3** | **3,00** | 3,00 |
 | 401 em `quiet` | 2 + 2 + 3 | 1 | **7,00** | 2,33 |
+| `DC-17` confirmar substituição | 4 + 3 + 4 | 2 | **5,50** | — |
 | `#29` exemplo | 4 + 3 + 2 | 2 | **4,50** | 3,00 |
 | `#37` participantes | 3 + 3 + 2 | 2 | **4,00** | 2,67 |
 | Comentário `start-local.ps1` | 1 + 1 + 2 | 1 | **4,00** | 1,33 |
@@ -331,4 +424,4 @@ Nenhuma rota, campo, tabela ou dependência muda. Só o **texto** de `error_mess
 | `#36` fontes e título | 2 + 2 + 2 | 2 | **3,00** | 2,00 |
 | `#100` zoom de 200% | 2 + 1 + 2 | 2 | **2,50** | 1,67 |
 
-Se faltar tempo, `#100` é o primeiro candidato a sair, mas ele divide a fatia e o teste com a `#99`: separá-los economiza pouco.
+Se faltar tempo, `#100` é o primeiro candidato a sair, mas ele divide a fatia e o teste com a `#99`: separá-los economiza pouco. O `DC-17` não é candidato a sair.
