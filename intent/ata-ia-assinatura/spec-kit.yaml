@@ -18,7 +18,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T17:05:51-03:00"
+locked_at: "2026-12-23T17:12:06-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -311,6 +311,7 @@ pipeline_contract:
     - { current: "de IA sem edicao", engine: active, ai: "falhou", outcome: kept, ai_error: "codigo", saved: "nada" }
     - { current: "editada com force", engine: active, ai: "falhou", outcome: kept, ai_error: "codigo", saved: "nada" }
     - { current: "editada sem force", engine: qualquer, ai: "nao chama", http: "409 minutes_edited" }
+    - { current: "qualquer (editada so com force), com CRAS_MINUTES_PROVIDER=openai_compatible", engine: active, ai: "falhou", outcome: replaced, ai_error: null, saved: "ata local, como antes da B2; D7 nao se aplica" }
   ai_minutes_definition: "provider diferente de local_extractive"
   delete_during_call: "cancel_meeting antes de apagar; a regeneracao nao grava e responde 404"
   check_order_before_save: [epoch, fingerprint]

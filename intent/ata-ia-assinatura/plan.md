@@ -475,6 +475,8 @@ class AiRuntime:
 
 "De IA" = qualquer `provider` diferente de `local_extractive`. `delete_meeting` chama `cancel_meeting` antes de apagar; a regeneração em curso recebe `AiCancelledError`, não grava nada e responde `404`. Conferir o `epoch` antes do *fingerprint*: IA desligada no meio segue a linha "Falhou" com `turned_off`.
 
+**`openai_compatible` do `.env` fica fora dessas linhas "Falhou".** A D7 vale para Claude e ChatGPT. Esse motor segue como antes da `B2`: se a chamada falhar com `force`, a ata local entra no lugar da editada, com `replaced` e `ai_error` nulo. Motivo: a spec pede esse motor sem mudança, e o diálogo dele é o da Onda 4, que avisa do descarte da edição e não promete mantê-la (`active_provider` vem nulo, então `T5` não aparece).
+
 ### 4.8 CSP e Service Worker (`S1`)
 
 Middleware ASGI no molde do `ApiNoStoreMiddleware`, em toda resposta fora de `/api/`:
