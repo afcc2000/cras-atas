@@ -130,7 +130,9 @@
           }
         ],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -189,7 +191,9 @@
         "topics_and_decisions": [],
         "action_items": [],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -261,7 +265,9 @@
         ],
         "action_items": [],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -320,7 +326,9 @@
         "topics_and_decisions": [],
         "action_items": [],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -405,7 +413,9 @@
           }
         ],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -474,7 +484,9 @@
           }
         ],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -550,7 +562,9 @@
           }
         ],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -609,7 +623,9 @@
         "topics_and_decisions": [],
         "action_items": [],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -712,7 +728,9 @@
           }
         ],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     },
     {
@@ -778,7 +796,9 @@
         ],
         "action_items": [],
         "is_edited": false,
-        "updated_at": null
+        "updated_at": null,
+        "requested_provider": null,
+        "fallback_reason": null
       }
     }
   ]
