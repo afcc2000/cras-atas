@@ -306,6 +306,10 @@ def test_notification_click_opens_meeting():
         "self.clients.openWindow(target)",
     ))
     assert "event.notification.title" not in click
+    # Id inválido também é barrado na página, com o mesmo formato do sw.js.
+    page_pattern = re.search(r"^const MEETING_ID_PATTERN = /(.+)/;$", APP_JS, flags=re.MULTILINE)
+    assert page_pattern is not None
+    assert page_pattern.group(1) == pattern.group(1)
     # Cache e guardas da casca intactos (CA-31.3 não muda a política de rede).
     assert 'const CACHE_NAME = "cras-atas-shell-v4";' in SW_JS
     assert (
@@ -313,6 +317,59 @@ def test_notification_click_opens_meeting():
         'url.pathname.startsWith("/api/")) {\n    return;\n  }'
     ) in SW_JS
     assert SW_JS.count("addEventListener(") == 4
+
+
+def test_notification_click_keeps_open_page():
+    """Review do PR #96 (Important): tocar no aviso não recarrega a aba aberta.
+
+    `client.navigate()` para a URL já aberta recarrega a página e perde a ata em edição. O
+    sw.js pede a rota por mensagem; a página troca só o hash. `navigate()` fica só como
+    reserva quando a página não confirma (código antigo ou aba ainda carregando).
+    """
+    click = _listener_body(SW_JS, 'self.addEventListener("notificationclick", (event) => {')
+    _assert_in_order(click, (
+        "client.focus()",
+        "if (await askPageToOpen(focused, id)) {",
+        "return;",
+        "await focused.navigate(target);",
+        "return;",
+        "self.clients.openWindow(target)",
+    ))
+    assert click.count(".navigate(") == 1
+    # `client.url` fica desatualizado depois de trocas de hash: não serve de critério.
+    assert "client.url" not in SW_JS
+    assert "const OPEN_MEETING_ACK_MS = 3000;" in SW_JS
+
+    ask = _function_source(SW_JS, "function askPageToOpen(")
+    _assert_in_order(ask, (
+        "const channel = new MessageChannel();",
+        "setTimeout(() => {",
+        "resolve(false);",
+        "}, OPEN_MEETING_ACK_MS);",
+        'resolve(Boolean(message.data && message.data.type === "open-meeting-ack"));',
+        'client.postMessage({ type: "open-meeting", id }, [channel.port2]);',
+        "} catch {",
+        "resolve(false);",
+    ))
+
+    page = _function_source(APP_JS, "function bindOpenMeetingMessages(")
+    _assert_in_order(page, (
+        'navigator.serviceWorker.addEventListener("message", (event) => {',
+        'data.type !== "open-meeting"',
+        'typeof data.id === "string" && MEETING_ID_PATTERN.test(data.id) ? data.id : null',
+        'id ? `#/reuniao/${id}` : "#/historico"',
+        'port.postMessage({ type: "open-meeting-ack" });',
+        "if (window.location.hash !== hash) {",
+        "navigate(hash);",
+        "navigator.serviceWorker.startMessages();",
+    ))
+    for forbidden in ("reload", "location.href", "location.assign", "location.replace"):
+        assert forbidden not in page, forbidden
+    # Ouvinte ligado antes do primeiro `await` do init: a mensagem de uma aba carregando
+    # fica na fila até ele existir.
+    init = _function_source(APP_JS, "async function init(")
+    assert init.count("bindOpenMeetingMessages();") == 1
+    assert init.index("bindOpenMeetingMessages();") < init.index("await ")
 
 
 # --- RF-07: destaque no Histórico e "vista" (CA-31.4, CA-31.5) ---------------------------------

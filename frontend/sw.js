@@ -20,6 +20,8 @@ const APP_SHELL = [
 const SHELL_PATHS = new Set(APP_SHELL);
 // Ids de reunião são UUID v4 em minúsculas (como o backend gera). Nada fora disso vira URL.
 const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Prazo para a página confirmar o "open-meeting" antes de cair na navegação, que recarrega.
+const OPEN_MEETING_ACK_MS = 3000;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -84,6 +86,30 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+// Pede à página aberta que mostre a reunião trocando só o hash. Resolve `true` quando a
+// página confirma pelo MessageChannel; `false` sem resposta no prazo (aba ainda carregando
+// código sem o ouvinte, ou JS parado) ou se a mensagem não pôde ser enviada.
+function askPageToOpen(client, id) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      channel.port1.close();
+      resolve(false);
+    }, OPEN_MEETING_ACK_MS);
+    channel.port1.onmessage = (message) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(Boolean(message.data && message.data.type === "open-meeting-ack"));
+    };
+    try {
+      client.postMessage({ type: "open-meeting", id }, [channel.port2]);
+    } catch {
+      clearTimeout(timer);
+      resolve(false);
+    }
+  });
+}
+
 // Aviso de conclusão (RF-07, #31): o toque abre a reunião numa janela do app já aberta ou
 // numa nova. Sem push de servidor: a notificação vem de showNotification na própria página.
 self.addEventListener("notificationclick", (event) => {
@@ -95,9 +121,20 @@ self.addEventListener("notificationclick", (event) => {
     const windows = await self.clients.matchAll({ type: "window" });
     const client = windows.find((item) => new URL(item.url).origin === self.location.origin);
     if (client) {
-      const focused = await client.focus();
+      let focused = client;
       try {
-        await (focused || client).navigate(target);
+        focused = (await client.focus()) || client;
+      } catch {
+        // Sem permissão de foco: a mensagem segue para a mesma janela.
+      }
+      // Sem navigate() direto: na URL já aberta ele recarrega a aba e perde a ata em edição,
+      // a gravação e o envio pendente. A página troca só o hash (review do PR #96).
+      if (await askPageToOpen(focused, id)) {
+        return;
+      }
+      // Sem confirmação (página antiga ou ainda carregando): o toque não fica sem efeito.
+      try {
+        await focused.navigate(target);
       } catch {
         // Janela sem controle do service worker: fica focada onde está.
       }

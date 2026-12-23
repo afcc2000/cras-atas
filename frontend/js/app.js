@@ -24,6 +24,8 @@ const POLL_INTERVAL_MS = 2000;
 // Observador de conclusão (RF-07, #31): lista a cada 10 s, só com reunião ativa conhecida.
 const FINISH_WATCH_INTERVAL_MS = 10000;
 const FINISH_WATCH_PAGE_SIZE = 100;
+// Mesmo formato validado no sw.js: o id do toque no aviso só vira rota se for UUID minúsculo.
+const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HISTORY_PAGE_SIZE = 20;
 const ALLOWED_EXTENSIONS = [".m4a", ".mp3", ".wav", ".webm", ".ogg"];
 const ROUTE_TITLES = {
@@ -2317,6 +2319,35 @@ function bindShell() {
   });
 }
 
+// Toque no aviso do sistema (RF-07): o sw.js pede a reunião por mensagem em vez de navegar a
+// aba, o que a recarregaria. Só o hash muda: a ata em edição da mesma reunião, a gravação e o
+// envio pendente ficam. Registrado antes de qualquer `await` do init, para não perder a
+// mensagem de uma aba que ainda está carregando.
+function bindOpenMeetingMessages() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object" || data.type !== "open-meeting") {
+      return;
+    }
+    const id = typeof data.id === "string" && MEETING_ID_PATTERN.test(data.id) ? data.id : null;
+    const hash = id ? `#/reuniao/${id}` : "#/historico";
+    const port = event.ports && event.ports[0];
+    if (port) {
+      port.postMessage({ type: "open-meeting-ack" });
+    }
+    // Já na rota: nada a refazer (o sw.js já focou a aba) e a edição continua aberta.
+    if (window.location.hash !== hash) {
+      navigate(hash);
+    }
+  });
+  if (typeof navigator.serviceWorker.startMessages === "function") {
+    navigator.serviceWorker.startMessages();
+  }
+}
+
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) {
     return;
@@ -2334,6 +2365,7 @@ async function init() {
     dom.importCard.classList.add("is-highlighted");
   }
   bindShell();
+  bindOpenMeetingMessages();
   bindConnection();
   bindQr();
   bindRecorder();
