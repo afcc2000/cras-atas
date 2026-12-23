@@ -412,7 +412,14 @@ Os testes da Onda 2 passam **sem edição** nesta fatia. O trecho acima foi apli
 - **Notificação:** botão "Avisar quando terminar" no card, só se `"Notification" in window`, `window.isSecureContext`, `navigator.serviceWorker` e `Notification.permission === "default"`. `Notification.requestPermission()` só dentro desse clique. Envio por `registration.showNotification(texto, { tag: "reuniao-" + id, data: { id } })` dentro de `try/catch`. Texto ao lado: "Funciona com o Cras Atas aberto. No iPhone, só com o app instalado na Tela de Início."
 - **Conteúdo:** `Ata pronta: reunião de 22/12 às 10:00` ou `Falha no processamento: reunião de 22/12 às 10:00`. Data e hora locais de `created_at`. **Nunca o título.**
 
-**`sw.js`:** ouvinte `notificationclick`: fecha a notificação, foca uma janela existente e navega para `/#/reuniao/<id>`, ou abre uma nova. Validar o id com expressão de UUID antes de montar a URL. Guardas de `/api/` e de não-GET intactas; `CACHE_NAME` continua `v4`.
+**Toque na notificação (`sw.js` e `app.js`):** texto alinhado ao que foi entregue nos PRs #96 e #97. O Service Worker nunca chama `navigate()` na janela aberta, porque isso recarrega a página e perde a ata em edição, a gravação e o envio pendente.
+
+- **`sw.js`, ouvinte `notificationclick`:** fecha a notificação e valida o id com expressão de UUID. Id inválido leva ao Histórico (`#/historico`).
+  - **Com janela do app aberta:** foca a janela e envia `{ type: "open-meeting", id }` por `postMessage`, com um `MessageChannel` para a confirmação (`id: null` se inválido). Falha no foco não impede o envio.
+  - **Sem janela aberta:** `openWindow` em `/#/reuniao/<id>`, ou em `/#/historico` se o id for inválido.
+- **`app.js`, `bindOpenMeetingMessages()`:** ligado antes do primeiro `await` do `init`. Valida o id de novo com a mesma expressão, responde `open-meeting-ack` e troca só o hash. Se a página já está na rota, não faz nada e a edição continua aberta. Se está em outra tela, vale o mesmo que um link do menu: sair de outra reunião fecha a edição dela.
+- **Sem confirmação em 3 s (`OPEN_MEETING_ACK_MS`):** o Service Worker só para de esperar. A janela fica como está e a mensagem é tratada quando a página voltar a rodar. Uma página antiga, sem o ouvinte, só recebe o foco.
+- Guardas de `/api/` e de não-GET intactas; `CACHE_NAME` continua `v4`.
 
 **Tolerância obrigatória:** `eta` ausente, `result_unseen` ausente e `/seen` com `404` não geram erro. É o que permite reverter `B1` sem reverter `F2`.
 
