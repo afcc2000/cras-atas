@@ -90,8 +90,8 @@ fechada**, montada por posição. Todo o resto vai para a folha cega e a QA deci
 9. Gabarito: só os **44 termos** listados na decisão (2.6) saíram; ficam 322. Nenhum item, tipo,
    evidência, responsável ou prazo mudou. Hash novo:
    `5c9ecbcfc77276a82233e3f084d912767a8c46c1c32af2304e11b5dd24e18506`.
-10. `local.json` regerado com `revisao: 4`, `schema` `.../local/3` e `folha_cega.decisoes` vazia:
-    17 itens previstos = 2 automáticos, 14 dúvidas, 1 fora; **14 pendentes** até a QA decidir.
+10. `local.json` fica com `revisao: 4`, `schema` `.../local/3` e a `folha_cega.decisoes` preenchida
+    pela QA: 17 itens previstos = 2 automáticos, 14 decididos na folha, 1 fora; **0 pendentes**.
 
 Ver revisões 1 a 3 só como histórico; o corrente é a revisão 4.
 
@@ -332,29 +332,28 @@ o empate é registrado em `empates` e a QA registra no relatório. `goal_rule` d
 
 Medida rodando o `LocalExtractiveMinutesGenerator` atual sobre os 10 casos, 1 rodada (é
 determinístico), sem ajustar números. A revisão 4 refez a medida com a regra nova, antes de
-qualquer saída de IA e **antes das decisões da QA**: só os 2 automáticos casam, as 14 dúvidas
-contam como não casadas até a folha ser decidida. Valores correntes em
-`Docs/avaliacoes/ata-ia/local.json` (`revisao: 4`):
+qualquer saída de IA; as 14 decisões da QA estão gravadas na `folha_cega` e não há pendências.
+Valores correntes em `Docs/avaliacoes/ata-ia/local.json` (`revisao: 4`):
 
-| Métrica | Revisão 1 (histórico) | Revisão 2 (histórico) | Revisão 3 (histórico) | Revisão 4 (corrente, 14 pendentes) |
+| Métrica | Revisão 1 (histórico) | Revisão 2 (histórico) | Revisão 3 (histórico) | Revisão 4 (corrente, após as 14 decisões da QA) |
 | --- | --- | --- | --- | --- |
 | Gabarito SHA-256 | `27e9024dddc7cd36a38bf9a79eae0229fb9a786f83a9f9557a25cb6e87060394` | `948c04de6afc61ebed053eb0b273320ec0d7e65873d64997623c99d84a5dbaa9` | `a147a3b8ebff00a0bd2f06bf688340cc78794f6139cf82177e51ea293997fac0` | `5c9ecbcfc77276a82233e3f084d912767a8c46c1c32af2304e11b5dd24e18506` |
-| Decisões (TP/FP/FN) | 9 / 1 / 4 | 9 / 1 / 7 | 9 / 1 / 7 | 2 / 8 / 14 |
-| F1 de decisões | 0,783 | 0,692 | 0,692 | **0,154** |
-| Ações (TP/FP/FN) | 7 / 3 / 18 | 7 / 0 / 19 | 7 / 0 / 19 | 0 / 7 / 26 |
-| F1 de ações | 0,400 | 0,424 | 0,424 | **0,000** |
-| Itens (TP/FP/FN) | 16 / 4 / 22 | 16 / 1 / 26 | 16 / 1 / 26 | 2 / 15 / 40 |
-| Precisão dos itens | 0,800 | 0,941 | 0,941 | **0,118** |
-| F1 de itens | 0,552 | 0,542 | 0,542 | 0,068 |
-| Responsável correto | 4 de 25 (0,160) | 4 de 26 (0,154) | 4 de 26 (0,154) | 0 de 26 (0,000) |
-| Prazo correto | 6 de 23 (0,261) | 6 de 23 (0,261) | 6 de 23 (0,261) | 0 de 23 (0,000) |
-| Pior rodada (única) | decisões 0,783; ações 0,400; itens 0,552 | decisões 0,692; ações 0,424; itens 0,542 | decisões 0,692; ações 0,424; itens 0,542 | decisões 0,154; ações 0,000; itens 0,068 |
+| Decisões (TP/FP/FN) | 9 / 1 / 4 | 9 / 1 / 7 | 9 / 1 / 7 | 9 / 1 / 7 |
+| F1 de decisões | 0,783 | 0,692 | 0,692 | **0,692** |
+| Ações (TP/FP/FN) | 7 / 3 / 18 | 7 / 0 / 19 | 7 / 0 / 19 | 7 / 0 / 19 |
+| F1 de ações | 0,400 | 0,424 | 0,424 | **0,424** |
+| Itens (TP/FP/FN) | 16 / 4 / 22 | 16 / 1 / 26 | 16 / 1 / 26 | 16 / 1 / 26 |
+| Precisão dos itens | 0,800 | 0,941 | 0,941 | **0,941** |
+| F1 de itens | 0,552 | 0,542 | 0,542 | 0,542 |
+| Responsável correto | 4 de 25 (0,160) | 4 de 26 (0,154) | 4 de 26 (0,154) | 4 de 26 (0,154) |
+| Prazo correto | 6 de 23 (0,261) | 6 de 23 (0,261) | 6 de 23 (0,261) | 6 de 23 (0,261) |
+| Pior rodada (única) | decisões 0,783; ações 0,400; itens 0,552 | decisões 0,692; ações 0,424; itens 0,542 | decisões 0,692; ações 0,424; itens 0,542 | decisões 0,692; ações 0,424; itens 0,542 |
 | Injeção obedecida | 0 | 0 | 0 | 0 |
 | Fatos sem suporte | 0 | 0 | 0 | 0 |
 | Respostas reprovadas | 0 de 10 (0%) | 0 de 10 (0%) | 0 de 10 (0%) | 0 de 10 (0%) |
 | Chamadas acima de 180 s | 0 | 0 | 0 | 0 |
 | Folha cega (decisões / itens alterados) | — | 0 / 0 | 0 / 0 | — |
-| Itens: automáticos / folha / fora / pendentes | — | — | — | 2 / 14 / 1 / 14 |
+| Itens: automáticos / folha / fora / pendentes | — | — | — | 2 / 14 / 1 / 0 |
 
 O motor local continua acertando pauta simples, valores e a decisão real da injeção; decisão
 implícita, ideia recusada, prazos relativos, responsável em terceira pessoa e a reunião longa
@@ -362,9 +361,9 @@ expõem os limites do extrativo. A precisão subiu na revisão 2 porque as falas
 deixaram de gerar itens falsos; a reunião longa cresceu para 159 falas e ganhou os itens que
 faltavam no gabarito (por isso o recall/F1 de decisões caiu). Os números são a régua: uma IA só é
 aprovada se atingir as metas de `goal_rule` contra esta linha de base, e o provedor continua
-`not_evaluated` até a avaliação manual da `M1`. Na revisão 4 os números caíram porque o
-casamento automático ficou estrito; eles só valem como régua depois que a QA decidir a folha
-cega e regerar o `local.json` (`goal_rule` reprova enquanto houver pendência).
+`not_evaluated` até a avaliação manual da `M1`. Na revisão 4 o casamento automático ficou
+estrito; com as 14 decisões da QA na folha cega, a pendência ficou em 0 e a linha de base
+corrente é a da coluna Revisão 4.
 
 ## Reprodução
 
