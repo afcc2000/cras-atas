@@ -14,7 +14,7 @@ import sqlite3
 from collections.abc import Mapping
 from typing import Annotated
 
-from pydantic import StringConstraints
+from pydantic import StrictBool, StringConstraints
 
 from cras_atas.config import Settings
 from cras_atas.db import AISettings, Database, DatabaseError
@@ -61,13 +61,14 @@ class AITurnOnRequest(_Model):
     """Corpo de `PUT /ai/active`.
 
     `consent_accepted` e `training_setting_checked` aceitam `false` e campo ausente para
-    que a rota responda `409 ai_consent_required` (CA-ATA-04), e nao `400`.
+    que a rota responda `409 ai_consent_required` (CA-ATA-04), e nao `400`. So booleano
+    JSON de verdade: `"yes"`, `"on"`, `"true"` ou `1` dao `400`.
     """
 
     provider: AIProvider
     consent_version: Annotated[str, StringConstraints(max_length=32)] = ""
-    consent_accepted: bool = False
-    training_setting_checked: bool = False
+    consent_accepted: StrictBool = False
+    training_setting_checked: StrictBool = False
 
     def has_consent(self) -> bool:
         return (

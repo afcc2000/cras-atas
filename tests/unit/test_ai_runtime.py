@@ -6,6 +6,7 @@ Somente conectores falsos em memoria: nenhum CLI, processo, rede ou login de ver
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
@@ -42,6 +43,7 @@ from cras_atas.services.ai.contracts import (
 from cras_atas.services.ai.runtime import (
     NOT_PERSISTED,
     SLOT_POLL_SEC,
+    TEST_MAX_TIMEOUT_SEC,
     TEST_MIN_INTERVAL_SEC,
     AiRuntime,
     AiTestTooSoonError,
@@ -629,6 +631,145 @@ def test_check_is_accepted_when_not_evaluated_and_saves_code(
     assert runtime.check("claude").status is AIStatus.UNAVAILABLE
     missing = runtime.check("chatgpt")  # sem conector: CLI ausente
     assert missing.status is AIStatus.CLI_MISSING
+
+
+DB_ERROR_TEXT = "database is locked " + "isca" + "@" + "exemplo.invalid"
+
+
+class LogCapture(logging.Handler):
+    """Guarda os registros do logger da IA, mesmo com `propagate = False`."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@pytest.fixture
+def ai_log() -> Iterator[LogCapture]:
+    capture = LogCapture()
+    previous = runtime_module.logger.level
+    runtime_module.logger.addHandler(capture)
+    runtime_module.logger.setLevel(logging.DEBUG)
+    yield capture
+    runtime_module.logger.removeHandler(capture)
+    runtime_module.logger.setLevel(previous)
+
+
+def _break_status_writes(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError(DB_ERROR_TEXT)
+
+    monkeypatch.setattr(db, "save_ai_provider_status", broken)
+    monkeypatch.setattr(db, "get_ai_provider_statuses", broken)
+
+
+def _assert_logged_codes_only(capture: LogCapture, provider: str, status: AIStatus) -> None:
+    assert capture.records, "falha do banco nao foi registrada"
+    for record in capture.records:
+        assert record.getMessage() == "ai_status_not_saved"
+        assert not record.exc_info
+        assert record.cras_fields == {  # type: ignore[attr-defined]
+            "provider": provider,
+            "status": status.value,
+            "error_code": "database_error",
+        }
+        assert DB_ERROR_TEXT not in repr(record.__dict__)
+
+
+def test_status_write_failure_keeps_valid_minutes(
+    settings: Settings,
+    db: Database,
+    connector: FakeConnector,
+    monkeypatch: pytest.MonkeyPatch,
+    ai_log: LogCapture,
+) -> None:
+    runtime = _runtime(settings, db, connector)
+    epoch = runtime.turn_on("claude", AI_CONSENT_VERSION)
+    _break_status_writes(db, monkeypatch)
+    result = _generate(runtime, epoch)
+    assert result.provider is MinutesProvider.CLAUDE
+    assert result.summary == GOOD_ANSWER["summary"]
+    _assert_logged_codes_only(ai_log, "claude", AIStatus.CONNECTED)
+
+
+def test_status_write_failure_keeps_connector_code(
+    settings: Settings, db: Database, monkeypatch: pytest.MonkeyPatch, ai_log: LogCapture
+) -> None:
+    connector = FakeConnector(error=ConnectorError(AIStatus.NOT_LOGGED_IN))
+    runtime = _runtime(settings, db, connector)
+    epoch = runtime.turn_on("claude", AI_CONSENT_VERSION)
+    _break_status_writes(db, monkeypatch)
+    with pytest.raises(ConnectorError) as info:
+        _generate(runtime, epoch)
+    assert info.value.code is AIStatus.NOT_LOGGED_IN
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+    _assert_logged_codes_only(ai_log, "claude", AIStatus.NOT_LOGGED_IN)
+
+
+def test_status_write_failure_keeps_check_and_test_codes(
+    settings: Settings, db: Database, monkeypatch: pytest.MonkeyPatch, ai_log: LogCapture
+) -> None:
+    connector = FakeConnector(check_result=AIStatus.NOT_LOGGED_IN)
+    runtime = _runtime(settings, db, connector, clock=Clock(100.0))
+    _break_status_writes(db, monkeypatch)
+
+    checked = runtime.check("claude")
+    assert checked.status is AIStatus.NOT_LOGGED_IN
+    assert checked.checked_at
+    tested = runtime.test("claude")
+    assert tested.status is AIStatus.CONNECTED
+    assert tested.checked_at
+    assert [r.cras_fields["status"] for r in ai_log.records] == [  # type: ignore[attr-defined]
+        "not_logged_in",
+        "connected",
+    ]
+    for record in ai_log.records:
+        assert DB_ERROR_TEXT not in repr(record.__dict__)
+
+
+def test_status_read_failure_after_write_keeps_code(
+    settings: Settings, db: Database, monkeypatch: pytest.MonkeyPatch, ai_log: LogCapture
+) -> None:
+    runtime = _runtime(settings, db, FakeConnector())
+
+    def broken() -> None:
+        raise sqlite3.OperationalError(DB_ERROR_TEXT)
+
+    monkeypatch.setattr(db, "get_ai_provider_statuses", broken)
+    out = runtime.check("claude")
+    assert out.status is AIStatus.CONNECTED
+    assert out.checked_at
+    monkeypatch.undo()
+    assert db.get_ai_provider_statuses()["claude"].status is AIStatus.CONNECTED
+    assert [r.getMessage() for r in ai_log.records] == ["ai_status_not_read"]
+    assert DB_ERROR_TEXT not in repr(ai_log.records[0].__dict__)
+
+
+@pytest.mark.parametrize(
+    ("timeout_sec", "expected"),
+    [(180, TEST_MAX_TIMEOUT_SEC), (60, 60.0), (45, 45.0), (30, 30.0)],
+)
+def test_test_deadline_is_min_of_60_and_env_timeout(
+    tmp_path: Path, db: Database, timeout_sec: int, expected: float
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        models_dir=str(tmp_path / "models"),
+        ai_timeout_sec=timeout_sec,
+    )
+    connector = FakeConnector()
+    runtime = _runtime(settings, db, connector, clock=Clock(100.0))
+    assert runtime.test("claude").status is AIStatus.CONNECTED
+    assert connector.deadlines == [100.0 + expected]
+
+    epoch = runtime.turn_on("claude", AI_CONSENT_VERSION)
+    _generate(runtime, epoch)
+    assert connector.deadlines[1] == 100.0 + timeout_sec  # generate segue o .env
 
 
 def test_test_sends_fixed_phrase_and_keeps_30s_interval(

@@ -17,6 +17,8 @@ Nada aqui registra prompt, resposta, conta, caminho ou texto do CLI: so codigos.
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -24,7 +26,8 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from cras_atas.config import Settings
-from cras_atas.db import Database, now_iso
+from cras_atas.db import Database, DatabaseError, now_iso
+from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.schemas import (
     AIStatus,
     MeetingSourceType,
@@ -58,6 +61,7 @@ from cras_atas.services.ai.settings import (
 
 SLOT_POLL_SEC = 0.2  # regra 2: consulta do cancelamento enquanto espera a vaga
 TEST_MIN_INTERVAL_SEC = 30.0
+TEST_MAX_TIMEOUT_SEC = 60.0  # spec, "Desempenho": teste de conexao ate 60 s
 SHUTDOWN_WAIT_SEC = 5.0  # igual ao --timeout-graceful-shutdown do start-local.ps1
 
 # Regra 4: nao falam da conexao; aparecem so na resposta. `unknown` = chamada interrompida.
@@ -71,6 +75,11 @@ NOT_PERSISTED: frozenset[AIStatus] = frozenset(
         AIStatus.UNKNOWN,
     }
 )
+
+# Estado salvo e so informativo: erro de banco ao grava-lo ou le-lo nunca derruba a chamada.
+_STATUS_DB_ERRORS: tuple[type[BaseException], ...] = (sqlite3.Error, DatabaseError, OSError)
+
+logger = logging.getLogger(f"{LOGGER_NAME}.ai")
 
 StopReason = Literal["turned_off", "cancelled", "shutdown"]
 CallKind = Literal["generate", "check", "test"]
@@ -290,7 +299,7 @@ class AiRuntime:
                     raise AiBusyError
                 self._last_test = now
             try:
-                code = self._run_test(call, ai_provider, deadline=now + self._timeout())
+                code = self._run_test(call, ai_provider, deadline=now + self._test_timeout())
                 return self._record(ai_provider, code)
             finally:
                 self._slot.release()
@@ -299,8 +308,9 @@ class AiRuntime:
 
     # --- Interno -------------------------------------------------------------------------
 
-    def _timeout(self) -> float:
-        return float(self._settings.ai_timeout_sec)
+    def _test_timeout(self) -> float:
+        """Prazo do `test`: `min(60, CRAS_AI_TIMEOUT_SEC)`. O `generate` usa o do `.env`."""
+        return min(TEST_MAX_TIMEOUT_SEC, float(self._settings.ai_timeout_sec))
 
     @staticmethod
     def _ai_provider(provider: MinutesProvider | str) -> AIProvider:
@@ -428,21 +438,29 @@ class AiRuntime:
             return AIStatus.UNKNOWN
         return code
 
-    def _save_status(self, provider: AIProvider, code: AIStatus) -> None:
+    def _save_status(self, provider: AIProvider, code: AIStatus) -> bool:
+        """Grava o codigo de conexao. Falha do banco: registra so os codigos e segue."""
         if code in NOT_PERSISTED:
-            return
+            return False
         with self._state:
             if self._closed:
-                return
-        self._db.save_ai_provider_status(provider, code)
+                return False
+        try:
+            self._db.save_ai_provider_status(provider, code)
+        except _STATUS_DB_ERRORS:
+            _log_status_db_error("ai_status_not_saved", provider, code)
+            return False
+        return True
 
     def _record(self, provider: AIProvider, code: AIStatus) -> AIProviderOut:
         """Grava se for codigo de conexao e devolve o objeto do provedor desta tentativa."""
-        self._save_status(provider, code)
-        saved = self._db.get_ai_provider_statuses().get(provider)
-        checked_at = (
-            saved.checked_at if saved is not None and code not in NOT_PERSISTED else now_iso()
-        )
+        saved = None
+        if self._save_status(provider, code):
+            try:
+                saved = self._db.get_ai_provider_statuses().get(provider)
+            except _STATUS_DB_ERRORS:
+                _log_status_db_error("ai_status_not_read", provider, code)
+        checked_at = saved.checked_at if saved is not None else now_iso()
         return AIProviderOut(
             id=provider,
             availability=profile_availability(self._profiles, provider),
@@ -453,3 +471,15 @@ class AiRuntime:
 
 def _never() -> bool:
     return False
+
+
+def _log_status_db_error(event: str, provider: AIProvider, code: AIStatus) -> None:
+    # Sem `exc_info` nem mensagem do banco: so o provedor e os codigos.
+    log_event(
+        logger,
+        event,
+        logging.WARNING,
+        provider=provider,
+        status=code.value,
+        error_code="database_error",
+    )

@@ -123,8 +123,8 @@ async def _turn_on_body(request: Request) -> AITurnOnRequest:
         raise ApiError(400, ErrorCode.VALIDATION_ERROR, INVALID_BODY_MESSAGE)
     try:
         return AITurnOnRequest.model_validate(json.loads(raw or b"null"))
-    except (ValueError, ValidationError):
-        # Nunca ecoa o valor enviado.
+    except (ValueError, ValidationError, RecursionError):
+        # Nunca ecoa o valor enviado. JSON muito aninhado levanta `RecursionError`.
         raise ApiError(400, ErrorCode.VALIDATION_ERROR, INVALID_BODY_MESSAGE) from None
 
 

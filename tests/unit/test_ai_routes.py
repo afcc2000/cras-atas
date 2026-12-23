@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
@@ -219,6 +220,29 @@ def test_check_and_test_return_only_codes(
     _assert_no_bait(caplog.text)
     saved = _db(app).get_ai_provider_statuses()
     _assert_no_bait(json.dumps({k: [v.status, v.checked_at] for k, v in saved.items()}))
+
+
+def test_check_and_test_survive_status_db_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _app(tmp_path)
+    app.state.fakes["claude"].check_result = AIStatus.NOT_LOGGED_IN
+    db_text = "disk I/O error " + PATH_BAIT
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError(db_text)
+
+    monkeypatch.setattr(_db(app), "save_ai_provider_status", broken)
+    monkeypatch.setattr(_db(app), "get_ai_provider_statuses", broken)
+    pc = _pc(app)
+    checked = pc.post("/api/v1/ai/claude/check")
+    tested = pc.post("/api/v1/ai/chatgpt/test")
+    assert (checked.status_code, checked.json()["status"]) == (200, "not_logged_in")
+    assert (tested.status_code, tested.json()["status"]) == (200, "connected")
+    for response in (checked, tested):
+        assert set(response.json()) == PROVIDER_KEYS
+        assert response.json()["checked_at"]
+        _assert_no_bait(response.text)
 
 
 def test_test_needs_30_seconds_and_free_slot(tmp_path: Path) -> None:
@@ -518,6 +542,8 @@ def test_response_order_after_auth(tmp_path: Path) -> None:
         pc.put("/api/v1/ai/active", json={**_consent(), "consent_accepted": KEY_BAIT}),
         pc.put("/api/v1/ai/active", json={**_consent(), "consent_version": "9" * 40}),
         pc.put("/api/v1/ai/active", content=b" " * 5000),
+        pc.put("/api/v1/ai/active", content=b"[" * 4000),  # aninhado: RecursionError
+        pc.put("/api/v1/ai/active", content=b'{"provider":' + b"{" * 4000),
     ]
     for response in invalid:
         assert response.status_code == 400, response.text
@@ -544,6 +570,39 @@ def test_managed_by_env_comes_after_400_and_before_availability(tmp_path: Path) 
     assert state["managed_by_env"] is True
     assert state["active_provider"] is None
     assert pc.delete("/api/v1/ai/active").status_code == 200
+
+
+@pytest.mark.parametrize("field", ["consent_accepted", "training_setting_checked"])
+@pytest.mark.parametrize("value", ["yes", "on", "true", "True", "1", 1, 0, 1.0, [], {}])
+def test_consent_flags_accept_only_json_booleans(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    app = _app(tmp_path)
+    response = _pc(app).put("/api/v1/ai/active", json=_consent(**{field: value}))
+    assert response.status_code == 400, response.text
+    assert _code(response) == "validation_error"
+    assert _db(app).get_ai_settings() == AISettings()  # banco igual
+    assert app.state.ai_runtime.active()[0].value == "local_extractive"
+
+
+def test_env_provider_is_managed_even_without_external_llm(tmp_path: Path) -> None:
+    # Decisao do Maestro pela spec: basta CRAS_MINUTES_PROVIDER=openai_compatible.
+    app = _app(
+        tmp_path,
+        minutes_provider="openai_compatible",
+        allow_external_llm=False,
+        llm_base_url="https://llm.example/v1",
+    )
+    pc = _pc(app)
+    state = pc.get("/api/v1/ai").json()
+    assert state["managed_by_env"] is True
+    assert state["active_provider"] is None
+    for provider in AI_PROVIDERS:
+        refused = pc.put("/api/v1/ai/active", json=_consent(provider))
+        assert refused.status_code == 409
+        assert _code(refused) == "ai_managed_by_env"
+    assert _db(app).get_ai_settings() == AISettings()
+    assert _engine(pc) == ("openai_compatible", False)
 
 
 # --- health reflete o motor efetivo ---------------------------------------------------------------
