@@ -312,7 +312,7 @@ def test_notification_click_opens_meeting():
     assert page_pattern is not None
     assert page_pattern.group(1) == pattern.group(1)
     # Cache e guardas da casca intactos (CA-31.3 não muda a política de rede).
-    assert 'const CACHE_NAME = "cras-atas-shell-v4";' in SW_JS
+    assert re.search(r'const CACHE_NAME = "cras-atas-shell-v\d+";', SW_JS)
     assert (
         'if (request.method !== "GET" || url.origin !== self.location.origin || '
         'url.pathname.startsWith("/api/")) {\n    return;\n  }'

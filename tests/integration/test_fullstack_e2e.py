@@ -954,7 +954,7 @@ def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
         tag = re.search(rf'<details id="{details_id}"[^>]*>', shell)
         assert tag is not None, details_id
         assert " open" not in tag.group(0), tag.group(0)
-    assert 'const CACHE_NAME = "cras-atas-shell-v4"' in client.get("/sw.js").text
+    assert re.search(r'const CACHE_NAME = "cras-atas-shell-v\d+"', client.get("/sw.js").text)
     views_js = client.get("/js/views.js").text
     for marker in ('"preparing_model"', "Processar no modo padrão (já pronto no PC)",
                    "Tentar novamente no modo alternativo",
