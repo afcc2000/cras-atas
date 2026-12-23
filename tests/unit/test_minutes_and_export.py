@@ -8,6 +8,7 @@ import pytest
 
 from cras_atas.config import Settings
 from cras_atas.schemas import (
+    AIStatus,
     MeetingSourceType,
     MeetingStatus,
     MeetingSummaryOut,
@@ -258,6 +259,31 @@ def test_json_export_is_valid_and_transcript_is_opt_in(meeting, speakers, segmen
     assert [segment["id"] for segment in with_transcript["segments"]] == [
         segment.id for segment in segments
     ]
+
+
+def test_export_json_keeps_previous_keys(meeting, speakers, segments):
+    """CA-ATA-05: a exportação JSON mantém as chaves de hoje, com e sem `fallback_reason`."""
+    previous_top_keys = {"meeting", "speakers", "minutes"}
+    previous_minutes_keys = {
+        "provider", "summary", "topics_and_decisions", "action_items", "is_edited", "updated_at",
+    }
+    local = LocalExtractiveMinutesGenerator().generate(meeting, speakers, segments)
+    fallback = local.model_copy(
+        update={"requested_provider": MinutesProvider.CLAUDE, "fallback_reason": AIStatus.TIMEOUT}
+    )
+    by_ai = local.model_copy(update={"provider": MinutesProvider.CHATGPT})
+    assert fallback.fallback_reason is not None
+
+    for minutes in (local, fallback, by_ai):
+        raw = render_minutes_json(meeting, speakers, segments, minutes)
+        exported = json.loads(raw)
+        assert set(exported) == previous_top_keys
+        assert set(exported["minutes"]) == previous_minutes_keys
+        assert "requested_provider" not in raw
+        assert "fallback_reason" not in raw
+    assert json.loads(render_minutes_json(meeting, speakers, segments, by_ai))["minutes"][
+        "provider"
+    ] == "chatgpt"
 
 
 def test_openai_compatible_client_uses_zero_temperature_and_validates_evidence(

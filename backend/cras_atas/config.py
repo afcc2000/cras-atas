@@ -179,6 +179,14 @@ class Settings(BaseSettings):
     llm_timeout_sec: int = Field(default=45, ge=1, le=600)
     assetlinks_path: str = ""
     log_level: LogLevelName = "INFO"
+    # Ata com IA pela conta do dono do PC (ADR-0013). Sem chave nem senha: o login fica no CLI
+    # oficial. Caminho vazio = procurar o `.exe`; preenchido e invalido = `cli_missing` no uso.
+    ai_timeout_sec: int = Field(default=180, ge=30, le=600)
+    ai_claude_cli_path: str = ""
+    ai_codex_cli_path: str = ""
+    # Vazio = modelo do perfil avaliado. O valor nunca sai em API, tela ou log.
+    ai_claude_model: str = Field(default="", repr=False)
+    ai_chatgpt_model: str = Field(default="", repr=False)
 
     @field_validator("cors_origins")
     @classmethod

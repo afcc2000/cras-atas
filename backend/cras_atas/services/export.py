@@ -146,7 +146,10 @@ def render_minutes_json(
     payload: dict[str, object] = {
         "meeting": meeting.model_dump(mode="json", exclude={"result_unseen"}),
         "speakers": [speaker.model_dump(mode="json") for speaker in speakers],
-        "minutes": minutes.model_dump(mode="json"),
+        # As marcas da ata com IA ficam fora: a exportação mantém as chaves de hoje.
+        "minutes": minutes.model_dump(
+            mode="json", exclude={"requested_provider", "fallback_reason"}
+        ),
     }
     if include_transcript:
         payload["segments"] = [
