@@ -26,6 +26,20 @@ const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
   timeStyle: "short",
 });
+// Aviso de conclusão (RF-07, #31): "22/12" e "10:00" no fuso do aparelho.
+const notifyDateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
+const notifyTimeFormatter = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+export const NOTIFY_HELP = "Funciona com o Cras Atas aberto. No iPhone, só com o app instalado na Tela de Início.";
+
+// Tempo restante (RF-06, #31). Estados sem número têm texto explícito; `preparing_model` fica
+// vazio porque o PREPARING_MODEL_HINT já aparece. Estado desconhecido não mostra nada.
+const ETA_TEXTS = {
+  queued: "Na fila. A estimativa aparece quando o processamento começar.",
+  preparing_model: "",
+  measuring: "Calculando a estimativa…",
+  learning: "Ainda sem estimativa neste PC. Ela aparece depois das primeiras reuniões.",
+  overrun: "Está demorando mais que o previsto. O processamento continua.",
+};
 
 const SOURCE_LABELS = {
   recording: "Gravada no navegador",
@@ -295,18 +309,36 @@ export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
 
 // --- Histórico ------------------------------------------------------------------------------
 
+// Selo "nova" (RF-07, CA-31.4/31.5): texto, não só cor; falha nunca usa o selo de ata pronta.
+// `result_unseen` ausente (B1 revertida) vale como "vista".
+export function unseenBadgeText(meeting) {
+  if (!meeting || meeting.result_unseen !== true) {
+    return "";
+  }
+  if (meeting.status === "completed") {
+    return "Ata pronta · nova";
+  }
+  return meeting.status === "failed" ? "Falhou · nova" : "";
+}
+
 export function renderHistoryItem(meeting, { onDelete }) {
+  const badge = unseenBadgeText(meeting);
+  // Com o selo, o estado já está escrito nele: a linha de detalhes não repete "Ata pronta".
   const meta = [
     formatDateTime(meeting.created_at),
     formatDuration(meeting.duration_sec),
-    statusLabel(meeting),
-  ].join(" · ");
-  const item = el("li", { className: "history-item", dataset: { meetingId: meeting.id } }, [
+    badge ? null : statusLabel(meeting),
+  ].filter(Boolean).join(" · ");
+  const item = el("li", {
+    className: badge ? "history-item history-item-unseen" : "history-item",
+    dataset: { meetingId: meeting.id },
+  }, [
     el("a", {
       className: "history-link",
       attrs: { href: `#/reuniao/${encodeURIComponent(meeting.id)}` },
     }, [
       el("strong", { text: meeting.title || "Reunião sem título" }),
+      badge ? el("span", { className: "history-badge", text: badge }) : null,
       el("span", { className: "history-meta", text: meta }),
     ]),
     // Ação destrutiva discreta: terciária, sem competir com o link da reunião (RF-05, #44).
@@ -343,7 +375,40 @@ function stageHintText(status) {
   return status === "preparing_model" ? PREPARING_MODEL_HINT : "";
 }
 
-export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
+// `eta` ausente ou nulo (job sem relógio, reunião terminal ou B1 revertida): linha escondida.
+export function etaText(eta) {
+  if (!eta || typeof eta !== "object") {
+    return "";
+  }
+  if (eta.state === "estimated") {
+    const seconds = Number(eta.remaining_sec);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      return "";
+    }
+    if (seconds >= 61) {
+      return `Faltam cerca de ${Math.ceil(seconds / 60)} min`;
+    }
+    return seconds >= 30 ? "Falta cerca de 1 min" : "Terminando";
+  }
+  return Object.prototype.hasOwnProperty.call(ETA_TEXTS, eta.state) ? ETA_TEXTS[eta.state] : "";
+}
+
+// Texto do aviso do sistema (RF-07, CA-31.3): data e hora locais de `created_at`, nunca o
+// título, que apareceria na tela de bloqueio.
+export function finishNotificationText(meeting) {
+  const prefix = meeting.status === "completed" ? "Ata pronta" : "Falha no processamento";
+  const created = new Date(meeting.created_at || "");
+  if (Number.isNaN(created.getTime())) {
+    return `${prefix}: reunião sem data`;
+  }
+  const day = notifyDateFormatter.format(created);
+  return `${prefix}: reunião de ${day} às ${notifyTimeFormatter.format(created)}`;
+}
+
+export function renderProcessingCard(
+  meeting,
+  { onReprocess, onDelete, canRequestNotification = null, onRequestNotification = null },
+) {
   const failed = meeting.status === "failed";
   const noSpeech = failed && meeting.error_code === "no_speech_detected";
   const cohereFailed = failed && meeting.asr_provider === "cohere_transcribe";
@@ -380,6 +445,7 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
     }
   } else {
     const hint = stageHintText(meeting.status);
+    const eta = etaText(meeting.eta);
     card.append(
       el("p", {
         attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
@@ -388,6 +454,12 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
       }),
       el("progress", {
         attrs: { max: "100", value: String(pct), "aria-label": "Progresso do processamento" },
+      }),
+      // Sem aria-live: o número muda a cada consulta; app.js anuncia só a troca de estado.
+      el("p", {
+        className: "processing-eta",
+        attrs: { id: "processing-eta", hidden: !eta },
+        text: eta,
       }),
       el("p", {
         className: "field-hint",
@@ -400,6 +472,21 @@ export function renderProcessingCard(meeting, { onReprocess, onDelete }) {
         text: "Você pode fechar esta tela; o processamento continua no PC e a ata aparece no Histórico.",
       }),
     );
+    // Aviso do sistema (RF-07, CA-31.3): botão só com suporte e permissão ainda não decidida
+    // (checagem em app.js); a permissão é pedida no clique, nunca na carga.
+    const offerNotification = typeof canRequestNotification === "function"
+      && typeof onRequestNotification === "function"
+      && canRequestNotification();
+    if (offerNotification) {
+      card.append(el("div", { className: "notify-row", dataset: { notify: "" } }, [
+        el("button", {
+          text: "Avisar quando terminar",
+          attrs: { type: "button", "aria-describedby": "notify-hint" },
+          on: { click: (event) => onRequestNotification(event.currentTarget) },
+        }),
+        el("p", { className: "field-hint", attrs: { id: "notify-hint" }, text: NOTIFY_HELP }),
+      ]));
+    }
   }
   const actions = el("div", { className: "btn-row" });
   if (noSpeech) {
@@ -484,6 +571,12 @@ export function updateProcessingCard(card, status) {
     const hint = stageHintText(status.status);
     hintNode.textContent = hint;
     hintNode.hidden = !hint;
+  }
+  const etaNode = card.querySelector("#processing-eta");
+  if (etaNode) {
+    const eta = etaText(status.eta);
+    etaNode.textContent = eta;
+    etaNode.hidden = !eta;
   }
 }
 

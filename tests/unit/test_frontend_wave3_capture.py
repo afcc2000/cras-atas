@@ -10,6 +10,8 @@
   gesto; "Nova gravação" contornado.
 - RF-11 (CA-P80.1 a P80.3): opções avançadas abrem sozinhas uma vez por ciclo do formulário.
 - Nit 2 do review do PR #87: reconectar não fecha acordeões nem perde nomes não salvos.
+- Nits do review do PR #92: dica de "Gerar ata" só no ramo sem ata; "Importar áudio" só em
+  Gravar; medidor indisponível também anunciado ao leitor de tela.
 
 Sem node no host: as checagens leem o código-fonte servido (padrão das Ondas 2 e 3).
 """
@@ -145,14 +147,57 @@ def test_meter_unavailable_message_is_visible_text():
     assert re.search(r"\.audio-meter-unavailable\s*\{[^}]*color:\s*var\(--ink-on-dark\)", APP_CSS)
 
 
+def test_meter_unavailable_message_is_announced():
+    """Nit 3 do review do PR #92: sair de `hidden` não é anunciado por vários leitores de tela;
+    o mesmo texto vai para a região viva existente, no ramo sem medidor e só nele."""
+    level = _function_source(APP_JS, "function renderAudioLevel(")
+    opener = "if (!detail || detail.supported === false) {"
+    unsupported = _balanced(level, level.index(opener) + len(opener) - 1)
+    call = "announce(dom.audioMeterUnavailable.textContent);"
+    assert call in unsupported
+    assert level.count("announce(") == 1
+    _assert_in_order(
+        unsupported, ("dom.audioMeterUnavailable.hidden = !capturing;", call, "return;")
+    )
+    # A região viva é a do announce(): visualmente oculta, polida e presente no shell.
+    announcer = _tag("announcer")
+    assert 'aria-live="polite"' in announcer
+    assert "visually-hidden" in announcer
+    announce = _function_source(APP_JS, "function announce(")
+    assert "dom.announcer.textContent = message;" in announce
+
+
 def test_import_is_hidden_while_recording():
     ui = _function_source(APP_JS, "function updateRecorderUi(")
-    assert 'dom.btnImportAudio.hidden = capturing || recState === "stopping";' in ui
+    # A decisão do "Importar áudio" fica num lugar só, chamado no fim de updateRecorderUi.
+    assert "dom.btnImportAudio.hidden" not in ui
+    assert ui.rstrip().endswith("updateCaptureVisibility();\n}")
+    visibility = _function_source(APP_JS, "function updateCaptureVisibility(")
+    assert (
+        'const capturing = ["recording", "paused", "stopping"].includes(recorder.state);'
+        in visibility
+    )
+    assert "dom.btnImportAudio.hidden = capturing || !onCapture;" in visibility
     assert 'dom.btnRecord.hidden = capturing || recState === "stopping";' in ui
     assert "dom.btnStop.hidden = !capturing;" in ui
     # Na gravação, "Encerrar e enviar" segue como o único primário cheio.
     assert "btn-primary" in _tag("btn-stop")
     assert "btn-primary" not in _tag("btn-pause")
+
+
+def test_import_is_hidden_outside_capture_route():
+    """Nit 2 do review do PR #92: com envio pendente a captação aparece em qualquer rota; ali,
+    "Importar áudio" levaria a #/importar e leaveMeeting() perderia a ata em edição."""
+    visibility = _function_source(APP_JS, "function updateCaptureVisibility(")
+    assert 'const onCapture = state.route.name === "gravar";' in visibility
+    assert "dom.capture.hidden = !(onCapture || busy);" in visibility
+    assert "dom.btnImportAudio.hidden = capturing || !onCapture;" in visibility
+    # Toda troca de rota reavalia o botão, antes de qualquer carga da nova tela.
+    route = _function_source(APP_JS, "function applyRoute(")
+    _assert_in_order(route, ("state.route = route;", "updateCaptureVisibility();", "loadMeeting("))
+    # Em Gravar, o seletor continua com os mesmos passos (CA-34.3): só destaca o card.
+    change = _listener_body(APP_JS, 'dom.importFile.addEventListener("change", ')
+    _assert_in_order(change, ('state.route.name === "gravar"', "highlightImport();"))
 
 
 # --- CA-34.1 a CA-34.3 ---------------------------------------------------------------------
@@ -257,15 +302,21 @@ SHELL_HINTS = {
     "consent-offline-hint": ("consent-form", "consent-start"),
 }
 VIEW_HINTS = {
-    # id da dica: (função de views.js que monta o grupo, botão do grupo)
+    # id da dica: (função de views.js que monta o grupo, botão do grupo, bloco `{...}` que
+    # precisa conter os dois, ou None para a função inteira)
     "processing-offline-hint": (
-        "export function renderProcessingCard(", 'text: "Processar novamente"'
+        "export function renderProcessingCard(", 'text: "Processar novamente"', None
     ),
-    "speakers-offline-hint": ("function speakersForm(", 'text: "Salvar nomes"'),
-    "advanced-offline-hint": ("export function renderMeetingMain(", 'text: "Gerar ata novamente"'),
-    "editor-offline-hint": ("function minutesEditor(", 'id: "btn-save-minutes"'),
-    "delivery-offline-hint": ("function deliveryActionsBar(", 'exportButton("Compartilhar"'),
-    "minutes-offline-hint": ("function renderDelivery(", 'text: "Gerar ata"'),
+    "speakers-offline-hint": ("function speakersForm(", 'text: "Salvar nomes"', None),
+    "advanced-offline-hint": (
+        "export function renderMeetingMain(", 'text: "Gerar ata novamente"', None
+    ),
+    "editor-offline-hint": ("function minutesEditor(", 'id: "btn-save-minutes"', None),
+    "delivery-offline-hint": (
+        "function deliveryActionsBar(", 'exportButton("Compartilhar"', None
+    ),
+    # Nit 1 do review do PR #92: a dica de "Gerar ata" vive no ramo sem ata, não em outro.
+    "minutes-offline-hint": ("function renderDelivery(", 'text: "Gerar ata"', "if (!minutes) {"),
 }
 
 
@@ -283,8 +334,10 @@ def test_offline_hints_are_visible_and_linked():
     # Tela da reunião: cada grupo com botão travado traz a própria dica (ids sem colisão).
     helper = _function_source(VIEWS_JS, "function offlineHint(")
     assert 'el("p", { className: "offline-action-hint screen-only", attrs: { id } })' in helper
-    for hint_id, (signature, marker) in VIEW_HINTS.items():
+    for hint_id, (signature, marker, block) in VIEW_HINTS.items():
         body = _function_source(VIEWS_JS, signature)
+        if block is not None:
+            body = _balanced(body, body.index(block) + len(block) - 1)
         assert f'offlineHint("{hint_id}")' in body, hint_id
         assert marker in body, hint_id
         assert f'id="{hint_id}"' not in INDEX_HTML, hint_id

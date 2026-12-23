@@ -21,6 +21,11 @@ import {
 import * as views from "./views.js";
 
 const POLL_INTERVAL_MS = 2000;
+// Observador de conclusão (RF-07, #31): lista a cada 10 s, só com reunião ativa conhecida.
+const FINISH_WATCH_INTERVAL_MS = 10000;
+const FINISH_WATCH_PAGE_SIZE = 100;
+// Mesmo formato validado no sw.js: o id do toque no aviso só vira rota se for UUID minúsculo.
+const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HISTORY_PAGE_SIZE = 20;
 const ALLOWED_EXTENSIONS = [".m4a", ".mp3", ".wav", ".webm", ".ogg"];
 const ROUTE_TITLES = {
@@ -145,6 +150,10 @@ const state = {
   editing: false,
   includeTranscript: false,
   poll: null,
+  // Ids só em memória (RF-07): reuniões ativas conhecidas e já avisadas nesta aba.
+  watch: { active: new Set(), notified: new Set(), timer: null, controller: null },
+  // Reunião aberta com a aba em segundo plano: o /seen vai no próximo visibilitychange.
+  seenPending: null,
   history: { items: [], total: 0, offset: 0, q: "", seq: 0 },
   recordingMeta: null,
   pendingUpload: null,
@@ -365,6 +374,8 @@ function setBackendStatus(status) {
     // Handlers que reabilitam o próprio botão no `finally` rodam depois desta chamada:
     // reaplica o bloqueio ao fim da fila de microtarefas.
     window.setTimeout(applyConnectivityLock, 0);
+    // Sem o PC o observador de conclusão para; volta com a conexão (RF-07).
+    stopFinishWatcher();
   }
   if (previous === "offline" && status === "online") {
     views.renderHealth(dom.health, state.health);
@@ -372,6 +383,7 @@ function setBackendStatus(status) {
       clearAlert();
     }
     announce("Conexão com o PC restabelecida.");
+    startFinishWatcher();
   }
 }
 
@@ -878,14 +890,23 @@ function parseRoute() {
 
 function updateCaptureVisibility() {
   const busy = recorder.state !== "idle" || Boolean(state.pendingUpload) || state.uploading;
-  dom.capture.hidden = !(state.route.name === "gravar" || busy);
+  const onCapture = state.route.name === "gravar";
+  dom.capture.hidden = !(onCapture || busy);
+  // "Importar áudio" some na gravação (#34, CA-39.4) e fora de Gravar: com envio pendente a
+  // captação aparece em qualquer rota, e escolher um arquivo ali trocaria de tela, perdendo a
+  // ata em edição sem aviso (Nit 2 do review do PR #92).
+  const capturing = ["recording", "paused", "stopping"].includes(recorder.state);
+  dom.btnImportAudio.hidden = capturing || !onCapture;
 }
 
 function leaveMeeting() {
   stopPolling();
   state.detail = null;
   state.editing = false;
+  state.seenPending = null;
   views.clear(dom.meetingView);
+  // Fora da tela da reunião, quem acompanha uma reunião ativa é o observador (RF-07).
+  startFinishWatcher();
 }
 
 function applyRoute() {
@@ -980,6 +1001,8 @@ async function loadHistory({ reset = true } = {}) {
     views.renderHistory(dom.historyList, page.items, { append: !reset, onDelete: handleDelete });
     applyConnectivityLock();
     updateHistoryStatus();
+    syncWatchedMeetings(page.items);
+    startFinishWatcher();
   } catch (error) {
     if (seq !== history.seq) {
       return;
@@ -1021,7 +1044,8 @@ function stopPolling() {
 function startPolling(meetingId) {
   stopPolling();
   const controller = new AbortController();
-  const poll = { id: meetingId, controller, timer: null };
+  // `etaState`: último estado do ETA anunciado (RF-06); o número muda sem novo anúncio.
+  const poll = { id: meetingId, controller, timer: null, etaState: null };
   state.poll = poll;
 
   const tick = async () => {
@@ -1037,11 +1061,14 @@ function startPolling(meetingId) {
         clearAlert();
       }
       if (status.status === "completed" || status.status === "failed") {
+        // O fim desta reunião é tratado aqui; o observador não a acompanha mais (RF-07).
+        state.watch.active.delete(meetingId);
         stopPolling();
         await loadMeeting(meetingId, { announceResult: true });
         return;
       }
       views.updateProcessingCard($("processamento"), status);
+      announceEtaChange(poll, status);
     } catch (error) {
       if (isAbort(error) || state.poll !== poll) {
         return;
@@ -1063,6 +1090,242 @@ function startPolling(meetingId) {
   poll.timer = window.setTimeout(tick, POLL_INTERVAL_MS);
 }
 
+// Leitor de tela (RF-06, D3.2): anuncia só quando `eta.state` muda, não cada número.
+function announceEtaChange(poll, status) {
+  const etaState = status.eta && typeof status.eta === "object" ? status.eta.state : null;
+  if (etaState === poll.etaState) {
+    return;
+  }
+  poll.etaState = etaState;
+  const text = views.etaText(status.eta);
+  if (text) {
+    announce(text);
+  }
+}
+
+// --- Aviso de conclusão e "não vista" (RF-07, #31) -------------------------------------------
+
+function isTerminal(status) {
+  return status === "completed" || status === "failed";
+}
+
+function trackActiveMeeting(meeting) {
+  if (!meeting || !meeting.id || !views.ACTIVE_STATUSES.has(meeting.status)) {
+    return;
+  }
+  state.watch.active.add(meeting.id);
+  // Reprocesso: a reunião volta a ser ativa e merece um novo aviso quando terminar.
+  state.watch.notified.delete(meeting.id);
+}
+
+// Ativas conhecidas fora da tela da própria reunião: essa já tem o polling de 2 s.
+function watchedIds() {
+  const openId = state.poll ? state.poll.id : null;
+  return [...state.watch.active].filter((id) => id !== openId);
+}
+
+function stopFinishWatcher() {
+  const watch = state.watch;
+  window.clearTimeout(watch.timer);
+  watch.timer = null;
+  if (watch.controller) {
+    watch.controller.abort();
+    watch.controller = null;
+  }
+}
+
+function startFinishWatcher({ immediate = false } = {}) {
+  const watch = state.watch;
+  if (watch.controller || isOffline() || watchedIds().length === 0) {
+    return;
+  }
+  if (immediate) {
+    window.clearTimeout(watch.timer);
+    watch.timer = null;
+    checkFinishedMeetings();
+    return;
+  }
+  if (!watch.timer) {
+    watch.timer = window.setTimeout(checkFinishedMeetings, FINISH_WATCH_INTERVAL_MS);
+  }
+}
+
+// Fecha o ciclo das reuniões da página: ativas entram na lista; ativas conhecidas que
+// chegaram ao fim disparam o aviso (a aberta fica com o polling da própria tela).
+function syncWatchedMeetings(items) {
+  const openId = state.poll ? state.poll.id : null;
+  for (const item of items) {
+    if (views.ACTIVE_STATUSES.has(item.status)) {
+      trackActiveMeeting(item);
+    } else if (isTerminal(item.status) && state.watch.active.has(item.id) && item.id !== openId) {
+      handleMeetingFinished(item);
+    }
+  }
+}
+
+async function checkFinishedMeetings() {
+  const watch = state.watch;
+  watch.timer = null;
+  if (watch.controller || isOffline() || watchedIds().length === 0) {
+    return;
+  }
+  const controller = new AbortController();
+  watch.controller = controller;
+  let page;
+  try {
+    // Fora de callApi: sem sessão o observador para em silêncio, sem abrir o pareamento.
+    page = await api.listMeetings({ limit: FINISH_WATCH_PAGE_SIZE, signal: controller.signal });
+  } catch (error) {
+    if (watch.controller !== controller) {
+      return;
+    }
+    watch.controller = null;
+    if (isNetworkError(error)) {
+      setBackendStatus("offline");
+      return;
+    }
+    if (error.status === 401) {
+      // Sem sessão: esquece as reuniões acompanhadas; o Histórico recomeça após parear.
+      watch.active.clear();
+      return;
+    }
+    startFinishWatcher();
+    return;
+  }
+  if (watch.controller !== controller) {
+    return;
+  }
+  watch.controller = null;
+  const items = Array.isArray(page && page.items) ? page.items : [];
+  const listed = new Set(items.map((item) => item.id));
+  for (const id of watchedIds()) {
+    // Excluída em outro aparelho (ou fora da página): deixa de ser acompanhada.
+    if (!listed.has(id)) {
+      watch.active.delete(id);
+    }
+  }
+  syncWatchedMeetings(items);
+  startFinishWatcher();
+}
+
+// Fim de uma reunião acompanhada: anúncio, Histórico e aviso do sistema, uma vez por id.
+function handleMeetingFinished(meeting, { announced = false } = {}) {
+  const watch = state.watch;
+  watch.active.delete(meeting.id);
+  if (watch.notified.has(meeting.id)) {
+    return;
+  }
+  watch.notified.add(meeting.id);
+  if (!announced) {
+    announce(`${views.finishNotificationText(meeting)}. Veja no Histórico.`);
+  }
+  replaceHistoryItem(meeting);
+  notifyMeetingFinished(meeting);
+}
+
+function replaceHistoryItem(meeting) {
+  const items = state.history.items;
+  const index = items.findIndex((item) => item.id === meeting.id);
+  if (index < 0) {
+    return;
+  }
+  items[index] = meeting;
+  for (const node of Array.from(dom.historyList.children)) {
+    if (node.dataset.meetingId !== meeting.id) {
+      continue;
+    }
+    const hadFocus = node.contains(document.activeElement);
+    const fresh = views.renderHistoryItem(meeting, { onDelete: handleDelete });
+    node.replaceWith(fresh);
+    if (hadFocus) {
+      focusElement(fresh.querySelector(".history-link"));
+    }
+  }
+  applyConnectivityLock();
+}
+
+function notificationsSupported() {
+  return "Notification" in window && window.isSecureContext && "serviceWorker" in navigator;
+}
+
+// O botão "Avisar quando terminar" só existe enquanto a decisão está em aberto (CA-31.3).
+function canAskNotification() {
+  return notificationsSupported() && Notification.permission === "default";
+}
+
+// Único ponto que pede a permissão: o clique no botão do card de processamento.
+async function handleRequestNotification(button) {
+  let permission = "default";
+  try {
+    const result = await Notification.requestPermission();
+    permission = typeof result === "string" ? result : Notification.permission;
+  } catch {
+    permission = "denied";
+  }
+  if (permission === "default") {
+    // Pedido fechado sem resposta: o botão continua para uma nova tentativa.
+    return;
+  }
+  const row = button.closest("[data-notify]");
+  if (row) {
+    row.hidden = true;
+  }
+  announce(permission === "granted"
+    ? "Combinado: você recebe um aviso quando a reunião terminar."
+    : "Sem permissão para avisos. O resultado aparece no Histórico.");
+  focusMeetingTitle();
+}
+
+async function notifyMeetingFinished(meeting) {
+  if (!notificationsSupported() || Notification.permission !== "granted") {
+    return;
+  }
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) {
+      return;
+    }
+    await registration.showNotification(views.finishNotificationText(meeting), {
+      tag: "reuniao-" + meeting.id,
+      data: { id: meeting.id },
+    });
+  } catch {
+    // Sem aviso do sistema: o anúncio na tela e o destaque no Histórico continuam.
+  }
+}
+
+// Reunião terminal aberta: desliga o "nova" só com a tela visível (CA-31.5).
+function markSeenWhenVisible(meeting) {
+  if (!meeting || meeting.result_unseen !== true || !isTerminal(meeting.status)) {
+    return;
+  }
+  if (document.visibilityState === "visible") {
+    sendSeen(meeting.id);
+  } else {
+    state.seenPending = meeting.id;
+  }
+}
+
+async function sendSeen(meetingId) {
+  if (state.seenPending === meetingId) {
+    state.seenPending = null;
+  }
+  try {
+    await api.markMeetingSeen(meetingId);
+  } catch {
+    // 404 (rota ausente ou reunião excluída), rede ou sessão: ignorado em silêncio; o
+    // destaque só continua no Histórico até a próxima abertura.
+    return;
+  }
+  if (state.detail && state.detail.meeting.id === meetingId) {
+    state.detail.meeting.result_unseen = false;
+  }
+  const item = state.history.items.find((entry) => entry.id === meetingId);
+  if (item) {
+    replaceHistoryItem({ ...item, result_unseen: false });
+  }
+}
+
 const meetingHandlers = {
   onRename: handleRename,
   onReprocess: handleReprocess,
@@ -1073,6 +1336,9 @@ const meetingHandlers = {
   onRegenerate: handleRegenerate,
   onToggleTranscript: handleToggleTranscript,
   onExport: handleExport,
+  // Botão "Avisar quando terminar" (CA-31.3): a checagem roda a cada render do card.
+  canRequestNotification: canAskNotification,
+  onRequestNotification: handleRequestNotification,
 };
 
 function renderCurrentMeeting() {
@@ -1147,11 +1413,21 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false, k
     }
     const status = detail.meeting.status;
     if (views.ACTIVE_STATUSES.has(status)) {
+      trackActiveMeeting(detail.meeting);
       startPolling(meetingId);
+    }
+    if (isTerminal(status) && !announceResult) {
+      // Terminou antes do próximo tick e já está na tela: o observador não anuncia nem avisa
+      // depois (review do PR #96). Reprocessar a recoloca em `active` via trackActiveMeeting.
+      state.watch.active.delete(meetingId);
     }
     if (announceResult) {
       announce(status === "completed" ? "Ata pronta." : "O processamento falhou.");
+      if (isTerminal(status)) {
+        handleMeetingFinished(detail.meeting, { announced: true });
+      }
     }
+    markSeenWhenVisible(detail.meeting);
     if (focus || announceResult) {
       focusElement(dom.meetingView.querySelector("[data-meeting-title]"));
     }
@@ -1191,6 +1467,11 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false, k
 function purgeMeetingState(meetingId) {
   if (state.poll && state.poll.id === meetingId) {
     stopPolling();
+  }
+  state.watch.active.delete(meetingId);
+  state.watch.notified.delete(meetingId);
+  if (state.seenPending === meetingId) {
+    state.seenPending = null;
   }
   if (state.detail && state.detail.meeting.id === meetingId) {
     state.detail = null;
@@ -1698,8 +1979,8 @@ function updateRecorderUi() {
   dom.recStateText.textContent = text;
 
   const capturing = recState === "recording" || recState === "paused";
-  // Durante a gravação, "Encerrar e enviar" é o único primário cheio (#34, CA-39.4).
-  dom.btnImportAudio.hidden = capturing || recState === "stopping";
+  // Durante a gravação, "Encerrar e enviar" é o único primário cheio (#34, CA-39.4); o
+  // "Importar áudio" é decidido em updateCaptureVisibility, chamada no fim desta função.
   dom.btnRecord.hidden = capturing || recState === "stopping";
   dom.btnPause.hidden = !capturing;
   dom.btnPause.textContent = recState === "paused" ? "Retomar" : "Pausar";
@@ -1742,6 +2023,10 @@ function renderAudioLevel(detail) {
     dom.audioMeterWrap.dataset.unsupported = "1";
     dom.audioMeterWrap.hidden = true;
     dom.audioMeterUnavailable.hidden = !capturing;
+    // Um `role="status"` que só sai de `hidden` não é lido por vários leitores de tela: o texto
+    // vai também para a região viva (Nit 3 do review do PR #92). O gravador emite este nível
+    // uma vez por gravação, então o anúncio não se repete.
+    announce(dom.audioMeterUnavailable.textContent);
     return;
   }
   delete dom.audioMeterWrap.dataset.unsupported;
@@ -1959,6 +2244,11 @@ function bindHistory() {
 
 function purgeAllState() {
   leaveMeeting();
+  // Logout: o observador para e os ids acompanhados somem da memória (RF-07).
+  stopFinishWatcher();
+  state.watch.active.clear();
+  state.watch.notified.clear();
+  state.seenPending = null;
   state.history = { items: [], total: 0, offset: 0, q: "", seq: state.history.seq + 1 };
   views.clear(dom.historyList);
   dom.historyStatus.textContent = "";
@@ -2021,7 +2311,46 @@ function bindShell() {
     if (detail && !state.poll && views.ACTIVE_STATUSES.has(detail.meeting.status) && isCurrentMeeting(detail.meeting.id)) {
       startPolling(detail.meeting.id);
     }
+    // Reunião aberta em segundo plano: agora visível, desliga o "nova" (CA-31.5).
+    const pendingSeen = state.seenPending;
+    if (pendingSeen) {
+      state.seenPending = null;
+      if (isCurrentMeeting(pendingSeen)) {
+        sendSeen(pendingSeen);
+      }
+    }
+    // Timers de aba em segundo plano atrasam: refaz a checagem de conclusão agora (RF-07).
+    startFinishWatcher({ immediate: true });
   });
+}
+
+// Toque no aviso do sistema (RF-07): o sw.js pede a reunião por mensagem em vez de navegar a
+// aba, o que a recarregaria. Só o hash muda: a ata em edição da mesma reunião, a gravação e o
+// envio pendente ficam. Registrado antes de qualquer `await` do init, para não perder a
+// mensagem de uma aba que ainda está carregando.
+function bindOpenMeetingMessages() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object" || data.type !== "open-meeting") {
+      return;
+    }
+    const id = typeof data.id === "string" && MEETING_ID_PATTERN.test(data.id) ? data.id : null;
+    const hash = id ? `#/reuniao/${id}` : "#/historico";
+    const port = event.ports && event.ports[0];
+    if (port) {
+      port.postMessage({ type: "open-meeting-ack" });
+    }
+    // Já na rota: nada a refazer (o sw.js já focou a aba) e a edição continua aberta.
+    if (window.location.hash !== hash) {
+      navigate(hash);
+    }
+  });
+  if (typeof navigator.serviceWorker.startMessages === "function") {
+    navigator.serviceWorker.startMessages();
+  }
 }
 
 function registerServiceWorker() {
@@ -2041,6 +2370,7 @@ async function init() {
     dom.importCard.classList.add("is-highlighted");
   }
   bindShell();
+  bindOpenMeetingMessages();
   bindConnection();
   bindQr();
   bindRecorder();
