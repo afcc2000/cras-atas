@@ -17,7 +17,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T11:21:08-03:00"
+locked_at: "2026-12-23T15:08:42-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -242,13 +242,28 @@ prompt_and_validation_contract:
   response_fields: [summary, topics_and_decisions, action_items]
   one_failure_refuses_everything: true
   rules:
-    - { id: V1, rule: "schema fechado, nos limites atuais" }
+    - { id: V1, rule: "schema fechado, nos limites atuais; resumo sem nenhuma letra e recusado, com ou sem itens; listas vazias sao validas; RESPONSE_SCHEMA.summary com minLength 1" }
     - { id: V2, rule: "todo item cita ao menos um apelido existente (s1, s2...)" }
-    - { id: V3, rule: "responsavel e participante conhecido ou nome dito na evidencia; o unico outro valor aceito e 'A definir'; o resto reprova" }
-    - { id: V4, rule: "prazo e trecho literal da evidencia, sem diferenca de caixa, acento e espaco" }
-    - { id: V5, rule: "numero, valor e data existem na evidencia do item; no resumo, na transcricao; por extenso equivale a algarismo" }
-    - { id: V6, rule: "nome proprio existe na transcricao, no titulo ou nos participantes" }
-    - { id: V7, rule: "e-mail, URL e caminho recusados se nao estiverem na transcricao" }
+    - { id: V3, rule: "responsavel e participante conhecido ou nome dito na evidencia, com inicial maiuscula na fala (plan.md 4.5); nome exibido vale antes do rotulo padrao; chave de homonimo so fica se ele for o unico homonimo que fala nos trechos citados, senao grava null; o unico outro valor aceito e 'A definir'; o resto reprova" }
+    - { id: V4, rule: "prazo e trecho literal da evidencia, sem diferenca de caixa, acento e espaco; sem letra nem algarismo vira null" }
+    - { id: V5, rule: "numero, valor e data existem na evidencia do item; no resumo, na transcricao; por extenso equivale a algarismo ate trilhao, com composicao completa e so pelo total (plan.md 4.5); mi, bi e k valem logo depois de algarismo; expoente e unidade de area ou volume nao sao numero" }
+    - { id: V6, rule: "nome proprio existe na transcricao, no titulo ou nos participantes; no comeco da frase sai so a primeira palavra, se estiver em closed_lists.sentence_starters; nome depois de tratamento ou abreviacao e sempre conferido" }
+    - { id: V7, rule: "e-mail, URL, dominio, caminho e nome de arquivo recusados se nao forem iguais a um contato extraido das falas; nunca por trecho contido" }
+  closed_lists:
+    comparison: "sem caixa e sem acento; palavra nova so por PR do plano"
+    left_out_on_purpose: "marco (mes) = Marco; sao = Sao Joao; ali e la sao nomes; terminacao -ar/-er/-ir nao e regra"
+    sentence_starters:
+      artigos_preposicoes: ["a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos", "para", "pra", "pela", "pelo", "pelas", "pelos", "por", "com", "sem", "ao", "aos", "e", "mas", "ou", "segundo", "conforme", "quem", "que", "se", "ja"]
+      infinitivos: ["abrir", "acertar", "acionar", "acompanhar", "adiar", "agendar", "ajudar", "ajustar", "alinhar", "alugar", "analisar", "anotar", "apoiar", "apresentar", "aprovar", "arrumar", "assinar", "atualizar", "autorizar", "avaliar", "avisar", "buscar", "chamar", "checar", "cobrar", "coletar", "colocar", "combinar", "comprar", "comunicar", "conferir", "confirmar", "consultar", "contatar", "contratar", "convidar", "convocar", "coordenar", "corrigir", "cotar", "criar", "definir", "designar", "devolver", "distribuir", "divulgar", "emprestar", "encaminhar", "encontrar", "entregar", "entrevistar", "enviar", "escolher", "escrever", "esperar", "explicar", "falar", "fazer", "fechar", "finalizar", "garantir", "imprimir", "incluir", "indicar", "informar", "instalar", "levar", "liberar", "ligar", "limpar", "listar", "mandar", "marcar", "medir", "montar", "mostrar", "negociar", "nomear", "notificar", "organizar", "orientar", "pagar", "participar", "passar", "pedir", "pegar", "perguntar", "pesquisar", "pintar", "planejar", "preparar", "procurar", "providenciar", "publicar", "receber", "reforcar", "registrar", "reservar", "resolver", "responder", "retirar", "reunir", "revisar", "separar", "solicitar", "substituir", "transferir", "trazer", "treinar", "trocar", "validar", "verificar", "visitar"]
+      verbos_flexionados: ["acho", "cabe", "coube", "combinamos", "compro", "decidimos", "disse", "envio", "falta", "faltam", "fechamos", "faco", "fica", "ficam", "ficaram", "fico", "ficou", "foi", "foram", "ha", "houve", "levo", "ligo", "mando", "podemos", "posso", "preciso", "precisamos", "queremos", "quero", "sera", "serao", "tem", "temos", "tenho", "trago", "vai", "vamos", "vao", "vou"]
+      conectores: ["agora", "ainda", "alem", "alguem", "amanha", "antes", "apenas", "aqui", "assim", "ate", "cada", "caso", "combinado", "como", "contudo", "depois", "desde", "durante", "ela", "elas", "ele", "eles", "embora", "enquanto", "entao", "entre", "entretanto", "essa", "esse", "esta", "este", "eu", "fechado", "hoje", "inclusive", "isso", "isto", "logo", "nao", "ninguem", "nos", "ontem", "outra", "outro", "perfeito", "pois", "porem", "porque", "portanto", "quando", "sim", "so", "sobre", "somente", "talvez", "tambem", "todas", "todos", "voce", "voces"]
+      dias_e_meses: ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo", "janeiro", "fevereiro", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+    abbreviations: ["adv", "arq", "av", "coord", "dr", "dra", "dras", "drs", "eng", "enga", "engo", "jd", "pca", "prof", "profa", "profas", "profs", "rod", "sr", "sra", "sras", "srs", "srta", "srtas", "sta", "sto"]
+    titles_before_capitalized_word: ["dona", "doutor", "doutora", "engenheira", "engenheiro", "professor", "professora", "senhor", "senhora", "seu"]
+    domain_suffixes: ["com", "br", "org", "net", "gov", "edu", "info", "biz", "io", "app", "dev", "ai", "co", "tv", "xyz", "online", "site", "store", "shop", "tech", "cloud", "page", "link", "blog", "live", "news", "eu", "pt", "us", "uk", "ly", "gg", "invalid", "example", "test", "local", "internal"]
+    file_extensions: ["txt", "pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "odt", "ods", "odp", "rtf", "jpg", "jpeg", "png", "gif", "zip", "rar", "7z", "json", "xml", "yaml", "yml", "ini", "env", "log", "html", "htm", "js", "css", "py", "ps1", "bat", "cmd", "sh", "exe", "msi", "dll", "db", "sqlite", "sqlite3", "mp3", "wav", "m4a", "mp4", "webm", "ogg"]
+  max_validation_seconds: { pc: 2, ci_test_limit: 5, cases: "3 piores casos do review, plan.md 4.5" }
+  decisions: ["https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8002923858", "https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8003418684"]
   instruction_file: "backend/cras_atas/services/ai/instructions/ata.md"
   instruction_rule: "nenhuma sequencia de 8 palavras em comum com o corpus"
 
@@ -1045,6 +1060,16 @@ acceptance_criteria:
       - "tests/unit/test_ai_minutes.py::test_proper_name_without_support_is_refused"
       - "tests/unit/test_ai_minutes.py::test_email_url_and_path_are_refused"
       - "tests/unit/test_ai_minutes.py::test_one_bad_item_refuses_everything"
+      - "tests/unit/test_ai_minutes.py::test_summary_without_letters_is_refused"
+      - "tests/unit/test_ai_minutes.py::test_owner_name_must_be_capitalized_in_speech"
+      - "tests/unit/test_ai_minutes.py::test_homonym_owner_key_is_kept_or_cleared"
+      - "tests/unit/test_ai_minutes.py::test_blank_due_becomes_null"
+      - "tests/unit/test_ai_minutes.py::test_composed_numbers_have_the_same_value"
+      - "tests/unit/test_ai_minutes.py::test_short_scales_and_units"
+      - "tests/unit/test_ai_minutes.py::test_starter_word_leaves_the_name_checked"
+      - "tests/unit/test_ai_minutes.py::test_name_after_title_abbreviation_is_checked"
+      - "tests/unit/test_ai_minutes.py::test_contacts_are_compared_by_equality"
+      - "tests/unit/test_ai_minutes.py::test_validation_worst_cases_stay_under_limit"
       - "tests/integration/test_ai_minutes_e2e.py::test_invented_answer_is_never_shown"
     manual: "manual_step 7"
     command: "uv run pytest tests/unit/test_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
