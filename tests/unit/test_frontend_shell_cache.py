@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SW_JS = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
 
-EXPECTED_CACHE_NAME = "cras-atas-shell-v6"
+EXPECTED_CACHE_NAME = "cras-atas-shell-v7"
 
 
 def test_shell_cache_has_the_exact_reserved_number() -> None:

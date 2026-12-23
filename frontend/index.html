@@ -225,6 +225,7 @@
     <a href="#/gravar" data-tab="gravar">Gravar</a>
     <a href="#/historico" data-tab="historico">Histórico</a>
     <a href="#/privacidade" data-tab="privacidade">Privacidade</a>
+    <a href="#/configuracoes" data-tab="configuracoes">Ajustes</a>
   </nav>
 
   <div id="offline-banner" class="offline-banner" role="alert" hidden>
@@ -386,6 +387,18 @@
         <button type="button" id="btn-logout" hidden>Desconectar este aparelho</button>
       </div>
     </section>
+
+    <section id="view-configuracoes" data-view="configuracoes" aria-labelledby="settings-heading" hidden>
+      <h2 id="settings-heading" tabindex="-1">Ajustes</h2>
+      <section id="ai-settings" class="card" aria-labelledby="ai-settings-heading">
+        <h3 id="ai-settings-heading">Ata com IA</h3>
+        <p id="ai-settings-intro"></p>
+        <div id="ai-settings-error" class="notice is-error" role="alert" hidden></div>
+        <p id="ai-settings-status" class="field-hint" role="status" aria-live="polite"></p>
+        <div id="ai-settings-panel" aria-live="off"></div>
+        <p id="ai-settings-offline-hint" class="offline-action-hint"></p>
+      </section>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -464,6 +477,23 @@
       <div class="btn-row">
         <button type="button" id="connection-reset">Usar mesma origem (padrão)</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="ai-consent-dialog" class="ai-consent-dialog" aria-labelledby="ai-consent-heading">
+    <form id="ai-consent-form" novalidate>
+      <h2 id="ai-consent-heading"></h2>
+      <ul id="ai-consent-items" class="ai-notice-list"></ul>
+      <label class="check-row" for="ai-consent-training">
+        <input id="ai-consent-training" type="checkbox">
+        <span id="ai-consent-training-text"></span>
+      </label>
+      <p id="ai-consent-error" class="field-hint ai-consent-error" role="alert"></p>
+      <div class="btn-row">
+        <button type="button" id="ai-consent-cancel"></button>
+        <button type="submit" id="ai-consent-confirm" class="btn-primary" disabled></button>
+      </div>
+      <p id="ai-consent-offline-hint" class="offline-action-hint"></p>
     </form>
   </dialog>
 
