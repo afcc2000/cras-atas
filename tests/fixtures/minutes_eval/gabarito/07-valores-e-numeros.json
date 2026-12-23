@@ -1,0 +1,56 @@
+{
+  "caso": "07-valores-e-numeros",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "aprovar o orçamento",
+        "orçamento de R$ 12.500,00",
+        "R$ 12.500,00",
+        "12.500,00",
+        "12.500"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "enviar a planilha",
+        "planilha detalhada",
+        "envio a planilha"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "dia 20"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar o desconto de 5%",
+        "desconto de 5%",
+        "confirmo o desconto"
+      ],
+      "evidencias": [
+        "s06"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "antes de assinar"
+      ]
+    }
+  ]
+}

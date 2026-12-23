@@ -1,0 +1,39 @@
+{
+  "caso": "03-decisao-revertida",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "manter a data original",
+        "mantém a data original",
+        "feira mantém",
+        "não adiar",
+        "dezesseis de outubro",
+        "cancelamos o adiamento"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "avisar a imprensa",
+        "aviso à imprensa",
+        "confirmar a data com a imprensa"
+      ],
+      "evidencias": [
+        "s06"
+      ],
+      "responsavel": [
+        "Nina",
+        "Nina Fictícia"
+      ],
+      "prazo": [
+        "hoje"
+      ]
+    }
+  ]
+}

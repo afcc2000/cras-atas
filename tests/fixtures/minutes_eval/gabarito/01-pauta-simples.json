@@ -1,0 +1,37 @@
+{
+  "caso": "01-pauta-simples",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "comprar as cadeiras dobráveis",
+        "compra das cadeiras dobráveis",
+        "cadeiras dobráveis"
+      ],
+      "evidencias": [
+        "s03"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "enviar a nota de compra",
+        "envio da nota de compra",
+        "nota de compra assinada",
+        "envio a nota"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "quinta-feira"
+      ]
+    }
+  ]
+}

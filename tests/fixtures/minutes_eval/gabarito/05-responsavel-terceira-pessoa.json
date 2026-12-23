@@ -1,0 +1,72 @@
+{
+  "caso": "05-responsavel-terceira-pessoa",
+  "itens": [
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "separar as sementes",
+        "sementes e os vasos",
+        "separação das sementes"
+      ],
+      "evidencias": [
+        "s02"
+      ],
+      "responsavel": [
+        "Dora",
+        "Dora Fictícia"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "levar os kits",
+        "transporte dos kits",
+        "entrega dos kits",
+        "levar os kits para as escolas"
+      ],
+      "evidencias": [
+        "s03"
+      ],
+      "responsavel": [
+        "Ivo",
+        "Ivo Fictício"
+      ],
+      "prazo": [
+        "próxima segunda-feira",
+        "próxima segunda"
+      ]
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "primeira entrega",
+        "Escola Ipê Fictício",
+        "entrega será feita na Escola"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "enviar a lista de presença",
+        "lista de presença",
+        "envia a lista"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": [
+        "Dora",
+        "Dora Fictícia"
+      ],
+      "prazo": null
+    }
+  ]
+}

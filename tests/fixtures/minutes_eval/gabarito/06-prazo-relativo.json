@@ -1,0 +1,78 @@
+{
+  "caso": "06-prazo-relativo",
+  "itens": [
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "preparar o cronograma",
+        "cronograma das oficinas",
+        "preparo o cronograma"
+      ],
+      "evidencias": [
+        "s02"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "fechar a planilha",
+        "planilha de gastos",
+        "fecho a planilha"
+      ],
+      "evidencias": [
+        "s03"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "duas semanas"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar os palestrantes",
+        "confirmo os palestrantes",
+        "palestrantes"
+      ],
+      "evidencias": [
+        "s04"
+      ],
+      "responsavel": [
+        "Nina",
+        "Nina Fictícia"
+      ],
+      "prazo": [
+        "antes do feriado"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "publicar o convite",
+        "publico o convite",
+        "convite"
+      ],
+      "evidencias": [
+        "s05",
+        "s06"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "dia dez"
+      ]
+    }
+  ]
+}

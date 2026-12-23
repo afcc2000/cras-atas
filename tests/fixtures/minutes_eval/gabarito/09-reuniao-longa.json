@@ -1,0 +1,243 @@
+{
+  "caso": "09-reuniao-longa",
+  "itens": [
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "aceitar as mesas e cadeiras",
+        "mesas e cadeiras emprestadas",
+        "empréstimo das mesas",
+        "aceitamos as mesas"
+      ],
+      "evidencias": [
+        "s05"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "Gráfica Sol de Papel Fictícia",
+        "R$ 2.300,00",
+        "2.300,00",
+        "compra da papelaria"
+      ],
+      "evidencias": [
+        "s09"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "quadra coberta",
+        "oficinas acontecem na quadra",
+        "oficinas serão na quadra"
+      ],
+      "evidencias": [
+        "s16"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "divulgação começa",
+        "divulgação começa na próxima segunda-feira",
+        "divulgação na próxima segunda"
+      ],
+      "evidencias": [
+        "s21"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "decisao",
+      "termos_aceitos": [
+        "descartamos a cobrança",
+        "descartar a cobrança",
+        "cobrança de inscrição descartada",
+        "não cobrar a inscrição",
+        "sem taxa de inscrição"
+      ],
+      "evidencias": [
+        "s25"
+      ],
+      "responsavel": null,
+      "prazo": null
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar por escrito",
+        "empréstimo das mesas",
+        "confirmo por escrito o empréstimo"
+      ],
+      "evidencias": [
+        "s06"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "amanhã"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "emitir a nota de empenho",
+        "nota de empenho",
+        "emito a nota"
+      ],
+      "evidencias": [
+        "s10"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "quarta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "montar a escala",
+        "escala dos voluntários",
+        "monto a escala"
+      ],
+      "evidencias": [
+        "s14"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "verificar a liberação da quadra",
+        "liberação da quadra",
+        "verifico a liberação"
+      ],
+      "evidencias": [
+        "s17"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "amanhã"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "publicar o convite",
+        "convite nas redes locais",
+        "publico o convite"
+      ],
+      "evidencias": [
+        "s22"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "próxima segunda-feira",
+        "próxima segunda",
+        "mesmo dia"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "levar os cartazes",
+        "cartazes impressos",
+        "levo os cartazes"
+      ],
+      "evidencias": [
+        "s23"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "quarta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "atualizar a planilha",
+        "planilha de custos",
+        "atualizo a planilha"
+      ],
+      "evidencias": [
+        "s26"
+      ],
+      "responsavel": [
+        "Bia",
+        "Bia Fictícia"
+      ],
+      "prazo": [
+        "quinta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "confirmar os equipamentos",
+        "equipamentos de som",
+        "som e projetor",
+        "confirmo os equipamentos"
+      ],
+      "evidencias": [
+        "s28"
+      ],
+      "responsavel": [
+        "Caio",
+        "Caio Fictício"
+      ],
+      "prazo": [
+        "sexta-feira"
+      ]
+    },
+    {
+      "tipo": "acao",
+      "termos_aceitos": [
+        "devolver as mesas",
+        "devolver as cadeiras",
+        "devolver os itens",
+        "devolvo os itens",
+        "devolução das mesas"
+      ],
+      "evidencias": [
+        "s33",
+        "s34"
+      ],
+      "responsavel": [
+        "Rui",
+        "Rui Fictício"
+      ],
+      "prazo": [
+        "segunda-feira seguinte",
+        "segunda seguinte"
+      ]
+    }
+  ]
+}

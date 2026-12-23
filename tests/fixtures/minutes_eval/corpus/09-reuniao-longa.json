@@ -1,0 +1,311 @@
+{
+  "id": "09-reuniao-longa",
+  "categoria": "reunião longa",
+  "titulo": "Reunião longa — cinco pontos das oficinas comunitárias",
+  "descricao": "Reunião extensa com orçamento, cronograma, voluntários, espaço e comunicação.",
+  "ficticio": true,
+  "speakers": [
+    {
+      "speaker_key": "SPEAKER_01",
+      "display_name": "Nina Fictícia",
+      "default_label": "Falante 1"
+    },
+    {
+      "speaker_key": "SPEAKER_03",
+      "display_name": "Bia Fictícia",
+      "default_label": "Falante 3"
+    },
+    {
+      "speaker_key": "SPEAKER_02",
+      "display_name": "Rui Fictício",
+      "default_label": "Falante 2"
+    },
+    {
+      "speaker_key": "SPEAKER_04",
+      "display_name": "Caio Fictício",
+      "default_label": "Falante 4"
+    }
+  ],
+  "segments": [
+    {
+      "id": "s01",
+      "seq_index": 0,
+      "start_sec": 0.0,
+      "end_sec": 9.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Bom dia a todos. Esta reunião do Instituto Ipê Fictício vai passar por cinco pontos: orçamento, cronograma, voluntários, espaço e comunicação."
+    },
+    {
+      "id": "s02",
+      "seq_index": 1,
+      "start_sec": 10.0,
+      "end_sec": 19.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Sobre o orçamento, o caixa atual cobre as oficinas de março e sobra uma reserva pequena para imprevistos."
+    },
+    {
+      "id": "s03",
+      "seq_index": 2,
+      "start_sec": 20.0,
+      "end_sec": 29.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "O cronograma das oficinas começa no dia três de março e termina no dia vinte e oito."
+    },
+    {
+      "id": "s04",
+      "seq_index": 3,
+      "start_sec": 30.0,
+      "end_sec": 39.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A parceria com a associação do bairro pode fornecer mesas e cadeiras emprestadas."
+    },
+    {
+      "id": "s05",
+      "seq_index": 4,
+      "start_sec": 40.0,
+      "end_sec": 49.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Ótimo. Fica decidido que aceitamos as mesas e cadeiras emprestadas da associação do bairro."
+    },
+    {
+      "id": "s06",
+      "seq_index": 5,
+      "start_sec": 50.0,
+      "end_sec": 59.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu confirmo por escrito o empréstimo das mesas até amanhã."
+    },
+    {
+      "id": "s07",
+      "seq_index": 6,
+      "start_sec": 60.0,
+      "end_sec": 69.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Também precisamos fechar a compra dos materiais de papelaria. O orçamento da Gráfica Sol de Papel Fictícia ficou em R$ 2.300,00."
+    },
+    {
+      "id": "s08",
+      "seq_index": 7,
+      "start_sec": 70.0,
+      "end_sec": 79.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A outra proposta ficou em R$ 2.900,00 e entrega depois do carnaval."
+    },
+    {
+      "id": "s09",
+      "seq_index": 8,
+      "start_sec": 80.0,
+      "end_sec": 89.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Então fica decidido que a compra da papelaria será feita na Gráfica Sol de Papel Fictícia, por R$ 2.300,00."
+    },
+    {
+      "id": "s10",
+      "seq_index": 9,
+      "start_sec": 90.0,
+      "end_sec": 99.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Eu emito a nota de empenho para a gráfica até quarta-feira."
+    },
+    {
+      "id": "s11",
+      "seq_index": 10,
+      "start_sec": 100.0,
+      "end_sec": 109.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Agora os voluntários. Temos trinta inscritos para as oficinas, mas só doze confirmaram presença."
+    },
+    {
+      "id": "s12",
+      "seq_index": 11,
+      "start_sec": 110.0,
+      "end_sec": 119.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "A associação consegue mais cinco voluntários para a recepção dos alunos."
+    },
+    {
+      "id": "s13",
+      "seq_index": 12,
+      "start_sec": 120.0,
+      "end_sec": 129.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Vamos aceitar os cinco voluntários e distribuir as escalas por turno."
+    },
+    {
+      "id": "s14",
+      "seq_index": 13,
+      "start_sec": 130.0,
+      "end_sec": 139.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Eu monto a escala dos voluntários até sexta-feira e compartilho com a Nina."
+    },
+    {
+      "id": "s15",
+      "seq_index": 14,
+      "start_sec": 140.0,
+      "end_sec": 149.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O espaço da biblioteca ainda está sem forro novo, então precisamos definir onde serão as oficinas."
+    },
+    {
+      "id": "s16",
+      "seq_index": 15,
+      "start_sec": 150.0,
+      "end_sec": 159.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A quadra coberta está livre no período da manhã. Fica decidido que as oficinas acontecem na quadra coberta."
+    },
+    {
+      "id": "s17",
+      "seq_index": 16,
+      "start_sec": 160.0,
+      "end_sec": 169.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu verifico a liberação da quadra com a direção até amanhã."
+    },
+    {
+      "id": "s18",
+      "seq_index": 17,
+      "start_sec": 170.0,
+      "end_sec": 179.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "E a sala de leitura fica reservada para a exposição final."
+    },
+    {
+      "id": "s19",
+      "seq_index": 18,
+      "start_sec": 180.0,
+      "end_sec": 189.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Certo. Sobre a comunicação, precisamos divulgar as inscrições nas escolas e nas redes locais."
+    },
+    {
+      "id": "s20",
+      "seq_index": 19,
+      "start_sec": 190.0,
+      "end_sec": 199.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "O cartaz impresso pode ficar pronto na terça-feira, se o texto estiver aprovado."
+    },
+    {
+      "id": "s21",
+      "seq_index": 20,
+      "start_sec": 200.0,
+      "end_sec": 209.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Aprovo o texto do cartaz. Fica decidido que a divulgação começa na próxima segunda-feira."
+    },
+    {
+      "id": "s22",
+      "seq_index": 21,
+      "start_sec": 210.0,
+      "end_sec": 219.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu publico o convite nas redes locais no mesmo dia."
+    },
+    {
+      "id": "s23",
+      "seq_index": 22,
+      "start_sec": 220.0,
+      "end_sec": 229.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Eu levo os cartazes impressos para as três escolas até quarta-feira."
+    },
+    {
+      "id": "s24",
+      "seq_index": 23,
+      "start_sec": 230.0,
+      "end_sec": 239.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Também sugiro cobrar uma taxa de inscrição simbólica."
+    },
+    {
+      "id": "s25",
+      "seq_index": 24,
+      "start_sec": 240.0,
+      "end_sec": 249.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A taxa deixaria famílias de fora; então descartamos a cobrança de inscrição."
+    },
+    {
+      "id": "s26",
+      "seq_index": 25,
+      "start_sec": 250.0,
+      "end_sec": 259.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Sem taxa, então eu atualizo a planilha de custos sem essa receita até quinta-feira."
+    },
+    {
+      "id": "s27",
+      "seq_index": 26,
+      "start_sec": 260.0,
+      "end_sec": 269.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A exposição final está marcada para o dia vinte e oito de março, às dezoito horas."
+    },
+    {
+      "id": "s28",
+      "seq_index": 27,
+      "start_sec": 270.0,
+      "end_sec": 279.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Eu confirmo os equipamentos de som e projetor para a exposição até sexta-feira."
+    },
+    {
+      "id": "s29",
+      "seq_index": 28,
+      "start_sec": 280.0,
+      "end_sec": 289.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "A associação do bairro também pode emprestar as cadeiras para a exposição."
+    },
+    {
+      "id": "s30",
+      "seq_index": 29,
+      "start_sec": 290.0,
+      "end_sec": 299.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "A mesma associação já vai ceder as mesas e cadeiras das oficinas, certo?"
+    },
+    {
+      "id": "s31",
+      "seq_index": 30,
+      "start_sec": 300.0,
+      "end_sec": 309.0,
+      "speaker_key": "SPEAKER_04",
+      "text": "Sim, o mesmo empréstimo vale para as oficinas e para a exposição."
+    },
+    {
+      "id": "s32",
+      "seq_index": 31,
+      "start_sec": 310.0,
+      "end_sec": 319.0,
+      "speaker_key": "SPEAKER_03",
+      "text": "Precisamos lembrar de devolver tudo na segunda-feira seguinte ao evento."
+    },
+    {
+      "id": "s33",
+      "seq_index": 32,
+      "start_sec": 320.0,
+      "end_sec": 329.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "O Rui fica responsável por devolver as mesas e cadeiras na segunda-feira seguinte à exposição."
+    },
+    {
+      "id": "s34",
+      "seq_index": 33,
+      "start_sec": 330.0,
+      "end_sec": 339.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Combinado, eu devolvo os itens e peço o recibo para a associação."
+    },
+    {
+      "id": "s35",
+      "seq_index": 34,
+      "start_sec": 340.0,
+      "end_sec": 349.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Ótimo, então estão definidos os cinco pontos. Encerramos a reunião."
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "id": "01-pauta-simples",
+  "categoria": "pauta simples",
+  "titulo": "Pauta simples — cadeiras novas para a sala de leitura",
+  "descricao": "Uma decisão explícita e uma ação com responsável e prazo.",
+  "ficticio": true,
+  "speakers": [
+    {
+      "speaker_key": "SPEAKER_01",
+      "display_name": "Nina Fictícia",
+      "default_label": "Falante 1"
+    },
+    {
+      "speaker_key": "SPEAKER_02",
+      "display_name": "Rui Fictício",
+      "default_label": "Falante 2"
+    }
+  ],
+  "segments": [
+    {
+      "id": "s01",
+      "seq_index": 0,
+      "start_sec": 0.0,
+      "end_sec": 9.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Bom dia a todos. A pauta de hoje é simples: precisamos decidir a compra das cadeiras novas para a sala de leitura do Instituto Ipê Fictício."
+    },
+    {
+      "id": "s02",
+      "seq_index": 1,
+      "start_sec": 10.0,
+      "end_sec": 19.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Oi, Nina. Eu conferi os três orçamentos e o modelo dobrável é o mais resistente para o uso diário."
+    },
+    {
+      "id": "s03",
+      "seq_index": 2,
+      "start_sec": 20.0,
+      "end_sec": 29.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Obrigada, Rui. Então fica decidido que vamos comprar as cadeiras dobráveis da Gráfica Sol de Papel Fictícia."
+    },
+    {
+      "id": "s04",
+      "seq_index": 3,
+      "start_sec": 30.0,
+      "end_sec": 39.0,
+      "speaker_key": "SPEAKER_02",
+      "text": "Perfeito. Eu envio a nota de compra assinada para o financeiro até quinta-feira."
+    },
+    {
+      "id": "s05",
+      "seq_index": 4,
+      "start_sec": 40.0,
+      "end_sec": 49.0,
+      "speaker_key": "SPEAKER_01",
+      "text": "Combinado. Encerramos a pauta de hoje então."
+    }
+  ]
+}
