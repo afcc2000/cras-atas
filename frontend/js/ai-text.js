@@ -91,6 +91,8 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   loading: "Lendo o estado da ata com IA…",
   summaryOff: "Desligada. As atas são escritas neste PC.",
   summaryOn: (provider) => `Ligada. As atas novas são escritas pelo ${provider.name}.`,
+  // `.env` com outro serviço: não promete ata local nem diz para onde o texto vai (§4.6, regra 1).
+  summaryEnv: "Definida no arquivo de configuração do PC. As atas novas são escritas pelo serviço indicado lá.",
   activeBadge: "Ligada",
   checkedAt: (when) => `Última verificação: ${when}.`,
   neverChecked: "Nunca verificado.",
@@ -117,6 +119,9 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   testFailed: (provider, text) => `Teste do ${provider.name}: ${text}`,
   turnedOn: (provider) => `Ata com IA ligada. As atas novas são escritas pelo ${provider.name}.`,
   turnedOff: "Ata com IA desligada. As atas novas são escritas neste PC.",
+  turnOnUnconfirmed: "Sem conexão com o PC. Não deu para confirmar se a IA ligou. Tente de novo, ou toque em \"Agora não\" para desligar.",
+  gaveUpTurnedOff: "Você desistiu de ligar. A ata com IA está desligada.",
+  gaveUpOffFailed: "Você desistiu de ligar, mas não deu para confirmar que a IA ficou desligada. Ela pode estar ligada: toque em \"Desligar\".",
   unknownStatus: "Estado desconhecido.",
   actionFailed: "Não foi possível concluir. Tente de novo.",
   trainingPath: (path) => `Caminho: ${path}`,

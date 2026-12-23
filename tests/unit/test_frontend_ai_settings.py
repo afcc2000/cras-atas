@@ -298,6 +298,143 @@ def test_settings_never_shows_account_details() -> None:
         assert forbidden not in texts.lower(), f"a aba não fala de {forbidden}"
 
 
+def _after(source: str, start: str, end: str) -> str:
+    """Trecho de `source` entre `start` (incluso) e `end` (fora)."""
+    begin = source.index(start)
+    return source[begin : source.index(end, begin)]
+
+
+# --- Correções da review do PR #126 ---------------------------------------------------------
+
+
+def test_giving_up_after_turn_on_was_sent_turns_it_off() -> None:
+    # Review C1: desistir com o PUT já enviado vale como "não quero".
+    give_up = _function_body(AI_SETTINGS, "function giveUpConsent()")
+    busy = _after(give_up, "if (consent.busy) {", "} else if (consent.unsure) {")
+    assert "consent.gaveUp = true;" in busy
+    assert "render();" in busy  # "Ligar" segue travado até desfazer
+    assert "undoTurnOn(consent, null);" in give_up.split("} else if (consent.unsure) {")[1]
+    confirm = _function_body(AI_SETTINGS, "async function confirmConsent()")
+    # O reenvio depois de parear (401) não sai se já desistiu.
+    assert "consent.gaveUp\n        ? Promise.reject(GAVE_UP)" in confirm
+    success = confirm.split("consent.busy = false;")[-1]
+    assert success.index("if (consent.gaveUp) {") < success.index("applyState(raw);")
+    assert "undoTurnOn(consent, raw);" in success
+    network = _after(confirm, "if (isNetworkError(error)) {", "// Recusa do servidor")
+    assert "consent.unsure = true;" in network
+    assert "undoTurnOn(consent, null);" in network
+    assert "T.turnOnUnconfirmed" in network
+    # DELETE falhou: a tela mostra a IA ligada, com "Desligar", e diz isso.
+    undo = _function_body(AI_SETTINGS, "async function undoTurnOn(consent, turnedOn)")
+    assert "callApi(() => api.turnOffAi())" in undo
+    failed = _after(undo, "} catch (error) {", "} finally {")
+    assert "applyState(turnedOn);" in failed
+    assert "active: consent.providerId" in failed
+    assert "showError(T.gaveUpOffFailed);" in failed
+    assert "T.gaveUpTurnedOff" in undo
+    # Com o PUT em andamento, "Ligar" não reabre o aviso: um segundo PUT correria contra o DELETE.
+    assert "state.turningOn = consent.providerId;" in confirm
+    assert 'if (action === "on") {\n      return state.turningOn === providerId;' in AI_SETTINGS
+    assert "state.turningOn !== null" in _function_body(AI_SETTINGS, "function isLocked(action)")
+    texts = _object_block("AI_SETTINGS_TEXT")
+    for key in ("turnOnUnconfirmed", "gaveUpTurnedOff", "gaveUpOffFailed"):
+        assert re.search(rf'^  {key}: "(?:[^"\\]|\\.)+\.",$', texts, re.M), f"{key} sem texto"
+    assert 'Ela pode estar ligada: toque em \\"Desligar\\".' in texts
+
+
+def test_turn_off_is_never_locked_by_check_or_test() -> None:
+    # Review I1: "Desligar" vale durante verificar e testar, também depois de sair e voltar.
+    locked = _function_body(AI_SETTINGS, "function isLocked(action)")
+    off = _after(locked, 'if (action === "off") {', "}")
+    assert "return state.turningOff !== null;" in off
+    assert "working" not in off and "turningOn" not in off
+    run = _function_body(AI_SETTINGS, "function runAction(action, providerId)")
+    assert "isLocked(action)" in run and "state.working" not in run
+    turn_off = _function_body(AI_SETTINGS, "async function turnOff(providerId)")
+    assert "state.working" not in turn_off
+    # Sair da aba não cancela nem esquece a ação em andamento; só desparear zera.
+    leave = _function_body(AI_SETTINGS, "function leave()")
+    assert "state.working" not in leave and "state.turningOff" not in leave
+    reset = _function_body(AI_SETTINGS, "function reset()")
+    for field in ("working", "turningOff", "turningOn"):
+        assert f"state.{field} = null;" in reset
+    # Um teste atrasado só troca o estado daquele provedor, nunca o provedor ligado.
+    check = _function_body(AI_SETTINGS, "async function checkOrTest(action, providerId)")
+    assert "(item.id === providerId ? result : item)" in check
+    assert "state.data.active" not in check and "applyState" not in check
+    assert "setBusy" not in AI_SETTINGS
+
+
+def test_old_settings_read_never_overwrites_newer_action() -> None:
+    # Review I2: cada ação aplicada avança `loadSeq`; um GET mais antigo é descartado.
+    apply = _function_body(AI_SETTINGS, "function applyState(raw)")
+    assert apply.index("state.loadSeq += 1;") < apply.index("state.data = normalizeSettings(raw);")
+    load = _function_body(AI_SETTINGS, "async function load()")
+    assert "const seq = ++state.loadSeq;" in load
+    assert load.count("if (seq !== state.loadSeq) {") == 2
+    for signature in (
+        "async function turnOff(providerId)",
+        "async function confirmConsent()",
+        "async function undoTurnOn(consent, turnedOn)",
+    ):
+        body = _function_body(AI_SETTINGS, signature)
+        assert "applyState(" in body, f"{signature}: resposta da ação sem applyState"
+        assert "state.data = normalizeSettings" not in body
+        assert "session !== state.session" in body
+    check = _function_body(AI_SETTINGS, "async function checkOrTest(action, providerId)")
+    assert check.index("state.loadSeq += 1;") < check.index("state.data.providers =")
+    assert "session !== state.session" in check
+    assert "state.session += 1;" in _function_body(AI_SETTINGS, "function reset()")
+    assert "state.loadSeq += 1;" in _function_body(AI_SETTINGS, "function leave()")
+
+
+def test_env_managed_summary_never_promises_local_minutes() -> None:
+    # Review I3: com o `.env` valendo, a ata não é escrita neste PC nem por um provedor da aba.
+    normalize = _function_body(AI_SETTINGS, "function normalizeSettings(raw)")
+    assert "const managedByEnv = raw.managed_by_env === true;" in normalize
+    assert "active: !managedByEnv && AI_PROVIDER_ORDER.includes(raw.active_provider)" in normalize
+    summary = _function_body(AI_SETTINGS, "function summaryText(data)")
+    assert summary.index("if (data.managedByEnv) {") < summary.index("T.summaryOn(")
+    assert "return T.summaryEnv;" in summary
+    match = re.search(r'^  summaryEnv: "([^"]+)",$', _object_block("AI_SETTINGS_TEXT"), re.M)
+    assert match, "summaryEnv sem texto"
+    assert "neste PC" not in match.group(1)
+    assert "Definida no arquivo de configuração do PC." in match.group(1)
+    render = _function_body(AI_SETTINGS, "function render()")
+    assert "!data.managedByEnv && data.canManage && data.consentVersion" in render
+
+
+def test_focus_survives_rerender_and_returns_by_key() -> None:
+    # Review M1: o foco volta ao botão pela chave (ação, provedor), nunca a um nó fora do DOM.
+    render = _function_body(AI_SETTINGS, "function render()")
+    assert "const focusKey = state.focusKey || focusedKey();" in render
+    assert render.rstrip("}").rstrip().endswith("restoreFocus(focusKey);")
+    restore = _function_body(AI_SETTINGS, "function restoreFocus(key)")
+    assert "button && !button.disabled" in restore
+    assert '[data-ai-heading="${key.provider}"]' in restore
+    give_up = _function_body(AI_SETTINGS, "function giveUpConsent()")
+    assert 'restoreFocus({ action: "on", provider: consent.providerId });' in give_up
+    assert "opener: document.activeElement" not in AI_SETTINGS
+    # Com o aviso aberto, o foco não cai no <body> quando "Ligar" trava.
+    keep = _function_body(AI_SETTINGS, "function keepConsentFocus()")
+    assert "!dom.consentDialog.contains(active) || active.disabled" in keep
+    assert "dom.consentCancel.focus();" in keep
+    confirm = _function_body(AI_SETTINGS, "async function confirmConsent()")
+    assert confirm.count("keepConsentFocus();") == 3
+
+
+def test_pressed_button_says_wait_and_stays_focusable() -> None:
+    # Review M2: o botão tocado mostra "Aguarde…" e continua focável enquanto a chamada corre.
+    button = _function_body(AI_SETTINGS, "function actionButton(action, provider,")
+    assert "text: pressed ? T.working : text," in button
+    assert 'button.setAttribute("aria-disabled", "true");' in button
+    assert button.index("if (pressed) {") < button.index("} else if (isLocked(action)) {")
+    assert 'working: "Aguarde…"' in AI_TEXT
+    # "Aguarde…" agendado nunca entra depois do resultado.
+    for signature in ("function showStatus(message)", "function showError(message)"):
+        assert "cancelPendingStatus();" in _function_body(AI_SETTINGS, signature)
+
+
 def test_shell_cache_lists_the_new_files() -> None:
     for path in ("/js/ai-settings.js", "/js/ai-text.js"):
         assert f'  "{path}",\n' in SW_JS

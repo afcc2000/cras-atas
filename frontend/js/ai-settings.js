@@ -33,9 +33,13 @@ function normalizeSettings(raw) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.providers)) {
     throw new TypeError("Resposta da ata com IA inválida.");
   }
+  const managedByEnv = raw.managed_by_env === true;
   return {
-    active: AI_PROVIDER_ORDER.includes(raw.active_provider) ? raw.active_provider : null,
-    managedByEnv: raw.managed_by_env === true,
+    // Com o `.env` valendo, nenhum provedor desta aba escreve a ata (§4.6, regra 1).
+    active: !managedByEnv && AI_PROVIDER_ORDER.includes(raw.active_provider)
+      ? raw.active_provider
+      : null,
+    managedByEnv,
     canManage: raw.can_manage === true,
     consentVersion: typeof raw.consent_version === "string" ? raw.consent_version : "",
     providers: AI_PROVIDER_ORDER.map((id) => normalizeProvider(
@@ -66,34 +70,59 @@ function noticeItem(item) {
   return li;
 }
 
+// Desistiu antes do reenvio que `callApi` faz depois de parear (401): o PUT não sai de novo.
+const GAVE_UP = Object.freeze({ gaveUp: true });
+
 export function createAiSettings({ dom, callApi, isOffline, isNetworkError, applyConnectivityLock }) {
   const state = {
     data: null,
     stale: false,
+    // Cada leitura e cada ação aplicada avançam `loadSeq`: um GET mais antigo nunca
+    // sobrescreve o resultado de uma ação mais nova (review I2).
     loadSeq: 0,
-    busy: false,
+    // Desparear avança `session`: resposta de antes não volta a encher a tela.
+    session: 0,
+    // Verificar ou testar em andamento ({ action, provider }). "Desligar" fica fora (RF-04).
+    working: null,
+    turningOff: null, // provedor do DELETE em andamento
+    turningOn: null, // provedor do PUT em andamento, também depois de desistir
     focusKey: null,
     consent: null,
   };
 
   // --- Mensagens: resultado em role="status", erro em role="alert" (spec D8) ------------------
 
+  // O texto entra um instante depois de limpar, para o leitor de tela anunciar de novo. Uma
+  // mensagem nova cancela a que ainda não entrou ("Aguarde…" nunca chega depois do resultado).
+  let statusTimer = null;
+
+  function cancelPendingStatus() {
+    if (statusTimer !== null) {
+      window.clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+  }
+
   function showStatus(message) {
+    cancelPendingStatus();
     dom.error.hidden = true;
     dom.error.textContent = "";
     dom.status.textContent = "";
-    window.setTimeout(() => {
+    statusTimer = window.setTimeout(() => {
+      statusTimer = null;
       dom.status.textContent = message;
     }, 60);
   }
 
   function showError(message) {
+    cancelPendingStatus();
     dom.status.textContent = "";
     dom.error.textContent = message;
     dom.error.hidden = false;
   }
 
   function clearMessages() {
+    cancelPendingStatus();
     dom.status.textContent = "";
     dom.error.textContent = "";
     dom.error.hidden = true;
@@ -125,13 +154,41 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       off: [T.turnOff, T.turnOffLabel(provider)],
     };
     const [text, label] = labels[action];
-    return el("button", {
+    const pressed = isPressed(action, provider.id);
+    const button = el("button", {
       className: primary ? "btn-primary" : "",
-      text,
+      // "Aguarde…" visível no botão tocado enquanto a chamada corre (review M2).
+      text: pressed ? T.working : text,
       attrs: { type: "button", "aria-label": label, "data-requires-server": true },
       dataset: { aiAction: action, aiProvider: provider.id },
       on: { click: () => runAction(action, provider.id) },
     });
+    if (pressed) {
+      // Continua focável: o foco não cai no <body> enquanto espera.
+      button.setAttribute("aria-disabled", "true");
+    } else if (isLocked(action)) {
+      button.disabled = true;
+    }
+    return button;
+  }
+
+  function isPressed(action, providerId) {
+    if (action === "off") {
+      return state.turningOff === providerId;
+    }
+    if (action === "on") {
+      return state.turningOn === providerId;
+    }
+    return Boolean(state.working && state.working.action === action
+      && state.working.provider === providerId);
+  }
+
+  // Verificar, testar e ligar não travam "Desligar"; só o próprio DELETE trava (RF-04, review I1).
+  function isLocked(action) {
+    if (action === "off") {
+      return state.turningOff !== null;
+    }
+    return state.working !== null || state.turningOff !== null || state.turningOn !== null;
   }
 
   function providerItem(data, item) {
@@ -179,42 +236,66 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     ]);
   }
 
+  // Com o `.env` valendo, o texto pode sair do PC: o resumo não promete ata local (review I3).
+  function summaryText(data) {
+    if (data.managedByEnv) {
+      return T.summaryEnv;
+    }
+    return data.active ? T.summaryOn(AI_PROVIDERS[data.active]) : T.summaryOff;
+  }
+
   function render() {
     const data = state.data;
     if (!data) {
       return;
     }
+    // Todo redesenho guarda o foco que estava no painel, também o de uma releitura (review M1).
+    const focusKey = state.focusKey || focusedKey();
+    state.focusKey = null;
     const nodes = [el("p", { className: "ai-summary" }, [
-      el("strong", { text: data.active ? T.summaryOn(AI_PROVIDERS[data.active]) : T.summaryOff }),
+      el("strong", { text: summaryText(data) }),
     ])];
     if (state.stale) {
       nodes.push(el("p", { className: "notice", text: T.staleOffline }));
     }
-    if (data.managedByEnv) {
-      nodes.push(el("p", { className: "notice", text: T.managedByEnv }));
-    } else if (data.canManage && data.consentVersion !== AI_CONSENT_VERSION) {
+    if (!data.managedByEnv && data.canManage && data.consentVersion !== AI_CONSENT_VERSION) {
       nodes.push(el("p", { className: "notice", text: T.consentOutdated }));
     }
     nodes.push(el("ul", { className: "ai-provider-list" },
       data.providers.map((item) => providerItem(data, item))));
     dom.panel.replaceChildren(...nodes);
-    dom.panel.removeAttribute("aria-busy");
+    if (state.working || state.turningOff || state.turningOn) {
+      dom.panel.setAttribute("aria-busy", "true");
+    } else {
+      dom.panel.removeAttribute("aria-busy");
+    }
     // Botões novos travam sem o PC como os demais `data-requires-server` (#43).
     applyConnectivityLock();
-    restoreFocus();
+    restoreFocus(focusKey);
   }
 
-  // O botão tocado é recriado no novo desenho: o foco volta a ele ou, se sumiu, ao nome do
-  // provedor. Nunca fica no <body>.
-  function restoreFocus() {
-    const key = state.focusKey;
-    state.focusKey = null;
+  function focusedKey() {
+    const active = document.activeElement;
+    if (!active || !dom.panel.contains(active)) {
+      return null;
+    }
+    if (active.dataset.aiAction) {
+      return { action: active.dataset.aiAction, provider: active.dataset.aiProvider };
+    }
+    return active.dataset.aiHeading ? { action: null, provider: active.dataset.aiHeading } : null;
+  }
+
+  // O foco vai ao botão pela chave (ação, provedor), nunca a um nó que saiu do DOM; se o botão
+  // sumiu ou travou, vai ao nome do provedor. Nunca fica no <body>.
+  function restoreFocus(key) {
     if (!key) {
       return;
     }
-    const button = dom.panel.querySelector(
-      `button[data-ai-action="${key.action}"][data-ai-provider="${key.provider}"]`,
-    );
+    const button = key.action
+      ? dom.panel.querySelector(
+        `button[data-ai-action="${key.action}"][data-ai-provider="${key.provider}"]`,
+      )
+      : null;
     const target = button && !button.disabled
       ? button
       : dom.panel.querySelector(`[data-ai-heading="${key.provider}"]`);
@@ -223,16 +304,11 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     }
   }
 
-  function setBusy(busy) {
-    state.busy = busy;
-    for (const button of dom.panel.querySelectorAll("button[data-ai-action]")) {
-      button.disabled = busy;
-    }
-    if (busy) {
-      dom.panel.setAttribute("aria-busy", "true");
-    } else {
-      dom.panel.removeAttribute("aria-busy");
-    }
+  // Resposta de PUT ou DELETE: vira o estado da tela e invalida leituras mais antigas.
+  function applyState(raw) {
+    state.loadSeq += 1;
+    state.data = normalizeSettings(raw);
+    state.stale = false;
   }
 
   // --- Leitura do estado -----------------------------------------------------------------------
@@ -279,47 +355,95 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
 
   // --- Verificar, testar e desligar -----------------------------------------------------------
 
-  async function runAction(action, providerId) {
-    if (state.busy || !state.data) {
+  // Recusa do servidor (409, 403…): o estado pode ter mudado; relê sem apagar o erro.
+  function refusedByServer(error) {
+    return Boolean(error && typeof error.status === "number" && error.status > 0
+      && error.status !== 401);
+  }
+
+  function runAction(action, providerId) {
+    if (!state.data || isPressed(action, providerId) || isLocked(action)) {
       return;
     }
     if (action === "on") {
       openConsent(providerId);
-      return;
+    } else if (action === "off") {
+      turnOff(providerId);
+    } else {
+      checkOrTest(action, providerId);
     }
-    const provider = AI_PROVIDERS[providerId];
-    state.focusKey = { action, provider: providerId };
+  }
+
+  // "Desligar" vale na hora, também com verificar ou testar em andamento (RF-04, review I1).
+  async function turnOff(providerId) {
+    const session = state.session;
+    state.turningOff = providerId;
     clearMessages();
-    setBusy(true);
+    showStatus(T.working);
+    render();
     let reload = false;
     try {
-      if (action === "off") {
-        state.data = normalizeSettings(await callApi(() => api.turnOffAi()));
-        state.stale = false;
-        showStatus(T.turnedOff);
+      const raw = await callApi(() => api.turnOffAi());
+      if (session !== state.session) {
+        return;
+      }
+      applyState(raw);
+      showStatus(T.turnedOff);
+    } catch (error) {
+      if (session !== state.session) {
+        return;
+      }
+      showError(errorText(error));
+      reload = refusedByServer(error);
+    } finally {
+      if (session === state.session) {
+        state.turningOff = null;
+        render();
+      }
+    }
+    if (reload) {
+      await load();
+    }
+  }
+
+  async function checkOrTest(action, providerId) {
+    const provider = AI_PROVIDERS[providerId];
+    const session = state.session;
+    state.working = { action, provider: providerId };
+    clearMessages();
+    showStatus(T.working);
+    render();
+    let reload = false;
+    try {
+      const call = action === "check" ? api.checkAiProvider : api.testAiProvider;
+      const result = normalizeProvider(providerId, await callApi(() => call(providerId)));
+      if (session !== state.session || !state.data) {
+        return;
+      }
+      // Só o estado do provedor muda: um teste atrasado não religa nada que foi desligado.
+      state.loadSeq += 1;
+      state.data.providers = state.data.providers.map(
+        (item) => (item.id === providerId ? result : item),
+      );
+      const text = aiStatusText(result.status);
+      if (action === "check") {
+        showStatus(T.checkResult(provider, text));
+      } else if (result.status === "connected") {
+        showStatus(T.testOk(provider));
       } else {
-        const call = action === "check" ? api.checkAiProvider : api.testAiProvider;
-        const result = normalizeProvider(providerId, await callApi(() => call(providerId)));
-        state.data.providers = state.data.providers.map(
-          (item) => (item.id === providerId ? result : item),
-        );
-        const text = aiStatusText(result.status);
-        if (action === "check") {
-          showStatus(T.checkResult(provider, text));
-        } else if (result.status === "connected") {
-          showStatus(T.testOk(provider));
-        } else {
-          showStatus(T.testFailed(provider, text));
-        }
+        showStatus(T.testFailed(provider, text));
       }
     } catch (error) {
+      if (session !== state.session) {
+        return;
+      }
       showError(errorText(error));
-      // Recusa do servidor (409, 403…): o estado pode ter mudado; relê sem apagar o erro.
-      reload = Boolean(error && typeof error.status === "number" && error.status > 0
-        && error.status !== 401);
+      reload = refusedByServer(error);
     } finally {
-      state.busy = false;
-      render();
+      if (session === state.session) {
+        state.working = null;
+        render();
+      }
     }
     if (reload) {
       await load();
@@ -343,7 +467,9 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
 
   function openConsent(providerId) {
     const provider = AI_PROVIDERS[providerId];
-    state.consent = { providerId, busy: false, opener: document.activeElement };
+    // `sent`: o PUT saiu. `unsure`: o PUT caiu sem resposta e pode ter ligado. `gaveUp`: desistiu
+    // com o PUT em andamento.
+    state.consent = { providerId, busy: false, sent: false, unsure: false, gaveUp: false };
     dom.consentHeading.textContent = aiNoticeTitle(provider);
     dom.consentItems.replaceChildren(...aiNoticeItems(provider).map(noticeItem));
     dom.consentTraining.checked = false;
@@ -357,15 +483,25 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     openDialog(dom.consentDialog, { focus: dom.consentCancel });
   }
 
-  // "Agora não", Esc ou sair da aba: fecha e não grava nada (CA-ATA-04).
+  // "Agora não", Esc ou sair da aba. Antes de "Ligar": fecha e não grava nada (CA-ATA-04).
+  // Depois de "Ligar", desistir vale como "não quero" (review C1): com o PUT em andamento,
+  // `confirmConsent` desliga quando ele terminar; com o PUT caído sem resposta, desliga já.
   function giveUpConsent() {
     const consent = state.consent;
     state.consent = null;
     dom.consentTraining.checked = false;
     syncConnectivity();
     closeDialog(dom.consentDialog);
-    if (consent && consent.opener && consent.opener.isConnected) {
-      consent.opener.focus();
+    if (!consent) {
+      return;
+    }
+    // Foco de volta ao "Ligar" pela chave: o botão de antes pode ter saído do DOM (review M1).
+    restoreFocus({ action: "on", provider: consent.providerId });
+    if (consent.busy) {
+      consent.gaveUp = true;
+      render(); // "Ligar" segue em "Aguarde…" até o PUT terminar e ser desfeito
+    } else if (consent.unsure) {
+      undoTurnOn(consent, null);
     }
   }
 
@@ -375,33 +511,119 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       return;
     }
     consent.busy = true;
+    consent.sent = true;
+    const session = state.session;
+    // Até o PUT terminar, "Ligar" fica em "Aguarde…" e não reabre o aviso, nem depois de
+    // desistir: um segundo "Ligar" correria contra o DELETE que desfaz o primeiro (review C1).
+    state.turningOn = consent.providerId;
     dom.consentError.textContent = "";
     syncConnectivity();
+    keepConsentFocus(); // "Ligar" travou: o foco vai a "Agora não", a única ação agora
+    render();
+    let raw;
     try {
-      const raw = await callApi(() => api.turnOnAi(consent.providerId, AI_CONSENT_VERSION));
-      if (state.consent !== consent) {
+      // O reenvio depois de parear (401) também respeita a desistência.
+      raw = await callApi(() => (consent.gaveUp
+        ? Promise.reject(GAVE_UP)
+        : api.turnOnAi(consent.providerId, AI_CONSENT_VERSION)));
+    } catch (error) {
+      consent.busy = false;
+      if (session !== state.session) {
         return;
       }
-      state.data = normalizeSettings(raw);
-      state.stale = false;
-      state.consent = null;
-      dom.consentTraining.checked = false;
-      closeDialog(dom.consentDialog);
-      showStatus(T.turnedOn(AI_PROVIDERS[consent.providerId]));
-      state.focusKey = { action: "off", provider: consent.providerId };
-      render();
-    } catch (error) {
+      endTurnOn();
+      if (error === GAVE_UP) {
+        return;
+      }
+      if (isNetworkError(error)) {
+        // Sem resposta: o PC pode ter ligado. Nunca dizer "Nada foi alterado" aqui.
+        consent.unsure = true;
+        if (consent.gaveUp) {
+          undoTurnOn(consent, null);
+        } else if (state.consent === consent) {
+          dom.consentError.textContent = T.turnOnUnconfirmed;
+          syncConnectivity();
+          keepConsentFocus();
+        }
+        return;
+      }
+      // Recusa do servidor: nada foi ligado.
       if (state.consent === consent) {
         dom.consentError.textContent = errorText(error);
+        syncConnectivity();
+        keepConsentFocus();
       }
-      if (error && typeof error.status === "number" && error.status > 0 && error.status !== 401) {
+      if (refusedByServer(error)) {
         load();
       }
-    } finally {
-      consent.busy = false;
-      if (state.consent === consent) {
-        syncConnectivity();
+      return;
+    }
+    consent.busy = false;
+    if (session !== state.session) {
+      return;
+    }
+    state.turningOn = null;
+    if (consent.gaveUp) {
+      undoTurnOn(consent, raw);
+      return;
+    }
+    applyState(raw);
+    state.consent = null;
+    dom.consentTraining.checked = false;
+    closeDialog(dom.consentDialog);
+    showStatus(T.turnedOn(AI_PROVIDERS[consent.providerId]));
+    state.focusKey = { action: "off", provider: consent.providerId };
+    render();
+  }
+
+  function endTurnOn() {
+    state.turningOn = null;
+    render();
+  }
+
+  // Com o aviso aberto, o foco não cai no <body> quando "Ligar" trava sem o PC (review M1).
+  function keepConsentFocus() {
+    const active = document.activeElement;
+    if (!active || !dom.consentDialog.contains(active) || active.disabled) {
+      dom.consentCancel.focus();
+    }
+  }
+
+  // Desistiu depois de "Ligar": desliga e mostra o estado que o DELETE devolve. Se não der, a
+  // tela mostra a IA ligada, com "Desligar", e diz isso (review C1). `turnedOn` é a resposta do
+  // PUT, quando chegou.
+  async function undoTurnOn(consent, turnedOn) {
+    const session = state.session;
+    state.turningOff = consent.providerId;
+    render();
+    let reload = false;
+    try {
+      const raw = await callApi(() => api.turnOffAi());
+      if (session !== state.session) {
+        return;
       }
+      applyState(raw);
+      showStatus(T.gaveUpTurnedOff);
+    } catch (error) {
+      if (session !== state.session) {
+        return;
+      }
+      if (turnedOn) {
+        applyState(turnedOn);
+      } else if (state.data) {
+        state.loadSeq += 1;
+        state.data = { ...state.data, active: consent.providerId };
+      }
+      showError(T.gaveUpOffFailed);
+      reload = refusedByServer(error);
+    } finally {
+      if (session === state.session) {
+        state.turningOff = null;
+        render();
+      }
+    }
+    if (reload) {
+      await load();
     }
   }
 
@@ -420,17 +642,24 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   }
 
   // Saiu da aba: nada fica aberto nem pela metade.
+  // Verificar ou testar em andamento seguem; na volta, o botão deles aparece em "Aguarde…" e
+  // "Desligar" continua valendo (review I1).
   function leave() {
     if (state.consent) {
       giveUpConsent();
     }
     state.loadSeq += 1;
+    state.focusKey = null;
     clearMessages();
   }
 
-  // Desconectar o aparelho: o último estado some da memória.
+  // Desconectar o aparelho: o último estado some da memória, e respostas pendentes também.
   function reset() {
     leave();
+    state.session += 1;
+    state.working = null;
+    state.turningOff = null;
+    state.turningOn = null;
     state.data = null;
     state.stale = false;
     clearMessages();
