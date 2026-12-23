@@ -38,6 +38,7 @@ from cras_atas.logging_utils import (
     setup_logging,
     shutdown_logging,
 )
+from cras_atas.routes.ai import router as ai_router
 from cras_atas.routes.auth import router as auth_router
 from cras_atas.routes.health import router as health_router
 from cras_atas.routes.meeting_audio import router as meeting_audio_router
@@ -45,9 +46,13 @@ from cras_atas.routes.meetings import ApiError
 from cras_atas.routes.meetings import router as meetings_router
 from cras_atas.schemas import ErrorCode, error_payload
 from cras_atas.security_headers import ContentSecurityPolicyMiddleware
+from cras_atas.services.ai.runtime import AiRuntime
 from cras_atas.services.worker import MeetingWorker
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from cras_atas.services.ai.contracts import AIProvider, MinutesConnector, ProviderProfile
     from cras_atas.services.asr import ASRProtocol
     from cras_atas.services.diarization import DiarizerProtocol
     from cras_atas.services.minutes import MinutesGeneratorProtocol
@@ -162,14 +167,18 @@ def create_app(
     configure_logging: bool = True,
     frontend_dir: Path | None = FRONTEND_DIR,
     asr_factory: ASRFactory | None = None,
+    ai_connectors: Mapping[AIProvider, MinutesConnector] | None = None,
+    ai_profiles: Mapping[AIProvider, ProviderProfile] | None = None,
 ) -> FastAPI:
     """Monta a aplicacao. `asr`/`diarizer`/`minutes_generator` permitem fakes nos testes.
 
     `asr_factory(provider, settings)` substitui `create_asr` no worker (multi-provider); `asr`
-    injetado tem precedencia e atende qualquer provider.
+    injetado tem precedencia e atende qualquer provider. `ai_connectors`/`ai_profiles` trocam
+    o CLI e o perfil da IA por fakes nos testes.
     """
     settings = settings or get_settings()
     db = Database(settings.db_path)
+    ai_runtime = AiRuntime(settings, db, connectors=ai_connectors, profiles=ai_profiles)
     worker = MeetingWorker(
         settings,
         db,
@@ -200,6 +209,8 @@ def create_app(
         try:
             yield
         finally:
+            # Regra 7 de 4.6: encerra a chamada de IA antes de esperar o worker.
+            ai_runtime.shutdown()
             worker.shutdown(wait=True)
             log_event(logger, "app_stopped", version=__version__)
             if configure_logging:
@@ -216,6 +227,7 @@ def create_app(
     app.state.settings = settings
     app.state.db = db
     app.state.worker = worker
+    app.state.ai_runtime = ai_runtime
     app.state.pairing_store = PairingTicketStore()
     app.state.pairing_rate_limiter = PairingRateLimiter()
 
@@ -224,6 +236,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(meetings_router)
     app.include_router(meeting_audio_router)
+    app.include_router(ai_router)
 
     @app.get(ASSETLINKS_ROUTE, include_in_schema=False)
     def assetlinks() -> Response:

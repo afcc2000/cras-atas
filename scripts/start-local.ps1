@@ -237,7 +237,8 @@ else {
 
 Push-Location $RepoRoot
 try {
-    & $uv run --locked uvicorn cras_atas.main:app --host $BindHost --port $Port --no-access-log
+    # Ate 5 s para encerrar a chamada da IA e o worker ao parar (plano 4.6, regra 7).
+    & $uv run --locked uvicorn cras_atas.main:app --host $BindHost --port $Port --no-access-log --timeout-graceful-shutdown 5
     exit $LASTEXITCODE
 }
 finally {
