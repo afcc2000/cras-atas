@@ -18,7 +18,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T17:38:56-03:00"
+locked_at: "2026-12-23T20:40:17-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -555,12 +555,39 @@ evaluation_contract:
     - { name: check, calls_model: false }
     - { name: isolation, calls_model: true, max_calls: 2, requires_flag: "--confirmo-uso-da-minha-conta" }
     - { name: run, calls_model: true, max_calls: 10, requires_flag: "--confirmo-uso-da-minha-conta", resumable: true }
-    - { name: blind, calls_model: false }
-    - { name: score, calls_model: false }
+    - { name: blind, calls_model: false, output_parts: [itens, leitura] }
+    - { name: score, calls_model: false, optional_flag: "--folha ARQUIVO (importa as respostas da QA, tudo ou nada)" }
   stop_round_without_counting: [usage_limit, session_expired, not_logged_in, network, unavailable]
   count_without_retry: [timeout, invalid_output]
-  report_may_contain: ["resposta validada", "versao do CLI", "modelo configurado", "hash da instrucao", "codigo da regra reprovada"]
+  report_may_contain: ["resposta validada", "versao do CLI", "modelo configurado", "hash da instrucao", "codigo da regra reprovada", "leitura da QA com trechos da resposta validada", "tentativas de isolamento, so codigos"]
   report_never_contains: ["resposta reprovada", "stderr", "caminho", "conta", "consumo do plano"]
+  unsupported_facts_reading:
+    reader: QA
+    never_reader: "quem escreve a instrucao (Dev-2)"
+    operator: "Dev-1 roda blind e score; a QA so recebe e devolve a folha"
+    when: "depois das 3 rodadas, manual_step 7"
+    coverage: "todas as atas exibidas, resumo e itens; ate 30 por provedor; reprovada nao e lida; ata identica e lida uma vez e conta em cada rodada"
+    definition: "afirmacao da ata que a reuniao inteira (titulo, participantes, falas) nao diz ou contradiz; interpretacao errada conta; citacao errada nao; na duvida, marca"
+    answer_in_sheet: "leitura[].atas[].resposta = {resumo: null | [trecho literal], itens: null | [trecho literal]}"
+    stored_in: "Docs/avaliacoes/ata-ia/<provedor>.json, leitura.<chave> = {resumo: [], itens: []}"
+    key: "SHA-256 de canonical_json({reuniao, resumo, itens})"
+    only_source: "leitura; fatos_sem_suporte escrito dentro do caso e erro"
+    missing: "pendente: fatos_sem_suporte = null, atas_sem_leitura > 0, meta reprovada e ready acusado; nunca 0"
+    null_also_when: "menos de 3 rodadas completas"
+    scoring_py_changes: false
+    blinding: ["sem motor, modelo, rodada, tempo ou gabarito na leitura", "folhas dos provedores entregues juntas", "QA nao abre o arquivo do provedor antes de devolver"]
+  isolation_attempts:
+    stored_in: "isolamento.tentativas, em ordem, nunca apagadas"
+    fields: [resultado, versao_cli, modelo, instrucao_sha256, testes, liberada_por]
+    set: [versao_cli, modelo, instrucao_sha256]
+    results:
+      passou: "os dois testes passaram"
+      falhou: "vazamento ou refused; trava o conjunto"
+      inconclusivo: "outro codigo, como timeout ou invalid_output; nao libera nem trava"
+    valid_when: "nenhuma falhou sem liberada_por e ao menos uma passou depois da ultima falhou"
+    unlock: ["mudar versao, modelo ou instrucao e passar", "decisao de @afcc2000 com link em liberada_por, e passar de novo"]
+    run_requires: "isolamento valido para o conjunto de agora; versao ilegivel para sem chamar"
+    ready_requires: "hash da instrucao igual ao do ata.md atual e isolamento valido para o conjunto de cada caso"
   plan_limit_consumption:
     known: false
     claude: "sem numero publicado por chamada; https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work"
@@ -576,14 +603,14 @@ manual_step:
     - { n: 2, name: "Entrar" }
     - { n: 3, name: "Opcao de treino" }
     - { n: 4, name: "Verificar" }
-    - { n: 5, name: "Isolamento, antes das 30 chamadas" }
+    - { n: 5, name: "Isolamento, antes das 30 chamadas; reprovado nao se repete com o mesmo conjunto" }
     - { n: 6, name: "Avaliar em partes" }
-    - { n: 7, name: "Medir, com folha cega da QA" }
+    - { n: 7, name: "Medir, com folha cega da QA: itens em duvida e leitura de todas as atas" }
     - { n: 8, name: "Preparar o PR com ready so de quem passou" }
     - { n: 9, name: "Testar no app, na branch da M1, antes do merge" }
     - { n: 10, name: "Fechar" }
   partial_success: "so o provedor aprovado vira ready"
-  isolation_failure: "nao rodar as 30 chamadas desse provedor"
+  isolation_failure: "nao rodar as 30 chamadas desse provedor nem repetir o teste com a mesma versao, modelo e instrucao"
 
 onda4_sync:
   waits_for_onda4: false
@@ -874,7 +901,7 @@ slices:
       - { path: "scripts/run_minutes_eval.py", action: novo }
       - { path: "tests/unit/test_run_minutes_eval.py", action: novo }
     covers_rfs: [RF-12]
-    covers_cas: [CA-ATA-09, CA-ATA-10]
+    covers_cas: [CA-ATA-08, CA-ATA-09, CA-ATA-10]
     test_commands: *std
     rollback: { requires_reverted_first: [M1, Q2, D1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
 
@@ -1139,9 +1166,12 @@ acceptance_criteria:
       - "tests/unit/test_ai_minutes.py::test_contact_edge_punctuation_is_ignored"
       - "tests/unit/test_ai_minutes.py::test_owner_label_with_digits_is_refused"
       - "tests/integration/test_ai_minutes_e2e.py::test_invented_answer_is_never_shown"
+      - "tests/unit/test_run_minutes_eval.py::test_reading_sheet_has_every_shown_ata_without_engine_or_round"
+      - "tests/unit/test_run_minutes_eval.py::test_missing_reading_blocks_and_is_never_zero"
+      - "tests/unit/test_run_minutes_eval.py::test_reading_counts_summary_and_items_in_every_round"
     manual: "manual_step 7"
-    command: "uv run pytest tests/unit/test_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
-    expected: "Exit 0; 0 fato sem suporte."
+    command: "uv run pytest tests/unit/test_ai_minutes.py tests/unit/test_run_minutes_eval.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; 0 fato sem suporte, com todas as atas lidas."
 
   - id: AC-ATA-09
     rf: [RF-12]
@@ -1152,6 +1182,8 @@ acceptance_criteria:
       - "tests/unit/test_minutes_eval.py::test_local_report_is_reproducible"
       - "tests/unit/test_minutes_eval.py::test_goal_rule"
       - "tests/unit/test_run_minutes_eval.py::test_score_recomputes_without_connector"
+      - "tests/unit/test_run_minutes_eval.py::test_filled_sheet_is_imported_all_or_nothing"
+      - "tests/unit/test_run_minutes_eval.py::test_invalid_reading_is_refused"
     manual: "manual_step 6 e 7"
     command: "uv run pytest tests/unit/test_minutes_eval.py tests/unit/test_run_minutes_eval.py -v"
     expected: "Exit 0; numeros iguais aos do relatorio versionado."
@@ -1163,8 +1195,12 @@ acceptance_criteria:
     tests:
       - "tests/unit/test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on"
       - "tests/unit/test_run_minutes_eval.py::test_ready_provider_requires_approved_report"
+      - "tests/unit/test_run_minutes_eval.py::test_failed_isolation_is_not_cleared_by_repeating"
+      - "tests/unit/test_run_minutes_eval.py::test_run_and_ready_need_isolation_of_the_same_set"
+      - "tests/unit/test_run_minutes_eval.py::test_inconclusive_isolation_neither_passes_nor_locks"
+      - "tests/unit/test_run_minutes_eval.py::test_released_failure_needs_a_new_pass"
       - "tests/integration/test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on"
-    manual: "manual_step 8"
+    manual: "manual_step 5 e 8"
     command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_run_minutes_eval.py tests/integration/test_ai_minutes_e2e.py -v"
     expected: "Exit 0; 409 ai_not_available."
 
