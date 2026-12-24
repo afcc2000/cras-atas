@@ -434,6 +434,59 @@ def _mutants() -> list[tuple[str, str, object]]:
             "PASS",
             _print_reset(lambda rule: rule.replace("#FFFFFF", "var(--bg-snow)")),
         ),
+        # Re-review (ciclo 2): especificidade só conta entre seletores que casam com o elemento.
+        (
+            "print reset only for glass off",
+            "G6",
+            _print_reset(
+                lambda rule: rule.replace(" !important", "").replace(
+                    ".glass, .glass-dark, .glass-sheet",
+                    (
+                        ':root[data-glass="off"] body .glass, '
+                        ':root[data-glass="off"] body .glass-dark, '
+                        ':root[data-glass="off"] body .glass-sheet'
+                    ),
+                )
+            ),
+        ),
+        (
+            "important print reset only for glass off",
+            "G6",
+            _print_reset(
+                lambda rule: rule.replace(
+                    ".glass, .glass-dark, .glass-sheet",
+                    (
+                        ':root[data-glass="off"] .glass, '
+                        ':root[data-glass="off"] .glass-dark, '
+                        ':root[data-glass="off"] .glass-sheet'
+                    ),
+                )
+            ),
+        ),
+        (
+            "important print reset under another class",
+            "G6",
+            _print_reset(
+                lambda rule: rule.replace(
+                    ".glass, .glass-dark, .glass-sheet",
+                    ".screen-only .glass, .screen-only .glass-dark, .screen-only .glass-sheet",
+                )
+            ),
+        ),
+        (
+            "print reset for glass on inside body",
+            "PASS",
+            _print_reset(
+                lambda rule: rule.replace(" !important", "").replace(
+                    ".glass, .glass-dark, .glass-sheet",
+                    (
+                        ':root[data-glass="on"] body .glass, '
+                        ':root[data-glass="on"] body .glass-dark, '
+                        ':root[data-glass="on"] body .glass-sheet'
+                    ),
+                )
+            ),
+        ),
         (
             "glass background undone after preferences",
             "G5",
