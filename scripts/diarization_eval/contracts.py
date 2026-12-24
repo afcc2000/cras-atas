@@ -353,9 +353,7 @@ class RunSpec:
         if self.variant == "A055":
             _require(self.param == "0.55", "A055 roda com 0.55")
         _require(self.recording in RECORDING_SPEAKERS, f"gravação desconhecida: {self.recording}")
-        _require(
-            _is_int(self.repetition) and 1 <= self.repetition <= 3, "repetição fora de 1 a 3"
-        )
+        _require(_is_int(self.repetition) and 1 <= self.repetition <= 3, "repetição fora de 1 a 3")
         _require(_is_int(self.threads) and self.threads >= 1, "threads precisa ser 1 ou mais")
         _require(
             self.expected_speakers == RECORDING_SPEAKERS[self.recording],

@@ -80,9 +80,10 @@ def test_each_slice_only_touches_its_rows() -> None:
     assert isolation.disallowed(s1 + others, slice_id="S1") == others
     assert isolation.disallowed(["scripts/diarization_eval/runner.py"], slice_id="S3") == []
     assert isolation.disallowed(["scripts/diarization_eval/scoring/uv.lock"], slice_id="S4") == []
-    assert isolation.disallowed(
-        ["tests/fixtures/diarization_eval/roteiros/cal-2.json"], slice_id="S5"
-    ) == []
+    assert (
+        isolation.disallowed(["tests/fixtures/diarization_eval/roteiros/cal-2.json"], slice_id="S5")
+        == []
+    )
     assert isolation.disallowed(["Docs/avaliacoes/diarizacao/execucoes/E4-A.json"], "X3a") == []
     assert isolation.disallowed(["Docs/avaliacoes/diarizacao/execucoes/E5-A.json"], "X3a") == [
         "Docs/avaliacoes/diarizacao/execucoes/E5-A.json"
@@ -107,7 +108,7 @@ def _git(repo: Path, *args: str) -> str:
 
 def _repo_with_change(tmp_path: Path, changed: list[str]) -> Path:
     repo = tmp_path / "repo"
-    repo.mkdir()
+    repo.mkdir(parents=True)
     _git(repo, "init", "-q", "-b", "base")
     (repo / "README.md").write_text("base\n", encoding="utf-8")
     (repo / "pyproject.toml").write_text("[project]\n", encoding="utf-8")

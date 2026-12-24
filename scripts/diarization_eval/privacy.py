@@ -43,32 +43,41 @@ def find_problems(text: str, identity: LocalIdentity | None = None) -> list[Prob
     identity = identity or local_identity()
     problems: list[Problem] = []
     path_patterns = (
-        re.compile(r"(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|/home/|/Users/|~/|%LOCALAPPDATA%)", re.I),
+        re.compile(
+            r"(?<![\w])(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|/home/|/Users/|~/|%LOCALAPPDATA%)", re.I
+        ),
     )
     for number, line in enumerate(text.splitlines(), 1):
-        low = line.lower()
         kind = None
         if any(pattern.search(line) for pattern in path_patterns):
             kind = "caminho absoluto"
         elif re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{1,4}:[0-9a-f:]{2,}\b", line, re.I):
             kind = "IP"
-        elif re.search(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", line, re.I):
+        elif "@" in line and re.search(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", line, re.I):
             kind = "e-mail"
-        elif any(name and name.casefold() in low for name in identity.hostnames):
+        elif any(
+            name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", line, re.I)
+            for name in identity.hostnames
+        ):
             kind = "nome do PC"
-        elif any(name and name.casefold() in low for name in identity.users):
+        elif any(
+            name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", line, re.I)
+            for name in identity.users
+        ):
             kind = "usuário"
         if kind:
             problems.append(Problem(kind, number))
     return problems
 
 
-def ensure_publishable(paths: list[Path] | tuple[Path, ...], *, identity: LocalIdentity | None = None) -> None:
+def ensure_publishable(
+    paths: list[Path] | tuple[Path, ...], *, identity: LocalIdentity | None = None
+) -> None:
     failures: list[str] = []
     for path in paths:
         try:
             data = path.read_bytes()
-        except OSError as exc:
+        except OSError:
             failures.append(f"{path.name}: não foi possível ler o arquivo")
             continue
         if len(data) >= MAX_BYTES:

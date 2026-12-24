@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import sys
@@ -30,13 +31,21 @@ def _snapshot_app_models(root: Path) -> dict[str, tuple[int, int, str]]:
     if not root.exists():
         return result
     for parent, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = [name for name in dirs if not _is_junction(Path(parent) / name) and not (Path(parent) / name).is_symlink()]
+        dirs[:] = [
+            name
+            for name in dirs
+            if not _is_junction(Path(parent) / name) and not (Path(parent) / name).is_symlink()
+        ]
         for name in files:
             path = Path(parent) / name
             if path.is_symlink():
                 continue
             data = path.read_bytes()
-            result[str(path.relative_to(root))] = (len(data), path.stat().st_mtime_ns, hashlib.sha256(data).hexdigest())
+            result[str(path.relative_to(root))] = (
+                len(data),
+                path.stat().st_mtime_ns,
+                hashlib.sha256(data).hexdigest(),
+            )
     return result
 
 
@@ -58,15 +67,27 @@ def _walk_bytes(root: Path) -> tuple[int, list[str]]:
             if path.is_symlink():
                 links.append(str(path.relative_to(root)))
             else:
-                try:
+                with contextlib.suppress(OSError):
                     total += path.stat().st_size
-                except OSError:
-                    pass
     return total, links
 
 
 def clean(*, apply: bool = False) -> int:
-    cache = contracts.open_cache(create=False)
+    try:
+        cache = contracts.open_cache(create=False)
+    except contracts.UsageError:
+        value = os.environ.get(contracts.CACHE_ENV)
+        root = Path(value.strip()).expanduser() if value and value.strip() else None
+        if root is not None and root.is_absolute() and not root.exists():
+            reason = contracts.refusal_reason(root)
+            if reason:
+                raise contracts.UsageError(f"pasta recusada: {reason}") from None
+            print("Nada para limpar; o cache do estudo ainda nÃ£o existe.")
+            return 0
+        raise
+    if not cache.root.exists():
+        print("Nada para limpar; o cache do estudo ainda nÃ£o existe.")
+        return 0
     if cache.root.joinpath(contracts.LOCK_FILENAME).exists():
         raise contracts.UsageError("runner.lock está presente; a pasta não pode ser limpa agora")
     if not cache.marker.is_file():
@@ -98,4 +119,3 @@ def cmd_clean(args: object) -> int:
     except contracts.UsageError as exc:
         print(f"Erro: {exc}", file=sys.stderr)
         return int(exc.exit_code)
-
