@@ -180,7 +180,7 @@ def test_force_only_after_strong_prompt() -> None:
     """CA-DC17.6: `force: true` só depois do diálogo forte, inclusive no `409`."""
     regenerate = _code(_function_source(APP_JS, "async function handleRegenerate("))
     sends = re.findall(r"api\.regenerateMinutes\(meetingId, \{ force: ([^}]+?) \}\)", regenerate)
-    assert sends == ["Boolean(prompt && prompt.strong)", "true"]
+    assert sends == ["Boolean(prompt && prompt.strong), engine", "true, engine"]
 
     # O segundo envio só acontece no 409 `minutes_edited`, depois do forte confirmado.
     _assert_in_order(regenerate, (
@@ -188,7 +188,7 @@ def test_force_only_after_strong_prompt() -> None:
         'replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail)',
         "await views.confirmWithDialog(dom.confirmDialog, {",
         "return;",
-        "api.regenerateMinutes(meetingId, { force: true })",
+        "api.regenerateMinutes(meetingId, { force: true, engine })",
     ))
     # `force` nunca vem de outra fonte (por exemplo, `is_edited` lido direto).
     assert "knownEdited" not in regenerate

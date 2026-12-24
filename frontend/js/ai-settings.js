@@ -142,6 +142,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
 
   // Sem estado legível: só a explicação, nenhuma ação (spec-kit `consumer_tolerance`).
   function renderExplanation(message) {
+    dom.intro.hidden = false;
     dom.panel.replaceChildren(el("p", { className: "notice", text: message }));
     dom.panel.removeAttribute("aria-busy");
   }
@@ -264,6 +265,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     nodes.push(el("ul", { className: "ai-provider-list" },
       data.providers.map((item) => providerItem(data, item))));
     dom.panel.replaceChildren(...nodes);
+    // F2 (review do PR #131): com o `.env` valendo, a IA da aba não é usada; o convite some.
+    dom.intro.hidden = data.managedByEnv;
     if (state.working || state.turningOff || state.turningOn) {
       dom.panel.setAttribute("aria-busy", "true");
     } else {
@@ -316,6 +319,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   async function load() {
     const seq = ++state.loadSeq;
     if (!state.data) {
+      dom.intro.hidden = false;
       dom.panel.setAttribute("aria-busy", "true");
       dom.panel.replaceChildren(el("p", { className: "field-hint", text: T.loading }));
     }
@@ -663,6 +667,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     state.data = null;
     state.stale = false;
     clearMessages();
+    dom.intro.hidden = false;
     dom.panel.replaceChildren();
   }
 
