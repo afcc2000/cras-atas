@@ -38,6 +38,8 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | 13 | A aba se chama "Configurações" (RF-02) | `@afcc2000` decidiu em 23/12/2026, na [#105](https://github.com/afcc2000/cras-atas/issues/105), que ela aparece como **"Ajustes"** | Rótulo, título e textos que citam a aba usam "Ajustes". A rota `configuracoes`, `view-configuracoes` e os demais ids não mudam. A spec fica como está |
 | 14 | A linha de envio (`T1`) aparece ao gravar e ao regenerar (D8) | Reprocessar também manda o texto à empresa | `T1` aparece também ao reprocessar (§4.9). É só um aviso a mais: nenhuma regra da spec muda |
 | 15 | D9 pede "fato sem suporte exibido, inclusive no resumo = 0" | Não diz quem lê, onde anota nem o que conta como fato sem suporte | A QA lê **todas** as atas exibidas, sem saber o motor, e responde na folha. Sem resposta fica pendente e bloqueia; nunca vale 0. Suporte é o que está na reunião inteira, não só na fala citada (§4.10) |
+| 16 | Campos de data do sistema não saem | `clean_title`, em `routes/meetings.py`, põe "Reunião de dd/mm/aaaa hh:mm" quando o título vem vazio, e o título é enviado | O código não muda. A spec, este plano e a documentação da `D1` declaram a exceção |
+| 17 | A linha de envio (`T1`) aparece ao importar (D8, emenda de 23/12/2026) | O formulário de importar não passa pelo consentimento de gravação e hoje não avisa | A `F2` põe `T1` no formulário, antes do botão de enviar (§4.9) |
 
 ---
 
@@ -52,6 +54,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `backend/cras_atas/schemas.py` | alterado | `K1` | Provedores, códigos, contratos das rotas e campos novos |
 | `backend/cras_atas/db.py` | alterado | `K1` | Tabelas, colunas, migração e gravação protegida |
 | `backend/cras_atas/config.py`, `.env.example` | alterado | `K1` | Cinco chaves novas, nenhuma de credencial |
+| `.env.example` | alterado | `F2` | **Só** a linha de comentário que cita a aba: "Configuracoes" vira "Ajustes" |
 | `backend/cras_atas/services/export.py` | alterado | `K1` | Exclui os dois campos novos do JSON |
 | `backend/cras_atas/services/ai/__init__.py`, `backend/cras_atas/services/ai/contracts.py` | novo | `K1` | Interface do conector, erros e perfil dos provedores |
 | `backend/cras_atas/services/ai/contracts.py` | alterado | `M1` | **Só** `PROVIDER_PROFILES` |
@@ -78,6 +81,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `scripts/start-local.ps1` | alterado | `B1` | Uma opção na linha do `uvicorn` |
 | `tests/unit/test_ai_routes.py`, `tests/unit/test_ai_runtime.py` | novo | `B1` | Rotas, vaga, desligar e parada |
 | `frontend/js/ai-settings.js`, `frontend/js/ai-text.js` | novo | `F1` | Aba Ajustes; textos e links num só lugar |
+| `frontend/js/ai-text.js` | alterado | `F2` | `T1` a `T6`, **fora** dos marcadores do aviso: `AI_CONSENT_VERSION` não muda |
 | `frontend/js/api.js` | alterado | `F1` | Chamadas de IA e `engine` na regeneração |
 | `frontend/index.html`, `frontend/js/app.js`, `frontend/css/app.css` | alterado | `F1`, `F2` | `F1`: aba e diálogo de ligar. `F2`: avisos e ata |
 | `tests/unit/test_frontend_ai_settings.py` | novo | `F1` | Aba, diálogo e textos obrigatórios |
@@ -89,6 +93,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `Docs/PRIVACY.md`, `README.md` | alterado | `D1` | Envio opcional, uso pessoal e como desligar |
 | `Docs/ATA-COM-IA.md` | novo | `D1` | Guia de uso e o roteiro único da `M1` |
 | `tests/unit/test_ai_docs.py` | novo | `D1` | Frases obrigatórias na documentação |
+| `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | alterado | `M1` | **Só** a situação da avaliação de cada provedor e o teste dela (§5.4, passo 8) |
 | `tests/integration/test_ai_minutes_e2e.py` | novo | `Q2` | Ciclo completo com dublês, iscas e rede bloqueada |
 | `Docs/avaliacoes/ata-ia/claude.json`, `Docs/avaliacoes/ata-ia/chatgpt.json`, `Docs/avaliacoes/ata-ia/RELATORIO.md` | novo | `M1` | Resultado da avaliação |
 
@@ -153,7 +158,7 @@ flowchart TD
 
 **Ordem recomendada:** G4 da Onda 4, sync, e só então abrir a `F2`. Ela já parte da confirmação pronta (`replaceMinutesPrompt`) e só completa os textos (§4.9). As outras fatias não dependem disso.
 
-**Se a `F2` precisar entrar antes:** ela põe `T1` e `T5` na confirmação que existe hoje, só para ata editada, e a linha `T1` ao lado dos outros botões. No sync, `engine`, `outcome` e os textos da `F2` ficam, a decisão de confirmar passa para `replaceMinutesPrompt` e o teste `test_existing_minutes_get_one_dialog_with_provider_notice` entra no mesmo PR.
+**Se a `F2` precisar entrar antes:** ela põe `T1` e `T5` na confirmação que existe hoje, só para ata editada, e a linha `T1` ao lado dos outros botões. A linha do formulário de importar é igual nas duas ordens. No sync, `engine`, `outcome` e os textos da `F2` ficam, a decisão de confirmar passa para `replaceMinutesPrompt` e o teste `test_existing_minutes_get_one_dialog_with_provider_notice` entra no mesmo PR.
 
 **Nas duas ordens,** os testes `CA-DC17.*` da Onda 4 são executados no PR do sync, sem skip.
 
@@ -162,12 +167,12 @@ flowchart TD
 | Arquivo | Onda 4 | Esta frente | Como resolver |
 | --- | --- | --- | --- |
 | `frontend/sw.js` | 3 fontes no `APP_SHELL`; reserva o cache `v5` | `S1` usa `v6`, `F1` `v7` (mais 2 arquivos), `F2` `v8` | União das listas. Cache = maior número das duas frentes **+ 1**. Nunca reutilizar número |
-| `frontend/index.html` | `example-dialog`, `#btn-example`, participantes, `<title>` | Aba e `view-configuracoes`, `ai-consent-dialog`, linha no `consent-dialog`, Privacidade e rodapé | Manter os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento |
+| `frontend/index.html` | `example-dialog`, `#btn-example`, participantes, `<title>` | Aba e `view-configuracoes`, `ai-consent-dialog`, linha no `consent-dialog` e no formulário de importar, Privacidade e rodapé | Manter os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento. No formulário de importar, a `W3` trocou o campo de participantes por `#import-speakers`; a linha da IA fica depois de `#import-advanced-options` e antes do botão, sem conflito de texto (§5.5) |
 | `frontend/js/views.js` | Textos de erro da transcrição, `confirmWithDialog` com `opener`, fim de `confirmIfEdited` | Motor da ata, regenerar, Privacidade | Manter os dois lados. `confirmIfEdited` não volta |
-| `frontend/js/app.js` | `readSpeakers`, `askConsent`, `ROUTE_TITLES`, título, erro do player, `handleReprocess`, `handleRegenerate`, `replaceMinutesPrompt` | `ROUTE_TITLES`, `parseRoute`, `askConsent`, `handleRegenerate`, `handleReprocess` | **Três pontos reais.** `askConsent`: somar os parâmetros. `ROUTE_TITLES`: somar as entradas. `handleReprocess` e `handleRegenerate`: a decisão de confirmar fica só em `replaceMinutesPrompt`; `engine`, `outcome` e os textos vêm desta frente. Escolher um lado inteiro é errado: um perde a confirmação, o outro perde o aviso de envio |
+| `frontend/js/app.js` | `readSpeakers`, `askConsent`, `ROUTE_TITLES`, título, erro do player, `handleReprocess`, `handleRegenerate`, `replaceMinutesPrompt` | `ROUTE_TITLES`, `parseRoute`, `askConsent`, `handleRegenerate`, `handleReprocess`, `bindImport` | **Três pontos reais.** `askConsent`: somar os parâmetros. `ROUTE_TITLES`: somar as entradas. `handleReprocess` e `handleRegenerate`: a decisão de confirmar fica só em `replaceMinutesPrompt`; `engine`, `outcome` e os textos vêm desta frente. Escolher um lado inteiro é errado: um perde a confirmação, o outro perde o aviso de envio. Em `bindImport`, manter também `syncSpeakers` e `resetSpeakers` da `W3` |
 | `backend/cras_atas/services/worker.py` | Constantes de mensagem | Motor por pedido e pausa do relógio | Trechos distantes. Manter os dois |
 | `scripts/start-local.ps1` | Só o comentário da linha 6 | `B1`: uma opção na linha do `uvicorn` | Trechos distantes. Manter os dois |
-| `backend/cras_atas/db.py`, `README.md` | **Não muda** | `K1`, `D1` | Sem conflito |
+| `backend/cras_atas/db.py`, `README.md`, `Docs/PRIVACY.md`, `.env.example` | **Não muda** | `K1`, `D1`, `F2`, `M1` | Sem conflito |
 | `frontend/css/app.css` | Estilos próprios | Estilos próprios | Manter os dois |
 | `.github/workflows/ci.yml` | Gatilho da sandbox dela | `C0` | As duas sandboxes nos gatilhos |
 | 4 testes com `v4` (§1) | Trocariam para `v5` | Viram padrão `v\d+` na `S1` | Fica o padrão. Número exato só em `test_frontend_shell_cache.py`, que as duas frentes criam: fica o daqui, com o número novo e a lista unida |
@@ -190,10 +195,10 @@ flowchart TD
 | **A2b** Ajuste da validação | 3b | `backend/cras_atas/services/ai/fidelity.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | A2 | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **A2c** Contato e tempo da validação | 3c | `backend/cras_atas/services/ai/fidelity.py`, `tests/unit/test_ai_minutes.py` | A2b | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **B2** Ata usa a IA | 4 | `backend/cras_atas/services/worker.py`, `backend/cras_atas/routes/meetings.py`, `tests/unit/test_ai_minutes_flow.py` | B1 | RF-01, RF-04, RF-06, RF-07, RF-09, RF-10; CA-ATA-01, CA-ATA-03, CA-ATA-05, CA-ATA-06, CA-ATA-07 | alto (dado do usuário) | **sênior** | **Dev-1** |
-| **F2** Tela da ata e avisos | 4 | `frontend/js/{views,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_minutes,test_frontend_shell_cache}.py` | F1 | RF-06, RF-07, RF-10, RF-13; CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
+| **F2** Tela da ata e avisos | 4 | `frontend/js/{views,app,ai-text}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `.env.example` (um comentário), `tests/unit/{test_frontend_ai_minutes,test_frontend_shell_cache}.py` | F1 | RF-06, RF-07, RF-10, RF-13; CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
 | **D1** Privacidade e roteiro | 4 | `Docs/PRIVACY.md`, `README.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | F1, E1 | RF-13; CA-ATA-13 | baixo | padrão | Dev-3 |
 | **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1, A2c | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
-| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}` | Q2, E1, A2c | RF-12; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
+| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}`; só a situação da avaliação em `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md` e `tests/unit/test_ai_docs.py` | Q2, E1, A2c | RF-12, RF-13; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-13, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
 
 **Ponto de atenção de política:** as instruções da squad mandam toda fatia sênior para o Dev-1. `A1` e `A2` são sênior e cabem na mesma leva.
 
@@ -318,7 +323,7 @@ def generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> 
 ```
 
 - Não abre processo, arquivo de dados, rede nem banco. Levanta `ConnectorError(input_too_large | invalid_output)` ou repassa o do conector.
-- `data_json`: `title`, `participants` e `segments` com `id` (`s1`…), `speaker` e `text`. Nenhum outro campo, em especial id da reunião, caminho, datas e tempos.
+- `data_json`: `title`, `participants` e `segments` com `id` (`s1`…), `speaker` e `text`. Nenhum outro campo, em especial id da reunião, caminho, campos de data do sistema e tempos. `title` vai como está: no título padrão, leva a data e a hora que o app escreveu nele.
 - Limite de 400.000 caracteres medido no `data_json`, antes de chamar.
 - A instrução não pode copiar o corpus: um teste procura sequências de 8 palavras em comum.
 
@@ -533,7 +538,7 @@ Moram em `frontend/js/ai-text.js`, entre marcadores `// aviso:inicio` e `// avis
 | `N8` | Claude: link <https://claude.ai/settings/data-privacy-controls>. ChatGPT: link <https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance>, com o caminho "Settings > Data controls > Improve the model for everyone" |
 | `N9` | Caixa desmarcada: "Conferi a opção de treino da minha conta" |
 | `N10` | Botões "Agora não" (foco inicial) e "Ligar" (indisponível até `N9`) |
-| `T1` | "O texto desta reunião será enviado à <empresa> para escrever a ata", no consentimento de gravação, na regeneração e no **reprocessamento** |
+| `T1` | "O texto desta reunião será enviado à <empresa> para escrever a ata", no consentimento de gravação, no **formulário de importar áudio**, na regeneração e no **reprocessamento** |
 | `T2` | "Gerada no PC", "Gerada por Claude", "Gerada por ChatGPT" e o sufixo ", editada por você" |
 | `T3` | "Gerada no PC. O Claude não respondeu: <motivo>" (ou "O ChatGPT") |
 | `T4` | "Confira com a transcrição antes de compartilhar", em toda ata de IA |
@@ -564,6 +569,23 @@ Um toque abre no máximo um diálogo. Quem decide é `replaceMinutesPrompt(actio
 - **`T5` e "a ata atual fica como está" nunca aparecem ao reprocessar.** Ali, se a IA falhar, a ata local entra no lugar da atual (§4.7), e a promessa seria falsa.
 - `force: true` continua só depois do diálogo forte. O `409 minutes_edited` abre o forte, também com `T1`.
 - Com a IA desligada, os textos são os da Onda 4, sem mudar uma palavra: os testes `CA-DC17.*` passam sem edição.
+
+**Importar áudio (`F2`):**
+
+- `T1` fica em `<p id="import-ai-notice" class="field-hint" hidden></p>`, depois de `#import-advanced-options` e antes do botão de enviar, ligado a ele por `aria-describedby`. Não há diálogo nem caixa nova.
+- A empresa vem de `state.health.minutes_provider`: `claude` é Anthropic, `chatgpt` é OpenAI. Qualquer outro valor é IA desligada.
+- A linha se atualiza a cada `refreshHealth()`, que passa a ser chamado também ao abrir a tela Gravar e ao escolher o arquivo: a IA pode ter sido ligada em Ajustes ou em outro aparelho.
+- **Ao tocar em enviar,** com o botão já bloqueado, a tela lê `/health` de novo:
+
+| Resposta | O que acontece |
+| --- | --- |
+| A mesma empresa da linha, ou IA desligada nos dois | Envia |
+| Empresa que a linha não mostrava | Não envia. Mostra a linha, avisa em `import-status` "Confira o aviso de envio e toque de novo." e mantém arquivo e campos |
+| IA desligada, e a linha estava na tela | Tira a linha e envia |
+| A leitura falhou | Não envia e mostra a mensagem de erro que a tela já usa |
+
+- **Com a IA desligada, nada muda na tela:** parágrafo oculto e vazio, e botão sem o `aria-describedby` da linha.
+- **Limite:** o motor é escolhido quando a ata é escrita (§4.7). Se a IA for ligada depois do envio e antes da ata, o texto vai sem que a linha tenha aparecido. Vale também para gravação. Quem liga já aceitou o aviso completo (`N1` a `N10`).
 
 ### 4.10 Avaliação (`Q1`, `E1`)
 
@@ -757,7 +779,7 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py`: `test_ready_provider_requires_approved_report`, `test_failed_isolation_is_not_cleared_by_repeating`, `test_run_and_ready_need_isolation_of_the_same_set`, `test_inconclusive_isolation_neither_passes_nor_locks`, `test_stopped_isolation_keeps_a_failure_already_found`, `test_released_failure_needs_a_new_pass` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passos 5 e 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
 | **CA-ATA-12** | A1, B1, Q2, M1 | `test_ai_connector.py`: `test_claude_command_is_exact`, `test_codex_command_is_exact`, `test_child_env_is_allow_list`, `test_codex_tool_event_kills_process`, `test_login_and_logout_are_never_run` · `test_ai_process.py`: `test_timeout_leaves_no_process`, `test_cancel_leaves_no_process`, `test_app_death_leaves_no_process`, `test_workdir_is_empty_and_removed` · `test_ai_runtime.py`: `test_single_slot_runs_one_process`, `test_shutdown_ends_call_before_worker` · `test_ai_minutes_e2e.py::test_real_process_leaves_no_orphan` · §5.4, passo 5 | 0 processos sobrando |
-| **CA-ATA-13** | F1, F2, D1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_docs.py::test_docs_have_required_statements` | Frases de §4.9 presentes nos dois provedores |
+| **CA-ATA-13** | F1, F2, D1, M1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_frontend_ai_minutes.py::test_import_form_names_company_before_upload` · `test_frontend_ai_minutes.py::test_import_form_is_unchanged_when_ai_is_off` · `test_frontend_ai_minutes.py::test_env_example_names_the_ajustes_tab` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_docs.py::test_docs_have_required_statements` · `test_ai_docs.py::test_docs_state_matches_provider_profiles` (da `M1`) · §5.3, item 3, e §5.4, passo 8 | Frases de §4.9 presentes nos dois provedores; importar avisa antes do envio e não muda com a IA desligada; documentação igual ao estado de cada provedor |
 | **CA-ATA-14** | S1, F1, F2, M1 | `test_security_headers.py::test_index_has_no_inline_script_or_handler` · `test_frontend_ai_settings.py::test_settings_view_is_accessible` · `test_frontend_ai_minutes.py::test_results_are_announced` · `verify-frontend-static.ps1 -Stage all` · §5.3 e §5.4, passo 9 | Sem `innerHTML`, foco e 44 px conferidos |
 
 ### 5.2 Por requisito funcional
@@ -778,7 +800,7 @@ Comando de cada linha: `uv run pytest <arquivo> -v`. Esperado: exit 0.
 | **RF-10** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-11** | S1, B1, F1 | `tests/unit/test_ai_routes.py` |
 | **RF-12** | Q1, B1, E1, M1 | `tests/unit/test_run_minutes_eval.py` |
-| **RF-13** | F1, F2, D1 | `tests/unit/test_ai_docs.py` |
+| **RF-13** | F1, F2, D1, M1 | `tests/unit/test_ai_docs.py` |
 
 Outros testes que não podem faltar: `test_ai_contracts.py::test_migration_is_additive_and_idempotent`, `test_ai_contracts.py::test_rollback_script_copies_then_rewrites_provider`, `test_ai_routes.py::test_ai_routes_need_session_when_pairing_is_on`, `test_ai_routes.py::test_health_reflects_active_engine`, `test_ai_routes.py::test_old_consent_version_turns_ai_off`, `test_ai_minutes_flow.py::test_ai_time_is_outside_eta_sample`, `test_ai_minutes_flow.py::test_delete_meeting_ends_call`, `test_ai_minutes_flow.py::test_busy_slot_returns_409_on_regenerate` e `test_ai_minutes.py::test_instruction_does_not_quote_eval_corpus`.
 
@@ -788,7 +810,7 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 
 1. **`S1`:** gravar, importar, histórico, reunião, player, QR, imprimir, copiar e baixar; console sem violação de CSP. Repetir com a página já no cache antigo.
 2. **`F1`:** cada estado simulado em `390x844` e `1280x800`; ligar e desistir; tudo só com teclado; `360x800` e `430x932` sem rolagem horizontal.
-3. **`F2`:** ata local, de IA, em plano B e editada; os 5 casos de regeneração; os 6 casos da tabela "Gerar de novo e reprocessar" de §4.9, contando um diálogo por toque; queda de conexão durante a chamada.
+3. **`F2`:** ata local, de IA, em plano B e editada; os 5 casos de regeneração; os 6 casos da tabela "Gerar de novo e reprocessar" de §4.9, contando um diálogo por toque; queda de conexão durante a chamada. Importar com a IA desligada, com Claude, com ChatGPT e com ela ligada em outro aparelho enquanto o formulário está aberto: a linha aparece antes do envio, e nada muda com a IA desligada.
 
 ### 5.4 `M1`: roteiro único do André
 
@@ -803,9 +825,19 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 | **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta. **Reprovou: não repetir**, mesmo que só o primeiro teste tenha sido feito. Só com outra versão, modelo ou instrução, ou decisão de `@afcc2000` (§4.10). `inconclusivo`, ou parada em que a tela diz que nada foi registrado, pode repetir |
 | **6. Avaliar** | `run --round 1`, depois `2` e `3`, em momentos separados | 30 resultados por provedor |
 | **7. Medir** | Dev-1 roda `blind` para cada provedor avaliado e entrega as folhas juntas, sem dizer qual é qual. A QA responde as duas partes: `itens` e `leitura`, esta com **todas** as atas (até 30 por provedor), resumo e itens. Dev-1 roda `score --folha` | 0 itens pendentes, 0 atas sem leitura e metas de D9 atingidas |
-| **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou | CI verde |
+| **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou. No mesmo PR, troca o trecho "ainda não foram avaliados" em `README.md`, `Docs/PRIVACY.md` e `Docs/ATA-COM-IA.md` pela situação de cada provedor (tabela abaixo) | CI verde, com `test_docs_state_matches_provider_profiles` |
 | **9. Testar no app** | Rodar o app **nessa branch**: ligar, Testar conexão, gerar uma ata, desligar no meio de outra, gerar pelo celular pareado, leitor de tela. O endereço `127.0.0.1` sem parear também | Tudo confere com §5.1 |
-| **10. Fechar** | Merge só depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR | Relatório aprovado pela QA |
+| **10. Fechar** | Merge só depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR, e a frase dos três documentos muda junto | Relatório aprovado pela QA |
+
+**Situação de cada provedor nos três documentos** (passos 8 e 10):
+
+| Resultado | `availability` | Frase |
+| --- | --- | --- |
+| Passou | `ready` | "<Nome>: avaliado em <data> e disponível. Continua desligado até você ligar." |
+| Não passou, no isolamento, nas metas ou no app | `not_evaluated` | "<Nome>: avaliado em <data> e não aprovado. Não pode ser ligado." |
+| Não foi avaliado | `not_evaluated` | "<Nome>: ainda não avaliado. Não pode ser ligado." |
+
+O trecho inclui o que depende dele no mesmo parágrafo, como "Ainda não disponível" e "não há promessa". O resto do texto da `D1` não muda, e a frase nunca diz que o provedor permite o uso (LGPD-04). O teste novo confere, nos três arquivos: uma frase da tabela por provedor, inteira; a de "Passou" só para quem está `ready` em `PROVIDER_PROFILES`, e as outras duas só para `not_evaluated`; e nenhum "ainda não foram avaliados" restante.
 
 **Se só um provedor passar,** só ele vira `ready`; o outro continua "Ainda não disponível" e a frente segue. Falhou no isolamento: nem rodar as 30 chamadas dele. O script recusa repetir o teste com a mesma versão, modelo e instrução.
 
@@ -827,6 +859,8 @@ Regras da `A2c` ensaiadas do mesmo jeito, sobre o código já mergeado da `A2b`:
 Letras raras conferidas depois, no código do PR #134 sem a busca de reserva: 400 mil casos sem as 17 letras, com 0 diferenças; 345 mil casos com elas, em que nenhuma recusa da `A2b` virou aceite, 539 aceites viraram recusa e 1.056 `IndexError` sumiram (1.052 recusas e 4 aceites por outra fala citada). A versão nova foi igual a uma busca simples, palavra por palavra, em todo rótulo de duas ou mais. Mais 178 mil casos curtos em sequência, com `U+FE70`: também nenhum aceite novo. Os 308 testes do PR passaram e o tempo ficou em até 0,7 s, com uma letra dessas ou com ela em cada palavra.
 
 Medida de fato sem suporte ensaiada no `scoring.py` atual, sem mudá-lo, com respostas fictícias perfeitas: valor 0 aprova, `null` reprova só essa meta e 1 por ata soma 30 e reprova.
+
+Linha do formulário de importar ensaiada em um protótipo descartado: os 147 testes de tela e de CSP e a verificação estática passaram. No merge simulado com a Onda 4 já com a `W3` (`1381420`), os arquivos em conflito foram os mesmos com e sem a linha. `app.js` não conflitou, e em `index.html` o conflito fica nos diálogos do fim, fora do formulário. Não foi aberto no navegador: fica para a QA (§5.3).
 
 Experimentos feitos só em pasta temporária, com dado fictício e sem conta: base atual (636 testes unitários e 12 de integração passando), CSP nas telas (abrir Gravar, sem gravar; imprimir com a janela do sistema substituída), Job Object, parada do `uvicorn` e rollback do banco.
 
@@ -879,9 +913,9 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 
 | Fatia | Reverter antes | Efeito |
 | --- | --- | --- |
-| `M1` | nenhuma | IA travada de novo |
+| `M1` | nenhuma | IA travada de novo. Os três documentos voltam a dizer que os provedores não foram avaliados |
 | `Q2`, `D1` | `D1` exige `Q2` | Só teste e documentação. Com a IA ainda ligada, a `D1` não pode ser revertida sozinha: a privacidade ficaria falsa |
-| `F2` | `M1`, `Q2` | Some o rótulo do motor |
+| `F2` | `M1`, `Q2` | Somem o rótulo do motor e as linhas de envio |
 | `B2` | `M1`, `Q2` | A ata volta a ser sempre local. A tela da `F2` continua funcionando |
 | `E1` | `M1`, `Q2`, `D1` | Some o executor |
 | `F1` | `M1`, `Q2`, `D1`, `F2` | Some a aba |
