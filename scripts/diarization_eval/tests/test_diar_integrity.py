@@ -266,8 +266,12 @@ def test_archive_stays_inside_destination(tmp_path: Path) -> None:
 
 def test_archive_asset_is_extracted_and_inner_file_checked(tmp_path: Path) -> None:
     inner = b"segmentacao int8"
+    extra = b"arquivo auxiliar que nao deve ser instalado"
     source = tmp_path / "fonte.tar.bz2"
-    data = make_archive(source, [regular("seg-3-0/model.int8.onnx", inner)])
+    data = make_archive(
+        source,
+        [regular("seg-3-0/model.int8.onnx", inner), regular("seg-3-0/LEIA.txt", extra)],
+    )
     asset = file_asset(
         "A-segmentation",
         RELEASES + "speaker-segmentation-models/seg-3-0.tar.bz2",
@@ -276,12 +280,15 @@ def test_archive_asset_is_extracted_and_inner_file_checked(tmp_path: Path) -> No
         inner=(integrity.InnerFile("seg-3-0/model.int8.onnx", len(inner), sha256(inner)),),
     )
     cache = contracts.open_cache()
-    integrity.prepare(
+    records = integrity.prepare(
         cache, [asset], manifest_path=tmp_path / "m.json", opener=FakeServer({asset.url: data})
     )
     extracted = integrity.asset_path(cache, asset)
     assert extracted == cache.sub("models") / "A-segmentation"
     assert (extracted / "seg-3-0" / "model.int8.onnx").read_bytes() == inner
+    assert not (extracted / "seg-3-0" / "LEIA.txt").exists()
+    assert records[0]["installed_files"] == 1
+    assert records[0]["installed_bytes"] == len(inner)
     assert (cache.sub("downloads") / "seg-3-0.tar.bz2").is_file()
 
     bad_inner = dataclasses_replace_inner(asset, sha256(b"outra coisa"))
@@ -299,14 +306,15 @@ def test_archive_asset_is_extracted_and_inner_file_checked(tmp_path: Path) -> No
 def test_voice_package_folder(tmp_path: Path) -> None:
     voice = b"voz ficticia"
     source = tmp_path / "vits-piper-pt_BR-cadu-medium.tar.bz2"
-    data = make_archive(source, [regular("pacote/model.onnx", voice)])
+    package = source.name.removesuffix(".tar.bz2")
+    data = make_archive(source, [regular(f"{package}/model.onnx", voice)])
     asset = file_asset(
         "voice-cadu",
         RELEASES + "tts-models/" + source.name,
         data,
         kind="archive",
         area="voices",
-        inner=(integrity.InnerFile("pacote/model.onnx", len(voice), sha256(voice)),),
+        inner=(integrity.InnerFile("model.onnx", len(voice), sha256(voice)),),
     )
     cache = contracts.open_cache()
     integrity.prepare(
@@ -315,8 +323,10 @@ def test_voice_package_folder(tmp_path: Path) -> None:
         manifest_path=tmp_path / "manifest.json",
         opener=FakeServer({asset.url: data}),
     )
-    package = source.name.removesuffix(".tar.bz2")
-    assert integrity.asset_path(cache, asset) == cache.sub("voices") / package
+    installed = integrity.asset_path(cache, asset)
+    assert installed == cache.sub("voices") / package
+    assert (installed / "model.onnx").read_bytes() == voice
+    assert not (installed / package / "model.onnx").exists()
 
 
 def test_installed_size_counts_each_file_once(tmp_path: Path) -> None:

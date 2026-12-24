@@ -83,6 +83,13 @@ def test_clean_results_pass(tmp_path: Path) -> None:
 
 def test_clock_times_are_not_ipv6_addresses() -> None:
     assert privacy.find_problems("A reunião começou às 10:00 e terminou às 10:30.", IDENTITY) == []
+    assert privacy.find_problems("O segundo horário foi 10:00:00.", IDENTITY) == []
+
+
+def test_ipv6_loopback_is_refused() -> None:
+    assert "IP" in {
+        problem.kind for problem in privacy.find_problems("endereço ::1", IDENTITY)
+    }
 
 
 def test_files_must_stay_below_2_mb(tmp_path: Path) -> None:
