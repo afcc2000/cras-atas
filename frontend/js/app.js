@@ -1422,8 +1422,17 @@ function focusedVisibleSpeech() {
   return box.bottom > space.top && box.top < space.bottom ? node : null;
 }
 
+// Rola até o começo da fala aparecer 8 px abaixo do player; 1 px de diferença não conta.
+function uncoverSpeech(speech) {
+  const covered = speechSpace().top - speech.getBoundingClientRect().top;
+  if (covered >= 1) {
+    window.scrollBy(0, -(covered + 8));
+  }
+}
+
 // A caixa de erro aumenta o player e empurra a fala para baixo (CA-100.1). Rola só quando ela
 // deixa de caber, sem animação e sem mexer no foco, para o role="alert" ser anunciado.
+// Com o player ainda solto, subir a sobra move também o player: por isso mede de novo.
 function keepSpeechVisible(speech) {
   if (!speech || document.activeElement !== speech) {
     return;
@@ -1434,9 +1443,11 @@ function keepSpeechVisible(speech) {
     return;
   }
   speech.scrollIntoView({ block: "start" });
-  const covered = speechSpace().top - speech.getBoundingClientRect().top;
-  if (covered > 0) {
-    window.scrollBy(0, -(covered + 8));
+  uncoverSpeech(speech);
+  const overflow = speech.getBoundingClientRect().bottom - window.innerHeight;
+  if (overflow > 0) {
+    window.scrollBy(0, overflow);
+    uncoverSpeech(speech);
   }
 }
 
