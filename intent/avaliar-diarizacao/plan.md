@@ -6,13 +6,30 @@
 | Spec aprovada (G2) | [`spec.md`](spec.md), PR #171, merge `1e53c54d760d8d881b65754ec0198b61bd020067`, com as 8 decisões do Maestro de 24/12/2026 |
 | Código lido | `sandbox/avaliar-diarizacao` @ `1e53c54d` |
 | Risco, esforço, WSJF | baixo, 3, 2.67 |
-| Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no G3 |
+| Data e autoria | 24/12/2026, Arquiteto (IA), aprovado no G3 (PR #173) |
+| Emenda 1 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de a S1 travar os contratos e de qualquer medição |
 
 **Em uma frase:** sete fatias de código (gerador, runner, pontuação, conferência, régua), um ensaio curto que prova o caminho inteiro e só então as medições, em janelas liberadas pelo Maestro.
 
 Quem implementa precisa deste arquivo, da `spec.md` e do `spec-kit.yaml`. A spec manda no protocolo (vozes, corpus, DER, tempo, RAM); este plano manda em arquivos, contratos, testes e execução. Se algo não bater, pare e devolva ao Maestro.
 
 **Nada foi baixado, instalado ou medido no G3.** Versões, tamanhos e hashes vêm de metadados públicos.
+
+### Emenda 1: lacunas fechadas
+
+Limites da régua, candidatos, corpus, ordem das fatias e spec não mudam. A regra fica só no lugar indicado.
+
+| # | Ponto | Onde está a regra | Fatias |
+| --- | --- | --- | --- |
+| 1 | P2: falha que deu certo ao rodar de novo | 4.3 (campos) e 4.9 (regra) | S1, S3, S7 |
+| 2 | P6: `ram-60` conta como informação; na faixa 5–6, conta na porta | 4.9 | S7 |
+| 3 | P1 e P2: o que é medido e o que é declarado por pessoa | 4.9 e 4.10 (`declaracoes.json`) | S1, S3, S7, X1 |
+| 4 | Disco depois de extrair e número de arquivos | 4.4 e 4.10 (`manifesto.json`) | S1, S7, X1 |
+| 5 | Formato da matriz de AUC, WER e F0 | 4.10 (`vozes.json`) | S1, S2, S7, X2 |
+| 6 | WER sai antes da entrada gulosa | 4.5 | S2 |
+| 7 | Vozes de `med-6b` e `ram-60` com 6 ou 7 aceitas, e as 2 variações de tom | 4.5 | S2, S5 |
+| 8 | Similaridade de cosseno | 4.5 | S2 |
+| 9 | Pasta dos pacotes de voz | 4.1 | S1, S2 |
 
 ### Spec × plano: o que mudou ao detalhar
 
@@ -53,7 +70,8 @@ Nenhum RF, CA ou número do protocolo muda.
 | `E/tests/test_diar_{corpus,groundtruth,scripts}.py` | S5 | Testes |
 | `E/crosscheck.py`, `E/tests/test_diar_crosscheck.py` | S6 | Segunda conta, independente |
 | `E/gates.py`, `E/report.py`, `E/tests/test_diar_{gates,report}.py` | S7 | Régua e relatório |
-| `R/manifesto.json` | X1, X2 | Arquivos com SHA-256 (X1); vozes, gravações e WAVs com SHA-256 (X2) |
+| `R/manifesto.json` | X1, X2 | Arquivos com SHA-256 e tamanho em disco (X1); vozes, gravações e WAVs com SHA-256 (X2) |
+| `R/declaracoes.json` | X1 | Fatos de P1 e P2 declarados por pessoa, com a fonte |
 | `R/vozes.json`, `R/gabaritos/*.rttm` | X2 | Matriz de AUC, WER e F0; gabaritos |
 | `R/palavras/*.json`, `R/calibracao.json`, `R/execucoes/*.json`, `R/pontuacao.json` | X3 | Palavras congeladas, parâmetro escolhido, resultados brutos, números |
 | `R/conferencia.json`, `R/regua.json`, `R/relatorio.md` | X4 | Conferência, régua e relatório |
@@ -97,7 +115,7 @@ Cada fatia é um PR para `sandbox/avaliar-diarizacao` (`feat/diar-<fatia>` para 
 
 | Fatia | O que faz | Arquivos no PR | Depende de | Risco | Perfil |
 | --- | --- | --- | --- | --- | --- |
-| **X1** Preparo e ensaio | E0 e `rehearsal` | `R/manifesto.json` | S1 a S7 | baixo | sênior (**Dev-1**) |
+| **X1** Preparo e ensaio | E0, `rehearsal` e declarações | `R/manifesto.json`, `R/declaracoes.json` | S1 a S7 | baixo | sênior (**Dev-1**) |
 | **X2** Vozes e corpus | E1, E2 e checagem do C′ | `R/manifesto.json`, `R/vozes.json`, `R/gabaritos/`; ajuste de `F/roteiros/`, se preciso | X1 com ok do QA | baixo | sênior (**Dev-1**) |
 | **X3a** Palavras e calibração | E3 e E4 | `R/palavras/`, `R/calibracao.json`, `R/execucoes/E4-*.json` | X2, **janela liberada** | médio (tempo de PC) | sênior (**Dev-1**) |
 | **X3b** Medição e RAM | E5 e E6 (E7 opcional) | `R/execucoes/E5-*.json`, `E6-*.json`, `R/pontuacao.json` | X3a **mergeada**, **janelas liberadas** | médio (tempo de PC) | sênior (**Dev-1**) |
@@ -110,6 +128,7 @@ Cada fatia é um PR para `sandbox/avaliar-diarizacao` (`feat/diar-<fatia>` para 
 
 - `DIAR_EVAL_CACHE` é obrigatória e aponta para uma pasta **só do estudo, fora do repositório**. Sem ela, o comando sai com código 2 e explica como definir. Na criação, a pasta recebe o marcador `.diar-eval-cache`.
 - Subpastas: `downloads/`, `models/`, `voices/`, `utterances/`, `wav/`, `runs/<etapa>/`, `rehearsal/`, `scoring-venv/`, `uv/`.
+- **Pacote de voz:** `voices/<pacote>/`, onde `<pacote>` é o nome do arquivo sem `.tar.bz2`, igual ao campo `package` de `F/vozes.json`. Os arquivos ficam direto nessa pasta, sem repetir a pasta raiz do `.tar`. A S1 extrai, a S2 lê.
 - **Pasta recusada:** igual, dentro ou acima do cache de modelos do app (`config.shared_models_root()`) ou do repositório; igual ou acima da pasta do usuário; raiz de disco. Comparar caminhos já resolvidos.
 - O cache de modelos do app é **só leitura**: o runner confere o SHA-256 dos arquivos de A, copia para o cache do estudo e usa a cópia. O whisper `small` é lido onde já está.
 - Pontuação: `scoring_launch.py` define `UV_PROJECT_ENVIRONMENT=<cache>/scoring-venv` e `UV_CACHE_DIR=<cache>/uv` e chama `uv run --project scripts/diarization_eval/scoring --locked --offline python -m scripts.diarization_eval.scoring.<módulo>` na raiz do repositório. Na execução, só a E0 roda sem `--offline`.
@@ -135,7 +154,18 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 
 - `RunSpec`: `stage`, `candidate` (`A`, `B`, `C`), `variant` (`A055`, `Acal`, `Bcal`, `Ccal`, `cal`), `param` (texto com 2 casas), `recording`, `repetition`, `threads`, `expected_speakers`, `wav_sha256`, `model_sha256`, `engine_code_sha256`.
 - **Chave** = SHA-256 do JSON canônico do `RunSpec` (`sort_keys=True`, separadores sem espaço, UTF-8). `engine_code_sha256` = SHA-256 de `engines.py`, `worker.py` e `contracts.py` com fim de linha normalizado para LF.
-- `RunResult`: o `RunSpec`, a chave, `status` (`ok` ou `falhou`) e `reason`; `turns` (`[início, fim, falante]`, segundos com 4 casas); `t_load_s`, `t_proc_s`; memória em bytes (`base_audio`, `after_model`, `peak_working_set`, `peak_pagefile`); `cpu_idle_before`, `ac_power`, `power_plan`, `first_of_session`; versões; `started_at_utc`; `window`; `dry_run`.
+- `RunResult`: o `RunSpec`, a chave, `status` (`ok` ou `falhou`) e `reason`; `turns` (`[início, fim, falante]`, segundos com 4 casas); `t_load_s`, `t_proc_s`; memória em bytes (`base_audio`, `after_model`, `peak_working_set`, `peak_pagefile`); `cpu_idle_before`, `ac_power`, `power_plan`, `first_of_session`; versões; `started_at_utc`; `window`; `dry_run`; e os cinco campos abaixo, que alimentam a P2 (S1 define, S3 grava, S7 lê):
+
+  | Campo | Tipo | Valor |
+  | --- | --- | --- |
+  | `attempt` | inteiro | 1 na primeira vez; mais 1 a cada `--retry-failed` da mesma chave |
+  | `failure_kind` | texto ou nulo | nulo em `ok`; em `falhou`, um destes: `windows_block`, `out_of_memory`, `crash` (o worker morreu sem responder) ou `error` (o resto) |
+  | `provider` | texto | `cpu` se todas as sessões do motor usam só CPU; senão, os nomes achados |
+  | `network_attempts` | inteiro | conexões e consultas de nome feitas pelo Python do worker, contadas com `sys.addaudithook` (`socket.connect`, `socket.getaddrinfo`) |
+  | `windows_build` | inteiro | `sys.getwindowsversion().build` |
+
+- `windows_block`: `OSError` com `winerror` 1260, 4551 ou 4556 a 4559, ou `ImportError` com o texto de `ctypes.FormatError` de um deles, ao iniciar o worker ou dentro dele.
+- Todas as tentativas são publicadas em `R/execucoes/`; por chave, no máximo uma é `ok`. `S4` e `S6` leem só as `ok`. Parada a pedido e pré-condição (saídas 2 a 5) não são falha e não geram `RunResult`.
 - Gravações: `cal-2`, `cal-3`, `cal-4`, `cal-6`; `med-2a`, `med-2b`, `med-3a`, `med-3b`, `med-4a`, `med-4b`, `med-5`, `med-6`, `med-8` (ou `med-6b`, se faltarem vozes); `ram-60`; opcionais `ram-120` e `estresse-10`; `ensaio-2`.
 
 ### 4.4. Integridade (`assets.json`, `integrity.py`)
@@ -144,12 +174,14 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 - Baixar para `.part`, conferir tamanho e SHA-256, depois `os.replace`. Diferença: apagar o `.part`, sair com 3, sem nova tentativa nem outra fonte. `User-Agent` genérico, sem nome do projeto.
 - **B** entra com `sha256: null`. A primeira baixa grava o hash em `R/manifesto.json` com `author_hash: false`; daí em diante o hash do manifesto é obrigatório. `prepare --verify-remote B`, rodado pelo QA, prova que ele se repete.
 - Pacotes `.tar.bz2`: `tarfile` com `filter="data"`, numa pasta nova, sem links nem caminho fora do destino.
+- **Tamanho em disco:** cada item de `assets[]` ganha `installed_bytes` (inteiro, bytes) e `installed_files` (inteiro, quantidade), medidos na E0 sobre o que fica no cache para uso; o pacote baixado não entra. Arquivo solto: `bytes` e 1. Do pacote de segmentação fica só `model.int8.onnx`, como no app; ele não vira item próprio, senão o download contaria duas vezes.
 - O `diarize.py` do C é lido por uma pessoa da squad antes de rodar e só é importado se o blob git bater.
 
 ### 4.5. Vozes, corpus e gabarito
 
-- `voices.synthesize(voice_id, text) -> (amostras float32 16 kHz mono, sha256)`, com cache por voz e texto. Piper: `noise_scale=0` e `noise_scale_w=0`. Supertonic: `GenerationConfig` com `extra` contendo `lang="pt"` e semente fixa. Maria por SAPI, Daniel por WinRT, os dois pelo Windows PowerShell 5.1. O texto vai por arquivo UTF-8, nunca na linha de comando.
-- Checagem: AUC do par = chance de uma similaridade "mesma voz" (das duas vozes) ser maior que uma "entre as duas", com empate valendo meio. Entrada gulosa na ordem de `F/vozes.json`.
+- `voices.synthesize(voice_id, text) -> (amostras float32 16 kHz mono, sha256)`, com cache por voz e texto. Piper: `noise_scale=0` e `noise_scale_w=0`. Supertonic: `GenerationConfig` com `extra` contendo `lang="pt"` e semente fixa, **atribuindo o dicionário inteiro**: no `sherpa-onnx` 2.0.4, mudar `extra` item a item é ignorado e a voz sai em inglês (achado do Dev-3 na S2, com teste). Maria por SAPI, Daniel por WinRT, os dois pelo Windows PowerShell 5.1. O texto vai por arquivo UTF-8, nunca na linha de comando.
+- Checagem: um embedding por frase, similaridade de **cosseno**. AUC do par = chance de uma similaridade "mesma voz" (das duas vozes) ser maior que uma "entre as duas", com empate valendo meio.
+- **Ordem da checagem:** primeiro sai a voz com WER acima de 20%; depois vem a entrada gulosa, na ordem de `F/vozes.json`, só com as que ficaram. Assim uma voz ruim não ocupa lugar nem barra outra. WER da voz = edições ÷ palavras, somadas nas 20 frases, em minúsculas e sem pontuação. F0 por autocorrelação com `numpy`, de 60 a 400 Hz, só como informação.
 - **Alocação fixa**, pela ordem de entrada (1 = primeira voz aceita):
 
 | Gravação | Vozes | Gravação | Vozes |
@@ -159,7 +191,11 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 | `med-4a` / `med-4b` | 1 a 4 / 3 a 6 | `estresse-10` (opcional) | 1 a 10 |
 | `cal-2`, `cal-3`, `cal-4`, `cal-6`, com 14 ou mais aceitas | 9, 10; 11 a 13; 9, 11, 12, 14; 9 a 14 | as mesmas, com menos de 14 | 5, 6; 1, 4, 6; 2, 3, 5, 6; 1 a 6 |
 
-  Com 6 ou 7 vozes aceitas, vale a faixa "5–6" da spec (`med-6b` no lugar de `med-8`; `ram-60` com 2 variações de tom declaradas). **Com menos de 6, parar e avisar o Maestro.**
+  **Com 6 ou 7 vozes aceitas**, vale a faixa "5–6" da spec, com `med-6b` no lugar de `med-8`:
+  - `med-6b`: vozes 1 a 6, como `med-6`, com outro roteiro. A sétima, se houver, fica fora da medição, declarada.
+  - `ram-60`: vozes 1 a 6 mais as variações de tom das vozes 1 e 2, com os ids `V01T` e `V02T`. O filtro é o do fixture atual do app: `asetrate=16000*0.76,aresample=16000,atempo=1.315`. `allocation()` (S2) devolve `pitch_variants: {"ram-60": [1, 2]}`, com as posições; a S5 aplica o filtro.
+
+  `ram-120`, se rodar, usa as mesmas vozes de `ram-60`. **Com menos de 6 aceitas, parar e avisar o Maestro.**
 - Roteiro: `{"id", "set", "seed", "coordinator", "turns": [{"slot", "text", "gap_ms", "backchannels": [{"slot", "text", "at"}]}]}`. `gap_ms` de 200 a 1000 é pausa; de −300 a −1200 é começo antecipado; `at` (0 a 1) é a posição da resposta curta dentro do turno. Números por extenso, nomes fictícios.
 - `groundtruth.py` faz o gabarito pela D4 da spec. `corpus` só aceita a gravação se ela cumprir o protocolo: 6 min ± 30 s (calibração 4 min ± 20 s), sobreposição de 6% a 10%, no máximo 2 vozes juntas, coordenação de 25% a 35%, demais vozes com 6% ou mais e 3 turnos ou mais. Fora disso, sai com 2 e o número; o roteiro pode ser ajustado **até a E2 terminar, nunca depois**.
 - WAV gravado com o módulo `wave`, PCM 16 bits; ruído e desvios com `numpy.random.default_rng(seed)`. Se alguma voz não repetir bit a bit, as falas em cache viram a referência, com SHA-256 no manifesto, e o relatório declara.
@@ -204,16 +240,40 @@ Referência: `A055`. Comparar valores sem arredondar.
 
 | Porta | Regra |
 | --- | --- |
-| P1 Licença e proveniência | licença permite uso comercial, SHA-256 conferido, sem conta nem token; falta de hash do autor declarada |
-| P2 Operação | rodou offline, em CPU, no Windows 11, sem telemetria nova; bloqueio ou erro reprova, com o motivo |
+| P1 Licença e proveniência | licença permite uso comercial, SHA-256 conferido, sem conta nem token (fatos abaixo); falta de hash do autor declarada |
+| P2 Operação | rodou offline, em CPU, no Windows 11, sem telemetria nova (fatos abaixo); bloqueio ou erro reprova, com o motivo, pela regra das falhas |
 | P3 Download | soma dos arquivos usados ≤ 150.000.000 bytes; total ao lado de A só como informação |
 | P4 RAM | pico do processo em `ram-60` ≤ 1.500.000.000 bytes (decimal, como o download); o relatório diz se o resultado mudaria em GiB |
 | P5 Tempo | soma, nas 9 gravações, da mediana de `t_load_s + t_proc_s` ≤ 2× a de `A055` |
-| P6 RTF | pior gravação ≤ 0,5, com `t_load_s + t_proc_s` ÷ duração |
+| P6 RTF | pior gravação ≤ 0,5, com `t_load_s + t_proc_s` ÷ duração: a pior das 9 de medição, cada uma pela mediana das repetições. O RTF de `ram-60` sai como informação; **só na faixa 5–6** (`med-6b`) ele também conta |
 | Q1 DER | macro 3,0 pontos ou mais abaixo; **ou** 20% relativos ou mais **com** 1,0 ponto absoluto ou mais |
 | Q2 Faixas | nenhuma faixa (2, 3, 4, 5–8) mais de 1,0 ponto pior |
 | Q3 Número de falantes | erro médio (macro das faixas) não pior que o de `A055` |
 | Q4 Palavras e Q5 Turnos | até 1,0 ponto abaixo na macro e até 2,0 em cada faixa |
+
+**Por que a P6 tem essa exceção:** a D6 da spec mede tempo e RTF nas 9 gravações, mas a D3 manda a porta de tempo de "8 vozes" usar a gravação longa quando faltam vozes. A regra acima cumpre as duas.
+
+**Fatos de P1 e P2.** Medido vem dos resultados, sem ninguém digitar; declarado vem de `R/declaracoes.json` (4.10), com fonte.
+
+| Porta | Fato | Origem | Verdadeiro quando |
+| --- | --- | --- | --- |
+| P1 | SHA-256 conferido | medido | `assets[].sha256` preenchido em todos os arquivos do candidato |
+| P1 | `commercial_license` | declarado | fonte oficial permite uso comercial e redistribuição com atribuição; em B, citar as duas licenças divergentes do intent |
+| P1 | `no_account_or_token` | declarado | os arquivos foram baixados na E0 sem conta, token nem aceite |
+| P2 | `offline` | medido | `network_attempts` = 0 em toda execução `ok` de E4 a E6 |
+| P2 | `cpu_only` | medido | `provider` = `cpu` nas mesmas execuções |
+| P2 | `windows_11` | medido | `windows_build` ≥ 22000 nas mesmas execuções |
+| P2 | `no_new_telemetry` | declarado | nada além do que `Docs/PRIVACY.md` já descreve para o ONNX Runtime |
+
+`network_attempts` não enxerga rede aberta por código nativo; por isso a telemetria é declarada, e o relatório diz isso.
+
+**Falhas na P2.** Contam as execuções das etapas E4 a E6 com `dry_run: false`. O candidato reprova se houver qualquer uma destas:
+
+1. uma falha `windows_block`, mesmo que tenha passado depois;
+2. uma chave que terminou sem execução `ok`;
+3. duas ou mais falhas com o mesmo `failure_kind`, na mesma chave ou em chaves diferentes.
+
+Falha isolada que passou com `--retry-failed` não reprova. A nota da P2 traz a contagem, e a tabela de falhas do relatório lista todas, também as da E7, com motivo, `failure_kind`, `attempt` e se foi superada.
 
 **Recomendação** (as portas Q também são calculadas contra `Acal`, para a decisão 1 da spec):
 
@@ -225,6 +285,11 @@ Referência: `A055`. Comparar valores sem arredondar.
 | C passa, **e** B não passa contra `A055` ou fica com DER macro 2,0 pontos ou mais acima da de C | avaliar o Nemotron como motor opcional no seletor, nunca padrão; se B também passou, a linha de B aparece como segunda opção |
 | Alguém reprova **só** na P5, com P6 ok | destaque no topo; decisão de `@afcc2000` |
 
+**Destaques no topo que não mudam a recomendação** (decididos no G3, seção 11), para `@afcc2000` decidir à parte:
+
+- **Só a A calibrada melhora:** B e C não passam e a DER macro de `Acal` é menor que a de `A055`. Vale qualquer queda, sem arredondar; o texto mostra as duas DER e a diferença, em pontos, com 2 casas.
+- **C passa contra `A055` e não contra `Acal`.**
+
 O relatório sempre termina com "adoção é decisão do André".
 
 ### 4.10. Arquivos de resultado (esquemas em `contracts.py`, S1)
@@ -233,15 +298,20 @@ Todos com `schema: 1` e os SHA-256 das entradas. É por estes campos que `S4`, `
 
 | Arquivo | Campos |
 | --- | --- |
-| `manifesto.json` | `assets[]` (id, candidato, url, bytes, sha256, `author_hash`, licença); `voices[]` (id `V01`…, origem, licença, posição de entrada); `recordings[]` (id, conjunto, vozes, duração, sobreposição, `supertonic_share`, sha256 do WAV, do RTTM e do roteiro) |
+| `manifesto.json` | `assets[]`: `id`, `candidate` (texto ou lista: `A`, `B`, `C`, `voz`, `checagem`), `url`, `bytes`, `installed_bytes`, `installed_files`, `sha256`, `author_hash`, `license`; `voices[]`: `id` (`V01`…), `source`, `license`, `position`; `recordings[]`: `id`, `set`, `voices`, `duration` (s), `overlap` e `supertonic_share` (%), `wav_sha256`, `rttm_sha256`, `script_sha256` |
+| `declaracoes.json` | `candidates`: `A`, `B` e `C`, cada um com `commercial_license`, `no_account_or_token` e `no_new_telemetry`. Cada fato: `value` (booleano, ou nulo se não confirmado), `evidence` (lista de textos: URL oficial ou arquivo do pacote), `filled_by` (papel, texto), `checked_by` (papel, texto ou nulo), `date` (texto, `AAAA-MM-DD`) |
+| `vozes.json` | `voices[]`, uma por voz de `F/vozes.json`: `id` (texto, o mesmo de lá), `speaker_id` (`V01`…, ou nulo se recusada), `wer` (número, %), `f0_hz` (número, Hz, mediana), `accepted` (booleano), `reason` (`wer`, `auc` ou nulo); `pairs[]`, um por par de vozes, também das recusadas: `a`, `b` (ids da lista), `auc` (número, 0 a 1) |
 | `calibracao.json` | por candidato: `default`, `grid[]`, `curve[]` (parâmetro, DER das 4 gravações, macro), `extended`, `chosen`, `reason` |
-| `execucoes/<etapa>-<candidato>.json` | lista de `RunResult` (4.3); na E5, também `word_labels[]`, na ordem de `palavras/<gravação>.json` |
+| `execucoes/<etapa>-<candidato>.json` | lista de `RunResult` (4.3), com todas as tentativas; na E5, também `word_labels[]`, na ordem de `palavras/<gravação>.json` |
 | `palavras/<gravação>.json` | `words[]` (início, fim, texto, segmento) |
 | `pontuacao.json` | `runs[]`: rodada, gravação, repetição, `der`, `miss`, `false_alarm`, `confusion`, `total_s`, `der_no_collar`, `der_skip_overlap`, `jer`, `speakers_true`, `speakers_found`, `speakers_with_words`, `word_accuracy`, `words_scored`, `words_excluded`, `turn_accuracy`, `mapping`; `summary` por rodada: `bands` (2, 3, 4, 5-8), `macro`, `micro`, `with_supertonic`, `without_supertonic`, tempo, RTF e RAM |
 | `conferencia.json` | item, valor oficial, valor conferido, diferença, `ok` |
 | `regua.json` | candidato, porta, valor, limite, referência (`A055` ou `Acal`), `passed`, nota; `recommendation` e `highlights[]` |
 
-DER, JER e acertos em porcentagem (0 a 100). O RTTM usa o id da gravação e os ids `V01`….
+- **Quem preenche `declaracoes.json`:** o Dev-1, na X1. O QA abre cada fonte no PR da X1, e só depois do ok dele entra `checked_by`. Só `value: true` passa; `false` ou nulo reprova a porta, com o motivo. Fato ausente faz `gates` sair com 2. O `report` final recusa `checked_by` nulo; o rascunho do ensaio aceita.
+- **Disco no relatório:** soma de `installed_bytes` e de `installed_files` por candidato, ao lado do download. É informação, não porta.
+
+DER, JER, WER e acertos em porcentagem (0 a 100). O RTTM usa o id da gravação e os ids `V01`….
 
 ## 5. Execução
 
@@ -275,7 +345,7 @@ Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não e
 
 - **Parar:** Ctrl+C ou criar o arquivo `STOP` no cache. O runner encerra o worker, descarta a execução parcial, solta a trava e sai com 5. Sem perda além da execução em curso.
 - Cada resultado é gravado em `.tmp` e trocado com `os.replace`: ou existe inteiro, ou não existe. Queda de energia tem o mesmo efeito de parar.
-- **Retomar:** o mesmo comando, numa janela válida. Execuções `ok` com a mesma chave são puladas; `falhou` só roda de novo com `--retry-failed`, e a falha antiga fica registrada.
+- **Retomar:** o mesmo comando, numa janela válida. Execuções `ok` com a mesma chave são puladas; `falhou` só roda de novo com `--retry-failed`, e a falha antiga fica registrada, com a sua `attempt`. A seção 4.9 diz quando ela reprova.
 - `runner.lock` guarda o PID: dois runners nunca rodam juntos, e trava de PID morto é liberada. Se o runner morrer, o worker se encerra.
 - **Mudou `engines.py`, `worker.py` ou `contracts.py` depois da E4:** a chave muda e as etapas E4 a E6 são refeitas. A pontuação recusa misturar versões.
 
@@ -298,6 +368,7 @@ Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não e
 6. Ids de janela dos resultados contra os comentários da #163.
 7. `report --check`: o relatório regerado é idêntico ao versionado.
 8. A régua aplicada à mão a partir de `pontuacao.json`.
+9. Cada fonte de `declaracoes.json`, no PR da X1.
 
 ### 5.5. Limpeza (`X5`)
 
@@ -315,15 +386,15 @@ Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scrip
 | --- | --- | --- |
 | **CA-DIAR-01** (RF-01, RF-02) | `T/test_diar_corpus.py::test_same_seed_same_wav_hash`, `T/test_diar_groundtruth.py::test_rttm_matches_known_speech`, `T/test_diar_scripts.py::test_scripts_follow_the_protocol` | falas de brinquedo: dois WAVs com o mesmo SHA-256; RTTM com erro de até 10 ms; pausa de 0,5 s vira corte; roteiros nas faixas da D4 |
 | **CA-DIAR-02** (RF-06) | `S/test_score.py::test_hand_case_confusion`, `S/test_score.py::test_hand_case_overlap_miss_false_alarm`, `T/test_diar_crosscheck.py::test_hand_cases_match` | os dois casos da seção 4.6, com 4 casas, nas duas contas |
-| **CA-DIAR-03** (RF-07) | `T/test_diar_integrity.py::test_wrong_hash_stops_e0`, `::test_first_hash_is_pinned_for_b`, `::test_archive_stays_inside_destination`, `T/test_diar_runner.py::test_nothing_runs_without_verified_assets` | saída 3, `.part` apagado, nenhuma execução iniciada |
+| **CA-DIAR-03** (RF-07) | `T/test_diar_integrity.py::test_wrong_hash_stops_e0`, `::test_first_hash_is_pinned_for_b`, `::test_archive_stays_inside_destination`, `::test_voice_package_folder`, `::test_installed_size_counts_each_file_once`, `T/test_diar_runner.py::test_nothing_runs_without_verified_assets` | saída 3, `.part` apagado, nenhuma execução iniciada; pacote de brinquedo em `voices/<pacote>/`; só o arquivo usado conta no disco, uma vez |
 | **CA-DIAR-04** | `T/test_diar_isolation.py::test_changed_paths_are_allowed` e `check-isolation --base origin/sandbox/avaliar-diarizacao` | só caminhos da seção 1; qualquer outro sai com 2 e o nome |
 | **CA-DIAR-05** | `T/test_diar_privacy.py::test_publish_refuses_local_data`, `T/test_diar_publish.py::test_published_files_are_clean_and_small`; `verify-hygiene.ps1` | recusa caminho absoluto, nome do PC, usuário, IP e e-mail; arquivos abaixo de 2 MB |
-| **CA-DIAR-06** (RF-03) | `T/test_diar_voice_check.py::test_auc_known_values`, `::test_greedy_order_and_threshold`, `::test_reduced_band_is_declared`, `T/test_diar_voices.py::test_allocation_table` | AUC 0,95 entra e 0,949 não; com 6 vozes, faixa "5–6" declarada; com 5, para |
+| **CA-DIAR-06** (RF-03) | `T/test_diar_voice_check.py::test_auc_known_values`, `::test_greedy_order_and_threshold`, `::test_wer_filter_comes_first`, `::test_voices_file_has_the_contract_fields`, `::test_reduced_band_is_declared`, `T/test_diar_voices.py::test_allocation_table`, `::test_supertonic_gets_portuguese_and_seed` | AUC 0,95 entra e 0,949 não; voz com WER de 20,1% não barra outra; com 6 vozes, faixa "5–6" declarada e variações das vozes 1 e 2; com 5, para |
 | **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
-| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9 |
-| RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile` | mesmas amostras e threads; C sem `soundfile` |
+| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b` |
+| RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; C sem `soundfile`; fatos medidos da P2 gravados |
 | RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app |
-| RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando |
+| RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando |
 | Limpeza | `T/test_diar_cleanup.py::test_dry_run_is_the_default`, `::test_refuses_app_models_repo_and_home`, `::test_does_not_follow_links` | nada fora da pasta do estudo é apagado |
 
 **Bateria local completa, colada em todo PR:**
@@ -425,7 +496,11 @@ Nada no app muda, então não há dado, migração nem usuário afetado.
 
 Sem dado pessoal, conta, token ou gravação real. Rede só na E0 e na segunda baixa de B. Áudio e modelos ficam fora do Git. O que vai para `R/` passa pela trava de `privacy.py`. O relatório traz as atribuições da D9 da spec.
 
-## 11. Para decidir no G3
+## 11. Decidido no G3
 
-1. **Se o Windows bloquear `pandas` ou `scipy`:** `crosscheck.py` pode virar a conta oficial? Recomendo **sim**, só com os casos à mão batendo e o desvio declarado; o QA então confere uma amostra à mão. A alternativa é pontuar em outro computador.
-2. **Se só a A calibrada melhorar, com B e C reprovados:** a régua não cobre. Recomendo manter "manter a stack atual" e mostrar o ganho do limiar em destaque, para `@afcc2000` decidir à parte. O mesmo destaque vale se C passar contra `A055` e não contra `Acal`.
+Na aprovação do plano ([PR #173](https://github.com/afcc2000/cras-atas/pull/173)):
+
+1. **Se o Windows bloquear `pandas` ou `scipy`:** `crosscheck.py` pode virar a conta oficial, só com os casos à mão batendo e o desvio declarado no topo do relatório. O QA então confere uma amostra à mão, com pelo menos uma gravação de cada faixa.
+2. **Se só a A calibrada melhorar, ou se C passar contra `A055` e não contra `Acal`:** a recomendação da régua não muda, e o caso sai em destaque no topo do relatório, para `@afcc2000` decidir à parte (seção 4.9).
+
+**Para o novo G3, só um ponto pede atenção:** a exceção da P6 na faixa 5–6. Ela segue a D3 da spec e só vale se menos de 8 vozes passarem na checagem. Usar só as 9 gravações em qualquer caso exigiria mudar a D3.
