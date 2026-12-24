@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 from dataclasses import dataclass
@@ -10,6 +11,19 @@ from pathlib import Path
 from scripts.diarization_eval import contracts
 
 MAX_BYTES = 2 * 1024 * 1024
+_IPV6_TOKEN = re.compile(r"(?<![\w:])[0-9a-f:]{2,39}(?![\w:])", re.I)
+
+
+def _contains_ip(line: str) -> bool:
+    if re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", line):
+        return True
+    for match in _IPV6_TOKEN.finditer(line):
+        try:
+            if ipaddress.ip_address(match.group()).version == 6:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 @dataclass(frozen=True)
@@ -51,13 +65,7 @@ def find_problems(text: str, identity: LocalIdentity | None = None) -> list[Prob
         kind = None
         if any(pattern.search(line) for pattern in path_patterns):
             kind = "caminho absoluto"
-        elif re.search(
-            r"\b(?:\d{1,3}\.){3}\d{1,3}\b|"
-            r"(?<![\w:])(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?![\w:])|"
-            r"(?<![\w:])(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}:?){0,7}(?![\w:])",
-            line,
-            re.I,
-        ):
+        elif _contains_ip(line):
             kind = "IP"
         elif "@" in line and re.search(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", line, re.I):
             kind = "e-mail"

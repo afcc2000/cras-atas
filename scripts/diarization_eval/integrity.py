@@ -174,6 +174,39 @@ def safe_extract(archive: Path, destination: Path) -> None:
         raise
 
 
+def _flatten_voice_package(target: Path) -> None:
+    """Remove a package-named root folder already represented by `target`."""
+    nested = target / target.name
+    if not nested.is_dir() or len(list(target.iterdir())) != 1:
+        return
+    children = list(nested.iterdir())
+    if any((target / child.name).exists() for child in children):
+        raise contracts.IntegrityError("pacote de voz tem caminhos duplicados")
+    for child in children:
+        os.replace(child, target / child.name)
+    nested.rmdir()
+
+
+def _keep_inner_files(target: Path, inner: tuple[InnerFile, ...]) -> None:
+    """Keep only declared model files and the directories needed to reach them."""
+    import shutil
+
+    allowed = {PurePosixPath(item.path).as_posix() for item in inner}
+    prefixes = {
+        parent.as_posix()
+        for item in inner
+        for parent in PurePosixPath(item.path).parents
+        if parent.as_posix() != "."
+    }
+    for path in sorted(target.rglob("*"), key=lambda item: len(item.parts), reverse=True):
+        relative = path.relative_to(target).as_posix()
+        if path.is_dir():
+            if relative not in prefixes:
+                shutil.rmtree(path)
+        elif relative not in allowed:
+            path.unlink()
+
+
 def _manifest_hashes(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
@@ -214,6 +247,10 @@ def prepare(
                 digest = _download(asset, archive, expected, opener)
             if not target.exists():
                 safe_extract(archive, target)
+            if asset.area == "voices":
+                _flatten_voice_package(target)
+            if asset.id == "A-segmentation":
+                _keep_inner_files(target, asset.inner)
             try:
                 for inner in asset.inner:
                     child = target / inner.path
