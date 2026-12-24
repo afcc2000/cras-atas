@@ -406,6 +406,8 @@ def score_study(folder: Path) -> dict:
         if key in seen:
             raise contracts.IntegrityError(f"Mais de uma execução ok para {spec.recording}.")
         seen.add(key)
+        if spec.stage == "E7":
+            continue  # só informação: fica nos resultados brutos, fora das contas (plano 4.3)
         standard = spec.threads == contracts.THREADS
         reference = inputs.references(entry)
         metrics = (
