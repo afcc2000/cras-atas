@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 import time
 import unicodedata
+from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
 
@@ -1131,6 +1132,7 @@ def test_accepted_contact_leaves_the_name_check(
 
 _BIA = _at("bia", "exemplo.invalid")
 _RUI = _at("rui", "exemplo.invalid")
+_SITE_SPEECH = "exemplo.invalid e exemplo.invalid/@bia"  # A2c: os dois sites ditos
 
 
 @pytest.mark.parametrize(
@@ -1152,6 +1154,34 @@ _RUI = _at("rui", "exemplo.invalid")
         ("exemplo.org", "exemplo.org:", True),
         ("exemplo.org", "exemplo.org?token=x", False),
         ("exemplo.org", "exemplo.org:8080", False),
+        # A2c (review Minor 1): `www.` fica quando ha `@` antes da primeira `/`.
+        (_BIA, _BIA, True),
+        (_BIA, f"mailto:{_BIA}", True),
+        (_BIA, f"www.{_BIA}", False),
+        (_BIA, f"WWW.{_BIA}", False),
+        (_BIA, f"mailto:www.{_BIA}", False),
+        (f"www.{_BIA}", f"www.{_BIA}", True),
+        (f"www.{_BIA}", _BIA, False),
+        (_SITE_SPEECH, "www.exemplo.invalid", True),
+        (_SITE_SPEECH, "https://www.exemplo.invalid/", True),
+        (_SITE_SPEECH, "www.exemplo.invalid/@bia", True),
+        (_SITE_SPEECH, f"www.{_BIA}", False),
+        # A2c (review Minor 2): pontos antes da sobra colada fazem parte do contato.
+        ("exemplo.org", "exemplo.org.", True),
+        ("exemplo.org", "exemplo.org./", True),
+        ("exemplo.org", "exemplo.org...", True),
+        ("exemplo.org", "exemplo.org.)", True),
+        ("exemplo.org", "exemplo.org./apagar", False),
+        ("exemplo.org", "exemplo.org../apagar", False),
+        ("exemplo.org", "exemplo.org.#x", False),
+        ("exemplo.org", "exemplo.org.:8080", False),
+        (_BIA, f"{_BIA}.", True),
+        (_BIA, f"{_BIA}./", True),
+        (_BIA, f"{_BIA}./senha", False),
+        ("exemplo.org./mapa", "exemplo.org./mapa", True),
+        ("exemplo.org./mapa", "https://exemplo.org./mapa", True),
+        ("exemplo.org./mapa", "exemplo.org", False),
+        ("exemplo.org./mapa", "exemplo.org/mapa", False),
     ],
 )
 def test_glued_rest_is_part_of_the_contact(speech: str, answer: str, accepted: bool) -> None:
@@ -1220,6 +1250,33 @@ def test_owner_label_with_digits_is_refused(
         result, _ = _run(answer, segments=segments)
         assert result.action_items[0].owner_label == label
         assert result.action_items[0].owner_speaker_key == key
+    else:
+        _refused(answer, "V3", segments=segments)
+
+
+# A2c: \uFE70 vira espaco ao tirar o acento; no meio da palavra, ela continua uma palavra so.
+# Na A2b, os dois casos de `Ana B C` levantavam IndexError.
+_INNER_SPACE = "Fica com Ana B\ufe70c"
+
+
+@pytest.mark.parametrize(
+    ("speeches", "label", "accepted"),
+    [
+        ([_INNER_SPACE], "Ana B C", False),
+        ([_INNER_SPACE], "Ana B", False),
+        ([_INNER_SPACE], "Ana B\ufe70c", True),
+        ([f"{_INNER_SPACE} e com Ana B."], "Ana B", True),
+        ([_INNER_SPACE, "Quem leva é Ana B C."], "Ana B C", True),
+    ],
+)
+def test_owner_word_with_inner_space_is_one_word(
+    speeches: list[str], label: str, accepted: bool
+) -> None:
+    segments = _segments([("SPEAKER_01", speech) for speech in speeches])
+    answer = _owner_answer(label, ids=[f"s{index + 1}" for index in range(len(speeches))])
+    if accepted:
+        result, _ = _run(answer, segments=segments)
+        assert result.action_items[0].owner_label == label
     else:
         _refused(answer, "V3", segments=segments)
 
@@ -1394,14 +1451,54 @@ _LONG_OWNERS = [
     f"Rita Moura Lima Prado Rocha Vaz Teles Nunes Abreu Lopes Costa Pinto Dias Melo{tag}"
     for tag in _OWNER_TAGS
 ]
+# A2c (review Minor 3): rotulos de duas ou mais palavras sobre fala que repete as mesmas
+# letras com a caixa errada; todos os rotulos ditos no fim, separados por ponto. Na maquina
+# do Dev-2, antes da A2c: 7,30 s, 9,58 s e 15,90 s; depois: 0,55 s, 0,59 s e 0,58 s.
+_SHOUT_2_TO_40 = [" ".join(["B"] * size) for size in range(2, 41)]
+_SHOUT_11_TO_40 = [" ".join(["B"] * size) for size in range(11, 41)]
+_B_AND_E = [
+    "B" + "".join(f" {'E' if (mask >> bit) & 1 else 'e'} B" for bit in range(8))
+    for mask in range(200)
+]
 
 
-def _owner_items(labels: list[str]) -> dict[str, object]:
+def _repeated_to_200(labels: list[str]) -> list[str]:
+    return (labels * (200 // len(labels) + 1))[:200]
+
+
+def _said_at_the_end(filler: str, labels: list[str]) -> str:
+    return (filler * (380_000 // len(filler) + 1))[:380_000] + " ".join(
+        f"{label}." for label in dict.fromkeys(labels)
+    )
+
+
+def _owner_items(labels: list[str], ids: Sequence[str] = ("s1",)) -> dict[str, object]:
     return {
         "summary": "O grupo dividiu as tarefas.",
         "topics_and_decisions": [],
-        "action_items": [_owner_answer(label)["action_items"][0] for label in labels],  # type: ignore[index]
+        "action_items": [
+            _owner_answer(label, ids=ids)["action_items"][0]  # type: ignore[index]
+            for label in labels
+        ],
     }
+
+
+# A2c (review Important da A2c): 200 rotulos de ate 39 palavras, cada um citando as mesmas
+# 500 falas. Toda fala traz todas as palavras de todos os rotulos (a recusa rapida, por
+# palavra ausente, nao ajuda), e o comeco de cada rotulo em sequencia; so a ultima traz os
+# rotulos inteiros. Numa entrada as palavras do comeco sao iguais, na outra distintas.
+_TAGS = [f"Q{chr(ord('a') + index)}" for index in range(15)]
+_TAG_PAIRS = [f"{first} {second}" for first in _TAGS for second in _TAGS][:200]
+_SAME_START = " ".join(["B"] * 37)
+_DISTINCT_START = "Ba " + " ".join(map(chr, range(ord("A"), ord("Z") + 1))) + " Be Bi Bo Bu Ca Ce"
+
+
+def _cited_500_times(start: str) -> tuple[dict[str, object], dict[str, str]]:
+    labels = [f"{start} {pair}" for pair in _TAG_PAIRS]
+    filler = f"{start}. {' '.join(_TAGS)}."
+    speeches = {f"s{number}": filler for number in range(1, 500)}
+    speeches["s500"] = filler + " " + " ".join(f"{label}." for label in labels)
+    return _owner_items(labels, ids=list(speeches)), speeches
 
 
 @pytest.mark.parametrize(
@@ -1441,6 +1538,21 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
             _owner_items(_LONG_OWNERS),
             _REPEATED_OWNER + " ".join(f"{label}." for label in _LONG_OWNERS),
         ),
+        (
+            _owner_items(_repeated_to_200(_SHOUT_2_TO_40)),
+            _said_at_the_end("b ", _SHOUT_2_TO_40),
+        ),
+        (
+            _owner_items(_repeated_to_200(_SHOUT_11_TO_40)),
+            _said_at_the_end("B B B B B B B B B B b ", _SHOUT_11_TO_40),
+        ),
+        (_owner_items(_B_AND_E), _said_at_the_end("b e ", _B_AND_E)),
+        (
+            _owner_items(_repeated_to_200(_SHOUT_2_TO_40)),
+            "B\ufe70b " + _said_at_the_end("b ", _SHOUT_2_TO_40),
+        ),
+        _cited_500_times(_SAME_START),
+        _cited_500_times(_DISTINCT_START),
     ],
     ids=[
         "mesmo-apelido-500x-em-200-itens",
@@ -1449,10 +1561,20 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
         "responsavel-1-palavra-200x",
         "responsavel-16-palavras-200x",
         "200-responsaveis-diferentes-no-fim",
+        "responsavel-2-a-40-B-sobre-b",
+        "responsavel-11-a-40-B-sobre-dez-B-e-um-b",
+        "200-responsaveis-B-e-E-sobre-b-e",
+        "responsavel-2-a-40-B-sobre-b-com-letra-que-vira-espaco",
+        "200-responsaveis-de-39-palavras-iguais-em-500-falas",
+        "200-responsaveis-de-35-palavras-distintas-em-500-falas",
     ],
 )
-def test_validation_worst_cases_stay_under_limit(answer: dict[str, object], speech: str) -> None:
-    assert _validate_timed(answer, {"s1": ("seg-1", speech)}) < _COST_CEILING_SEC
+def test_validation_worst_cases_stay_under_limit(
+    answer: dict[str, object], speech: str | dict[str, str]
+) -> None:
+    texts = {"s1": speech} if isinstance(speech, str) else speech
+    segments = {alias: (f"seg-{alias[1:]}", text) for alias, text in texts.items()}
+    assert _validate_timed(answer, segments) < _COST_CEILING_SEC
 
 
 # --- Sem vazamento -------------------------------------------------------------------------
