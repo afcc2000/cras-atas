@@ -1,19 +1,23 @@
 """Conferência independente do estudo de vozes (plan.md 4.8, spec.md D5 e D6).
 
 Segunda conta, escrita a partir do plano, sem a pontuação nem o app: só a biblioteca padrão.
-Tempos entram em segundos e viram microssegundos inteiros, para comparar e empatar sem erro
-de ponto flutuante. Onde o plano não dá regra, a conta para com `PendingRule`.
+Trecho de duração zero (`fim <= início`) sai antes de tudo. No mapeamento e nos acertos, os
+tempos viram microssegundos inteiros, para comparar e empatar sem erro de ponto flutuante. O
+falante por palavra é a exceção: segue a conta do app, em ponto flutuante de 64 bits.
 """
 
-from collections.abc import Hashable, Mapping, Sequence
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import pairwise
+from pathlib import Path
 from statistics import fmean, median
 
 TICKS = 1_000_000
 COLLAR_S = 0.5  # largura total: ±0,25 s em cada fronteira do gabarito
-MERGE_GAP = 1_200_000 + 1  # 1,2 s com folga de 1e-6 s
+MERGE_GAP_S = 1.2 + 1e-6  # junção do falante por palavra, com a folga do app
 TIE_DER = 0.1  # pontos percentuais; abaixo disso é empate na calibração
 TOLERANCE_PP = 0.01
 
@@ -22,37 +26,14 @@ def _ticks(seconds: float) -> int:
     return round(seconds * TICKS)
 
 
-# --- Pontos sem regra no plano, isolados aqui ------------------------------------------------
-
-
-class PendingRule(Exception):
-    """O resultado depende de uma regra que ainda não foi definida."""
-
-
-def _time_tie(where: str, tied: Sequence[Hashable]) -> Hashable:
-    """Empate de tempo nos acertos por palavra e por turno (regra a definir)."""
-    raise PendingRule(f"empate de tempo em {where}: {list(tied)}")
-
-
-def _mapping_tie(mappings: Sequence[dict]) -> dict:
-    """Mais de um mapeamento ótimo: a DER não muda, mas JER e acertos podem mudar."""
-    raise PendingRule(f"empate entre mapeamentos ótimos: {list(mappings)}")
-
-
-def _zero_length(where: str) -> None:
-    """Trechos de duração zero (regra a definir)."""
-    raise PendingRule(f"trecho de duração zero em {where}")
-
-
 # --- Intervalos ------------------------------------------------------------------------------
 
 
 def _by_label(segments) -> dict:
-    """Une os trechos do mesmo falante que se tocam ou se cruzam; duração zero não soma tempo."""
+    """Tira os trechos de duração zero e une os do mesmo falante que se tocam ou se cruzam."""
     spans: dict = {}
-    for start, end, label in sorted((_ticks(s), _ticks(e), who) for s, e, who in segments):
-        if end <= start:
-            continue
+    kept = sorted((_ticks(s), _ticks(e), who) for s, e, who in segments if e > s)
+    for start, end, label in kept:
         own = spans.setdefault(label, [])
         if own and start <= own[-1][1]:
             own[-1] = (own[-1][0], max(own[-1][1], end))
@@ -91,31 +72,35 @@ class Score:
     mapping: dict  # falante da hipótese -> voz do gabarito
 
 
-def _optimal_mapping(common: Mapping[tuple, int]) -> dict:
-    """Atribuição um para um de maior tempo em comum, exata (programação dinâmica nas vozes)."""
+def _optimal_mapping(common: Mapping[tuple, int], spans: Mapping) -> dict:
+    """Atribuição um para um de maior tempo em comum, exata (programação dinâmica nas vozes).
+
+    No empate, as vozes são olhadas em ordem de id: na primeira em que dois mapeamentos diferem,
+    vence o rótulo que começa primeiro (depois o fim, os trechos seguintes e o menor número), e
+    voz sem par perde. `spans` são os trechos unidos de cada rótulo, sem collar.
+    """
     voices = sorted({voice for _, voice in common})
-    best: dict[int, tuple[int, list[frozenset]]] = {0: (0, [frozenset()])}
-    for hyp in sorted({hyp for hyp, _ in common}):
+    # posição na lista = preferência no empate
+    labels = sorted({hyp for hyp, _ in common}, key=lambda hyp: (spans[hyp], hyp))
+    unpaired = len(labels)
+    # vozes usadas -> (-tempo total, posição do rótulo de cada voz); vale o menor
+    best = {0: (0, (unpaired,) * len(voices))}
+    for rank, hyp in enumerate(labels):
         step = dict(best)
-        for used, (value, chosen) in best.items():
+        for used, (cost, ranks) in best.items():
             for index, voice in enumerate(voices):
                 time = common.get((hyp, voice), 0)
                 if not time or used & (1 << index):
                     continue
-                key, total = used | (1 << index), value + time
-                options = [pairs | {(hyp, voice)} for pairs in chosen]
-                if key not in step or total > step[key][0]:
-                    step[key] = (total, options[:2])
-                elif total == step[key][0]:
-                    step[key] = (total, list(dict.fromkeys(step[key][1] + options))[:2])
+                key = used | (1 << index)
+                option = (cost - time, (*ranks[:index], rank, *ranks[index + 1 :]))
+                if key not in step or option < step[key]:
+                    step[key] = option
         best = step
-    top = max(value for value, _ in best.values())
-    found = list(
-        dict.fromkeys(p for value, chosen in best.values() if value == top for p in chosen)
-    )
-    if len(found) > 1:
-        return _mapping_tie([dict(pairs) for pairs in found[:2]])
-    return dict(found[0])
+    _, ranks = min(best.values())
+    return {
+        labels[rank]: voice for voice, rank in zip(voices, ranks, strict=True) if rank < unpaired
+    }
 
 
 def score(
@@ -151,7 +136,7 @@ def score(
     if not total:
         raise ValueError("gabarito sem fala avaliável")
 
-    mapping = _optimal_mapping(common)
+    mapping = _optimal_mapping(common, hyp)
     confusion = paired - sum(common[pair] for pair in mapping.items())
     of_voice = {voice: speaker for speaker, voice in mapping.items()}
     errors = []
@@ -191,45 +176,38 @@ class Hits:
 
 def _merged_turns(turns) -> list[tuple]:
     """Ordena por início, fim e falante; junta consecutivos do mesmo falante até 1,2 s."""
-    ordered = sorted((_ticks(s), _ticks(e), who) for s, e, who in turns)
-    if not any(end > start for start, end, _ in ordered):
-        return []
-    if any(end <= start for start, end, _ in ordered):
-        _zero_length("falante por palavra")
     merged: list[tuple] = []
-    for start, end, who in ordered:
-        if merged and merged[-1][2] == who and start - merged[-1][1] <= MERGE_GAP:
+    for start, end, who in sorted((s, e, who) for s, e, who in turns if e > s):
+        if merged and merged[-1][2] == who and start - merged[-1][1] <= MERGE_GAP_S:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end), who)
         else:
             merged.append((start, end, who))
     return merged
 
 
-def _one_label(where: str, turns: list[tuple]):
-    labels = list(dict.fromkeys(who for _, _, who in turns))
-    return labels[0] if len(labels) == 1 else _time_tie(where, labels)
-
-
 def label_words(turns, words) -> list:
-    """Falante de cada palavra `(início, fim)` pela regra escrita na seção 4.8."""
+    """Falante de cada palavra `(início, fim)` pela regra escrita na seção 4.8.
+
+    Sem passar para microssegundos nem arredondar: é a conta do app, também nos quase empates.
+    Nos empates fica o primeiro da lista.
+    """
     merged = _merged_turns(turns)
     labels = []
-    for word_start, word_end in words:
-        start, end = _ticks(word_start), _ticks(word_end)
-        if not merged:
-            labels.append(None)
-            continue
-        overlap = [_common(start, end, [(s, e)]) for s, e, _ in merged]
-        top = max(overlap)
-        if top:
-            tied = [turn for turn, time in zip(merged, overlap, strict=True) if time == top]
-            first = min(turn[0] for turn in tied)
-            tied = [turn for turn in tied if turn[0] == first]
-        else:
-            gap = [max(s - end, start - e, 0) for s, e, _ in merged]
-            tied = [turn for turn, size in zip(merged, gap, strict=True) if size == min(gap)]
-        labels.append(_one_label("falante por palavra", tied))
+    for start, end in words:
+        label, top = None, 0.0
+        for turn_start, turn_end, who in merged:
+            overlap = min(end, turn_end) - max(start, turn_start)
+            if overlap > top:
+                label, top = who, overlap
+        if not top and merged:
+            label = min(merged, key=lambda turn: max(turn[0] - end, start - turn[1], 0.0))[2]
+        labels.append(label)
     return labels
+
+
+def _first_start(start: int, end: int, spans) -> int:
+    """Início, sem cortar na borda, do primeiro trecho com tempo em comum com o intervalo."""
+    return next(s for s, e in spans if min(end, e) > max(start, s))
 
 
 def word_accuracy(reference, words, labels, mapping: Mapping) -> Hits:
@@ -248,8 +226,8 @@ def word_accuracy(reference, words, labels, mapping: Mapping) -> Hits:
         if not time or 2 * overlapped >= end - start:
             excluded += 1
             continue
-        tied = [voice for voice, value in time.items() if value == max(time.values())]
-        voice = tied[0] if len(tied) == 1 else _time_tie("voz de referência da palavra", tied)
+        # mais tempo, depois quem começa primeiro, depois o menor id
+        voice = min(time, key=lambda v: (-time[v], _first_start(start, end, ref[v]), v))
         scored += 1
         correct += label is not None and mapping.get(label) == voice
     return Hits(correct=correct, scored=scored, excluded=excluded)
@@ -266,17 +244,22 @@ def turn_accuracy(reference_turns, hypothesis, mapping: Mapping) -> Hits:
         scored += 1
         if not top:
             continue
-        tied = [label for label, value in time.items() if value == top]
-        label = tied[0] if len(tied) == 1 else _time_tie("turno", tied)
+        # mais tempo, depois quem começa primeiro, depois a voz pareada; sem par por último
+        label = min(
+            (who for who, value in time.items() if value == top),
+            key=lambda who: (
+                _first_start(start, end, hyp[who]),
+                who not in mapping,
+                mapping.get(who, ""),
+            ),
+        )
         correct += mapping.get(label) == voice
     return Hits(correct=correct, scored=scored)
 
 
 def speaker_counts(turns, word_labels) -> tuple[int, int]:
-    """Rótulos na saída bruta e rótulos que recebem ao menos uma palavra."""
-    found = {who for _, _, who in turns}
-    if found != set(_by_label(turns)):
-        _zero_length("número de falantes")
+    """Rótulos com algum trecho na saída e rótulos que recebem ao menos uma palavra."""
+    found = {who for start, end, who in turns if end > start}
     return len(found), len({label for label in word_labels if label is not None})
 
 
@@ -395,6 +378,30 @@ def compare_exact(item: str, official: object, checked: object) -> Check:
     return Check(item, official, checked, None, official == checked)
 
 
+def compare_mapping(item: str, official: Mapping, checked: Mapping) -> Check:
+    """Igualdade exata de rótulo para voz; no JSON o rótulo é chave de texto."""
+    as_text = [
+        {str(label): voice for label, voice in found.items()} for found in (official, checked)
+    ]
+    return compare_exact(item, *as_text)
+
+
 def exit_code(checks: Sequence[Check]) -> int:
     """0 só com alguma conferência feita e todas certas."""
     return 0 if checks and all(check.ok for check in checks) else 1
+
+
+# --- Falas do roteiro -------------------------------------------------------------------------
+
+
+def read_turns(path: Path, expected_sha256: str) -> tuple[list[tuple], Check]:
+    """Falas `(início, fim, voz)` de `gabaritos/<gravação>.json` e a conferência do seu hash.
+
+    O hash é o do texto com fim de linha LF (plan.md 4.10).
+    """
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    document = json.loads(data)
+    check = compare_exact(
+        f"turns_sha256:{document['recording']}", expected_sha256, hashlib.sha256(data).hexdigest()
+    )
+    return [(turn["start"], turn["end"], turn["voice"]) for turn in document["turns"]], check

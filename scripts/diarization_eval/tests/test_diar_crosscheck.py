@@ -1,12 +1,18 @@
 """Contas da conferência independente (plan.md 4.8), com casos feitos à mão."""
 
 import ast
+import hashlib
+import json
 import sys
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pytest
 from scripts.diarization_eval import crosscheck as cc
+
+from cras_atas.schemas import RawDiarizationTurn
+from cras_atas.services.alignment import _merge_turns, speaker_for_interval
 
 # Casos da seção 4.6 do plano.
 CASE_1 = {
@@ -237,43 +243,204 @@ def test_no_check_at_all_is_not_a_pass():
     assert cc.exit_code([]) == 1
 
 
-# Pontos sem regra no plano: a conta para em vez de escolher.
+# Casos 3 a 7 da seção 4.6: empates e duração zero.
+CASE_3 = {
+    "reference": [(0, 4, "V02"), (4, 8, "V01")],
+    "hypothesis": [(0, 3.9, 0), (3.9, 8, 1)],
+    "duration": 8,
+}
+CASE_4 = {
+    "reference": [(0, 4, "V01"), (4, 8, "V02")],
+    "hypothesis": [(0, 2, 1), (4, 8, 1), (2, 4, 0)],
+    "duration": 8,
+}
+CASE_5 = {
+    "reference": [(0, 10, "V01"), (10, 14, "V02")],
+    "hypothesis": [(6.25, 14, 0)],
+    "duration": 14,
+}
+CASE_6 = {
+    "reference": [(0, 8, "V01")],
+    "hypothesis": [(0, 4, 1), (4, 8, 0)],
+    "duration": 8,
+}
+CASE_7 = {
+    "reference": [(0, 4, "V01"), (4, 8, "V02")],
+    "hypothesis": [(0, 4, 0), (4, 8, 1), (5, 5, 2)],
+    "duration": 8,
+}
+
+
+def test_ties_follow_the_written_rule():
+    # Caso 3: a segunda palavra empata e fica com V02, que começa primeiro.
+    three = cc.score(**CASE_3)
+    words = [(1, 2), (3.75, 4.25)]
+    labels = cc.label_words(CASE_3["hypothesis"], words)
+    assert labels == [0, 1]
+    by_word = cc.word_accuracy(CASE_3["reference"], words, labels, three.mapping)
+    assert (by_word.correct, by_word.scored, by_word.percent) == (1, 2, 50.0)
+
+    # Caso 4: o primeiro turno empata e fica com s1, que começa primeiro.
+    four = cc.score(**CASE_4)
+    assert four.mapping == {1: "V02", 0: "V01"}
+    assert round(four.jer, 4) == 41.6667
+    by_turn = cc.turn_accuracy(CASE_4["reference"], CASE_4["hypothesis"], four.mapping)
+    assert (by_turn.correct, by_turn.scored, by_turn.percent) == (1, 2, 50.0)
+
+
+def test_tie_order_is_time_then_start_then_voice():
+    def word_voice(reference, voice):
+        return cc.word_accuracy(reference, [(2, 6)], [0], {0: voice}).correct
+
+    # mais tempo vence quem começa primeiro
+    assert word_voice([(1, 2.5, "V01"), (3, 5, "V02")], "V02") == 1
+    # vale o primeiro trecho com tempo em comum, não o primeiro trecho do falante
+    assert word_voice([(0, 0.5, "V02"), (3, 4, "V02"), (2, 3, "V01")], "V01") == 1
+    # começo sem cortar na borda: V02 começa em 1,0 s, antes dos 1,5 s do V01
+    assert word_voice([(1.5, 3, "V01"), (1, 3, "V02")], "V02") == 1
+    # mesmo tempo e mesmo começo: menor id de voz
+    assert word_voice([(2, 3, "V02"), (2, 3, "V01")], "V01") == 1
+
+    def turn(hypothesis, voice, mapping):
+        return cc.turn_accuracy([(2, 4, voice)], hypothesis, mapping).correct
+
+    # mesmo tempo e começo: vence o id da voz pareada, não o número do rótulo
+    assert turn([(2, 3, 0), (2, 3, 1)], "V01", {0: "V02", 1: "V01"}) == 1
+    # rótulo sem par fica por último no empate
+    assert turn([(2, 3, 0), (2, 3, 1)], "V02", {1: "V02"}) == 1
+    # rótulo sem par concorre e, se vencer, é erro
+    assert turn([(2, 3.5, 0), (3.5, 4, 1)], "V01", {1: "V01"}) == 0
+
+
+def test_half_overlapped_and_zero_length_words_are_excluded():
+    reference = [(0, 10, "V01"), (8, 12, "V02")]
+    words = [(7.75, 8.25), (3, 3), (1, 2)]
+    result = cc.word_accuracy(reference, words, [0, 0, 0], {0: "V01"})
+    assert (result.correct, result.scored, result.excluded) == (1, 1, 2)
+
+
+def test_mapping_tie_follows_the_written_rule():
+    # Caso 5: s0 serve às duas vozes e fica com V01, a primeira em ordem de id.
+    five = cc.score(**CASE_5)
+    assert five.mapping == {0: "V01"}
+    assert (round(five.der, 4), round(five.jer, 4)) == (73.0769, 86.5385)
+
+    # Caso 6: V01 com dois rótulos fica com s1, que começa primeiro.
+    six = cc.score(**CASE_6)
+    assert six.mapping == {1: "V01"}
+    assert round(six.jer, 4) == 50.0
+    words = [(1, 2), (2, 3), (6, 7)]
+    labels = cc.label_words(CASE_6["hypothesis"], words)
+    by_word = cc.word_accuracy(CASE_6["reference"], words, labels, six.mapping)
+    assert round(by_word.percent, 4) == 66.6667
+    assert cc.turn_accuracy(CASE_6["reference"], CASE_6["hypothesis"], six.mapping).percent == 100
 
 
 @pytest.mark.parametrize(
-    ("turns", "word"),
+    ("hypothesis", "winner"),
     [
-        ([(0, 2, 0), (0, 2, 1)], (0.5, 1.0)),  # mesma sobreposição e mesmo começo
-        ([(0, 1, 0), (3, 4, 1)], (1.9, 2.1)),  # mesma distância
+        ([(0, 5, 1), (5, 10, 0)], 1),  # começa primeiro
+        ([(0, 4, 1), (6, 7, 1), (0, 5, 0)], 1),  # começam juntos: fim do primeiro trecho
+        ([(0, 2, 1), (6, 8, 1), (0, 2, 0), (5, 7, 0)], 0),  # trecho seguinte
+        ([(0, 5, 1), (0, 5, 0)], 0),  # tudo igual: menor número
     ],
 )
-def test_pending_time_tie_in_word_label(turns, word):
-    with pytest.raises(cc.PendingRule, match="empate de tempo"):
-        cc.label_words(turns, [word])
+def test_mapping_tie_between_two_labels(hypothesis, winner):
+    # os dois rótulos têm o mesmo tempo em comum com a única voz
+    result = cc.score([(0, 10, "V01")], hypothesis, duration=10, collar=0)
+    assert result.mapping == {winner: "V01"}
 
 
-def test_pending_time_tie_in_reference_voice():
-    reference = [(0, 1, "V01"), (1, 2, "V02")]
-    with pytest.raises(cc.PendingRule, match="empate de tempo"):
-        cc.word_accuracy(reference, [(0.5, 1.5)], [0], {0: "V01"})
+def test_mapping_tie_decides_by_the_first_voice_in_id_order():
+    # Dois mapeamentos somam 10 s. V01 fica com s1, que começa primeiro, apesar do número.
+    result = cc.score(
+        reference=[(20, 30, "V02"), (0, 10, "V01")],
+        hypothesis=[(5, 10, 0), (25, 30, 0), (0, 5, 1), (20, 25, 1)],
+        duration=30,
+        collar=0,
+    )
+    assert result.mapping == {1: "V01", 0: "V02"}
 
 
-def test_pending_time_tie_in_turn():
-    with pytest.raises(cc.PendingRule, match="empate de tempo"):
-        cc.turn_accuracy([(5, 7, "V01")], [(0, 6, 0), (6, 12, 1)], {0: "V01", 1: "V02"})
+def test_zero_length_turns_are_not_speakers():
+    # Caso 7: s2 de 5 s a 5 s sai de todas as contas.
+    seven = cc.score(**CASE_7)
+    assert (seven.der, seven.jer, seven.mapping) == (0, 0, {0: "V01", 1: "V02"})
+    labels = cc.label_words(CASE_7["hypothesis"], [(1, 2), (5, 5), (6, 7)])
+    assert labels == [0, 1, 1]
+    assert cc.speaker_counts(CASE_7["hypothesis"], labels) == (2, 2)
+    # sai antes de ordenar e juntar: não separa dois trechos do mesmo falante
+    assert cc.label_words([(0, 1, 0), (1.1, 1.1, 1), (1.2, 2, 0)], [(1.1, 1.1)]) == [0]
+    # só trechos vazios: como execução sem turno
+    assert cc.label_words([(5, 5, 0), (3, 2, 1)], [(4, 6)]) == [None]
+    assert cc.speaker_counts([(5, 5, 0), (3, 2, 1)], [None]) == (0, 0)
+    # trecho vazio no gabarito também não abre collar
+    assert cc.score([(0, 8, "V01"), (4, 4, "V02")], [(0, 8, 0)], duration=8).total_s == 7.5
 
 
-def test_pending_tie_between_optimal_mappings():
-    with pytest.raises(cc.PendingRule, match="mapeamento"):
-        cc.score([(0, 10, "V01")], [(0, 5, 0), (5, 10, 1)], duration=10, collar=0)
+def _app_labels(turns, words):
+    merged = _merge_turns([RawDiarizationTurn(start=s, end=e, speaker=w) for s, e, w in turns], 1.2)
+    return [speaker_for_interval(s, e, merged) if merged else None for s, e in words]
 
 
-def test_pending_zero_length_turn():
-    turns = [(0, 1, 0), (5, 5, 1)]
-    with pytest.raises(cc.PendingRule, match="duração zero"):
-        cc.speaker_counts(turns, [0])
-    with pytest.raises(cc.PendingRule, match="duração zero"):
-        cc.label_words(turns, [(0, 1)])
+@pytest.mark.parametrize(
+    ("turns", "word", "label"),
+    [
+        # no papel empata; em ponto flutuante o s1 tem sobreposição um pouco maior
+        ([(0, 0.3, 0), (0.3, 30, 1)], (0.2, 0.4), 1),
+        ([(0, 2, 1), (0, 2, 0)], (0.5, 1.0), 0),  # mesma sobreposição: primeiro da lista
+        ([(0, 1, 0), (3, 4, 1)], (2.0, 2.0), 0),  # mesma distância: primeiro da lista
+        # juntar não reordena: o s0 unido continua antes do s1
+        ([(0, 1, 0), (0.5, 3, 1), (0.6, 2, 0)], (1.0, 1.5), 1),
+    ],
+)
+def test_word_label_ties_match_the_app(turns, word, label):
+    assert cc.label_words(turns, [word]) == _app_labels(turns, [word]) == [label]
+
+
+def test_word_labels_match_the_app_on_a_dense_grid():
+    # Valores de 0,1 em 0,1 geram muitos empates e quase empates.
+    random = np.random.default_rng(163)
+    for _ in range(500):
+        turns = []
+        for _ in range(int(random.integers(1, 7))):
+            start = int(random.integers(0, 60)) / 10
+            length = int(random.integers(0, 25)) / 10
+            turns.append((start, round(start + length, 4), int(random.integers(0, 3))))
+        words = []
+        for start in random.integers(0, 70, size=20):
+            words.append((int(start) / 10, round(int(start) / 10 + 0.2, 4)))
+        assert cc.label_words(turns, words) == _app_labels(turns, words), turns
+
+
+def test_mapping_and_word_labels_are_compared_exactly():
+    checked = cc.score(**CASE_6).mapping
+    assert cc.compare_mapping("mapping", {"1": "V01"}, checked).ok
+    assert not cc.compare_mapping("mapping", {"0": "V01"}, checked).ok
+    assert not cc.compare_mapping("mapping", {"1": "V01", "0": "V02"}, checked).ok
+    assert cc.compare_exact("word_labels", [1, None, 0], [1, None, 0]).ok
+    assert not cc.compare_exact("word_labels", [1, 0, 0], [1, None, 0]).ok
+
+
+def test_reference_turns_are_read_and_their_hash_checked(tmp_path):
+    document = {
+        "recording": "med-x",
+        "turns": [
+            {"voice": "V02", "start": 0.5, "end": 3.25},
+            {"voice": "V01", "start": 3.0, "end": 4.0},
+        ],
+    }
+    text = json.dumps(document, indent=2) + "\n"
+    expected = hashlib.sha256(text.encode()).hexdigest()
+    path = tmp_path / "med-x.json"
+    path.write_bytes(text.replace("\n", "\r\n").encode())  # o Git no Windows troca o fim de linha
+
+    turns, check = cc.read_turns(path, expected)
+    assert turns == [(0.5, 3.25, "V02"), (3.0, 4.0, "V01")]
+    assert (check.item, check.ok) == ("turns_sha256:med-x", True)
+    _, check = cc.read_turns(path, "0" * 64)
+    assert not check.ok
+    assert cc.exit_code([check]) == 1
 
 
 def test_crosscheck_imports_only_stdlib_and_numpy():
