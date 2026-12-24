@@ -18,7 +18,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T21:25:10-03:00"
+locked_at: "2026-12-23T23:07:19-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -241,7 +241,8 @@ prompt_and_validation_contract:
   adjusted_by: [A2b, A2c]
   signature: "generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> MinutesOut"
   data_json_fields: { root: [title, participants, segments], segment: [id, speaker, text] }
-  forbidden_in_data_json: ["id da reuniao", "caminho", "datas", "tempos"]
+  forbidden_in_data_json: ["id da reuniao", "caminho", "campos de data do sistema", "tempos"]
+  title_note: "title vai como esta; no titulo padrao, 'Reunião de dd/mm/aaaa hh:mm', leva data e hora; em arquivo importado, as do envio"
   max_data_json_chars: 400000
   response_fields: [summary, topics_and_decisions, action_items]
   one_failure_refuses_everything: true
@@ -497,12 +498,26 @@ required_notice_texts:
     N8: { slice: F1, text: "Settings > Data controls > Improve the model for everyone", links: { claude: "https://claude.ai/settings/data-privacy-controls", chatgpt: "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance" } }
     N9: { slice: F1, text: "Conferi a opção de treino da minha conta", control: "caixa desmarcada" }
     N10: { slice: F1, text: "Agora não", control: "foco inicial; 'Ligar' indisponivel ate N9" }
-    T1: { slice: F2, text: "O texto desta reunião será enviado à <empresa> para escrever a ata", where: ["consentimento de gravacao", "regeneracao", "reprocessamento"] }
+    T1: { slice: F2, text: "O texto desta reunião será enviado à <empresa> para escrever a ata", where: ["consentimento de gravacao", "formulario de importar audio, antes de enviar", "regeneracao", "reprocessamento"] }
     T2: { slice: F2, text: "Gerada no PC", variants: ["Gerada por Claude", "Gerada por ChatGPT", ", editada por você"] }
     T3: { slice: F2, text: "Gerada no PC. O Claude não respondeu: <motivo>", variants: ["O ChatGPT"] }
     T4: { slice: F2, text: "Confira com a transcrição antes de compartilhar", where: ["toda ata de IA"] }
     T5: { slice: F2, text: "Seu texto será substituído por uma ata nova do Claude. Se a IA falhar, seu texto fica como está.", variants: ["do ChatGPT"] }
     T6: { slice: F2, text: "Gerar com o motor local" }
+
+import_ai_notice:
+  slice: F2
+  element: "p#import-ai-notice.field-hint, hidden, entre #import-advanced-options e o botao de enviar; aria-describedby no botao"
+  text: T1
+  company_source: "state.health.minutes_provider: claude = Anthropic, chatgpt = OpenAI; outro valor = IA desligada"
+  refresh_on: ["todo refreshHealth()", "abrir Gravar", "escolher arquivo"]
+  on_submit_reads_health_again:
+    same_state: "envia"
+    company_not_shown_yet: "nao envia; mostra a linha e pede para conferir e tocar de novo; mantem arquivo e campos"
+    ai_turned_off: "tira a linha e envia"
+    read_failed: "nao envia; mensagem de erro existente"
+  ai_off: "paragrafo oculto e vazio, sem aria-describedby; nada muda na tela"
+  known_limit: "IA ligada depois do envio e antes da ata: o texto vai sem a linha ter aparecido; vale tambem para gravacao"
 
 replace_minutes_dialog:
   slice: F2
@@ -609,9 +624,13 @@ manual_step:
     - { n: 5, name: "Isolamento, antes das 30 chamadas; reprovado nao se repete com o mesmo conjunto" }
     - { n: 6, name: "Avaliar em partes" }
     - { n: 7, name: "Medir, com folha cega da QA: itens em duvida e leitura de todas as atas" }
-    - { n: 8, name: "Preparar o PR com ready so de quem passou" }
+    - { n: 8, name: "Preparar o PR com ready so de quem passou e a situacao de cada provedor em README.md, Docs/PRIVACY.md e Docs/ATA-COM-IA.md" }
     - { n: 9, name: "Testar no app, na branch da M1, antes do merge" }
-    - { n: 10, name: "Fechar" }
+    - { n: 10, name: "Fechar; se algo falhar, availability e situacao nos tres documentos voltam juntas" }
+  docs_state:
+    ready: "<Nome>: avaliado em <data> e disponível. Continua desligado até você ligar."
+    not_evaluated_failed: "<Nome>: avaliado em <data> e não aprovado. Não pode ser ligado."
+    not_evaluated_not_run: "<Nome>: ainda não avaliado. Não pode ser ligado."
   partial_success: "so o provedor aprovado vira ready"
   isolation_failure: "nao rodar as 30 chamadas desse provedor nem repetir o teste com a mesma versao, modelo e instrucao"
 
@@ -625,9 +644,9 @@ onda4_sync:
   must_pass: ["bateria completa", "CA-DC17.* executados, sem skip"]
   conflicts:
     - { path: "frontend/sw.js", resolution: "uniao do APP_SHELL; cache = maior + 1" }
-    - { path: "frontend/index.html", resolution: "manter os dois lados; linha da IA logo antes da caixa de consentimento" }
+    - { path: "frontend/index.html", resolution: "manter os dois lados; linha da IA logo antes da caixa de consentimento; em importar, depois de #import-advanced-options, mantendo #import-speakers da W3" }
     - { path: "frontend/js/views.js", resolution: "manter os dois lados; confirmIfEdited nao volta" }
-    - { path: "frontend/js/app.js", resolution: "somar parametros de askConsent e entradas de ROUTE_TITLES; em handleReprocess e handleRegenerate, decisao so em replaceMinutesPrompt e engine, outcome e textos desta frente" }
+    - { path: "frontend/js/app.js", resolution: "somar parametros de askConsent e entradas de ROUTE_TITLES; em handleReprocess e handleRegenerate, decisao so em replaceMinutesPrompt e engine, outcome e textos desta frente; em bindImport, manter syncSpeakers e resetSpeakers da W3" }
     - { path: "backend/cras_atas/services/worker.py", resolution: "trechos distantes; manter os dois" }
     - { path: "scripts/start-local.ps1", resolution: "trechos distantes; manter os dois" }
     - { path: ".github/workflows/ci.yml", resolution: "as duas sandboxes nos gatilhos" }
@@ -974,7 +993,9 @@ slices:
       - { path: "frontend/js/app.js", action: alterado }
       - { path: "frontend/index.html", action: alterado }
       - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado, only: "T1 a T6, fora dos marcadores do aviso" }
       - { path: "frontend/sw.js", action: alterado }
+      - { path: ".env.example", action: alterado, only: "comentario que cita a aba: Configuracoes vira Ajustes" }
       - { path: "tests/unit/test_frontend_ai_minutes.py", action: novo }
       - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
     allowed_test_changes:
@@ -1036,8 +1057,17 @@ slices:
       - { path: "Docs/avaliacoes/ata-ia/claude.json", action: novo }
       - { path: "Docs/avaliacoes/ata-ia/chatgpt.json", action: novo }
       - { path: "Docs/avaliacoes/ata-ia/RELATORIO.md", action: novo }
-    covers_rfs: [RF-12]
-    covers_cas: [CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14]
+      - { path: "README.md", action: alterado, only: "situacao da avaliacao de cada provedor" }
+      - { path: "Docs/PRIVACY.md", action: alterado, only: "situacao da avaliacao de cada provedor" }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado, only: "situacao da avaliacao de cada provedor" }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado, only: "teste da situacao" }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_docs.py"
+        exhaustive: true
+        changes:
+          - { test: "test_docs_state_matches_provider_profiles", action: acrescentar, from: "nao existe", to: "uma frase de manual_step.docs_state por provedor nos tres documentos, de acordo com PROVIDER_PROFILES" }
+    covers_rfs: [RF-12, RF-13]
+    covers_cas: [CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-13, CA-ATA-14]
     test_commands: *std
     manual_check: "manual_step, passos 1 a 10"
     rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; quem estava com a IA ligada volta ao motor local" }
@@ -1244,13 +1274,18 @@ acceptance_criteria:
   - id: AC-ATA-13
     rf: [RF-13]
     ca: [CA-ATA-13]
-    description: "Aviso, consentimento, Privacidade e README com as frases obrigatorias nos dois provedores."
+    description: "Aviso, consentimento, importacao, Privacidade e README com as frases obrigatorias nos dois provedores; importar avisa antes do envio e nao muda com a IA desligada."
     tests:
       - "tests/unit/test_frontend_ai_settings.py::test_consent_notice_has_every_required_item"
       - "tests/unit/test_frontend_ai_settings.py::test_notice_text_is_tied_to_consent_version"
       - "tests/unit/test_frontend_ai_minutes.py::test_recording_consent_names_company"
+      - "tests/unit/test_frontend_ai_minutes.py::test_import_form_names_company_before_upload"
+      - "tests/unit/test_frontend_ai_minutes.py::test_import_form_is_unchanged_when_ai_is_off"
+      - "tests/unit/test_frontend_ai_minutes.py::test_env_example_names_the_ajustes_tab"
       - "tests/unit/test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice"
       - "tests/unit/test_ai_docs.py::test_docs_have_required_statements"
+      - "tests/unit/test_ai_docs.py::test_docs_state_matches_provider_profiles"
+    manual: "plan.md 5.3, item 3 (QA), e manual_step 8"
     command: "uv run pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_ai_docs.py -v"
     expected: "Exit 0; todos os itens de required_notice_texts presentes."
 
