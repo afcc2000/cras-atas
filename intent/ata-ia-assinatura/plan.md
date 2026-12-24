@@ -640,6 +640,10 @@ Falhou outro teste já existente? A `F2` para e devolve ao Maestro. Não edita o
 - **Avisos de envio do áudio:** com a IA ou o serviço do `.env` ligados, "A ata está sendo gerada no PC." vira "A ata está sendo gerada.", para não prometer o PC.
 - **`ai_busy` e `minutes_changed` na regeneração:** viram aviso na tela, com o texto que a aba Ajustes já usa (`aiHttpErrorText`), sem fechar o editor.
 - **Diálogo antes do `/health`:** se a reunião abrir pelo link e o toque vier antes do `/health`, a tela lê `/health` primeiro e só então abre o diálogo, já com `T1`. Se a leitura falhar, nada é enviado e aparece o erro de conexão.
+- **Toque sem ata antes do `/health` (review do PR #159):** sem ata não há diálogo. Se o `/health` ainda não tinha resposta no toque e a IA está ligada, a tela não envia: mostra a linha `T1`, o alerta "Confira o aviso de envio e toque de novo." (também para o leitor de tela) e deixa o foco no botão. O segundo toque envia. IA desligada: 1 toque, como antes. Vale para gerar, reprocessar e a tela de falha.
+- **Consentimento da gravação:** o diálogo abre na hora e lê `/health` em paralelo. "Iniciar gravação" fica bloqueado até a resposta (com `T1` já no diálogo, se a IA está ligada) ou até 3 s, se a leitura falhar ou demorar. Entre o toque de iniciar e o pedido do microfone não há nenhuma espera nova.
+- **Envio da gravação:** antes de enviar, a tela lê `/health` de novo. Falhou: não envia e mostra o erro na caixa de reenvio. IA ligada e o `T1` atual não foi visto no consentimento (leitura lenta ou motor trocado durante a gravação): não envia sozinha, mostra o `T1` na caixa de reenvio e espera o toque em "Tentar enviar novamente". Em nenhum caso o áudio é perdido.
+- **Gerar de novo após `409 minutes_edited`:** antes do segundo envio a tela relê a reunião, para comparar a ata nova com a que estava no servidor, e não com a da primeira leitura.
 - **Teste de navegador:** o dublê da regeneração com IA (`kept`, motor e queda de conexão) é uma subclasse de `MockApi` dentro de `test_frontend_ai_minutes_browser.py`. `browser_harness.py` não muda.
 
 ### 4.10 Avaliação (`Q1`, `E1`)

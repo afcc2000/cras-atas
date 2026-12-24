@@ -171,6 +171,11 @@ const AUDIO_ERROR_MESSAGE =
 // até 200 s, antes de mostrar o erro. O servidor pode levar até 180 s com a IA.
 const REGENERATE_RECOVERY_INTERVAL_MS = 5000;
 const REGENERATE_RECOVERY_LIMIT_MS = 200000;
+// F2 (§4.9): o `T1` aparece antes do toque que envia. O consentimento de gravação espera o
+// `/health` por até 3 s antes de liberar o confirmar; sem resposta, libera e o envio relê o motor.
+const CONSENT_HEALTH_WAIT_MS = 3000;
+const TAP_AGAIN_TEXT = "Confira o aviso de envio e toque de novo.";
+const TAP_AGAIN_SOURCE = "ai-send-notice";
 // Textos de fábrica da Privacidade e do rodapé (ata escrita no PC), lidos do index.html.
 const PRIVACY_INTRO_LOCAL = dom.privacyIntro.textContent;
 const FOOTER_TEXT_LOCAL = dom.footerText.textContent;
@@ -190,6 +195,8 @@ const state = {
   seenPending: null,
   history: { items: [], total: 0, offset: 0, q: "", seq: 0 },
   recordingMeta: null,
+  // Consentimento aberto esperando o `/health` (F2, §4.9): o confirmar fica travado.
+  consentHealthWait: null,
   pendingUpload: null,
   uploading: false,
   pairing: null,
@@ -458,6 +465,25 @@ async function ensureHealth() {
   return false;
 }
 
+// Sem ata não há diálogo (§4.9): com a IA ligada, o `T1` ao lado do botão precisa estar na tela
+// antes do toque que envia. Sem `/health` no toque, a linha ainda estava oculta: não envia,
+// mostra a linha, pede outro toque (também ao leitor de tela, pelo alerta) e deixa o foco no
+// botão. Devolve `true` quando segurou o envio. IA desligada: segue com 1 toque.
+function holdForNotice(button, healthAtTap) {
+  if (healthAtTap || !aiProvider()) {
+    if (dom.alert.dataset.source === TAP_AGAIN_SOURCE) {
+      clearAlert();
+    }
+    return false;
+  }
+  syncAiNotices();
+  showAlert(TAP_AGAIN_TEXT, TAP_AGAIN_SOURCE);
+  if (button.isConnected) {
+    focusElement(button);
+  }
+  return true;
+}
+
 function setNoticeLine(line, text) {
   if (!line) {
     return;
@@ -617,6 +643,9 @@ function syncCaptureLock() {
   dom.btnRetryUpload.disabled = state.uploading || offline;
   toggleDescribedBy(dom.btnRetryUpload, "upload-offline-hint", offline);
   dom.consentStart.disabled = offline || !dom.consentCheck.checked;
+  if (state.consentHealthWait) {
+    dom.consentStart.disabled = true;
+  }
   toggleDescribedBy(dom.consentStart, "consent-offline-hint", offline);
 }
 
@@ -1896,6 +1925,7 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   const provider = views.isAsrProvider(asrProvider) ? asrProvider : null;
   // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
   // Durante a espera a pessoa pode ter ido para outra reunião: o toque fica como não feito.
+  const healthAtTap = Boolean(state.health);
   if (!(await ensureHealth()) || !isCurrentMeeting(meeting.id)) {
     return;
   }
@@ -1921,6 +1951,8 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
     if (!confirmed) {
       return;
     }
+  } else if (holdForNotice(button, healthAtTap)) {
+    return;
   }
   button.disabled = true;
   // O áudio vai ser relido pelo processamento: o player solta o arquivo antes.
@@ -2035,6 +2067,7 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     return;
   }
   // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
+  const healthAtTap = Boolean(state.health);
   if (!(await ensureHealth()) || !state.detail || state.detail.meeting.id !== meetingId) {
     return;
   }
@@ -2059,9 +2092,11 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     if (!confirmed) {
       return;
     }
+  } else if (engine !== "local" && holdForNotice(button, healthAtTap)) {
+    return;
   }
   button.disabled = true;
-  const before = state.detail.minutes;
+  let before = state.detail.minutes;
   try {
     let result;
     try {
@@ -2087,6 +2122,13 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
         return;
       }
       button.disabled = true;
+      // A ata da tela não tem a edição do outro aparelho: se a conexão cair no segundo envio, a
+      // consulta compara com a ata do PC, relida aqui. Sem a releitura, fica a da tela.
+      try {
+        before = (await callApi(() => api.getMeeting(meetingId))).minutes;
+      } catch {
+        // A comparação usa a ata da tela, como antes.
+      }
       result = await callApi(() => api.regenerateMinutes(meetingId, { force: true, engine }));
     }
     if (!isCurrentMeeting(meetingId) || !state.detail) {
@@ -2320,8 +2362,24 @@ function askConsent() {
   dom.consentTitle.value = "";
   resetSpeakers(dom.consentSpeakers);
   syncAsrControls({ resetConsent: true });
+  // F2 (§4.9): o diálogo abre na hora e relê o motor. O confirmar só libera depois da resposta,
+  // já com o `T1` na tela se a IA estiver ligada, ou depois do limite, se o `/health` falhar ou
+  // demorar: a gravação nunca trava por ele, e o envio relê o motor (`submitPendingUpload`).
+  const wait = {};
+  state.consentHealthWait = wait;
+  const stopWaiting = () => {
+    if (state.consentHealthWait === wait) {
+      state.consentHealthWait = null;
+      syncCaptureLock();
+    }
+  };
+  window.setTimeout(stopWaiting, CONSENT_HEALTH_WAIT_MS);
+  refreshHealth().finally(stopWaiting);
   return new Promise((resolve) => {
     const finish = (value) => {
+      if (state.consentHealthWait === wait) {
+        state.consentHealthWait = null;
+      }
       dom.consentForm.removeEventListener("submit", onSubmit);
       dom.consentCancel.removeEventListener("click", onCancel);
       dom.consentDialog.removeEventListener("cancel", onEscape);
@@ -2341,11 +2399,18 @@ function askConsent() {
         // O PC caiu com o diálogo aberto: a dica visível do diálogo explica (CA-43.1).
         return;
       }
+      if (state.consentHealthWait) {
+        // Ainda lendo o motor: o confirmar está travado e o Enter também espera.
+        return;
+      }
+      // Sem `await` daqui até o pedido de microfone (Safari no iPhone). O `T1` mostrado agora
+      // vai junto: o envio compara com o motor do momento.
       finish({
         consentConfirmedAt: new Date().toISOString(),
         title: dom.consentTitle.value.trim(),
         expectedSpeakers: readSpeakers(dom.consentSpeakers),
         asrProvider: readAsrProvider(dom.consentAsr),
+        aiNotice: dom.consentAiNotice.hidden ? "" : dom.consentAiNotice.textContent,
       });
     };
     const onCancel = () => finish(null);
@@ -2424,6 +2489,8 @@ async function stopRecording({ reason = "user" } = {}) {
     expectedSpeakers: meta.expectedSpeakers ?? null,
     asrProvider: meta.asrProvider ?? null,
     durationSec: result.durationSec,
+    // `T1` que a pessoa viu antes de autorizar o envio ("" se nenhum).
+    aiNotice: meta.aiNotice || "",
   };
   announceRecording(reason === "user"
     ? "Gravação encerrada. Enviando para o PC."
@@ -2439,6 +2506,28 @@ async function submitPendingUpload() {
   state.uploading = true;
   dom.uploadRetry.hidden = true;
   updateRecorderUi();
+  // F2 (§4.9): relê o motor antes de enviar. Sem resposta, não envia e o áudio fica guardado.
+  // IA ligada sem este `T1` visto antes (no consentimento ou no aviso abaixo): não envia
+  // sozinho; mostra o `T1` e espera o toque em "Tentar enviar novamente".
+  const failure = await refreshHealth();
+  if (state.pendingUpload !== pending) {
+    state.uploading = false;
+    updateRecorderUi();
+    return;
+  }
+  if (!state.health) {
+    state.uploading = false;
+    showUploadRetry(`Não foi possível enviar a gravação (${errorMessage(failure)}). O áudio continua guardado neste aparelho até você enviar ou descartar.`);
+    return;
+  }
+  const ai = aiProvider();
+  const notice = ai ? aiSendNotice(ai) : "";
+  if (notice && notice !== pending.aiNotice) {
+    pending.aiNotice = notice;
+    state.uploading = false;
+    showUploadRetry(`${notice} Confira o aviso e toque em “Tentar enviar novamente”. O áudio continua guardado neste aparelho.`);
+    return;
+  }
   const form = buildMeetingFormData({
     blob: pending.blob,
     filename: pending.filename,
@@ -2458,14 +2547,19 @@ async function submitPendingUpload() {
   } catch (error) {
     state.uploading = false;
     const permanent = error.status === 400 || error.status === 413 || error.status === 415;
-    dom.uploadRetryMessage.textContent = permanent
+    showUploadRetry(permanent
       ? `O PC recusou a gravação: ${errorMessage(error)} Salve o áudio no aparelho para não perdê-lo.`
-      : `Não foi possível enviar a gravação (${errorMessage(error)}). O áudio continua guardado neste aparelho até você enviar ou descartar.`;
-    dom.btnRetryUpload.hidden = permanent;
-    dom.uploadRetry.hidden = false;
-    updateRecorderUi();
-    focusElement(permanent ? dom.btnSaveRecording : dom.btnRetryUpload);
+      : `Não foi possível enviar a gravação (${errorMessage(error)}). O áudio continua guardado neste aparelho até você enviar ou descartar.`, { permanent });
   }
+}
+
+// Caixa de reenvio (`role="alert"`): o áudio continua guardado neste aparelho.
+function showUploadRetry(message, { permanent = false } = {}) {
+  dom.uploadRetryMessage.textContent = message;
+  dom.btnRetryUpload.hidden = permanent;
+  dom.uploadRetry.hidden = false;
+  updateRecorderUi();
+  focusElement(permanent ? dom.btnSaveRecording : dom.btnRetryUpload);
 }
 
 function updateRecorderUi() {
