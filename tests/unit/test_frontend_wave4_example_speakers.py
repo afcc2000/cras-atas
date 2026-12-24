@@ -8,14 +8,19 @@
   `expected_speakers`; `4+` com número de 4 a 20 envia esse número.
 
 Sem node no host: as checagens leem o código-fonte servido (padrão das Ondas 2 e 3). O
-comportamento no navegador (N1 e N2 do plano) fica registrado no PR.
+comportamento no navegador (N1 e N2 do plano) fica registrado no PR. A exceção é o estado do
+formulário restaurado pelo navegador, que só um navegador de verdade reproduz (§4.2 do plano).
 """
 
 from __future__ import annotations
 
+import os
 import re
 from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
+from tests.integration.browser_harness import browser_harness, find_browser
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
@@ -493,3 +498,62 @@ def test_speaker_choice_accessible_and_resets() -> None:
         "views.openDialog(dom.consentDialog, { focus: dom.consentCheck });",
     ))
     assert "dom.consentSpeakers.value" not in APP_JS
+
+
+# --- Estado restaurado pelo navegador (review do PR #137) ----------------------------------
+
+# Escolhe "4+" e 8 nos dois formulários, vai para outro documento e volta: o navegador devolve
+# os valores depois do `init`, sem disparar `change`.
+RESTORE_JS = r"""
+await configure({});
+const nextLoad = () =>
+  new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+await openApp("#gravar", { width: 390, height: 844 });
+const prefixes = ["import", "consent"];
+const checked = (prefix) =>
+  appDocument().querySelector(`input[name="${prefix}-speakers-choice"]:checked`);
+for (const prefix of prefixes) {
+  appDocument().querySelector(`input[name="${prefix}-speakers-choice"][value="4+"]`).click();
+  appDocument().getElementById(`${prefix}-speakers-exact`).value = "8";
+}
+await step("saindo para outro documento");
+let loaded = nextLoad();
+appWindow().location.assign("/css/app.css");
+await loaded;
+await step("voltando");
+loaded = nextLoad();
+appWindow().history.back();
+await loaded;
+await waitFor(() => checked("import").value === "4+", "o navegador devolver a escolha");
+await sleep(200);
+return {
+  navigation: appWindow().performance.getEntriesByType("navigation")[0].type,
+  forms: prefixes.map((prefix) => ({
+    prefix,
+    choice: checked(prefix).value,
+    exact: appDocument().getElementById(`${prefix}-speakers-exact`).value,
+    rowHidden: appDocument().getElementById(`${prefix}-speakers-exact-row`).hidden,
+    hint: appDocument().getElementById(`${prefix}-speakers-hint`).textContent,
+  })),
+};
+"""
+
+
+@pytest.fixture(scope="module")
+def browser() -> Path:
+    found = find_browser()
+    if found is None:
+        if os.environ.get("CI", "").lower() == "true":
+            pytest.fail("CI sem Edge nem Chrome: o teste de navegador é obrigatório no CI.")
+        pytest.skip("Edge ou Chrome não encontrado neste PC.")
+    return found
+
+
+def test_restored_speaker_choice_is_shown(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = harness.run(RESTORE_JS)
+    assert result["navigation"] == "back_forward"
+    assert result["forms"] == [
+        {"prefix": prefix, "choice": "4+", "exact": "8", "rowHidden": False, "hint": HINT_MANY}
+        for prefix in PREFIXES
+    ]

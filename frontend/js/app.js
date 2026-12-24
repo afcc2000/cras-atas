@@ -2344,6 +2344,11 @@ function bindImport() {
     fieldset.addEventListener("change", () => syncSpeakers(fieldset));
     syncSpeakers(fieldset);
   }
+  // O navegador pode devolver os valores do formulário depois do `init` (Voltar, aba restaurada)
+  // sem disparar `change`: no `pageshow` a lista e a dica voltam a refletir a escolha.
+  window.addEventListener("pageshow", () => {
+    [dom.importSpeakers, dom.consentSpeakers].forEach(syncSpeakers);
+  });
   // Seletor de arquivo próprio (#40): botão em português no lugar do "Choose File" nativo.
   const openPicker = () => {
     state.importFromCapture = false;
