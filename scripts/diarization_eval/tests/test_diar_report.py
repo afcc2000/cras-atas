@@ -1,7 +1,6 @@
 """CA-DIAR-07 e CA-DIAR-08: o relatório (spec, D9). Todos os dados aqui são fictícios."""
 
 import pytest
-
 from scripts.diarization_eval import gates, report
 from scripts.diarization_eval.tests.test_diar_gates import (
     build_study,
@@ -134,7 +133,7 @@ def test_missing_voice_matrix_is_said_and_given_matrix_is_shown():
 
 
 def test_reduced_band_and_crosscheck_as_official_are_declared():
-    assert "5–6" not in render()
+    assert "virou 5-6" not in render()
     study = build_study()
     for row in study["scores"]["runs"]:
         if row["recording"] == "med-8":
@@ -143,7 +142,7 @@ def test_reduced_band_and_crosscheck_as_official_are_declared():
         if run["recording"] == "med-8":
             run["recording"] = "med-6b"
     study["manifest"]["recordings"][8] = {"id": "med-6b", "duration": 360.0, "voices": 6}
-    assert "a faixa 5–8 virou 5–6" in render(study)
+    assert "a faixa 5-8 virou 5-6" in render(study)
     text = render(official_count="crosscheck")
     assert text.index("conta oficial é a da conferência") < text.index("## Recomendação")
 
@@ -156,6 +155,7 @@ def test_failures_are_listed_and_do_not_break_the_table():
         **study["runs"][0],
         "candidate": "C",
         "variant": "Ccal",
+        "key": "Ccal-med-2a-1",
         "status": "falhou",
         "reason": "bloqueado | pelo\nWindows",
     }

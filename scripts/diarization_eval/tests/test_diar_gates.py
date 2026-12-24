@@ -1,7 +1,6 @@
 """CA-DIAR-08: a régua da seção 4.9 do plano. Todos os dados aqui são fictícios."""
 
 import pytest
-
 from scripts.diarization_eval import gates
 
 # (gravação, vozes reais) das 9 gravações de medição.
@@ -145,9 +144,9 @@ def set_score(study, variant, key, value, only=None):
 
 def set_time(study, variant, total, only=None):
     for run in study["runs"]:
-        if run["variant"] == variant and run["recording"] != "ram-60":
-            if only is None or run["recording"] in only:
-                run["t_load_s"], run["t_proc_s"] = 0.0, total
+        mine = run["variant"] == variant and run["recording"] != "ram-60"
+        if mine and (only is None or run["recording"] in only):
+            run["t_load_s"], run["t_proc_s"] = 0.0, total
 
 
 def make_pass(study, variant, der=15.0):
@@ -331,9 +330,7 @@ def test_failed_run_reproves_p2_with_the_reason():
 def test_incomplete_data_without_failure_is_refused():
     study = build_study()
     study["scores"]["runs"] = [
-        r
-        for r in study["scores"]["runs"]
-        if (r["variant"], r["recording"]) != ("Bcal", "med-8")
+        r for r in study["scores"]["runs"] if (r["variant"], r["recording"]) != ("Bcal", "med-8")
     ]
     with pytest.raises(ValueError, match="med-8"):
         gates.evaluate(**study)
