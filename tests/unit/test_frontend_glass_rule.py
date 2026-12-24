@@ -32,6 +32,22 @@ def _add_sheet(match: re.Match[str]) -> str:
     return tag.replace("<dialog", '<dialog class="glass-sheet"', 1)
 
 
+PRINT_RESET = (
+    "@media print { .glass, .glass-dark, .glass-sheet { "
+    "background: #FFFFFF !important; -webkit-backdrop-filter: none !important; "
+    "backdrop-filter: none !important; box-shadow: none !important; } }"
+)
+
+
+def _print_reset(transform):
+    """Muda só a regra que _wire() acrescenta; o print.css já tem outros !important."""
+
+    def apply(frontend: Path) -> None:
+        _replace(frontend / "css" / "print.css", PRINT_RESET, transform(PRINT_RESET))
+
+    return apply
+
+
 def _wire(frontend: Path) -> None:
     """Liga só na cópia as classes que a V4 vai pôr no HTML e nos componentes."""
     index = frontend / "index.html"
@@ -54,11 +70,7 @@ def _wire(frontend: Path) -> None:
     print_css = frontend / "css" / "print.css"
     text = print_css.read_text(encoding="utf-8")
     text += "\n/* Regras de impressão ligadas só na cópia de teste. */\n"
-    text += (
-        "@media print { .glass, .glass-dark, .glass-sheet { "
-        "background: #FFFFFF !important; -webkit-backdrop-filter: none !important; "
-        "backdrop-filter: none !important; box-shadow: none !important; } }\n"
-    )
+    text += PRINT_RESET + "\n"
     print_css.write_text(text, encoding="utf-8")
 
     app_css = frontend / "css" / "app.css"
@@ -391,50 +403,36 @@ def _mutants() -> list[tuple[str, str, object]]:
         (
             "print reset without important",
             "G6",
-            lambda frontend: _replace(frontend / "css" / "print.css", " !important", ""),
+            _print_reset(lambda rule: rule.replace(" !important", "")),
         ),
         (
             "print background translucent",
             "G6",
-            lambda frontend: _replace(
-                frontend / "css" / "print.css",
-                "background: #FFFFFF !important",
-                "background: var(--glass-light) !important",
-            ),
+            _print_reset(lambda rule: rule.replace("#FFFFFF", "var(--glass-light)")),
         ),
         (
             "print reset under media screen",
             "G6",
-            lambda frontend: _replace(
-                frontend / "css" / "print.css",
-                "@media print { .glass, .glass-dark, .glass-sheet {",
-                "@media screen { .glass, .glass-dark, .glass-sheet {",
-            ),
+            _print_reset(lambda rule: rule.replace("@media print", "@media screen")),
         ),
         (
             "print reset winning by specificity",
             "PASS",
-            lambda frontend: (
-                _replace(frontend / "css" / "print.css", " !important", ""),
-                _replace(
-                    frontend / "css" / "print.css",
-                    "@media print { .glass, .glass-dark, .glass-sheet {",
+            _print_reset(
+                lambda rule: rule.replace(" !important", "").replace(
+                    ".glass, .glass-dark, .glass-sheet",
                     (
-                        '@media print { html:root[data-glass="on"] .glass, '
+                        'html:root[data-glass="on"] .glass, '
                         'html:root[data-glass="on"] .glass-dark, '
-                        'html:root[data-glass="on"] .glass-sheet {'
+                        'html:root[data-glass="on"] .glass-sheet'
                     ),
-                ),
+                )
             ),
         ),
         (
             "print reset with snow background",
             "PASS",
-            lambda frontend: _replace(
-                frontend / "css" / "print.css",
-                "background: #FFFFFF !important",
-                "background: var(--bg-snow) !important",
-            ),
+            _print_reset(lambda rule: rule.replace("#FFFFFF", "var(--bg-snow)")),
         ),
         (
             "glass background undone after preferences",
