@@ -1,0 +1,541 @@
+"""VB (plano visual §4.1, V2): ajudantes de medida e varredura das rotas no navegador de verdade.
+
+O app real roda num Edge/Chrome headless contra a API simulada de ``browser_harness``, com os
+dados inventados de ``visual_data``. Um navegador por roteiro, com várias medidas dentro dele.
+
+Limite conhecido da volta de Tab: a página de teste não gera tecla de verdade. ``tabCycle``
+percorre os focáveis na ordem de tabulação com ``focus()``, que rola a tela como o Tab, e acusa
+quem cancelar a tecla Tab (armadilha de foco em script).
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+import pytest
+from tests.integration import visual_data
+from tests.integration.browser_harness import BrowserHarness, browser_harness, find_browser
+
+from cras_atas.schemas import (
+    MeetingDetailResponse,
+    MeetingListResponse,
+    MinutesPatchResponse,
+    SpeakersPatchResponse,
+)
+from cras_atas.services.ai.settings import AIStateOut
+
+WINDOWS = ((320, 640), (375, 812), (1265, 800), (640, 400), (195, 422))
+REDUCE_MOTION = "--force-prefers-reduced-motion"
+FULL_MOTION = "--force-prefers-no-reduced-motion"
+
+
+@pytest.fixture(scope="module")
+def browser() -> Path:
+    path = find_browser()
+    if path is None:
+        message = "Edge ou Chrome não encontrado nos caminhos padrão do Windows"
+        if os.environ.get("CI") == "true":
+            pytest.fail(f"{message}: no CI a falta de navegador é falha, não teste pulado")
+        pytest.skip(message)
+    return path
+
+
+# --- Ajudantes de medida (rodam na página de teste, sobre o documento do app) -------------------
+
+HELPERS_JS = r"""
+const styleOf = (el) => el.ownerDocument.defaultView.getComputedStyle(el);
+
+// Tamanho e posição na janela do app, em px.
+function box(el) {
+  const r = el.getBoundingClientRect();
+  return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom };
+}
+
+function parseColor(text) {
+  const numbers = (text.match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number);
+  if (text.startsWith("rgb")) {
+    return [numbers[0], numbers[1], numbers[2], numbers[3] ?? 1];
+  }
+  if (text.startsWith("color(srgb ")) {
+    return [numbers[0] * 255, numbers[1] * 255, numbers[2] * 255, numbers[3] ?? 1];
+  }
+  throw new Error(`Cor computada em formato desconhecido: ${text}`);
+}
+
+const blend = (top, bottom) => [0, 1, 2].map((i) => top[i] * top[3] + bottom[i] * (1 - top[3]));
+
+function luminance(color) {
+  const [r, g, b] = color.map((value) => {
+    const c = value / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function ratio(a, b) {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+// Contraste do texto pelo valor computado, com branco puro e preto puro atrás de `surface`
+// (padrão: a raiz). Soma os fundos de `el` até `surface`; não cobre imagem nem `opacity`.
+function contrastOnExtremes(el, surface = el.ownerDocument.documentElement) {
+  const layers = [];
+  for (let node = el; node; node = node.parentElement) {
+    layers.unshift(parseColor(styleOf(node).backgroundColor));
+    if (node === surface) break;
+  }
+  const measure = (base) => {
+    const background = layers.reduce((under, layer) => blend(layer, under), base);
+    return ratio(blend(parseColor(styleOf(el).color), background), background);
+  };
+  return { white: measure([255, 255, 255]), black: measure([0, 0, 0]) };
+}
+
+function tabbables(root) {
+  const doc = root.ownerDocument || root;
+  const modal = [...doc.querySelectorAll("dialog")].filter((node) => node.matches(":modal")).pop();
+  const scope = modal || root;
+  const nodes = [...scope.querySelectorAll(
+    "a[href], area[href], button, input, select, textarea, summary, iframe, "
+    + "audio[controls], video[controls], [contenteditable=true], [tabindex]",
+  )].filter((node) => node.tabIndex >= 0 && !node.matches(":disabled") && !node.closest("[inert]")
+    && node.checkVisibility({ visibilityProperty: true }));
+  // Grupo de rádio é uma parada só: o marcado ou, sem marcado, o primeiro.
+  const stops = nodes.filter((node) => {
+    if (node.type !== "radio" || !node.name) return true;
+    const group = nodes.filter((other) => other.type === "radio" && other.name === node.name
+      && other.form === node.form);
+    return node === (group.find((other) => other.checked) || group[0]);
+  });
+  const positive = stops.filter((node) => node.tabIndex > 0)
+    .sort((a, b) => a.tabIndex - b.tabIndex);
+  return [...positive, ...stops.filter((node) => node.tabIndex === 0)];
+}
+
+const describe = (node) => node.id ? `#${node.id}`
+  : `${node.tagName.toLowerCase()} "${(node.textContent || node.value || "").trim().slice(0, 40)}"`;
+
+// Inteiro dentro da janela e sem nada por cima (centro e meio de cada lado).
+function focusState(node) {
+  const doc = node.ownerDocument;
+  const win = doc.defaultView;
+  const r = node.getBoundingClientRect();
+  const inside = r.width > 0 && r.height > 0 && r.left >= -0.5 && r.top >= -0.5
+    && r.right <= win.innerWidth + 0.5 && r.bottom <= win.innerHeight + 0.5;
+  const part = node.getClientRects()[0] || r;
+  const x = part.left + part.width / 2;
+  const y = part.top + part.height / 2;
+  const inset = 2;
+  const points = [[x, y], [x, part.top + inset], [x, part.bottom - inset],
+    [part.left + inset, y], [part.right - inset, y]];
+  const own = (hit) => hit && (node === hit || node.contains(hit)
+    || [...(node.labels || [])].some((label) => label.contains(hit)));
+  const covered = inside && !points.every(([px, py]) => own(doc.elementFromPoint(px, py)));
+  return { inside, covered };
+}
+
+// Volta completa pela ordem de Tab. Cada item: { name, focused, inside, covered, trapped }.
+async function tabCycle(root) {
+  const nodes = tabbables(root);
+  const results = [];
+  for (const node of nodes) {
+    node.focus({ focusVisible: true });
+    await settle(node.ownerDocument);
+    const Key = node.ownerDocument.defaultView.KeyboardEvent;
+    const tab = new Key("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true });
+    const trapped = !node.dispatchEvent(tab);
+    results.push({ name: describe(node), focused: node.ownerDocument.activeElement === node,
+      ...focusState(node), trapped });
+  }
+  return results;
+}
+
+function walkRules(doc, visit) {
+  const walk = (owner) => {
+    for (let index = owner.cssRules.length - 1; index >= 0; index -= 1) {
+      const rule = owner.cssRules[index];
+      if (visit(rule, owner, index) !== "deleted" && rule.cssRules) walk(rule);
+    }
+  };
+  [...doc.styleSheets].forEach(walk);
+}
+
+// Espera dois quadros e o fim das transições: o app põe transição de 0,01 ms em tudo com
+// movimento reduzido, e o valor computado só muda no quadro seguinte.
+async function settle(doc) {
+  const win = doc.defaultView;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const moving = doc.getAnimations().filter((item) => item instanceof win.CSSTransition);
+  await Promise.allSettled(moving.map((item) => item.finished));
+}
+
+// Liga as regras de um `@media` (ex.: preferência do sistema) trocando a condição por `all`.
+async function forceMedia(doc, feature) {
+  let changed = 0;
+  walkRules(doc, (rule) => {
+    if (rule.constructor.name === "CSSMediaRule" && rule.media.mediaText.includes(feature)) {
+      rule.media.mediaText = "all";
+      changed += 1;
+    }
+  });
+  await settle(doc);
+  return changed;
+}
+
+// Simula o navegador sem o recurso: apaga os blocos `@supports` que citam `feature`.
+async function dropSupports(doc, feature) {
+  let removed = 0;
+  walkRules(doc, (rule, owner, index) => {
+    if (rule.constructor.name === "CSSSupportsRule" && rule.conditionText.includes(feature)) {
+      owner.deleteRule(index);
+      removed += 1;
+      return "deleted";
+    }
+    return undefined;
+  });
+  await settle(doc);
+  return removed;
+}
+"""
+
+
+def run(harness: BrowserHarness, script: str, **kwargs: Any) -> Any:
+    return harness.run(HELPERS_JS + script, **kwargs)
+
+
+# --- Os ajudantes medem certo -------------------------------------------------------------------
+
+FIXTURE_JS = r"""
+await openApp("#/gravar", { width: 375, height: 812 });
+const doc = appDocument();
+await waitFor(() => doc.querySelector(".brand-logo"), "cabeçalho");
+const style = doc.createElement("style");
+style.textContent = `
+  #vb { position: fixed; inset: 0; z-index: 9999; background: rgb(255, 255, 255); }
+  #vb-box { position: fixed; left: 10px; top: 20px; width: 100px; height: 40px; margin: 0;
+    background: rgb(255, 255, 255); color: rgb(0, 0, 0); }
+  #vb-glass { position: fixed; left: 10px; top: 80px; background: rgba(0, 0, 0, 0.5);
+    color: rgb(255, 255, 255); }
+  @media (prefers-contrast: more) { #vb-glass { background: rgb(0, 0, 0); } }
+  @supports (backdrop-filter: blur(1px)) { #vb-box { outline: 3px solid rgb(255, 0, 0); } }
+  #vb button { position: fixed; width: 80px; height: 30px; left: 10px; }
+  #vb-ok { top: 140px; } #vb-out { top: -200px; } #vb-under { top: 220px; }
+  #vb-trap { top: 300px; }
+  #vb-cover { position: fixed; left: 0; top: 210px; width: 200px; height: 80px;
+    background: rgb(0, 0, 255); }`;
+doc.head.append(style);
+const holder = doc.createElement("div");
+holder.id = "vb";
+holder.innerHTML = '<p id="vb-box">caixa</p><p id="vb-glass">vidro</p>'
+  + '<button id="vb-ok">ok</button><button id="vb-out">fora</button>'
+  + '<button id="vb-under">coberto</button><button id="vb-trap">preso</button>'
+  + '<div id="vb-cover"></div>';
+doc.body.append(holder);
+const find = (id) => doc.getElementById(id);
+find("vb-trap").addEventListener("keydown", (event) => {
+  if (event.key === "Tab") event.preventDefault();
+});
+const result = {
+  box: box(find("vb-box")),
+  solid: contrastOnExtremes(find("vb-box"), find("vb-box")),
+  glass: contrastOnExtremes(find("vb-glass"), find("vb-glass")),
+  tab: await tabCycle(holder),
+  outlineBefore: styleOf(find("vb-box")).outlineStyle,
+  forced: await forceMedia(doc, "prefers-contrast"),
+  dropped: await dropSupports(doc, "backdrop-filter"),
+  reducedMotion: appWindow().matchMedia("(prefers-reduced-motion: reduce)").matches,
+};
+result.glassForced = contrastOnExtremes(find("vb-glass"), find("vb-glass"));
+result.outlineAfter = styleOf(find("vb-box")).outlineStyle;
+return result;
+"""
+
+MOTION_JS = r"""
+await openApp("#/gravar", { width: 375, height: 812 });
+return appWindow().matchMedia("(prefers-reduced-motion: reduce)").matches;
+"""
+
+
+def test_helpers_measure_contrast_focus_and_media(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, FIXTURE_JS, extra_flags=(REDUCE_MOTION,))
+        full_motion = run(harness, MOTION_JS, extra_flags=(FULL_MOTION,))
+
+    measured = result["box"]
+    assert [measured[key] for key in ("x", "y", "width", "height")] == [10, 20, 100, 40]
+    assert (measured["right"], measured["bottom"]) == (110, 60)
+    assert result["solid"] == pytest.approx({"white": 21.0, "black": 21.0})
+    # Branco sobre preto a 50%: cinza médio com branco atrás, preto com preto atrás.
+    assert result["glass"] == pytest.approx({"white": 3.98, "black": 21.0}, abs=0.02)
+    assert result["forced"] >= 1
+    assert result["glassForced"] == pytest.approx({"white": 21.0, "black": 21.0})
+    assert result["outlineBefore"] == "solid"
+    assert result["dropped"] >= 1
+    assert result["outlineAfter"] == "none"
+
+    stops = {item["name"]: item for item in result["tab"]}
+    assert list(stops) == ["#vb-ok", "#vb-out", "#vb-under", "#vb-trap"]
+    assert all(item["focused"] for item in stops.values())
+    assert stops["#vb-ok"]["inside"] and not stops["#vb-ok"]["covered"]
+    assert not stops["#vb-out"]["inside"]
+    assert stops["#vb-under"]["covered"]
+    assert stops["#vb-trap"]["trapped"] and not stops["#vb-ok"]["trapped"]
+
+    assert result["reducedMotion"] is True
+    assert full_motion is False
+
+
+# --- Fontes --------------------------------------------------------------------------------------
+
+FONTS_JS = r"""
+await openApp("#/gravar", { width: 375, height: 812 });
+const doc = appDocument();
+const win = appWindow();
+const brand = await waitFor(() => doc.querySelector(".brand-logo"), "marca");
+const specs = ['400 24px "Cinzel Decorative"', 'italic 500 24px "Cormorant Garamond"',
+  '400 16px "Roboto Flex"'];
+const loaded = [];
+for (const spec of specs) loaded.push((await doc.fonts.load(spec)).length);
+await doc.fonts.ready;
+const width = (family) => {
+  const probe = doc.createElement("span");
+  probe.textContent = brand.textContent;
+  probe.style.cssText = `position:absolute;white-space:nowrap;font-size:48px;font-family:${family}`;
+  doc.body.append(probe);
+  const value = probe.getBoundingClientRect().width;
+  probe.remove();
+  return value;
+};
+return {
+  origin: win.location.origin,
+  loaded,
+  faces: [...doc.fonts].map((face) => [face.family.replaceAll('"', ""), face.status]),
+  brandFamily: styleOf(brand).fontFamily,
+  brandText: brand.textContent.trim(),
+  logoWidth: width("var(--f-logo)"),
+  fallbackWidth: width("Georgia, serif"),
+  resources: win.performance.getEntriesByType("resource").map((entry) => entry.name),
+};
+"""
+
+
+def test_fonts_are_local_and_brand_uses_cinzel(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, FONTS_JS)
+
+    assert result["brandText"] == "cras.atas"
+    assert result["brandFamily"].startswith('"Cinzel Decorative"')
+    assert all(count >= 1 for count in result["loaded"]), result["loaded"]
+    statuses = dict(result["faces"])
+    for family in ("Cinzel Decorative", "Cormorant Garamond", "Roboto Flex"):
+        assert statuses.get(family) == "loaded", result["faces"]
+    # A marca é desenhada com a fonte própria, não com a reserva.
+    assert abs(result["logoWidth"] - result["fallbackWidth"]) > 1
+    outside = [url for url in result["resources"] if not url.startswith(result["origin"] + "/")]
+    assert outside == []
+    fonts = {urlsplit(url).path for url in result["resources"] if "/fonts/" in url}
+    assert any("CinzelDecorative" in path for path in fonts), fonts
+
+
+# --- Todas as rotas em todas as janelas ----------------------------------------------------------
+
+ROUTES_JS = r"""
+const WINDOWS = __WINDOWS__;
+const HISTORY = __HISTORY__;
+const DETAILS = __DETAILS__;
+const measures = [];
+const sent = [];
+const collect = async () => {
+  for (const item of await apiRequests()) {
+    if (item.method !== "GET") sent.push(`${item.method} ${item.path}`);
+  }
+};
+
+async function show(route, view, ready) {
+  const win = appWindow();
+  const doc = appDocument();
+  win.location.hash = route;
+  const section = await waitFor(() => {
+    const node = doc.getElementById(view);
+    return node && !node.hidden && node.getBoundingClientRect().height > 0 ? node : null;
+  }, `tela ${route}`);
+  await waitFor(() => ready(section), `conteúdo de ${route}`);
+  const visible = [...doc.querySelectorAll("section[data-view]")]
+    .filter((node) => node.checkVisibility()).map((node) => node.id);
+  measures.push({
+    window: `${win.innerWidth}x${win.innerHeight}`,
+    route,
+    visible,
+    height: box(section).height,
+    overflow: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
+  });
+}
+
+for (const [width, height] of WINDOWS) {
+  await step(`janela ${width}x${height}`);
+  await collect();
+  await configure({ meetings: HISTORY });
+  await openApp("#/gravar", { width, height });
+  await show("#/gravar", "view-gravar", () => appDocument().getElementById("capture-title"));
+  await show("#/historico", "view-historico",
+    (section) => section.textContent.includes(HISTORY[0].meeting.title));
+  await show("#/privacidade", "view-privacidade",
+    () => appDocument().getElementById("privacy-heading"));
+  await show("#/configuracoes", "view-configuracoes",
+    () => appDocument().getElementById("settings-heading"));
+  await collect();
+  await configure({ meetings: DETAILS });
+  for (const detail of DETAILS) {
+    await show(`#/reuniao/${detail.meeting.id}`, "view-reuniao",
+      () => appDocument().querySelector("[data-meeting-title]")?.textContent
+        .includes(detail.meeting.title));
+  }
+}
+await collect();
+return { measures, sent };
+"""
+
+
+def test_every_route_opens_in_all_windows(browser: Path) -> None:
+    history = visual_data.historico_23()
+    details = [
+        visual_data.curta(),
+        visual_data.longa(),
+        visual_data.falha(),
+        visual_data.sem_fala(),
+        visual_data.processando(),
+    ]
+    script = (
+        ROUTES_JS.replace("__WINDOWS__", json.dumps(WINDOWS))
+        .replace("__HISTORY__", json.dumps(history))
+        .replace("__DETAILS__", json.dumps(details))
+    )
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+
+    measures = result["measures"]
+    assert len(measures) == len(WINDOWS) * (4 + len(details))
+    assert {item["window"] for item in measures} == {f"{w}x{h}" for w, h in WINDOWS}
+    for item in measures:
+        route = item["route"].split("/")[1]
+        assert item["visible"] == [f"view-{route}"], item
+        assert item["height"] > 0, item
+    # Abrir as telas não envia nada: só o aviso de "vista", que não muda dado da reunião.
+    assert [entry for entry in result["sent"] if not entry.endswith("/seen")] == []
+
+
+# --- A API simulada segue os contratos ------------------------------------------------------------
+
+
+@pytest.fixture
+def mock_server() -> Iterator[BrowserHarness]:
+    with browser_harness(Path("sem-navegador")) as harness:
+        yield harness
+
+
+def call(harness: BrowserHarness, method: str, path: str, body: Any = None) -> tuple[int, str, str]:
+    url = urlsplit(harness.origin)
+    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=10)
+    try:
+        payload = None if body is None else json.dumps(body).encode("utf-8")
+        headers = {} if payload is None else {"Content-Type": "application/json"}
+        connection.request(method, f"/api/v1{path}", body=payload, headers=headers)
+        response = connection.getresponse()
+        return response.status, response.headers.get("Content-Type", ""), response.read().decode()
+    finally:
+        connection.close()
+
+
+def call_json(harness: BrowserHarness, method: str, path: str, body: Any = None) -> Any:
+    status, content_type, text = call(harness, method, path, body)
+    assert content_type == "application/json", (status, content_type, text)
+    return status, json.loads(text)
+
+
+def test_mock_api_follows_api_contracts(mock_server: BrowserHarness) -> None:
+    """Sem navegador: os dados e as rotas novas validam nos schemas do servidor."""
+    history = visual_data.historico_23()
+    curta = visual_data.curta()
+    details = [curta, visual_data.longa(), visual_data.falha(), visual_data.sem_fala(),
+               visual_data.processando()]
+    for detail in [*history, *details]:
+        MeetingDetailResponse.model_validate(detail)
+    meeting_id = curta["meeting"]["id"]
+    api = mock_server.api
+
+    api.reset({"meetings": history})
+    status, plain = call_json(mock_server, "GET", "/meetings")
+    assert status == 200
+    assert (plain["total"], plain["limit"], plain["offset"]) == (23, 50, 0)
+    _, second = call_json(mock_server, "GET", "/meetings?limit=20&offset=20")
+    page = MeetingListResponse.model_validate(second)
+    assert (page.total, len(page.items)) == (23, 3)
+    assert len({item.created_at[:7] for item in page.items}) == 2  # o mês vira na 2ª página
+    _, found = call_json(mock_server, "GET", f"/meetings?q={quote('REVISAO')}")
+    assert found["total"] >= 1
+    assert all("Revisão" in item["title"] for item in found["items"])
+    status, _ = call_json(mock_server, "GET", "/meetings?limit=0")
+    assert status == 400
+
+    api.reset({"meetings": [curta], "pair_secret": "codigo-ficticio"})
+    status, renamed = call_json(
+        mock_server, "PATCH", f"/meetings/{meeting_id}/speakers",
+        {"speakers": [{"speaker_key": "SPEAKER_00", "display_name": "  Coordenação  "}]},
+    )
+    assert status == 200
+    response = SpeakersPatchResponse.model_validate(renamed)
+    assert response.speakers[0].display_name == "Coordenação"
+    assert response.minutes is not None
+    assert response.minutes.action_items[0].owner_label == "Coordenação"
+    status, unknown = call_json(
+        mock_server, "PATCH", f"/meetings/{meeting_id}/speakers",
+        {"speakers": [{"speaker_key": "SPEAKER_09", "display_name": "Ana"}]},
+    )
+    assert (status, unknown["error"]["code"]) == (400, "unknown_speaker")
+
+    status, edited = call_json(
+        mock_server, "PATCH", f"/meetings/{meeting_id}/minutes",
+        {"title": "Reunião de exemplo revista", "summary": "Resumo fictício revisto."},
+    )
+    assert status == 200
+    patched = MinutesPatchResponse.model_validate(edited)
+    assert patched.meeting.title == "Reunião de exemplo revista"
+    assert patched.minutes is not None and patched.minutes.is_edited
+
+    status, content_type, markdown = call(
+        mock_server, "GET",
+        f"/meetings/{meeting_id}/export?format=markdown&include_transcript=true",
+    )
+    assert (status, content_type) == (200, "text/markdown; charset=utf-8")
+    assert "Reunião de exemplo revista" in markdown and "## Transcrição" in markdown
+
+    status, denied = call_json(mock_server, "POST", "/auth/pair", {"token": "outro"})
+    assert (status, denied["error"]["code"]) == (401, "unauthorized")
+    assert call_json(mock_server, "POST", "/auth/pair", {"token": "codigo-ficticio"}) == (
+        200, {"paired": True},
+    )
+
+    status, state = call_json(mock_server, "GET", "/ai")
+    assert status == 200 and AIStateOut.model_validate(state).active_provider is None
+    consent = {"provider": "claude", "consent_version": state["consent_version"]}
+    status, refused = call_json(mock_server, "PUT", "/ai/active", consent)
+    assert (status, refused["error"]["code"]) == (409, "ai_consent_required")
+    status, turned_on = call_json(
+        mock_server, "PUT", "/ai/active",
+        {**consent, "consent_accepted": True, "training_setting_checked": True},
+    )
+    assert status == 200 and AIStateOut.model_validate(turned_on).active_provider == "claude"
+    status, turned_off = call_json(mock_server, "DELETE", "/ai/active")
+    assert status == 200 and turned_off["active_provider"] is None
+
+    sent = [(item["method"], item["path"]) for item in api.snapshot()]
+    assert ("PATCH", f"/meetings/{meeting_id}/speakers") in sent
+    assert ("PUT", "/ai/active") in sent
+    assert ("POST", "/auth/pair") in sent

@@ -23,12 +23,14 @@ import ctypes
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -36,7 +38,7 @@ from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
@@ -407,6 +409,75 @@ def _error(code: str, message: str) -> dict[str, Any]:
     return {"error": {"code": code, "message": message}}
 
 
+class _Markdown(str):
+    """Resposta em texto: a exportação não é JSON."""
+
+
+def default_ai() -> dict[str, Any]:
+    """``GET /ai`` de um PC com a IA desligada, no formato de ``AIStateOut``."""
+    return {
+        "active_provider": None,
+        "managed_by_env": False,
+        "can_manage": True,
+        "consent_version": "2026-12",
+        "providers": [
+            {"id": "claude", "availability": "ready", "status": "unknown", "checked_at": None},
+            {"id": "chatgpt", "availability": "not_evaluated", "status": "unknown",
+             "checked_at": None},
+        ],
+    }
+
+
+def _invalid() -> tuple[int, Any]:
+    return 400, _error("validation_error", "Requisição inválida. Confira os campos enviados.")
+
+
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def _meeting_page(meetings: list[dict[str, Any]], params: dict[str, str]) -> tuple[int, Any]:
+    """Busca e paginação de ``GET /meetings``, como no servidor: mais recentes primeiro."""
+    try:
+        limit, offset = int(params.get("limit", "50")), int(params.get("offset", "0"))
+    except ValueError:
+        return _invalid()
+    if not 1 <= limit <= 100 or offset < 0:
+        return _invalid()
+    query = params.get("q", "").strip()
+    if query:
+        # Título sem acento nem caixa, ou data ISO ou `dd/mm[/aaaa]`.
+        fragments = [query]
+        date = re.fullmatch(r"(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?", query)
+        if date:
+            day, month, year = date.groups()
+            tail = f"-{int(month):02d}-{int(day):02d}"
+            fragments.append(f"{int(year) % 2000 + 2000:04d}{tail}" if year else tail)
+        meetings = [
+            item for item in meetings
+            if _fold(query) in _fold(item["title"])
+            or any(fragment in item["created_at"] for fragment in fragments)
+        ]
+    ordered = sorted(meetings, key=lambda item: (item["created_at"], item["id"]), reverse=True)
+    return 200, {"items": ordered[offset:offset + limit], "total": len(ordered),
+                 "limit": limit, "offset": offset}
+
+
+def _markdown(detail: dict[str, Any], include_transcript: bool) -> str:
+    minutes = detail["minutes"]
+    lines = [f"# {detail['meeting']['title']}", "", "## Participantes", ""]
+    lines += [f"- {speaker['display_name']}" for speaker in detail["speakers"]]
+    lines += ["", "## Resumo", "", minutes["summary"], "", "## Assuntos e decisões", ""]
+    lines += [f"- {item['text']}" for item in minutes["topics_and_decisions"]]
+    lines += ["", "## Ações", ""]
+    lines += [f"- {item['action']} ({item['owner_label']})" for item in minutes["action_items"]]
+    if include_transcript:
+        lines += ["", "## Transcrição", ""]
+        lines += [f"{item['speaker_name']}: {item['text']}" for item in detail["segments"]]
+    return "\n".join(lines) + "\n"
+
+
 class MockApi:
     """Estado em memória da API. ``reset`` recebe a configuração de um cenário:
 
@@ -415,7 +486,9 @@ class MockApi:
     - ``regenerate_conflicts``: ``{id: n}``, os ``n`` primeiros ``regenerate`` sem ``force``
       respondem ``409 minutes_edited`` (ata editada em outro aparelho);
     - ``failures``: ``[{method, path, status, code, message}]``, respostas de erro forçadas;
-    - ``hold``: caminhos cuja resposta fica retida até ``POST /__test__/release``.
+    - ``hold``: caminhos cuja resposta fica retida até ``POST /__test__/release``;
+    - ``ai``: substitui o ``GET /ai`` padrão (``default_ai``);
+    - ``pair_secret``: único token ou ticket que o ``/auth/pair`` aceita (padrão: qualquer um).
     """
 
     def __init__(self) -> None:
@@ -433,6 +506,9 @@ class MockApi:
             self.failures = list(config.get("failures", []))
             self.holds = {path: threading.Event() for path in config.get("hold", [])}
             self.requests: list[dict[str, Any]] = []
+            self.query = ""
+            self.ai = copy.deepcopy(config.get("ai") or default_ai())
+            self.pair_secret = config.get("pair_secret")
 
     def release(self, path: str) -> None:
         with self.lock:
@@ -451,9 +527,14 @@ class MockApi:
                 if failure["method"] == method and failure["path"] == path:
                     return failure["status"], _error(failure.get("code", "http_error"),
                                                      failure.get("message", "Falha simulada."))
+            # `_route` não recebe a query; guardada sob a mesma trava que o chama.
+            self.query = query
             return self._route(method, path, body)
 
     def _route(self, method: str, path: str, body: Any) -> tuple[int, Any]:
+        added = self._added_route(method, path, body)
+        if added is not None:
+            return added
         if method == "GET" and path == "/health":
             return 200, self.health
         if method == "GET" and path == "/meetings":
@@ -498,6 +579,130 @@ class MockApi:
             del self.meetings[meeting["id"]]
             return 204, None
         return 405, _error("http_error", "Operação fora da API simulada.")
+
+    def _added_route(self, method: str, path: str, body: Any) -> tuple[int, Any] | None:
+        """Rotas da V2 do visual (contratos de ``api.js``). ``None``: segue para as demais."""
+        params = dict(parse_qsl(self.query, keep_blank_values=True))
+        if method == "GET" and path == "/meetings" and params.keys() & {"q", "limit", "offset"}:
+            return _meeting_page([detail["meeting"] for detail in self.meetings.values()], params)
+        if method == "POST" and path == "/auth/pair":
+            return self._pair(body)
+        if path == "/ai" or path.startswith("/ai/"):
+            return self._ai_route(method, path[len("/ai"):].strip("/"), body)
+        parts = path.strip("/").split("/")
+        if len(parts) != 3 or parts[0] != "meetings" or parts[1] not in self.meetings:
+            return None
+        detail = self.meetings[parts[1]]
+        if method == "PATCH" and parts[2] == "speakers":
+            return self._patch_speakers(detail, body)
+        if method == "PATCH" and parts[2] == "minutes":
+            return self._patch_minutes(detail, body)
+        if method == "GET" and parts[2] == "export":
+            if detail["minutes"] is None:
+                return 404, _error("minutes_not_ready", "A ata ainda não foi gerada.")
+            transcript = params.get("include_transcript") in {"true", "1"}
+            return 200, _Markdown(_markdown(detail, transcript))
+        return None
+
+    def _pair(self, body: Any) -> tuple[int, Any]:
+        sent = body if isinstance(body, dict) else {}
+        values = [sent[key] for key in ("token", "ticket") if sent.get(key)]
+        if len(values) != 1:
+            return _invalid()
+        if self.pair_secret is not None and values[0] != self.pair_secret:
+            return 401, _error("unauthorized", "Código de pareamento inválido.")
+        return 200, {"paired": True}
+
+    def _ai_route(self, method: str, action: str, body: Any) -> tuple[int, Any]:
+        providers = {item["id"]: item for item in self.ai["providers"]}
+        if method == "GET" and action == "":
+            return 200, self.ai
+        if method == "DELETE" and action == "active":
+            self.ai["active_provider"] = None
+            return 200, self.ai
+        if method == "PUT" and action == "active":
+            sent = body if isinstance(body, dict) else {}
+            provider = providers.get(sent.get("provider"))
+            if provider is None:
+                return _invalid()
+            if provider["availability"] != "ready":
+                return 409, _error("ai_not_available", "Ainda não disponível.")
+            accepted = (sent.get("consent_accepted") is True
+                        and sent.get("training_setting_checked") is True
+                        and sent.get("consent_version") == self.ai["consent_version"])
+            if not accepted:
+                return 409, _error("ai_consent_required",
+                                   "Confirme o aviso e a opção de treino para ligar.")
+            self.ai["active_provider"] = provider["id"]
+            return 200, self.ai
+        name, _, verb = action.partition("/")
+        if method == "POST" and verb in {"check", "test"} and name in providers:
+            if verb == "test" and providers[name]["availability"] != "ready":
+                return 409, _error("ai_not_available", "Ainda não disponível.")
+            providers[name].update(status="connected", checked_at=NOW)
+            return 200, providers[name]
+        return 404, _error("not_found", "Rota inexistente na API simulada.")
+
+    def _patch_speakers(self, detail: dict[str, Any], body: Any) -> tuple[int, Any]:
+        items = body.get("speakers") if isinstance(body, dict) else None
+        if not isinstance(items, list) or not 1 <= len(items) <= 50:
+            return _invalid()
+        names: dict[str, str] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                return _invalid()
+            key, name = item.get("speaker_key"), " ".join(str(item.get("display_name", "")).split())
+            if not isinstance(key, str) or key in names or not 1 <= len(name) <= 80:
+                return _invalid()
+            names[key] = name
+        speakers = {speaker["speaker_key"]: speaker for speaker in detail["speakers"]}
+        if set(names) - set(speakers):
+            return 400, _error("unknown_speaker", "speaker_key inexistente nesta reunião")
+        renames = {speakers[key]["display_name"]: name for key, name in names.items()
+                   if speakers[key]["display_name"] != name}
+        for key, name in names.items():
+            speakers[key]["display_name"] = name
+        for segment in detail["segments"]:
+            segment["speaker_name"] = speakers[segment["speaker_key"]]["display_name"]
+        minutes = detail["minutes"]
+        if minutes is not None and renames:
+            # Menções ao nome antigo, por palavra inteira e numa passada só, como no servidor.
+            old = re.compile(rf"(?<!\w)({'|'.join(map(re.escape, renames))})(?!\w)")
+            texts = [(minutes, "summary")]
+            texts += [(item, "text") for item in minutes["topics_and_decisions"]]
+            texts += [(item, "action") for item in minutes["action_items"]]
+            for owner, field in texts:
+                owner[field] = old.sub(lambda match: renames[match.group(1)], owner[field])
+        for item in (minutes or {}).get("action_items", []):
+            if item.get("owner_speaker_key") in speakers:
+                item["owner_label"] = speakers[item["owner_speaker_key"]]["display_name"]
+        return 200, {"speakers": detail["speakers"], "minutes": minutes}
+
+    def _patch_minutes(self, detail: dict[str, Any], body: Any) -> tuple[int, Any]:
+        if not isinstance(body, dict):
+            return _invalid()
+        title = body.get("title")
+        if title is not None:
+            title = " ".join(str(title).split())
+            if not 1 <= len(title) <= 200:
+                return _invalid()
+        fields = ("summary", "topics_and_decisions", "action_items")
+        changes = {key: copy.deepcopy(body[key]) for key in fields if body.get(key) is not None}
+        if changes and detail["minutes"] is None:
+            return 400, _error("minutes_not_ready", "a ata ainda não foi gerada")
+        names = {item["speaker_key"]: item["display_name"] for item in detail["speakers"]}
+        for item in changes.get("action_items", []):
+            owner = item.get("owner_speaker_key")
+            if owner is None:
+                continue
+            if owner not in names:
+                return 400, _error("unknown_speaker", "owner_speaker_key inexistente")
+            item["owner_label"] = names[owner]
+        if title is not None:
+            detail["meeting"]["title"] = title
+        if changes:
+            detail["minutes"].update(changes, is_edited=True, updated_at=NOW)
+        return 200, {"meeting": detail["meeting"], "minutes": detail["minutes"]}
 
     def snapshot(self) -> list[dict[str, Any]]:
         with self.lock:
@@ -634,10 +839,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         self._dispatch("DELETE")
 
+    def do_PUT(self) -> None:
+        self._dispatch("PUT")
+
     def _dispatch(self, method: str) -> None:
         url = urlsplit(self.path)
         path = unquote(url.path)
-        body = self._body() if method in {"POST", "PATCH", "DELETE"} else None
+        body = self._body() if method in {"POST", "PATCH", "PUT", "DELETE"} else None
         if path.startswith("/__test__/"):
             self._test_route(method, path[len("/__test__/"):], body)
         elif path.startswith(API_PREFIX + "/"):
@@ -682,6 +890,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._audio(api.audio)
             return
         status, payload = api.handle(method, path, query, body)
+        if isinstance(payload, _Markdown):
+            self._send(status, payload.encode("utf-8"), "text/markdown; charset=utf-8",
+                       {"Content-Disposition": 'attachment; filename="ata.md"'})
+            return
         self._json(status, payload)
 
     def _audio(self, data: bytes) -> None:
@@ -757,14 +969,17 @@ class BrowserHarness:
         self.server.server_close()
         self.thread.join(timeout=5)
 
-    def run(self, script: str, *, timeout: float = OPEN_TIMEOUT_SEC) -> Any:
-        """Executa ``script`` (corpo de uma função JS ``async``) e devolve o ``return`` dele."""
+    def run(self, script: str, *, timeout: float = OPEN_TIMEOUT_SEC,
+            extra_flags: tuple[str, ...] = ()) -> Any:
+        """Executa ``script`` (corpo de uma função JS ``async``) e devolve o ``return`` dele.
+
+        ``extra_flags``: opções do navegador só desta abertura, depois de ``BROWSER_FLAGS``."""
         self.script = script
         self.result = None
         self.steps: list[str] = []
         self.done.clear()
         profile = Path(tempfile.mkdtemp(prefix="cras-atas-browser-"))
-        args = [str(self.browser), *BROWSER_FLAGS, f"--user-data-dir={profile}",
+        args = [str(self.browser), *BROWSER_FLAGS, *extra_flags, f"--user-data-dir={profile}",
                 f"{self.origin}/__test__/page"]
         try:
             with _browser_process(args):
