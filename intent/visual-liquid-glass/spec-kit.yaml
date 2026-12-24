@@ -1,21 +1,21 @@
-# spec-kit.yaml: visual-liquid-glass (gate G3). RASCUNHO, a reconferir depois da F2 e dos ajustes.
+# spec-kit.yaml: visual-liquid-glass (gate G3 PARCIAL). Libera so V0a, V1 e V2; ver partial_g3.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'rascunho: reconferir depois da F2 (#105) e de ajustes-avisos-ui (#133, #147, #148); plan.md, secao 9'
+status: 'g3 parcial: so V0a, V1 e V2 liberadas; V0 e V3 a V17 bloqueadas ate novo G3 (plan.md, secoes 2.1 e 9)'
 slug: visual-liquid-glass
-title: 'Onda 5: visual com vidro na navegacao, dialogos e player'
+title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
 related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
 base_sha: f71acddf1fb7e2e59132b365e6fe509ba334c9fd
-code_read_at: {branch: sandbox/ata-ia-assinatura, sha: 69fbd1b0b0d75b4d4ef3d719c8025683e91fbcf1, has: Onda 4 e F1, missing: F2 e ajustes-avisos-ui}
+code_read_at: {branch: sandbox/ata-ia-assinatura, sha: 2d24b1c37868993ef5bbd07107d977fdfab52e49, has: 'Onda 4, F1 e CI desta sandbox', missing: F2 e ajustes-avisos-ui}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-24T09:20:00-03:00'
+locked_at: '2026-12-24T13:18:00-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -47,58 +47,88 @@ isolation_rules:
   autonomous_sandbox_branch: sandbox/visual-liquid-glass
   branch_pattern: feat/visual-v<n>
   merge_method: merge commit (gh pr merge --merge); squash e rebase proibidos
-  merge_gate: job verify ativo nesta sandbox e verde no ultimo commit
+  merge_gate: 'job verify verde no ultimo commit; depois QA; depois Revisor; merge por @afcc2000'
   human_gate_g5_owner: '@afcc2000'
   public_repo_prohibitions:
     - Zero gravacoes, transcricoes, atas ou PII reais em fixtures, testes, PRs e capturas
     - Zero segredos, credenciais, IPs privados ou hostnames de tailnet
     - Sem captura de tela no repositorio
   agents_never: [usar o banco real, tocar em main, mudar arquivo fora da lista da fatia, aprovar ou mergear PR]
+partial_g3:
+  approves: [V0a, V1, V2]
+  blocked: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, VF]
+  exception:
+    granted_by: Maestro
+    granted_on: '2026-12-24'
+    spec_rules_waived: ['nenhuma fatia comeca antes', 'um sync so']
+    scope: 'um sync antecipado (V0a) com 2d24b1c37868993ef5bbd07107d977fdfab52e49 e, a partir dele, V1 e V2; para o resto as duas regras continuam'
+    basis: 'nenhum arquivo em comum com a F2 @ e9eb1a076cfbe1b4765ab579e044ead28f9a264b nem com o plano dos ajustes (PR #168)'
+    recheck: 'antes do PR de V1 e V2: git diff --name-only 2d24b1c3...origin/feat/ata-ia-assinatura-f2; arquivo da propria fatia na lista = parar e avisar o Maestro'
+  unlock_requires_all:
+    - 'F2 (#105, PR #159) mergeada'
+    - 'ajustes de avisos (#133, #147, #148) mergeados'
+    - plano final relido sobre o codigo que tem os dois (plan.md, secao 9)
+    - novo G3 aprovado por @afcc2000
+    - para V3 em diante, V0 mergeado com CI verde
+    - para V4 em diante, V1 e V2 reconferidas em cima do V0
+  until_unlocked: ninguem abre branch de V0 nem de V3 a V17
+  recheck_v1_v2_after_v0:
+    - suite completa e testes de navegador da F2 e dos ajustes verdes
+    - GR verde sobre o index.html novo, inclusive com dialogo nascido nos ajustes
+    - W3G::test_no_meeting_data_in_local_storage ainda com so duas chaves
+    - VB::test_every_route_opens_in_all_windows verde com as telas novas
+    - tempo total do CI anotado
+pr_check_order: [CI verde, QA, Revisor, merge por @afcc2000]
+ci:
+  status: ligado; autorizado por @afcc2000 em 24/12/2026 (PR 170); chega pelo V0a
+  edited_by_this_plan: false
+  job_limit_minutes: 15
+  measured_minutes: {base_2d24b1c3: 8, f2_e9eb1a07: 12.5}
+  budget: V1 e V2 juntas somam ate 2 min; total acima de 13 min = anotar no PR e avisar o Maestro
 external_dependencies:
-  - {id: CI, what: ci.yml nao dispara para sandbox/visual-liquid-glass, owner: '@afcc2000', blocks: revisao e merge de todas as fatias}
   - {id: F2, what: 'fatia F2 do plano da #105 mergeada', blocks: V0 e V3 a V17}
-  - {id: AJUSTES, what: 'ajustes-avisos-ui (#133, #147, #148) mergeados; comecam logo apos a F2', blocks: V0 e V3 a V17}
-early_start:
-  slices: [V1, V2]
-  requires: excecao do Maestro as regras 'nenhuma fatia comeca antes' e 'um sync so' da spec; sync antecipado; CI ligado para mergear
-  basis: nenhum arquivo em comum com a F2 nem com os ajustes
+  - {id: AJUSTES, what: 'ajustes-avisos-ui (#133, #147, #148) mergeados', blocks: V0 e V3 a V17}
 waves:
   - wave: 0
-    slices: [V0]
+    slices: [V0a]
   - wave: 1
-    slices: [V1, V2, V3]
+    slices: [V1, V2]
   - wave: 2
-    slices: [V4]
+    slices: [V0]
   - wave: 3
-    slices: [V5]
+    slices: [V3]
   - wave: 4
-    slices: [V6]
+    slices: [V4]
   - wave: 5
-    slices: [V7]
+    slices: [V5]
   - wave: 6
-    slices: [V8]
+    slices: [V6]
   - wave: 7
-    slices: [V9]
+    slices: [V7]
   - wave: 8
-    slices: [V10]
+    slices: [V8]
   - wave: 9
-    slices: [V11]
+    slices: [V9]
   - wave: 10
-    slices: [V12]
+    slices: [V10]
   - wave: 11
-    slices: [V13]
+    slices: [V11]
   - wave: 12
-    slices: [V14]
+    slices: [V12]
   - wave: 13
-    slices: [V15]
+    slices: [V13]
   - wave: 14
-    slices: [V16]
+    slices: [V14]
   - wave: 15
+    slices: [V15]
+  - wave: 16
+    slices: [V16]
+  - wave: 17
     slices: [V17]
   - wave: final
     slices: [VF]
-critical_path: [V0, V1, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, VF]
-max_parallel_slices: 3
+critical_path: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, VF]
+max_parallel_slices: 2
 queue:
   slices: [V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]
   rule: uma aberta por vez; mesmo Dev em cada trecho; troca so com a fila vazia
@@ -114,8 +144,8 @@ queue:
 service_worker_cache:
   file: frontend/sw.js
   constant: CACHE_NAME
-  n0: valor depois do sync; previsto v10 (v8 hoje, v9 na F2, v10 nos ajustes)
-  by_slice: {V0: N0, V1: sem mudanca, V2: sem mudanca, V3: N0+1, V4: N0+2, V5: N0+3, V6: N0+4, V7: N0+5, V8: N0+6, V9: N0+7, V10: N0+8, V11: N0+9, V12: N0+10, V13: N0+11, V14: N0+12, V15: N0+13, V16: N0+14,
+  n0: valor depois do sync final (V0); previsto v10 (v8 hoje e no V0a, v9 na F2, v10 no plano dos ajustes)
+  by_slice: {V0a: v8 herdado, V0: N0, V1: sem mudanca, V2: sem mudanca, V3: N0+1, V4: N0+2, V5: N0+3, V6: N0+4, V7: N0+5, V8: N0+6, V9: N0+7, V10: N0+8, V11: N0+9, V12: N0+10, V13: N0+11, V14: N0+12, V15: N0+13, V16: N0+14,
     V17: N0+15}
   rule: numero usado nunca volta, nem depois de rollback
 testable_invariants:
@@ -133,13 +163,46 @@ standard_test_commands:
   - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
   - git diff --check
 slices:
-  - id: V0
-    name: Sync com a linha da Ata com IA
+  - id: V0a
+    name: Sync antecipado, sem a F2
     wave: 0
+    released: true
+    dev_profile: padrão
+    suggested_dev: Dev-2
+    risk: baixo
+    depends_on: [merge deste G3 parcial]
+    touches_f2_or_ajustes_files: false
+    branch: integ/visual-ata-ia-sync-<data>
+    cache_version: v8, herdado; não é o N0
+    covers_dcs: []
+    covers_cas: []
+    files:
+      - {path: Docs/STATE.md, action: alterado, responsibility: União das duas versões e a linha do visual atualizada}
+      - {path: intent/BACKLOG.md, action: alterado, responsibility: União das duas versões}
+    contract:
+      - 'Antes: git fetch origin; git merge-base --is-ancestor 4696773e18d03eea5d68e58fa7dd5f71d83e4df8 2d24b1c37868993ef5bbd07107d977fdfab52e49 (head da Onda 4) sai com 0.'
+      - 'Fazer: branch a partir de origin/sandbox/visual-liquid-glass; git merge --no-ff 2d24b1c37868993ef5bbd07107d977fdfab52e49. Usar o SHA, não o nome da branch: a F2 não pode vir junto. PR próprio, sem código do visual.'
+      - 'Parada obrigatória: conflito em qualquer arquivo que não seja Docs/STATE.md ou intent/BACKLOG.md. Não resolver: git merge --abort e devolver ao Maestro com a lista de arquivos.'
+      - 'União, linha a linha: linha nova de um lado fica; linha que só um lado mudou fica na versão mudada; linha que os dois mudaram fica na versão desta sandbox mais o que a outra trouxe. Bloco já condensado na linha da Ata com IA não é restaurado.'
+      - 'Prova de que nada se perdeu no código: git diff 2d24b1c37868993ef5bbd07107d977fdfab52e49 HEAD -- . '':!Docs/STATE.md'' '':!intent/BACKLOG.md'' '':!intent/visual-liquid-glass'' '':!Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md'' sai vazio.'
+      - 'Prova dos documentos: git diff 2d24b1c37868993ef5bbd07107d977fdfab52e49 HEAD -- Docs/STATE.md intent/BACKLOG.md só acrescenta linhas que esta sandbox já tinha; a única linha trocada é a justificativa da ata-ia-assinatura no BACKLOG.'
+      - 'Linha visual-liquid-glass em Docs/STATE.md: copiar as cinco colunas do plan.md, seção 4.1, V0a.'
+      - 'Anotar no PR: SHA do head (base da V1 e da V2) e CACHE_NAME, que precisa ser cras-atas-shell-v8.'
+      - 'Ordem de merge: este G3 parcial primeiro, o V0a depois.'
+    new_tests: []
+    allowed_test_changes: {exhaustive: true, changes: []}
+    browser_check: Nada à mão; o código é idêntico ao da origem e a suíte de navegador roda no CI.
+    test_commands: standard_test_commands
+    rollback: {requires_reverted_first: V0 e V1 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: nenhum numero novo, effect: A sandbox volta a ter só documentos, data: 'nenhuma reuniao, ata
+        ou audio e apagado'}
+  - id: V0
+    name: Sync final, com a F2 e os ajustes
+    wave: 2
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
-    depends_on: [merge da F2 (#105), merge de ajustes-avisos-ui]
+    depends_on: [V0a, 'merge da F2 (#105)', merge de ajustes-avisos-ui, novo G3]
     touches_f2_or_ajustes_files: true
     branch: integ/visual-ata-ia-sync-<data>
     cache_version: N0, herdado (previsto v10)
@@ -149,26 +212,27 @@ slices:
       - {path: Docs/STATE.md, action: alterado, responsibility: 'União das duas versões, sem apagar bloco'}
       - {path: intent/BACKLOG.md, action: alterado, responsibility: 'União das duas versões, sem apagar linha'}
     contract:
-      - 'Antes: git fetch origin; git merge-base --is-ancestor 4696773e18d03eea5d68e58fa7dd5f71d83e4df8 origin/sandbox/ata-ia-assinatura (head da Onda 4) sai com 0. Repetir com o merge da F2 e com o merge
-        dos ajustes. Se um deles não sair com 0, o sync espera.'
-      - 'Fazer: branch integ/visual-ata-ia-sync-<data> a partir de origin/sandbox/visual-liquid-glass; git merge --no-ff origin/sandbox/ata-ia-assinatura. PR próprio, sem código do visual.'
-      - 'Conflitos previstos, conferidos com git merge-tree em 24/12/2026: só Docs/STATE.md e intent/BACKLOG.md. Resolver por união. Conflito em qualquer outro arquivo: parar e avisar o Maestro.'
-      - 'Prova de que nada se perdeu: git diff origin/sandbox/ata-ia-assinatura HEAD -- . '':!Docs/STATE.md'' '':!intent/BACKLOG.md'' '':!intent/visual-liquid-glass'' '':!Docs/adr'' sai vazio.'
-      - 'Anotar no PR: SHA do head (base da V1, V2 e V3) e N0, o número que está em CACHE_NAME de frontend/sw.js.'
-      - 'CI: o job verify precisa rodar em PR para sandbox/visual-liquid-glass. Hoje não roda. Este plano não autoriza mexer em ci.yml; a pergunta está com o André (seção 2.2).'
+      - 'Origem a definir no plano final, com branch e SHA (<origem>). Precisa ter a F2 e os ajustes: sandbox/ajustes-avisos-ui, que recebe a F2 pelo sync dela, ou sandbox/ata-ia-assinatura se os ajustes voltarem para lá.'
+      - 'Antes: git fetch origin; git merge-base --is-ancestor <sha> <origem> sai com 0 para três SHAs: 2d24b1c3, o merge da F2 e o merge dos ajustes. Se um deles não sair com 0, o sync espera.'
+      - 'Fazer: branch a partir de origin/sandbox/visual-liquid-glass; git merge --no-ff <origem>. PR próprio, sem código do visual.'
+      - 'Conflitos previstos: só Docs/STATE.md e intent/BACKLOG.md. Resolver por união. Conflito em qualquer outro arquivo: parar e avisar o Maestro.'
+      - 'Prova de que nada se perdeu: o mesmo git diff do V0a, contra <origem>, tirando também os 9 arquivos da V1 e os 3 da V2 que já estiverem mergeados. Sai vazio.'
+      - 'Anotar no PR: SHA do head (base da V3) e N0, o número que está em CACHE_NAME de frontend/sw.js.'
+      - 'V1 ou V2 ainda aberta nessa hora: trazer a sandbox nova por merge, sem rebase, e reconferir por partial_g3.recheck_v1_v2_after_v0.'
     new_tests: []
     allowed_test_changes: {exhaustive: true, changes: []}
-    browser_check: Abrir Gravar, Histórico, Reunião, Ajustes e Privacidade na base unida; tela igual à da linha da Ata com IA.
+    browser_check: Abrir Gravar, Histórico, Reunião, Ajustes e Privacidade na base unida; tela igual à da origem.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V1 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: nenhum numero novo, effect: A sandbox volta a ter só documentos, data: 'nenhuma reuniao, ata
+    rollback: {requires_reverted_first: V3 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: nenhum numero novo, effect: 'A sandbox volta ao V0a, com V1 e V2', data: 'nenhuma reuniao, ata
         ou audio e apagado'}
   - id: V1
     name: Regra e camada de vidro, ainda desligadas
     wave: 1
+    released: true
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
-    depends_on: [V0]
+    depends_on: [V0a]
     touches_f2_or_ajustes_files: false
     branch: feat/visual-v1
     cache_version: não muda
@@ -202,9 +266,10 @@ slices:
       - 'viewport.js exporta readKeyboard({ innerHeight, height, offsetTop, scale, typing }), função pura que devolve { open, inset }, e initViewport(). Ocupado = 0 se scale for diferente de 1; senão max(0,
         innerHeight - height - offsetTop). Aberto = ocupado ≥ 120 e foco em campo de texto. A raiz recebe data-keyboard="open" e --keyboard-inset em px. Sem visualViewport: nada acontece.'
       - 'Mutantes: copiar frontend/ para tmp_path, estragar uma coisa e exigir saída diferente de 0 com o código certo. Como a base ainda não tem as classes no HTML, um ajudante _wire() as coloca na cópia;
-        a V4 apaga esse ajudante. Medir o tempo no PR: se os 23 casos passarem de 60 s, usar uma só chamada do PowerShell que percorre as cópias.'
+        a V4 apaga esse ajudante. _wire() acha cada lugar pelo elemento ou pelo id (nav.tab-bar, cada <dialog>), nunca pela linha inteira, porque a F2 e os ajustes mudam textos de index.html. Medir o tempo no PR: se os 23 casos passarem de 60 s, usar uma só chamada do PowerShell que percorre as cópias.'
       - 'Garantia do teste de localStorage: só dois pares arquivo e chave, api.js com cras_api_base e preferences.js com cras_reduce_transparency; a segunda só grava "1". O veto a sessionStorage e indexedDB
         fica.'
+      - 'Não tocar em index.html, app.css, sw.js, app.js, views.js nem nos testes da F2 (plan.md, seção 2.1). Se parecer necessário, parar e avisar o Maestro.'
     new_tests:
       - tests/unit/test_frontend_glass_rule.py::test_wired_copy_passes_every_rule
       - tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule
@@ -226,10 +291,11 @@ slices:
   - id: V2
     name: Harness visual e dados fictícios
     wave: 1
+    released: true
     dev_profile: padrão
     suggested_dev: Dev-2
     risk: baixo
-    depends_on: [V0]
+    depends_on: [V0a]
     touches_f2_or_ajustes_files: false
     branch: feat/visual-v2
     cache_version: não muda
@@ -243,6 +309,10 @@ slices:
       - 'browser_harness.py é da Onda 4 e serve a outros testes: só acrescentar. run(..., extra_flags=()) soma opções ao BROWSER_FLAGS, sem mudar o padrão.'
       - 'MockApi ganha: paginação e busca em GET /meetings (q, limit, offset, como em api.js), PATCH /speakers, PATCH /minutes, /export, /auth/pair e /ai. As respostas seguem os contratos de api.js; toda
         chamada fica registrada para o teste provar que nada foi enviado.'
+      - 'Travado, porque os testes da F2 e dos ajustes herdam da MockApi: nomes e parâmetros de reset(config) e _route(method, path, body); atributos lock, health e meetings; funções browser_harness, default_health, find_browser e meeting_detail. Acrescentar parâmetro também quebra.'
+      - '_route não recebe a query. Para paginar e buscar, handle guarda a query em self.query dentro do mesmo with self.lock que chama _route.'
+      - 'Resposta que já existe não muda. GET /meetings sem q, limit e offset devolve o mesmo de hoje.'
+      - 'Anotar no PR quanto o CI subiu. Meta da V2: até 60 s.'
       - 'visual_data.py: curta (2 falantes, 1 decisão, 2 ações), longa (3 falantes, 40 min, no mínimo 60 falas), historico-23 (23 reuniões em 3 meses, com os cinco estados), falha, sem-fala e processando
         (45%). Só nomes inventados, os mesmos já usados nos testes da Onda 4.'
       - 'Ajudantes do VB: tamanho e posição; contraste pelo valor computado sobre branco e preto puros; volta completa de Tab com o elemento focado inteiro e visível; troca de media.mediaText por all; deleteRule
@@ -254,13 +324,14 @@ slices:
       - tests/integration/test_frontend_visual_browser.py::test_fonts_are_local_and_brand_uses_cinzel
       - tests/integration/test_frontend_visual_browser.py::test_every_route_opens_in_all_windows
     allowed_test_changes: {exhaustive: true, changes: []}
-    browser_check: 'Rodar a suíte da Onda 4 com o harness novo: mesmos nomes e resultados.'
+    browser_check: 'Rodar a suíte da Onda 4 com o harness novo: mesmos nomes e resultados. Antes do PR, rodar também tests/integration/test_frontend_ai_minutes_browser.py numa cópia descartável com o harness novo sobre o head atual da F2 (PR 159), sem commit dessa mistura; o resultado vai no PR.'
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V4 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: nenhum numero novo, effect: Sai o harness visual; nenhum efeito no app, data: 'nenhuma reuniao,
         ata ou audio e apagado'}
   - id: V3
     name: Estilos saem do HTML
-    wave: 1
+    wave: 3
+    released: false
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -304,7 +375,8 @@ slices:
       data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V4
     name: Vidro ligado, com todas as alternativas opacas
-    wave: 2
+    wave: 4
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -371,7 +443,8 @@ slices:
         com raios antigos', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V5
     name: Ícones e quatro tipos de botão
-    wave: 3
+    wave: 5
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: médio
@@ -424,7 +497,8 @@ slices:
         anterior, só texto', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V6
     name: Etiquetas de status, cards e acordeões
-    wave: 4
+    wave: 6
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: médio
@@ -471,7 +545,8 @@ slices:
         ao desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V7
     name: Títulos, foco, movimento e rodapé
-    wave: 5
+    wave: 7
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: médio
@@ -512,7 +587,8 @@ slices:
         ao anterior', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V8
     name: Navegação e teclado do celular
-    wave: 6
+    wave: 8
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -567,7 +643,8 @@ slices:
         fluxo', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V9
     name: Diálogos, exclusão e impressão
-    wave: 7
+    wave: 9
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -612,7 +689,8 @@ slices:
         e impressão voltam ao anterior', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V10
     name: Reunião pronta e lista de ações
-    wave: 8
+    wave: 10
+    released: false
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -663,7 +741,8 @@ slices:
         ação em uma frase, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V11
     name: Editor de ata
-    wave: 9
+    wave: 11
+    released: false
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -703,7 +782,8 @@ slices:
         altura anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V12
     name: Histórico e busca
-    wave: 10
+    wave: 12
+    released: false
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -750,7 +830,8 @@ slices:
         desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V13
     name: Processando, falha e sem fala
-    wave: 11
+    wave: 13
+    released: false
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -791,7 +872,8 @@ slices:
         falha voltam ao anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V14
     name: Player e nomes dos falantes
-    wave: 12
+    wave: 14
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -849,7 +931,8 @@ slices:
         3 e a lista de falantes sem "Ouvir", data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V15
     name: Gravar, gravando e aviso de gravação
-    wave: 13
+    wave: 15
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -909,7 +992,8 @@ slices:
         trava de consentimento é a mesma nas duas versões, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V16
     name: Conexão, pareamento e aviso sem conexão
-    wave: 14
+    wave: 16
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -968,7 +1052,8 @@ slices:
         conectados continuam conectados, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V17
     name: Ajustes, Privacidade e varredura final
-    wave: 15
+    wave: 17
+    released: false
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1015,7 +1100,7 @@ slices:
         ao desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
 rollback:
   fastest: 'PR de uma linha: preferences.js deixa de por data-glass=''on'', com cache novo; o app fica todo opaco'
-  full_order: [V17, V16, V15, V14, V13, V12, V11, V10, V9, V8, V7, V6, V5, V4, V3, V2, V1, V0]
+  full_order: [V17, V16, V15, V14, V13, V12, V11, V10, V9, V8, V7, V6, V5, V4, V3, V0, V2, V1, V0a]
   database: nenhum passo
 acceptance_defaults: {command: uv run pytest <tests do criterio> -v, expected: 'Exit 0, zero falha e nenhum skip. Criterio com ''manual'' pede tambem o registro da pessoa no G4.', before_implementing: rodar
     o teste novo sobre o codigo antigo e registrar que falha}

@@ -1,16 +1,19 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **RASCUNHO. Não aprovar ainda.** A versão final sai depois que a `F2` (#105) e os ajustes de avisos (#133, #147, #148) entrarem. A seção 9 lista o que será reconferido.
+> **G3 parcial. Aprovar este PR libera só três fatias: `V0a`, `V1` e `V2`.**
+>
+> **`V0` e `V3` a `V17` continuam bloqueadas**, mesmo com este PR mergeado. Estão aqui como contexto e ainda vão mudar. Só abrem com a lista completa da seção 2.1, que inclui a `F2` (#105), os ajustes de avisos (#133, #147, #148), o plano final e um **novo G3**.
 
 | Campo | Valor |
 | --- | --- |
-| Slug | `visual-liquid-glass` (Onda 5) |
+| Slug | `visual-liquid-glass` |
 | Issue | #115 |
 | Base aprovada (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
-| Código lido | `sandbox/ata-ia-assinatura` @ `69fbd1b0b0d75b4d4ef3d719c8025683e91fbcf1`: Onda 4 e `F1` completas, sem a `F2` |
+| Código lido | `sandbox/ata-ia-assinatura` @ `2d24b1c37868993ef5bbd07107d977fdfab52e49`: Onda 4, `F1` e CI desta sandbox; sem a `F2` |
+| Conferido contra | `F2` @ `e9eb1a076cfbe1b4765ab579e044ead28f9a264b` (PR #159, ainda sem merge), só para V1 e V2 |
 | Documentos que valem | `intent.md`, `critica-design.md`, `spec.md` e `Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md` |
 | Risco, esforço, WSJF | alto, 5, 2,20 |
-| Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no G3 |
+| Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no G3 parcial |
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da própria fatia. Texto de tela: copiar da spec ou da crítica, sem mudar palavra. Se algo não bater com o código, **pare e devolva ao Maestro**.
 
@@ -20,17 +23,19 @@
 
 | Item | Total |
 | --- | --- |
-| Fatias | 18 (V0 a V17), mais a etapa final `VF` |
+| Liberadas agora | 3: V0a, V1 e V2 |
+| Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
 | Testes novos | 62, em 3 arquivos |
 | Testes atuais que mudam | 42, em lista fechada (seção 4.2) |
-| Em paralelo | só V1, V2 e V3. Da V4 em diante, uma por vez |
+| Em paralelo | só V1 e V2. Da V3 em diante, uma por vez |
 | Banco, API e dependências | nada muda |
 
 ### Palavras usadas
 
-- **N0:** número do cache que vem do sync. O cache é o que faz o celular pegar a versão nova do app.
+- **V0a e V0:** os dois syncs. O V0a é o antecipado, sem a `F2`. O V0 é o final, com a `F2` e os ajustes.
+- **N0:** número do cache que vem do **V0**, o sync final. O cache é o que faz o celular pegar a versão nova do app.
 - **Fila:** fatias que mexem nos mesmos arquivos e por isso entram uma por vez.
 - **Harness:** o navegador sem janela, com servidor simulado, que os testes já usam.
 - **Mutante:** cópia do app com um defeito proposital. O teste precisa reprovar essa cópia.
@@ -41,15 +46,15 @@
 
 | # | Na spec | No código ou no pedido | Como o plano resolve |
 | --- | --- | --- | --- |
-| 1 | A fatia 0 liga o CI em `ci.yml` | O pedido deste rascunho deixa `ci.yml` de fora; a pergunta está com o André | CI vira dependência externa (seção 2.2) |
-| 2 | Sync depois da `F2` | Os ajustes de avisos vieram depois da spec e mexem em `app.js` e `index.html` | Sync depois da `F2` **e** dos ajustes |
+| 1 | A fatia 0 liga o CI em `ci.yml` | O André autorizou em 24/12 e o PR #170 já ligou, em `2d24b1c3` | Nenhuma fatia edita `ci.yml`. Ele chega pronto pelo V0a (seção 2.2) |
+| 2 | "Nenhuma fatia começa antes" e "um sync só" | O Maestro concedeu exceção em 24/12. Os ajustes de avisos vieram depois da spec e mexem em `app.js` e `index.html` | Dois syncs: V0a agora, só para V1 e V2; V0 depois da `F2` **e** dos ajustes. Para V3 em diante, a regra da spec continua inteira (seção 2.1) |
 | 3 | DC-01, 02, 03 e 04 juntos | O pedido da issue põe DC-01/02/03/17 primeiro | DC-17 já está feito; V1 traz a DC-01; V4 traz 02, 03 e 04. Nada visual entra antes |
 | 4 | G13 aceita sombra em três lugares | `.speaker-option` usa sombra interna (`app.css:791`) | Vira `outline`, na V4, com a mesma garantia no teste |
 | 5 | Só `opacity` e `transform` se movem | O medidor de som anima largura (`app.css:586`) | `transform: scaleX`, na V4 |
 | 6 | Sem gradiente | O `range` nativo costuma pintar o avanço com gradiente | O `<progress>` atual fica atrás, como preenchimento (V14) |
 | 7 | "Devolve as 23 reuniões" | O histórico carrega 20 por página | A contagem volta a 23 e "Carregar mais" traz o resto (V12) |
 | 8 | Botões com ícone | Quatro lugares trocam o texto com `textContent`, o que apaga o ícone | `setButtonLabel()` (V5) |
-| 9 | Cache: "próximo número livre" | A `F2` prevê `v9`; os ajustes ainda não têm plano | Números relativos a N0 (seção 2.3) |
+| 9 | Cache: "próximo número livre" | `v8` na base, `v9` na `F2`, `v10` no plano dos ajustes | Números relativos a N0 (seção 2.3) |
 | 10 | "Na janela do cras.atas" | `start-local.ps1:193` mostra o código num terminal, sem esse nome na janela | Texto da spec fica; conferir no G4 (seção 5.5) |
 
 ## 1. Arquivos que mudam
@@ -72,8 +77,8 @@
 | `frontend/sw.js` | alterado | V3 a V17 |
 | `Docs/ACESSO-MOBILE.md` | alterado | V16 |
 | `Docs/PRIVACY.md` | alterado | V4, V16 |
-| `Docs/STATE.md` | alterado | V0 |
-| `intent/BACKLOG.md` | alterado | V0 |
+| `Docs/STATE.md` | alterado | V0a, V0 |
+| `intent/BACKLOG.md` | alterado | V0a, V0 |
 | `scripts/verify-frontend-static.ps1` | alterado | V1, V4 |
 | `tests/integration/browser_harness.py` | alterado | V2 |
 | `tests/integration/test_frontend_visual_browser.py` | novo | V2, V4 a V17 |
@@ -94,16 +99,19 @@
 | `tests/unit/test_frontend_wave3_transcript.py` | alterado | V8, V10, V14 |
 | `tests/unit/test_frontend_wave4_example_speakers.py` | alterado | V3, V4 |
 
-**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `tests/integration/test_fullstack_e2e.py`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `Docs/STATE.md` e `intent/BACKLOG.md` só mudam no sync e na versão final deste plano.
+**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `tests/integration/test_fullstack_e2e.py`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: chega pelo merge do V0a, igual ao da origem. `Docs/STATE.md` e `intent/BACKLOG.md` só mudam nos syncs e na versão final deste plano. Este PR não os edita, para não criar conflito com o V0a.
 
 ## 2. Ordem do trabalho
 
 ```mermaid
 flowchart LR
+  G3A[Este G3 parcial] --> V0a[V0a sync antecipado]
+  V0a --> V1[V1 regra do vidro]
+  V0a --> V2[V2 harness visual]
   F2[F2 da #105] --> AJ[Ajustes de avisos]
-  AJ --> V0[V0 sync]
-  V0 --> V1[V1 regra do vidro]
-  V0 --> V2[V2 harness visual]
+  AJ --> PF[Plano final e novo G3]
+  PF --> V0[V0 sync final]
+  V0a --> V0
   V0 --> V3[V3 estilos fora do HTML]
   V1 --> V4[V4 vidro ligado]
   V2 --> V4
@@ -113,51 +121,90 @@ flowchart LR
   T1 --> T2[V14 a V17 telas de risco]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
+  classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
+  class V0a,V1,V2 livre
 ```
+
+Em verde, o que este G3 libera. O resto espera.
 
 **A ordem DC-01/02/03/17 primeiro está respeitada:** DC-17 já está no código; DC-01 é a V1; DC-02 e DC-03 são a V4, junto com a DC-04. Só entram antes delas V2 (teste) e V3 (mudança sem efeito na tela).
 
-| Leva | Fatias | Condição para mergear |
-| --- | --- | --- |
-| 0 | V0 | `F2` e ajustes mergeados; CI ligado nesta sandbox |
-| 1 | V1, V2, V3 | V0 mergeada. As três não dividem arquivo e entram em qualquer ordem |
-| 2 | V4 | V1, V2 e V3 mergeadas |
-| 3 a 15 | V5 a V17, uma por leva, nesta ordem | a anterior mergeada |
-| final | VF | V17 mergeada e G4 de cada fatia aprovado |
+| Leva | Fatias | Condição para mergear | Hoje |
+| --- | --- | --- | --- |
+| 0 | V0a | Este PR mergeado antes; conflito só nos dois documentos; CI verde | **liberada** |
+| 1 | V1 e V2 | V0a mergeado. Não dividem arquivo e entram em qualquer ordem | **liberadas** |
+| 2 | V0 | `F2` e ajustes mergeados, plano final e novo G3 | bloqueada |
+| 3 | V3 | V0 mergeado | bloqueada |
+| 4 | V4 | V1, V2 e V3 mergeadas; V1 e V2 reconferidas depois do V0 | bloqueada |
+| 5 a 17 | V5 a V17, uma por leva, nesta ordem | a anterior mergeada | bloqueadas |
+| final | VF | V17 mergeada e G4 de cada fatia aprovado | bloqueada |
 
-- Branches: a do sync é `integ/visual-ata-ia-sync-<data>`; as outras, `feat/visual-v<n>`. Alvo sempre `sandbox/visual-liquid-glass`.
+- **Checagens de cada PR, nesta ordem: CI verde, QA e só depois o Revisor.** Se o Revisor pedir mudança, o QA confere de novo o commit novo. O merge é do André.
+- Branches: as dos syncs são `integ/visual-ata-ia-sync-<data>`; as outras, `feat/visual-v<n>`. Alvo sempre `sandbox/visual-liquid-glass`.
 - Merge sempre com `gh pr merge --merge`. Squash e rebase quebram o rollback com `git revert -m 1`.
 - Cada fatia da fila sai do head **depois** do merge da anterior. Nunca duas abertas na fila.
-- Se a linha da Ata com IA mudar depois do V0, outro sync entra **entre** fatias, nunca com uma fatia aberta em `app.js`.
+- Se a linha da Ata com IA mudar depois do V0 final, outro sync entra **entre** fatias, nunca com uma fatia aberta em `app.js`.
 
-### 2.1 O que depende da `F2` e dos ajustes, e o que não depende
+### 2.1 Exceção concedida e o que trava V3 em diante
 
-| Fatias | Tocam arquivo da `F2` ou dos ajustes? | Podem começar antes? |
-| --- | --- | --- |
-| V0 | Traz os dois | Não: é o próprio sync |
-| **V1 e V2** | **Não.** Nenhum arquivo em comum | **Sim, com exceção do Maestro** |
-| V3 a V17 | Sim: `app.js`, `views.js`, `index.html`, `app.css`, `sw.js` ou os testes deles | Não |
+A spec diz "nenhuma fatia começa antes" da `F2` e "um sync só". Em 24/12/2026 o **Maestro concedeu uma exceção**, com este tamanho exato:
 
-**Como seria a exceção:** um sync antecipado com `69fbd1b0`, que já tem Onda 4 e `F1`, e V1 e V2 a partir dele. Depois da `F2` e dos ajustes, um segundo sync curto. Base: a V1 cria arquivos novos e mexe em `tokens.css`, no script e em dois testes; a V2 só mexe em `browser_harness.py` e arquivos novos; a `F2` não cita nenhum deles (plano da #105, seção 4.9).
+- um sync antecipado (**V0a**), com `2d24b1c37868993ef5bbd07107d977fdfab52e49`;
+- **V1** e **V2** a partir dele.
 
-**Preço:** a spec diz "nenhuma fatia começa antes" e "um sync só". Por isso a escolha é do Maestro, não do Dev. Precisa também do CI ligado e do Dev-1 livre para a V1. Se o plano dos ajustes incluir `browser_harness.py`, a V2 espera. **Sem a exceção, V1 e V2 esperam a V0.**
+A spec não muda. Para todo o resto, as duas regras continuam valendo.
 
-### 2.2 Dependência externa: CI
+**Por que é seguro.** Nenhum arquivo em comum, conferido em 24/12:
 
-O job `verify` não roda em PR para `sandbox/visual-liquid-glass`: `ci.yml` só cobre `sandbox/mvp-cras-atas`, `sandbox/ata-ia-assinatura` e `sandbox/demo-e-acabamento-ui`. A pergunta está com o André. Enquanto não houver resposta:
+| Quem | Arquivos que toca |
+| --- | --- |
+| V1 | `verify-frontend-static.ps1`, `glass.css`, `tokens.css`, `preferences.js`, `viewport.js`, `test_frontend_glass_rule.py`, `test_frontend_preferences.py`, `test_frontend_wave3_progress.py`, `test_frontend_static_and_contracts.py` |
+| V2 | `browser_harness.py`, `visual_data.py`, `test_frontend_visual_browser.py` |
+| `F2` @ `e9eb1a07` | `.env.example`, `app.css`, `index.html`, `ai-settings.js`, `ai-text.js`, `app.js`, `views.js`, `sw.js`, o plano da #105, `test_frontend_ai_minutes_browser.py`, `test_frontend_ai_minutes.py`, `test_frontend_shell_cache.py`, `test_frontend_wave4_replace_minutes.py` |
+| Ajustes (PR #168) | nenhum dos arquivos de V1 e V2; o plano deles proíbe editar `browser_harness.py` |
 
-- fatia pode ser escrita, mas **não** vai a revisão nem a merge (regra da spec);
-- ninguém troca o CI por "passou na minha máquina";
-- se o André aprovar, a linha nova entra em PR próprio, antes da V0 ou junto dela, como ele decidir.
+Há **uma ligação sem arquivo em comum**: os testes da `F2`, e depois os dos ajustes, herdam da `MockApi` de `browser_harness.py`. Por isso o contrato da V2 trava assinaturas e respostas atuais (seção 4.1).
 
-### 2.3 Sync (V0) e versão do cache
+**O head da `F2` ainda vai mudar:** a revisão final pediu correção em `app.js`, arquivo que V1 e V2 não tocam. Antes de abrir o PR, V1 e V2 repetem `git diff --name-only 2d24b1c3...origin/feat/ata-ia-assinatura-f2`. Se aparecer arquivo da própria fatia, parar e avisar o Maestro.
 
-**Conflitos previstos:** só `Docs/STATE.md` e `intent/BACKLOG.md`, conferidos com `git merge-tree` entre `f71acddf` e `69fbd1b0`. A `F2` e os ajustes não mexem em nada que exista só nesta sandbox, então a previsão continua. Conflito em código é sinal de ordem errada: parar.
+**O que trava V0 e V3 a V17.** Precisa de **todos**:
 
-**Cache (`CACHE_NAME` em `frontend/sw.js`):** hoje é `v8`; a `F2` prevê `v9`; os ajustes devem usar `v10`. Então N0 previsto é `v10`, e o valor real sai do arquivo depois do sync. O app abre pelo cache: fatia que muda arquivo da tela **sem** subir o número deixa o celular na versão velha. Número usado nunca volta, nem depois de rollback.
+1. `F2` (#105, PR #159) mergeada;
+2. ajustes de avisos (#133, #147, #148) mergeados;
+3. plano final deste documento, relido sobre o código que tem os dois (seção 9);
+4. **novo G3** aprovado pelo André;
+5. para V3 em diante, também o **V0** mergeado, com CI verde;
+6. para V4 em diante, também V1 e V2 reconferidas em cima do V0.
+
+Até lá, ninguém abre branch de V0 nem de V3 a V17, nem "para adiantar".
+
+**Depois do V0, reconferir V1 e V2** (Dev-1 e Dev-2, no próprio PR se ainda estiver aberto, ou em PR curto se algo quebrar):
+
+- suíte completa e testes de navegador da `F2` e dos ajustes verdes;
+- `GR` verde sobre o `index.html` novo, inclusive com diálogo que tenha nascido nos ajustes;
+- `W3G::test_no_meeting_data_in_local_storage` ainda com só duas chaves;
+- `VB::test_every_route_opens_in_all_windows` verde com as telas novas;
+- tempo total do CI anotado.
+
+### 2.2 CI: resolvido
+
+O André autorizou em 24/12/2026 ligar o CI nas sandboxes da esteira. O PR #170 fez isso em `sandbox/ata-ia-assinatura`, e `2d24b1c3` já traz o `ci.yml` com `sandbox/visual-liquid-glass` e `sandbox/ajustes-avisos-ui`.
+
+- O próprio PR do V0a já roda o job `verify`, porque leva o `ci.yml` novo. PR só de documento contra esta sandbox, como este, não roda antes do merge do V0a.
+- PR de fatia sem CI verde não vai ao QA. Ninguém troca o CI por "passou na minha máquina".
+- **Tempo é o ponto fraco.** O limite do job é 15 min. Medido em 24/12: cerca de 8 min na base e 12,5 min com a `F2`. V1 e V2 juntas podem somar **até 2 min**. Passou disso, ou o total passou de 13 min: anotar no PR e avisar o Maestro. Quem mexe em `ci.yml` é o Release, nunca a fatia.
+
+### 2.3 Syncs e versão do cache
+
+**Conflitos do V0a:** só `Docs/STATE.md` e `intent/BACKLOG.md`, conferidos com `git merge-tree` entre `f71acddf` e `2d24b1c3`.
+
+**Conflitos do V0:** a previsão é a mesma, porque V1 e V2 não dividem arquivo com a `F2` nem com os ajustes. O plano final repete a conferência. Nos dois syncs, conflito em qualquer outro arquivo é parada obrigatória.
+
+**Cache (`CACHE_NAME` em `frontend/sw.js`):** hoje é `cras-atas-shell-v8`; a `F2` já usa `v9`; o plano dos ajustes usa `v10`. O V0a, a V1 e a V2 ficam no **`v8`**, sem número novo. N0 é só o do sync final: previsto `v10`, e o valor real sai do arquivo. O app abre pelo cache: fatia que muda arquivo da tela **sem** subir o número deixa o celular na versão velha. Número usado nunca volta, nem depois de rollback.
 
 | Fatia | Cache | Fatia | Cache | Fatia | Cache |
 | --- | --- | --- | --- | --- | --- |
+| V0a | `v8`, herdado | | | | |
 | V0 | N0, herdado (previsto `v10`) | V6 | N0+4 (`v14`) | V12 | N0+10 (`v20`) |
 | V1 | não muda | V7 | N0+5 (`v15`) | V13 | N0+11 (`v21`) |
 | V2 | não muda | V8 | N0+6 (`v16`) | V14 | N0+12 (`v22`) |
@@ -169,13 +216,14 @@ V1 muda `tokens.css`, que está no cache, mas ninguém usa os tokens novos até 
 
 ## 3. Fatias
 
-Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Fora da V0 e da V2, `sw.js` e o teste de cache seguem a tabela 2.3.
+Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em diante, `sw.js` e o teste de cache seguem a tabela 2.3. **Liberadas agora: V0a, V1 e V2.**
 
 | Fatia | Entrega | Arquivos do app | Depende de | `F2` e ajustes | Risco | Dev |
 | --- | --- | --- | --- | --- | --- | --- |
-| **V0** | Sync com a linha da Ata com IA | `Docs/STATE.md`, `intent/BACKLOG.md` | merge da `F2` e dos ajustes | **depende** | alto | Dev-1 (sênior) |
-| **V1** | Regra e camada de vidro, ainda desligadas (DC-01) | `verify-frontend-static.ps1`, `glass.css`, `tokens.css`, `preferences.js`, `viewport.js` | V0 | independe | alto | Dev-1 (sênior) |
-| **V2** | Harness visual e dados fictícios (confere DC-05) | só testes | V0 | independe | baixo | Dev-2 (padrão) |
+| **V0a** (liberada) | Sync antecipado, sem a `F2` | `Docs/STATE.md`, `intent/BACKLOG.md` | merge deste PR | independe | baixo | Dev-2 (padrão) |
+| **V0** | Sync final, com a `F2` e os ajustes | `Docs/STATE.md`, `intent/BACKLOG.md` | V0a, `F2`, ajustes, novo G3 | **depende** | alto | Dev-1 (sênior) |
+| **V1** (liberada) | Regra e camada de vidro, ainda desligadas (DC-01) | `verify-frontend-static.ps1`, `glass.css`, `tokens.css`, `preferences.js`, `viewport.js` | V0a | independe | alto | Dev-1 (sênior), quando estiver livre |
+| **V2** (liberada) | Harness visual e dados fictícios (confere DC-05) | só testes | V0a | independe | baixo | Dev-2 (padrão) |
 | **V3** | Estilos saem do HTML | `index.html`, `app.css`, `print.css` | V0 | **depende** | médio | Dev-3 (padrão) |
 | **V4** | Vidro ligado, com todas as alternativas opacas (DC-02, DC-03, DC-04) | `index.html`, `tokens.css`, `glass.css`, `app.css`, `print.css`, `app.js`, `views.js`, `player.js`, `preferences.js`, `viewport.js`, `verify-frontend-static.ps1`, `Docs/PRIVACY.md` | V1, V2, V3 | **depende** | alto | Dev-1 (sênior) |
 | **V5** | Ícones e quatro tipos de botão (DC-13, DC-10) | `index.html`, `app.css`, `views.js`, `app.js`, `player.js`, `print.css` | V4 | **depende** | médio | Dev-1 (sênior) |
@@ -193,9 +241,11 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Fora da V0
 | **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | **depende** | alto | Dev-1 (sênior) |
 | **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | **depende** | alto | Maestro, Design Critic e André |
 
+**Por que o V0a é de risco baixo:** a árvore de código fica idêntica à de `2d24b1c3`, que já está mergeada e com CI verde. O único julgamento é a união dos dois documentos, e qualquer coisa além disso é parada obrigatória.
+
 **Sobre o Dev da fila:** o pedido traz duas regras que se chocam. Fatias que dividem arquivo ficam com o mesmo Dev, e fatias simples vão para Dev-2 ou Dev-3. Leitura adotada: **mesmo Dev dentro de cada trecho seguido, com troca só quando a fila está vazia.** Trechos: V3 (Dev-3); V4 a V9 (Dev-1); V10 a V13 (Dev-3); V14 a V17 (Dev-1). Como só uma fica aberta por vez, não há conflito de merge. Se o Maestro preferir a regra ao pé da letra, V3 e V10 a V13 também vão para o Dev-1, sem mudar mais nada.
 
-**Caminho mais longo:** V0, V1 ou V3, V4, V5 … V17, VF.
+**Caminho mais longo:** `F2`, ajustes, novo G3, V0, V3, V4, V5 … V17, VF. V0a, V1 e V2 correm em paralelo a ele.
 
 ## 4. Contratos travados
 
@@ -203,26 +253,56 @@ Iguais no `spec-kit.yaml`. Precisou mudar? Volta ao Maestro.
 
 ### 4.1 Por fatia
 
-#### V0: Sync com a linha da Ata com IA
+#### V0a: Sync antecipado, sem a `F2`
 
-Dev-1 (sênior), risco alto, cache: N0, herdado (previsto `v10`). Branch `integ/visual-ata-ia-sync-<data>`.
+**Liberada.** Dev-2 (padrão), risco baixo, cache: `v8`, herdado. Branch `integ/visual-ata-ia-sync-<data>`.
+
+| Arquivo | Ação | O que muda |
+| --- | --- | --- |
+| `Docs/STATE.md` | alterado | União das duas versões e a linha do visual atualizada |
+| `intent/BACKLOG.md` | alterado | União das duas versões |
+
+- Antes: `git fetch origin`; `git merge-base --is-ancestor 4696773e18d03eea5d68e58fa7dd5f71d83e4df8 2d24b1c37868993ef5bbd07107d977fdfab52e49` (head da Onda 4) sai com 0.
+- Fazer: branch a partir de `origin/sandbox/visual-liquid-glass`; `git merge --no-ff 2d24b1c37868993ef5bbd07107d977fdfab52e49`. **Usar o SHA, não o nome da branch:** a `F2` pode entrar nela a qualquer momento e não pode vir junto. PR próprio, sem código do visual.
+- **Parada obrigatória:** conflito em qualquer arquivo que não seja `Docs/STATE.md` ou `intent/BACKLOG.md`. Não resolver: `git merge --abort` e devolver ao Maestro com a lista de arquivos.
+- União, linha a linha: linha nova de um lado fica; linha que só um lado mudou fica na versão mudada; linha que os dois mudaram fica na versão desta sandbox **mais** o que a outra trouxe. Bloco que a linha da Ata com IA já tinha condensado não é restaurado.
+- Prova de que nada se perdeu no código: `git diff 2d24b1c37868993ef5bbd07107d977fdfab52e49 HEAD -- . ':!Docs/STATE.md' ':!intent/BACKLOG.md' ':!intent/visual-liquid-glass' ':!Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md'` sai vazio.
+- Prova dos documentos: `git diff 2d24b1c37868993ef5bbd07107d977fdfab52e49 HEAD -- Docs/STATE.md intent/BACKLOG.md` só acrescenta linhas que esta sandbox já tinha. A única linha trocada é a justificativa da `ata-ia-assinatura` no BACKLOG, na versão que cita o visual.
+- Linha `visual-liquid-glass` em `Docs/STATE.md`, nas colunas que mudam:
+
+| Coluna | Texto |
+| --- | --- |
+| Estágio / Gate atual | Plan: **G3 parcial** ([PR #160](https://github.com/afcc2000/cras-atas/pull/160)). Liberadas só `V0a`, `V1` e `V2`. `V0` e `V3` a `V17` bloqueadas |
+| Branch base | `sandbox/visual-liquid-glass` |
+| Branch ativa | `feat/visual-v1` e `feat/visual-v2` |
+| Responsável atual | Dev-1 (`V1`) e Dev-2 (`V2`) |
+| Próximo passo | G4 de `V1` e `V2`. Depois da `F2` (#105) e dos ajustes de avisos (#133, #147, #148): plano final e novo G3 |
+
+- Anotar no PR: SHA do head (base da V1 e da V2) e `CACHE_NAME`, que precisa ser `cras-atas-shell-v8`. Esse `v8` **não é o N0**.
+- Ordem de merge: este G3 parcial primeiro, o V0a depois. A exceção precisa estar aprovada antes de o código entrar.
+- **Conferir no navegador:** nada à mão. O código é idêntico ao da origem, e a suíte de navegador roda no CI.
+
+#### V0: Sync final, com a `F2` e os ajustes
+
+**Bloqueada.** Dev-1 (sênior), risco alto, cache: N0, herdado (previsto `v10`). Branch `integ/visual-ata-ia-sync-<data>`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `Docs/STATE.md` | alterado | União das duas versões, sem apagar bloco |
 | `intent/BACKLOG.md` | alterado | União das duas versões, sem apagar linha |
 
-- Antes: `git fetch origin`; `git merge-base --is-ancestor 4696773e18d03eea5d68e58fa7dd5f71d83e4df8 origin/sandbox/ata-ia-assinatura` (head da Onda 4) sai com 0. Repetir com o merge da `F2` e com o merge dos ajustes. Se um deles não sair com 0, o sync espera.
-- Fazer: branch `integ/visual-ata-ia-sync-<data>` a partir de `origin/sandbox/visual-liquid-glass`; `git merge --no-ff origin/sandbox/ata-ia-assinatura`. PR próprio, sem código do visual.
-- Conflitos previstos, conferidos com `git merge-tree` em 24/12/2026: só `Docs/STATE.md` e `intent/BACKLOG.md`. Resolver por união. **Conflito em qualquer outro arquivo: parar e avisar o Maestro.**
-- Prova de que nada se perdeu: `git diff origin/sandbox/ata-ia-assinatura HEAD -- . ':!Docs/STATE.md' ':!intent/BACKLOG.md' ':!intent/visual-liquid-glass' ':!Docs/adr'` sai vazio.
-- Anotar no PR: SHA do head (base da V1, V2 e V3) e **N0**, o número que está em `CACHE_NAME` de `frontend/sw.js`.
-- CI: o job `verify` precisa rodar em PR para `sandbox/visual-liquid-glass`. Hoje não roda. Este plano não autoriza mexer em `ci.yml`; a pergunta está com o André (seção 2.2).
-- **Conferir no navegador:** Abrir Gravar, Histórico, Reunião, Ajustes e Privacidade na base unida; tela igual à da linha da Ata com IA.
+- **Origem a definir no plano final.** Precisa ter a `F2` **e** os ajustes. Hoje os ajustes têm sandbox própria, `sandbox/ajustes-avisos-ui`, que recebe a `F2` pelo sync dela. Então a origem é essa sandbox, ou `sandbox/ata-ia-assinatura` se os ajustes voltarem para lá. O plano final crava branch e SHA, aqui chamados `<origem>`.
+- Antes: `git fetch origin`; `git merge-base --is-ancestor <sha> <origem>` sai com 0 para três SHAs: `2d24b1c3`, o merge da `F2` e o merge dos ajustes. Se um deles não sair com 0, o sync espera.
+- Fazer: branch a partir de `origin/sandbox/visual-liquid-glass`; `git merge --no-ff <origem>`. PR próprio, sem código do visual.
+- Conflitos previstos: só `Docs/STATE.md` e `intent/BACKLOG.md`. Resolver por união. **Conflito em qualquer outro arquivo: parar e avisar o Maestro.**
+- Prova de que nada se perdeu: o mesmo `git diff` do V0a, contra `<origem>`, tirando também os 9 arquivos da V1 e os 3 da V2 que já estiverem mergeados. Sai vazio.
+- Anotar no PR: SHA do head (base da V3) e **N0**, o número que está em `CACHE_NAME` de `frontend/sw.js`.
+- V1 ou V2 ainda aberta nessa hora: trazer a sandbox nova por merge, sem rebase, e reconferir pela lista da seção 2.1.
+- **Conferir no navegador:** Abrir Gravar, Histórico, Reunião, Ajustes e Privacidade na base unida; tela igual à da origem.
 
 #### V1: Regra e camada de vidro, ainda desligadas
 
-DC-01. Dev-1 (sênior), risco alto, cache: não muda. Branch `feat/visual-v1`.
+**Liberada**, a partir do merge do V0a. DC-01. Dev-1 (sênior), quando estiver livre; risco alto; cache: não muda. Branch `feat/visual-v1`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -245,14 +325,15 @@ DC-01. Dev-1 (sênior), risco alto, cache: não muda. Branch `feat/visual-v1`.
 - Tokens novos: os da seção 2.3 da crítica, com os mesmos nomes e valores. `--radius-control` e `--radius-surface` **ficam com o valor antigo** até a V4; `--glass-blur` vale 14 px por padrão e 20 px em `@media (min-width: 769px)`. As 12 cores não mudam.
 - `preferences.js` exporta `initPreferences()`, `getReduceTransparency()` e `setReduceTransparency(value)`. Chave `cras_reduce_transparency`: `"1"` ligada, removida quando desligada. Ligar tira `data-glass` da raiz; desligar põe `data-glass="on"`. Falha do `localStorage` vale só na visita, sem erro na tela.
 - `viewport.js` exporta `readKeyboard({ innerHeight, height, offsetTop, scale, typing })`, função pura que devolve `{ open, inset }`, e `initViewport()`. Ocupado = 0 se `scale` for diferente de 1; senão `max(0, innerHeight - height - offsetTop)`. Aberto = ocupado ≥ 120 **e** foco em campo de texto. A raiz recebe `data-keyboard="open"` e `--keyboard-inset` em px. Sem `visualViewport`: nada acontece.
-- Mutantes: copiar `frontend/` para `tmp_path`, estragar uma coisa e exigir saída diferente de 0 com o código certo. Como a base ainda não tem as classes no HTML, um ajudante `_wire()` as coloca **na cópia**; a V4 apaga esse ajudante. Medir o tempo no PR: se os 23 casos passarem de 60 s, usar uma só chamada do PowerShell que percorre as cópias.
+- Mutantes: copiar `frontend/` para `tmp_path`, estragar uma coisa e exigir saída diferente de 0 com o código certo. Como a base ainda não tem as classes no HTML, um ajudante `_wire()` as coloca **na cópia**; a V4 apaga esse ajudante. `_wire()` acha cada lugar pelo elemento ou pelo `id` (`nav.tab-bar`, cada `<dialog>`), nunca pela linha inteira, porque a `F2` e os ajustes mudam textos de `index.html`. Medir o tempo no PR: se os 23 casos passarem de 60 s, usar uma só chamada do PowerShell que percorre as cópias.
 - Garantia do teste de `localStorage`: só dois pares arquivo e chave, `api.js` com `cras_api_base` e `preferences.js` com `cras_reduce_transparency`; a segunda só grava `"1"`. O veto a `sessionStorage` e `indexedDB` fica.
+- **Não tocar** em `index.html`, `app.css`, `sw.js`, `app.js`, `views.js` nem nos testes da `F2` listados na seção 2.1. Se parecer necessário, parar e avisar o Maestro.
 - **Testes novos:** `GR::test_wired_copy_passes_every_rule`, `GR::test_each_defect_fails_with_its_rule`, `GR::test_comment_is_not_a_false_positive`, `GR::test_wave_vetoes_and_focus_rule_stay`, `GR::test_critique_tokens_and_twelve_colors`, `GR::test_new_files_stay_within_40_kb`, `PF::test_preference_contract`, `PF::test_viewport_contract`.
 - **Conferir no navegador:** Tela igual à da base. Rodar `-Stage glass` na cópia e no `frontend/`: no `frontend/` ainda reprova por G6, G8 e G13, e isso fica escrito no PR.
 
 #### V2: Harness visual e dados fictícios
 
-Dev-2 (padrão), risco baixo, cache: não muda. Branch `feat/visual-v2`.
+**Liberada**, a partir do merge do V0a. Dev-2 (padrão), risco baixo, cache: não muda. Branch `feat/visual-v2`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -262,12 +343,16 @@ Dev-2 (padrão), risco baixo, cache: não muda. Branch `feat/visual-v2`.
 
 - `browser_harness.py` é da Onda 4 e serve a outros testes: **só acrescentar**. `run(..., extra_flags=())` soma opções ao `BROWSER_FLAGS`, sem mudar o padrão.
 - `MockApi` ganha: paginação e busca em `GET /meetings` (`q`, `limit`, `offset`, como em `api.js`), `PATCH /speakers`, `PATCH /minutes`, `/export`, `/auth/pair` e `/ai`. As respostas seguem os contratos de `api.js`; toda chamada fica registrada para o teste provar que **nada** foi enviado.
+- **Travado, porque os testes da `F2` e dos ajustes herdam da `MockApi`:** nomes e parâmetros de `reset(config)` e `_route(method, path, body)`, os atributos `lock`, `health` e `meetings`, e as funções `browser_harness`, `default_health`, `find_browser` e `meeting_detail`. Acrescentar parâmetro também quebra: a subclasse chama `_route` com esses três.
+- `_route` não recebe a `query`. Para paginar e buscar, `handle` guarda a `query` em `self.query` dentro do mesmo `with self.lock` que chama `_route`. Duas chamadas ao mesmo tempo não podem trocar a `query` uma da outra.
+- Resposta que já existe não muda. `GET /meetings` sem `q`, `limit` e `offset` devolve o mesmo de hoje.
 - `visual_data.py`: `curta` (2 falantes, 1 decisão, 2 ações), `longa` (3 falantes, 40 min, no mínimo 60 falas), `historico-23` (23 reuniões em 3 meses, com os cinco estados), `falha`, `sem-fala` e `processando` (45%). Só nomes inventados, os mesmos já usados nos testes da Onda 4.
 - Ajudantes do VB: tamanho e posição; contraste pelo valor computado sobre branco e preto puros; volta completa de Tab com o elemento focado inteiro e visível; troca de `media.mediaText` por `all`; `deleteRule` do `@supports`; os dois estados de movimento reduzido.
 - Janelas: 320x640, 375x812, 1265x800, 640x400 e 195x422. Um navegador por roteiro, com várias medidas dentro dele, para caber nos 15 min do CI. Sem navegador no CI é **falha**, não teste pulado.
 - Sem Playwright, Selenium, Node ou outra dependência. Sem captura de tela no repositório.
 - **Testes novos:** `VB::test_helpers_measure_contrast_focus_and_media`, `VB::test_fonts_are_local_and_brand_uses_cinzel`, `VB::test_every_route_opens_in_all_windows`.
-- **Conferir no navegador:** Rodar a suíte da Onda 4 com o harness novo: mesmos nomes e resultados.
+- **Conferir no navegador:** Rodar a suíte da Onda 4 com o harness novo: mesmos nomes e resultados. Antes do PR, rodar também `tests/integration/test_frontend_ai_minutes_browser.py` numa cópia descartável com o harness novo sobre o head atual da `F2` (PR #159), sem commit dessa mistura; o resultado vai no PR.
+- **Tempo:** anotar no PR quanto o CI subiu. Meta da V2: até 60 s.
 
 #### V3: Estilos saem do HTML
 
@@ -884,14 +969,18 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | 3 | V15 mexe no aviso de gravação, que é controle de LGPD | Funções da trava não mudam; teste tenta iniciar sem a marca por clique, Enter e script |
 | 4 | V8 esconde foco ou última linha atrás da barra | Volta completa de Tab e último controle medidos em cada rota |
 | 5 | V14 troca um player que já funciona | Lista fechada de 10 testes, cada um com a garantia mantida |
-| 6 | CI passa de 15 min com tantos roteiros | Um navegador por roteiro, várias medidas em cada um; V2 e V4 anotam o tempo no PR |
-| 7 | Fila longa: 15 fatias, uma por vez | Fatias pequenas; V1 e V2 podem adiantar (seção 2.1) |
+| 6 | CI passa de 15 min com tantos roteiros. Com a `F2` já são 12,5 min | Um navegador por roteiro, várias medidas em cada um; V1, V2 e V4 anotam o tempo no PR; aviso ao Maestro a partir de 13 min |
+| 7 | Fila longa: 15 fatias, uma por vez | Fatias pequenas; V1 e V2 já adiantadas pela exceção (seção 2.1) |
 | 8 | Vidro em barra muda a posição de filhos fixos | Nada `fixed` dentro de superfície de vidro; "Mais" fica fora |
 | 9 | Texto da DC-22 não bate com o que aparece no PC | Conferência no G4; se confundir, volta ao Maestro |
 | 10 | Vidro pesa no Android | Limites no script, medida na V8 e no `VF`, duas saídas já definidas |
+| 11 | V1 ou V2 passa agora e quebra quando a `F2` e os ajustes chegarem | Nenhum arquivo em comum; assinaturas da `MockApi` travadas; reconferência obrigatória depois do V0 |
+| 12 | Alguém ler este G3 como liberação do visual inteiro | Aviso no topo, coluna "Hoje" na seção 2 e `partial_g3` no `spec-kit.yaml` |
 
 **Alternativas não escolhidas:**
 
+- **Esperar a `F2` para começar tudo:** é a regra da spec e continua valendo da V3 em diante. V1 e V2 não ganham nada com a espera.
+- **Trazer a `F2` junto no V0a:** ela ainda não foi mergeada; traria código sem revisão final.
 - **Uma fatia por item, em paralelo:** quase todos dividem `app.css`, `index.html`, `app.js` e `views.js`. Seriam 30 merges com conflito.
 - **Uma fatia só para tudo:** revisão impossível e rollback de tudo ou nada.
 - **Dividir `app.css` por tela para ganhar paralelo:** muda a cascata inteira antes do visual e aumenta o risco sem ganho para quem usa.
@@ -907,7 +996,8 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 
 | Fatia | Reverter antes | O que volta |
 | --- | --- | --- |
-| V0 | V1 a V17 | A sandbox volta a ter só documentos |
+| V0a | V0 e V1 a V17 | A sandbox volta a ter só documentos |
+| V0 | V3 a V17 | A sandbox volta ao V0a, com V1 e V2 |
 | V1 | V4 a V17 | Sai a regra e os três arquivos novos; tela igual |
 | V2 | V4 a V17 | Sai o harness visual; nenhum efeito no app |
 | V3 | V4 a V17 | O `<style>` volta para o HTML |
@@ -927,25 +1017,29 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | V17 | nada | Ajustes e Privacidade voltam ao desenho anterior |
 
 - V1 e V2 não mudaram a tela: não pedem cache novo.
-- Refazer o sync depois de reverter a V0 exige reverter o revert; o Git não traz de novo commits que já viu.
+- Refazer um sync depois de reverter o V0a ou o V0 exige reverter o revert; o Git não traz de novo commits que já viu.
+- **Se este G3 parcial precisar parar no meio:** V0a, V1 e V2 podem ficar como estão. Nenhuma delas muda a tela.
 - **Nenhum rollback apaga reunião, ata ou áudio.** Não há passo de banco. A chave `cras_reduce_transparency` que sobrar no aparelho não tem efeito.
 
 ## 8. Pontos de atenção
 
-1. **CI desligado nesta sandbox.** Sem resposta do André, nenhuma fatia vai a revisão.
-2. **Exceção para V1 e V2** antes da `F2` e dos ajustes: decisão do Maestro (seção 2.1).
+1. **Este G3 é parcial.** Libera V0a, V1 e V2, por exceção do Maestro. O resto pede novo G3 (seção 2.1).
+2. **Tempo do CI:** folga de cerca de 2,5 min com a `F2`. Se V1 e V2 gastarem essa folga, o limite do job precisa de decisão antes da V4 (seção 2.2).
 3. **Regra do Dev na fila:** leitura adotada na seção 3; o Maestro pode trocar sem mudar o plano.
 4. **iPhone e Android:** existem para o teste, sem modelo informado. Se o Android não for intermediário, a medida de desempenho não representa o pior caso; anotar isso no resultado.
 5. **Nada do visual novo foi medido ainda.** Contraste é cálculo da spec; limites de desempenho são proposta aprovada no G2.
+6. **Origem do sync final** ainda sem definição, porque os ajustes têm sandbox própria (contrato do V0).
 
-## 9. Para virar versão final
+## 9. Para virar versão final e pedir o novo G3
 
-Depois da `F2` e dos ajustes mergeados, o Arquiteto:
+**Já resolvido neste G3 parcial:** CI autorizado e ligado (PR #170) e exceção para V0a, V1 e V2.
 
-1. relê `app.js`, `views.js`, `ai-settings.js`, `index.html`, `app.css` e `sw.js`, e corrige linhas e nomes citados;
-2. refaz a lista fechada 4.2 com os testes que a `F2` e os ajustes trouxerem;
-3. troca N0 pelo número real e refaz a tabela 2.3;
-4. repete a previsão de conflitos do sync;
-5. registra a resposta do André sobre o CI e a escolha do Maestro sobre V1 e V2;
-6. atualiza `Docs/STATE.md` e `intent/BACKLOG.md`, com a ordem corrigida: os ajustes de avisos começam logo após a `F2`;
-7. troca o `locked_at` do `spec-kit.yaml` e tira o aviso de rascunho.
+**Falta, depois da `F2` e dos ajustes mergeados.** O Arquiteto:
+
+1. define a origem do V0, com branch e SHA, e repete a previsão de conflitos;
+2. relê `app.js`, `views.js`, `ai-settings.js`, `index.html`, `app.css` e `sw.js`, e corrige linhas e nomes citados;
+3. refaz a lista fechada 4.2 com os testes que a `F2` e os ajustes trouxerem;
+4. troca N0 pelo número real e refaz a tabela 2.3;
+5. registra o tempo de CI medido em V1 e V2;
+6. atualiza `Docs/STATE.md` e `intent/BACKLOG.md`;
+7. tira o aviso de G3 parcial, atualiza `partial_g3` e `locked_at` no `spec-kit.yaml` e pede o novo G3.
