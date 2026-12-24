@@ -75,3 +75,16 @@ def test_keeps_the_order_of_the_words() -> None:
 def test_no_turns_gives_null_labels(turns: list[tuple[float, float, int]]) -> None:
     assert labels.word_labels([(0.0, 1.0), (2.0, 2.5)], turns) == [None, None]
     assert labels.word_labels([], turns) == []
+
+
+def test_labels_use_the_recorded_turns() -> None:
+    """O rótulo publicado sai dos `turns` gravados (4 casas), e não da saída antes de arredondar."""
+    from scripts.diarization_eval import publish
+    from test_diar_publish import make_result
+
+    result = make_result(turns=[[0.0, 1.00004, "0"], [1.0, 2.0, "1"]])
+    words = [(0.2, 0.6), (1.4, 1.9)]
+
+    assert result.turns == [[0.0, 1.0, "0"], [1.0, 2.0, "1"]]
+    recorded = [(start, end, int(who)) for start, end, who in result.turns]
+    assert publish._label(result, words) == labels.word_labels(words, recorded) == [0, 1]
