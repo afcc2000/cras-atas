@@ -128,7 +128,7 @@ def test_windows_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyP
         return subprocess.CompletedProcess(args, 3, b"", b"")
 
     monkeypatch.setattr(voices.subprocess, "run", fake_run)
-    with pytest.raises(RuntimeError, match="maria.*3"):
+    with pytest.raises(RuntimeError, match=r"maria.*3"):
         voices.synthesize("maria", "olá", cache_dir=tmp_path)
 
 
