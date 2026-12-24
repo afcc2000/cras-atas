@@ -15,10 +15,11 @@ code_read_at: { branch: "sandbox/avaliar-diarizacao", sha: "1e53c54d760d8d881b65
 risk: baixo
 effort: 3
 wsjf: 2.67
-locked_at: "2026-12-24T14:09:50-03:00"
+locked_at: "2026-12-24T14:20:09-03:00"
 amendments:
   - { id: 1, date: "2026-12-24", status: "aprovada no G3 (PR 175, merge 930ead9c)", summary: "fecha 19 lacunas da regua, dos contratos, da checagem de vozes, do corpus e do estado do PC antes da S1; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 1" }
-  - { id: 2, date: "2026-12-24", status: "para novo G3", summary: "fecha 8 lacunas: empates nos acertos e no mapeamento, trecho de duracao zero, falante por palavra, falas do roteiro, vozes de ram-120 e duracao de ensaio-2; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 2" }
+  - { id: 2, date: "2026-12-24", status: "aprovada no G3 (PR 178, merge 4fff835e)", summary: "fecha 8 lacunas: empates nos acertos e no mapeamento, trecho de duracao zero, falante por palavra, falas do roteiro, vozes de ram-120 e duracao de ensaio-2; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 2" }
+  - { id: 3, date: "2026-12-24", status: "para novo G3", summary: "completa o desempate entre mapeamentos otimos, que passa a dar um so vencedor; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, secao Emenda 3" }
 
 artifacts:
   intent: "intent/avaliar-diarizacao/intent.md"
@@ -90,10 +91,11 @@ decisions_at_g3:
   - { id: 1, pr: 173, decision: "pandas ou scipy bloqueados pelo Windows: crosscheck.py pode virar a conta oficial, com os casos a mao batendo, desvio declarado e amostra conferida a mao pelo QA, uma gravacao por faixa" }
   - { id: 2, pr: 173, decision: "so a A calibrada melhora, ou C passa contra A055 e nao contra Acal: a recomendacao nao muda e o caso sai em destaque; decisao de @afcc2000" }
   - { id: 3, pr: 175, decision: "ram-60 conta na P6 so na faixa 5-6, como pede a D3 da spec" }
+  - { id: 4, pr: 178, decision: "no empate de mapeamentos, a JER usa a formula do JaccardErrorRate com o mapeamento escolhido pela regra escrita" }
+  - { id: 5, pr: 178, decision: "leitura da D6: trecho de duracao zero nao conta como falante; no turno, rotulo sem par concorre e e erro" }
 
 open_decisions:
-  - "G3 da emenda 2: no empate de mapeamentos, a JER usa a formula do JaccardErrorRate com o mapeamento escolhido pela regra escrita"
-  - "G3 da emenda 2, leitura da D6: trecho de duracao zero nao conta como falante; no turno, rotulo sem par concorre e e erro"
+  - "G3 da emenda 3: quando os trechos de um rotulo sao o comeco dos do outro, vence o de menos trechos; convencao igual para A, B e C, sem efeito na DER"
 
 ruler:
   reference: A055
@@ -230,9 +232,12 @@ tie_rules:
   words_excluded: "sem fala no gabarito, metade ou mais em sobreposicao (metade exata inclusive), ou duracao zero"
   mapping_order:
     - "maior tempo em comum depois do collar; par sem tempo em comum nao entra"
-    - "na primeira voz, em ordem de id, em que diferem: rotulo que comeca primeiro; voz sem par perde"
-    - "fim do primeiro trecho, depois os trechos seguintes, ja unidos e sem collar"
-    - "menor numero do rotulo"
+    - "na primeira voz, em ordem de id, em que diferem: voz sem par perde; entre dois rotulos, os criterios seguintes"
+    - "no primeiro trecho em que diferem: menor inicio, depois menor fim"
+    - "trechos de um sao o comeco dos do outro: vence o de menos trechos"
+    - "trechos todos iguais: menor numero, comparado como inteiro"
+  mapping_segments: "todos os trechos do rotulo, unidos, em microssegundos, sem collar e sem cortar no fim do WAV"
+  voice_id_order: "ordem do texto: V01, V01T, V02; vale tambem nos acertos"
   mapping_used_in: [acertos, JER]
   jer_on_mapping_tie: "formula do JaccardErrorRate sobre ref_c e hyp_c com o mapeamento escolhido"
   hand_cases:
@@ -241,6 +246,9 @@ tie_rules:
     - { id: 5, mapping: { s0: V01 }, der_percent: 73.0769, jer_percent: 86.5385 }
     - { id: 6, mapping: { s1: V01 }, word_accuracy_percent: 66.6667, turn_accuracy_percent: 100, jer_percent: 50 }
     - { id: 7, speakers_found: 2, der_percent: 0, jer_percent: 0 }
+    - { id: 8, mapping: { s1: V01 }, der_percent: 122.2222, jer_percent: 0 }
+    - { id: 9, mapping: { s10: V01 }, jer_percent: 18.1818 }
+    - { id: 10, mapping: { s2: V01 }, der_percent: 100, jer_percent: 0 }
 
 word_label_rule:
   same_as: "speaker_for_interval e _merge_turns do app, menos o rotulo nulo sem turnos"
@@ -417,12 +425,14 @@ acceptance_criteria:
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_turn_tie_goes_to_the_first_label"
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_zero_length_turns_are_not_speakers"
       - "scripts/diarization_eval/scoring/tests/test_score.py::test_mapping_tie_follows_the_written_rule"
+      - "scripts/diarization_eval/scoring/tests/test_score.py::test_mapping_tie_has_a_single_winner"
       - "scripts/diarization_eval/tests/test_diar_labels.py::test_labels_match_the_app_alignment"
       - "scripts/diarization_eval/tests/test_diar_labels.py::test_no_turns_gives_null_labels"
       - "scripts/diarization_eval/tests/test_diar_labels.py::test_labels_use_the_recorded_turns"
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_empty_run_scores_no_word"
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_ties_follow_the_written_rule"
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_mapping_tie_follows_the_written_rule"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_mapping_tie_has_a_single_winner"
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_zero_length_turns_are_not_speakers"
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_word_label_ties_match_the_app"
       - "scripts/diarization_eval/tests/test_diar_engines.py::test_worker_reports_its_own_peak_memory"
