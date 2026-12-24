@@ -1,10 +1,10 @@
 """Régua do estudo (plano, seção 4.9): funções puras sobre os dicionários da seção 4.10.
 
 As contas usam o valor decimal gravado nos arquivos (Fraction do texto), sem arredondar e sem
-erro de float na borda. Onde a régua admite duas leituras que dão resultados diferentes, a função
-para com AmbiguousRuler em vez de escolher uma.
+erro de float na borda.
 """
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -20,10 +20,15 @@ OPTIONAL_RECORDINGS = ("ram-120", "estresse-10")
 THREADS = 8
 REPETITIONS = 3
 QUALITY_KEYS = ("der", "miss", "false_alarm", "confusion", "jer", "word_accuracy", "turn_accuracy")
+# Fatos que uma pessoa declara em declaracoes.json; os outros saem dos resultados.
 DECLARATIONS = {
     "P1": ("commercial_license", "no_account_or_token"),
-    "P2": ("offline", "cpu_only", "windows_11", "no_new_telemetry"),
+    "P2": ("no_new_telemetry",),
 }
+DECLARED_CANDIDATES = ("A", "B", "C")
+P2_STAGES = ("E4", "E5", "E6")
+WINDOWS_11_BUILD = 22000
+REDUCED_RECORDING = "med-6b"
 
 DOWNLOAD_MAX = 150_000_000
 RAM_MAX = 1_500_000_000
@@ -42,10 +47,6 @@ KEEP = "manter a stack atual"
 THRESHOLD = "ajustar o limiar, não trocar o embedding"
 EMBEDDING = "trocar só o embedding (TitaNet-Large)"
 NEMOTRON = "avaliar o Nemotron como motor opcional no seletor, nunca padrão"
-
-
-class AmbiguousRuler(ValueError):
-    """A régua não diz qual leitura vale; a decisão é de quem a aprovou."""
 
 
 @dataclass
@@ -79,8 +80,8 @@ def is_main_run(run: Mapping) -> bool:
 
 
 def measurement_recordings(manifest: Mapping) -> tuple[str, ...]:
-    reduced = any(r["id"] == "med-6b" for r in manifest["recordings"])
-    return (*FIXED_RECORDINGS, "med-6b" if reduced else "med-8")
+    reduced = any(r["id"] == REDUCED_RECORDING for r in manifest["recordings"])
+    return (*FIXED_RECORDINGS, REDUCED_RECORDING if reduced else "med-8")
 
 
 def band_of(speakers: int) -> str:
@@ -173,29 +174,28 @@ def evaluate(
 ) -> dict:
     """Devolve o conteúdo de regua.json.
 
-    `declarations` traz, por candidato, os fatos de P1 e P2 que os arquivos da seção 4.10 não
-    têm; `inputs` são os SHA-256 das entradas.
+    `declarations` é o conteúdo de declaracoes.json; `inputs` são os SHA-256 das entradas.
     """
     runs = list(runs)
     study = collect(
         manifest=manifest, calibration=calibration, scores=scores, runs=runs, draft=draft
     )
-    failed = [r for r in runs if r["status"] != "ok" and is_main_run(r)]
-    if not draft:
-        _require_complete(study, {r["candidate"] for r in failed})
     ok_keys = {r["key"] for r in runs if r["status"] == "ok"}
+    if not draft:
+        # Só a falha que ficou sem resultado explica dado faltando.
+        pending = [
+            r for r in runs if r["status"] != "ok" and r["key"] not in ok_keys and is_main_run(r)
+        ]
+        _require_complete(study, {r["candidate"] for r in pending})
+    declared = declared_facts(declarations)
 
     rows = []
     for candidate, variant in CANDIDATE_VARIANT.items():
-        declared = declarations.get(candidate, {})
-        for key in (k for keys in DECLARATIONS.values() for k in keys):
-            if not isinstance(declared.get(key), bool):
-                raise ValueError(f"declaração ausente: {candidate}.{key}")
+        facts = {key: fact["value"] for key, fact in declared[candidate].items()}
         assets = [a for a in manifest["assets"] if candidate in candidates_of(a)]
-        mine = [r for r in failed if r["candidate"] == candidate]
         rows += [
-            _license_gate(candidate, declared, assets),
-            _operation_gate(candidate, declared, mine, ok_keys),
+            _license_gate(candidate, facts, assets),
+            _operation_gate(candidate, facts, [r for r in runs if r["candidate"] == candidate]),
             _download_gate(candidate, manifest["assets"], assets),
             _ram_gate(candidate, study, variant),
             _time_gate(candidate, study, variant),
@@ -212,6 +212,20 @@ def evaluate(
         "recommendation": recommendation,
         "highlights": highlights,
     }
+
+
+def declared_facts(declarations: Mapping) -> dict[str, dict[str, Mapping]]:
+    """Os fatos declarados de A, B e C. Fato ausente é erro de entrada, não reprovação."""
+    candidates = declarations.get("candidates", {})
+    facts = {}
+    for candidate in DECLARED_CANDIDATES:
+        facts[candidate] = {}
+        for key in (k for keys in DECLARATIONS.values() for k in keys):
+            fact = candidates.get(candidate, {}).get(key, {})
+            if "value" not in fact or not (fact["value"] is None or type(fact["value"]) is bool):
+                raise ValueError(f"declaração ausente: {candidate}.{key}")
+            facts[candidate][key] = fact
+    return facts
 
 
 def _total(run: Mapping) -> Fraction:
@@ -252,9 +266,18 @@ def _row(candidate, gate, value, limit, passed, note="", reference="A055") -> di
     }
 
 
-def _license_gate(candidate, declared, assets) -> dict:
+def _declared_notes(gate, facts) -> list[str]:
+    """Só `true` passa."""
+    return [
+        f"{'não confirmado' if facts[k] is None else 'declarado como falso'}: {k}"
+        for k in DECLARATIONS[gate]
+        if facts[k] is not True
+    ]
+
+
+def _license_gate(candidate, facts, assets) -> dict:
     checked = sum(1 for a in assets if a.get("sha256"))
-    notes = [f"declarado como falso: {k}" for k in DECLARATIONS["P1"] if not declared[k]]
+    notes = _declared_notes("P1", facts)
     if unchecked := sorted(a["id"] for a in assets if not a.get("sha256")):
         notes.append(f"sem SHA-256 conferido: {', '.join(unchecked)}")
     passed = not notes and bool(assets)
@@ -263,16 +286,42 @@ def _license_gate(candidate, declared, assets) -> dict:
     return _row(candidate, "P1", checked, len(assets), passed, "; ".join(notes))
 
 
-def _operation_gate(candidate, declared, failed, ok_keys) -> dict:
-    notes = [f"declarado como falso: {k}" for k in DECLARATIONS["P2"] if not declared[k]]
-    pending = [r for r in failed if r["key"] not in ok_keys]
-    notes += sorted({f"falhou: {r.get('reason') or 'sem motivo'}" for r in pending})
-    if not notes and failed:
-        raise AmbiguousRuler(
-            f"P2 de {candidate}: há falha que depois rodou bem numa retomada. A régua diz que "
-            "'bloqueio ou erro reprova' e não diz se uma falha superada conta."
-        )
-    return _row(candidate, "P2", len(pending), 0, not notes, "; ".join(notes))
+def _operation_gate(candidate, facts, runs) -> dict:
+    """Fatos medidos e declarados, mais a regra das falhas, sobre E4 a E6.
+
+    O valor é o número de falhas que reprovam.
+    """
+    mine = [r for r in runs if r["stage"] in P2_STAGES]
+    done = [r for r in mine if r["status"] == "ok"]
+    notes = _declared_notes("P2", facts)
+    if not done:
+        notes.append("sem execução ok em E4 a E6 para medir")
+    else:
+        if any(r.get("network_attempts") != 0 for r in done):
+            notes.append("houve tentativa de rede (network_attempts)")
+        if any(r.get("provider") != "cpu" for r in done):
+            notes.append("execução fora da CPU (provider)")
+        if any((r.get("windows_build") or 0) < WINDOWS_11_BUILD for r in done):
+            notes.append(f"execução abaixo do Windows 11 (windows_build < {WINDOWS_11_BUILD})")
+
+    failed = [r for r in mine if r["status"] != "ok" and r.get("dry_run") is False]
+    ok_keys = {r["key"] for r in done}
+    kinds = Counter(r["failure_kind"] for r in failed)
+    against = [
+        r
+        for r in failed
+        if r["failure_kind"] == "windows_block"
+        or r["key"] not in ok_keys
+        or kinds[r["failure_kind"]] > 1
+    ]
+    notes += sorted(
+        {f"falhou ({r['failure_kind']}): {r.get('reason') or 'sem motivo'}" for r in against}
+    )
+    passed = not notes
+    if failed:
+        overcome = sum(r["key"] in ok_keys for r in failed)
+        notes.append(f"falhas em E4 a E6: {len(failed)}, superadas: {overcome}")
+    return _row(candidate, "P2", len(against), 0, passed, "; ".join(notes))
 
 
 def _download_gate(candidate, all_assets, assets) -> dict:
@@ -314,18 +363,22 @@ def _rtf_gate(candidate, study, variant) -> dict:
     times = _complete_times(study, variant)
     if times is None:
         return _row(candidate, "P6", None, RTF_MAX, False, "sem dados das 9 gravações")
-    worst, recording = max((times[r][0] / study.durations[r], r) for r in study.recordings)
-    passed = worst <= RTF_MAX
-    note = f"pior das 9: {recording}"
+    ratios = [(times[r][0] / study.durations[r], r) for r in study.recordings]
+    note = []
+    long_rtf = None
     if variant in study.long:
         long_rtf = study.long[variant][0] / study.durations[LONG_RECORDING]
-        note += f"; RTF de ram-60: {_br(long_rtf)}"
-        if passed and long_rtf > RTF_MAX:
-            raise AmbiguousRuler(
-                f"P6 de {candidate}: as 9 gravações passam e ram-60 não. A régua diz 'pior "
-                "gravação' e não diz se ram-60 entra."
-            )
-    return _row(candidate, "P6", worst, RTF_MAX, passed, note)
+    # Na faixa 5-6, a gravação longa é a porta de tempo das muitas vozes (spec, D3).
+    if REDUCED_RECORDING in study.recordings:
+        if long_rtf is None:
+            return _row(candidate, "P6", None, RTF_MAX, False, "sem dados de ram-60")
+        ratios.append((long_rtf, LONG_RECORDING))
+        note.append("faixa 5-6: ram-60 conta")
+    worst, recording = max(ratios)
+    note.insert(0, f"pior gravação: {recording}")
+    if long_rtf is not None:
+        note.append(f"RTF de ram-60: {_br(long_rtf)}")
+    return _row(candidate, "P6", worst, RTF_MAX, worst <= RTF_MAX, "; ".join(note))
 
 
 def _quality_gates(candidate, study, variant, reference) -> list[dict]:
@@ -408,8 +461,9 @@ def _recommend(rows: list[dict], study: Study) -> tuple[str, list[str]]:
     base, calibrated = der_macro("A055"), der_macro("Acal")
     if not b_passes and not c_passes and None not in (base, calibrated) and calibrated < base:
         highlights.append(
-            f"só a A calibrada melhora: DER macro cai {_br(base - calibrated, 2)} pp em "
-            "relação à A055. A recomendação da régua não muda; decisão à parte de @afcc2000."
+            f"só a A calibrada melhora: DER macro de {_br(calibrated, 2)}% na Acal contra "
+            f"{_br(base, 2)}% na A055, {_br(base - calibrated, 2)} pp a menos. A recomendação "
+            "da régua não muda; decisão à parte de @afcc2000."
         )
     if c_passes and failed_gates("C", "Acal"):
         highlights.append(

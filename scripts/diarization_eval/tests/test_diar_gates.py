@@ -35,6 +35,11 @@ def _execution(variant, recording, repetition, **extra):
         "t_proc_s": 9.0,
         "peak_working_set": 1_000_000_000,
         "dry_run": False,
+        "attempt": 1,
+        "failure_kind": None,
+        "provider": "cpu",
+        "network_attempts": 0,
+        "windows_build": 26100,
         **extra,
     }
 
@@ -78,6 +83,8 @@ def build_study():
                 "id": name,
                 "candidate": candidates,
                 "bytes": size,
+                "installed_bytes": size + 1_000_000,
+                "installed_files": 2,
                 "sha256": "0" * 64,
                 "author_hash": True,
                 "license": "licença fictícia",
@@ -116,16 +123,22 @@ def build_study():
             )
         },
     }
+    fact = {
+        "value": True,
+        "evidence": ["https://example.invalid/fonte"],
+        "filled_by": "Dev-1",
+        "checked_by": "QA",
+        "date": "2026-12-24",
+    }
     declarations = {
-        candidate: {
-            "commercial_license": True,
-            "no_account_or_token": True,
-            "offline": True,
-            "cpu_only": True,
-            "windows_11": True,
-            "no_new_telemetry": True,
-        }
-        for candidate in ("B", "C")
+        "schema": 1,
+        "candidates": {
+            candidate: {
+                key: dict(fact)
+                for key in ("commercial_license", "no_account_or_token", "no_new_telemetry")
+            }
+            for candidate in ("A", "B", "C")
+        },
     }
     return {
         "manifest": manifest,
@@ -248,28 +261,49 @@ def test_exact_limit_is_not_lost_to_float_error():
     assert gate(gates.evaluate(**study), "B", "Q1")["passed"] is True
 
 
-@pytest.mark.parametrize(
-    "fact",
-    [
-        ("P1", "commercial_license"),
-        ("P1", "no_account_or_token"),
-        ("P2", "offline"),
-        ("P2", "cpu_only"),
-        ("P2", "windows_11"),
-        ("P2", "no_new_telemetry"),
-    ],
-)
-def test_declared_facts_reprove(fact):
-    name, key = fact
-    study = build_study()
-    study["declarations"]["B"][key] = False
-    assert gate(gates.evaluate(**study), "B", name)["passed"] is False
+DECLARED = [("P1", "commercial_license"), ("P1", "no_account_or_token"), ("P2", "no_new_telemetry")]
+# (gate, campo da execução, valor que reprova)
+MEASURED = [
+    ("P2", "network_attempts", 1),
+    ("P2", "provider", "CPUExecutionProvider, DmlExecutionProvider"),
+    ("P2", "windows_build", 21999),
+]
 
 
-def test_missing_declaration_is_refused():
+def test_measured_and_declared_facts():
+    for name, key in DECLARED:
+        for value, reason in ((False, "declarado como falso"), (None, "não confirmado")):
+            study = build_study()
+            study["declarations"]["candidates"]["B"][key]["value"] = value
+            row = gate(gates.evaluate(**study), "B", name)
+            assert row["passed"] is False
+            assert f"{reason}: {key}" in row["note"]
+
+    for name, field, value in MEASURED:
+        study = build_study()
+        for run in study["runs"]:
+            if run["variant"] == "Bcal" and run["recording"] == "ram-60":
+                run[field] = value
+        result = gates.evaluate(**study)
+        assert gate(result, "B", name)["passed"] is False, field
+        assert field in gate(result, "B", name)["note"]
+        assert gate(result, "C", name)["passed"] is True
+
+    # o limite do Windows 11 passa, e a E7 não entra na medida
     study = build_study()
-    del study["declarations"]["B"]["offline"]
-    with pytest.raises(ValueError, match="offline"):
+    for run in study["runs"]:
+        run["windows_build"] = 22000
+    study["runs"].append(
+        _execution("Bcal", "med-2a", 1, stage="E7", threads=1, network_attempts=5, key="x")
+    )
+    assert gate(gates.evaluate(**study), "B", "P2")["passed"] is True
+
+
+@pytest.mark.parametrize("candidate", ["A", "B", "C"])
+def test_missing_declaration_is_refused(candidate):
+    study = build_study()
+    del study["declarations"]["candidates"][candidate]["no_new_telemetry"]
+    with pytest.raises(ValueError, match=f"{candidate}.no_new_telemetry"):
         gates.evaluate(**study)
 
 
@@ -315,7 +349,14 @@ def test_failed_run_reproves_p2_with_the_reason():
     study = build_study()
     study["runs"] = [r for r in study["runs"] if r["variant"] != "Ccal"]
     study["runs"].append(
-        _execution("Ccal", "med-2a", 1, status="falhou", reason="bloqueado pelo Windows")
+        _execution(
+            "Ccal",
+            "med-2a",
+            1,
+            status="falhou",
+            reason="bloqueado pelo Windows",
+            failure_kind="windows_block",
+        )
     )
     study["scores"]["runs"] = [r for r in study["scores"]["runs"] if r["variant"] != "Ccal"]
     result = gates.evaluate(**study)
@@ -338,24 +379,86 @@ def test_incomplete_data_without_failure_is_refused():
     assert (row["passed"], row["value"]) == (False, None)
 
 
-def test_failure_later_retried_stops_because_the_ruler_is_ambiguous():
-    study = build_study()
-    study["runs"].append(
-        _execution("Bcal", "med-2a", 1, status="falhou", reason="falta de memória")
+def _failure(recording, kind, **extra):
+    """Falha de B que, sem `key` nova, foi superada pela execução ok de mesma chave."""
+    return _execution(
+        "Bcal", recording, 1, status="falhou", reason="falha fictícia", failure_kind=kind, **extra
     )
-    with pytest.raises(gates.AmbiguousRuler, match="P2"):
+
+
+@pytest.mark.parametrize(
+    ("failures", "passed", "count"),
+    [
+        ([], True, 0),
+        # uma falha isolada e superada não reprova
+        ([_failure("med-2a", "out_of_memory")], True, 0),
+        ([_failure("med-2a", "error"), _failure("med-2b", "crash")], True, 0),
+        # um bloqueio reprova mesmo superado
+        ([_failure("med-2a", "windows_block")], False, 1),
+        # chave que terminou sem execução ok
+        ([_failure("med-2a", "error", key="sem-ok")], False, 1),
+        # duas do mesmo tipo, na mesma chave ou em chaves diferentes
+        ([_failure("med-2a", "crash"), _failure("med-2a", "crash", attempt=2)], False, 2),
+        ([_failure("med-2a", "crash"), _failure("med-2b", "crash")], False, 2),
+        # E7 e ensaio não contam
+        ([_failure("med-2a", "windows_block", stage="E7", key="x", threads=1)], True, 0),
+        ([_failure("med-2a", "windows_block", dry_run=True)], True, 0),
+    ],
+)
+def test_failure_rules(failures, passed, count):
+    study = build_study()
+    study["runs"] += failures
+    row = gate(gates.evaluate(**study), "B", "P2")
+    assert (row["passed"], row["value"], row["limit"]) == (passed, count, 0)
+    counted = [f for f in failures if f["stage"] != "E7" and f["dry_run"] is False]
+    if counted:
+        overcome = sum(f["key"] != "sem-ok" for f in counted)
+        assert f"falhas em E4 a E6: {len(counted)}, superadas: {overcome}" in row["note"]
+
+
+def test_overcome_failure_does_not_excuse_missing_data():
+    study = build_study()
+    study["runs"].append(_failure("med-2a", "error"))
+    study["scores"]["runs"] = [
+        r for r in study["scores"]["runs"] if (r["variant"], r["recording"]) != ("Bcal", "med-8")
+    ]
+    with pytest.raises(ValueError, match="med-8"):
         gates.evaluate(**study)
 
 
-def test_long_recording_rtf_stops_only_when_the_readings_differ():
+def _reduce_band(study):
+    """Sem vozes para 8: a gravação de 5-8 passa a ser med-6b."""
+    for row in study["scores"]["runs"]:
+        if row["recording"] == "med-8":
+            row["recording"], row["speakers_true"], row["speakers_found"] = "med-6b", 6, 6
+    for run in study["runs"]:
+        if run["recording"] == "med-8":
+            run["recording"] = "med-6b"
+    study["manifest"]["recordings"][8] = {"id": "med-6b", "duration": 360.0, "voices": 6}
+
+
+def test_rtf_recordings():
     study = build_study()
     for run in study["runs"]:
         if run["variant"] == "Bcal" and run["recording"] == "ram-60":
-            run["t_proc_s"] = 1900.0
-    with pytest.raises(gates.AmbiguousRuler, match="P6"):
-        gates.evaluate(**study)
-    _p6(study, 181.0)
-    assert gate(gates.evaluate(**study), "B", "P6")["passed"] is False
+            run["t_load_s"], run["t_proc_s"] = 0.0, 1801.0
+
+    # com as 8 vozes, ram-60 só informa
+    row = gate(gates.evaluate(**study), "B", "P6")
+    assert row["passed"] is True
+    assert row["value"] == pytest.approx(10 / 360)
+    assert "RTF de ram-60: 0,5003" in row["note"]
+
+    # na faixa 5-6 ela também conta
+    _reduce_band(study)
+    row = gate(gates.evaluate(**study), "B", "P6")
+    assert row["passed"] is False
+    assert row["value"] == pytest.approx(1801 / 3600)
+    assert "ram-60" in row["note"]
+    for run in study["runs"]:
+        if run["variant"] == "Bcal" and run["recording"] == "ram-60":
+            run["t_proc_s"] = 1800.0
+    assert gate(gates.evaluate(**study), "B", "P6")["passed"] is True
 
 
 def test_acal_equal_to_default_reuses_a055():
@@ -401,10 +504,16 @@ def test_recommendation_table(acal, bcal, ccal, expected):
 
 def test_highlight_when_only_calibrated_a_improves():
     study = build_study()
-    set_score(study, "Acal", "der", 19.5)
+    set_score(study, "Acal", "der", 19.999)
     result = gates.evaluate(**study)
     assert result["recommendation"] == KEEP
-    assert any("só a A calibrada melhora" in text for text in result["highlights"])
+    (text,) = result["highlights"]
+    # vale qualquer queda; o texto traz as duas DER e a diferença com 2 casas
+    assert "só a A calibrada melhora" in text
+    assert "20,00% na Acal contra 20,00% na A055, 0,00 pp a menos" in text
+    set_score(study, "Acal", "der", 18.5)
+    (text,) = gates.evaluate(**study)["highlights"]
+    assert "18,50% na Acal contra 20,00% na A055, 1,50 pp a menos" in text
     make_pass(study, "Bcal")
     assert not any("só a A" in text for text in gates.evaluate(**study)["highlights"])
 

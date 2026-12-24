@@ -23,7 +23,7 @@ VARIANT_NAMES = (
 )
 GATE_NAMES = (
     ("P1", "licença e proveniência (arquivos com SHA-256 conferido)"),
-    ("P2", "operação offline, em CPU, no Windows 11 (falhas)"),
+    ("P2", "operação offline, em CPU, no Windows 11 (falhas que reprovam)"),
     ("P3", "download, em bytes"),
     ("P4", "pico de RAM em ram-60, em bytes"),
     ("P5", "tempo somado das 9 gravações, em segundos"),
@@ -38,12 +38,18 @@ PROTOCOL = (
     "DER principal com collar de ±0,25 s em cada fronteira e sobreposição contada.",
     "Média por faixa e macro das 4 faixas; a DER micro é só apoio.",
     "3 repetições, cada uma num processo novo, com 8 threads; vale a mediana.",
-    "RAM é o pico do processo inteiro numa gravação de 60 min com 8 vozes.",
+    "RAM é o pico do processo inteiro na gravação longa `ram-60`, de 60 a 65 min.",
     "Cada candidato calibra um parâmetro, em gravações separadas, com a mesma regra: menor DER "
     "macro; diferença abaixo de 0,1 ponto é empate e vence o mais perto do padrão; ponta da "
     "grade cresce 3 pontos uma vez.",
 )
 LIMITATIONS = (
+    "Os roteiros são frases soltas, sem diálogo coerente; a mesma voz repete frases dentro de "
+    "turnos diferentes; `ram-60` e `ram-120` reaproveitam um banco curto de falas.",
+    "Nenhuma porta muda por isso: A, B e C recebem o mesmo áudio, as palavras são transcritas "
+    "uma vez só para todos, e `ram-60` mede custo, com a DER fora das médias. O áudio é mais "
+    "fácil que uma reunião real, então DER e acertos não preveem o uso real, e a diferença "
+    "entre candidatos pode sair menor.",
     "Áudio sintético não representa sala real, celular na mesa, reverberação nem a fala "
     "sobreposta de uma reunião de verdade.",
     "Os números valem para este corpus e este PC; benchmarks publicados não são medida nossa.",
@@ -71,18 +77,28 @@ def render_report(
     runs: Iterable[Mapping],
     ruler: Mapping,
     check: Mapping,
+    declarations: Mapping,
     voice_check: Mapping | None = None,
     official_count: str = "scoring",
     final: bool = True,
 ) -> str:
-    """O relatório final recusa dados de ensaio e conferência reprovada ou ausente."""
+    """O relatório final recusa ensaio, conferência reprovada e fato sem conferência do QA."""
     runs = list(runs)
+    declared = gates.declared_facts(declarations)
     if final:
         if any(r.get("dry_run") is not False for r in runs):
             raise ValueError("há execução de ensaio (dry_run): o relatório final não sai")
         items = check.get("items") or []
         if not items or any(i.get("ok") is not True for i in items):
             raise ValueError("conferência ausente ou reprovada: o relatório final não sai")
+        unchecked = [
+            f"{candidate}.{key}"
+            for candidate, facts in declared.items()
+            for key, fact in facts.items()
+            if not fact.get("checked_by")
+        ]
+        if unchecked:
+            raise ValueError(f"declaração sem conferência do QA: {', '.join(unchecked)}")
 
     study = gates.collect(
         manifest=manifest, calibration=calibration, scores=scores, runs=runs, draft=not final
@@ -93,10 +109,11 @@ def render_report(
     out += _warnings(study, ruler, official_count)
     out += _recommendation(ruler)
     out += _ruler(ruler)
+    out += _declared(declared)
     out += _recordings(study, scores)
     out += _bands(study, scores)
     out += _supertonic(study, manifest)
-    out += _cost(study, ruler)
+    out += _cost(study, manifest)
     out += _calibration(calibration)
     out += _corpus(manifest, voice_check)
     out += _files(manifest, runs)
@@ -209,6 +226,30 @@ def _ruler(ruler) -> list[str]:
     )
 
 
+def _declared(declared) -> list[str]:
+    values = {True: "sim", False: "não", None: "não confirmado"}
+    note = (
+        "P1 e P2 também usam fatos medidos nos resultados. `network_attempts` conta só a rede "
+        "aberta pelo Python do worker e não enxerga a de código nativo; por isso a telemetria é "
+        "declarada."
+    )
+    rows = (
+        (
+            candidate,
+            key,
+            values[fact["value"]],
+            _clean("; ".join(fact.get("evidence") or []) or NO_DATA),
+            _clean(fact.get("filled_by") or NO_DATA),
+            _clean(fact.get("checked_by") or NO_DATA),
+            _clean(fact.get("date") or NO_DATA),
+        )
+        for candidate, facts in declared.items()
+        for key, fact in facts.items()
+    )
+    header = ("Candidato", "Fato", "Valor", "Fonte", "Preenchido por", "Conferido por", "Data")
+    return ["## Fatos de P1 e P2", "", note, "", *_table(header, rows)]
+
+
 def _recordings(study, scores) -> list[str]:
     rows = []
     for recording in study.recordings:
@@ -309,8 +350,12 @@ def _supertonic(study, manifest) -> list[str]:
     return ["## Com e sem Supertonic", "", note, "", *_table(header, rows)]
 
 
-def _cost(study, ruler) -> list[str]:
-    download = {r["candidate"]: r["value"] for r in ruler["gates"] if r["gate"] == "P3"}
+def _size(manifest, candidate, field) -> str:
+    values = [a.get(field) for a in manifest["assets"] if candidate in gates.candidates_of(a)]
+    return NO_DATA if not values or None in values else str(sum(values))
+
+
+def _cost(study, manifest) -> list[str]:
     rows = []
     for variant in gates.VARIANTS:
         times = study.times[variant]
@@ -320,7 +365,6 @@ def _cost(study, ruler) -> list[str]:
             max(times[r][0] / study.durations[r] for r in study.recordings) if complete else None
         )
         long_time, peak = study.long.get(variant, (None, None))
-        size = download.get(variant[0])
         rows.append(
             (
                 variant,
@@ -328,7 +372,9 @@ def _cost(study, ruler) -> list[str]:
                 _num(worst, 4),
                 _num(long_time),
                 NO_DATA if peak is None else str(peak),
-                NO_DATA if size is None else str(size),
+                _size(manifest, variant[0], "bytes"),
+                _size(manifest, variant[0], "installed_bytes"),
+                _size(manifest, variant[0], "installed_files"),
             )
         )
     header = (
@@ -338,8 +384,10 @@ def _cost(study, ruler) -> list[str]:
         "ram-60 (s)",
         "Pico de RAM (bytes)",
         "Download (bytes)",
+        "Em disco (bytes)",
+        "Arquivos em disco",
     )
-    note = "Tempo inclui a carga do modelo. Disco depois de extrair: não informado."
+    note = "Tempo inclui a carga do modelo. Disco é o depois de extrair; é informação, não porta."
     return ["## Tempo, memória e download", "", note, "", *_table(header, rows)]
 
 
@@ -465,18 +513,33 @@ def _files(manifest, runs) -> list[str]:
 
 
 def _failures(runs) -> list[str]:
+    ok_keys = {r["key"] for r in runs if r["status"] == "ok"}
     failed = sorted(
         (
             _clean(r["candidate"]),
+            _clean(r["stage"]),
             _clean(r["variant"]),
             _clean(r["recording"]),
             str(r["repetition"]),
+            str(r["attempt"]),
+            _clean(r["failure_kind"]),
             _clean(r.get("reason") or "sem motivo"),
+            "sim" if r["key"] in ok_keys else "não",
         )
         for r in runs
         if r["status"] != "ok"
     )
     if not failed:
         return ["## Falhas", "", "Nenhuma falha registrada.", ""]
-    header = ("Candidato", "Rodada", "Gravação", "Repetição", "Motivo")
+    header = (
+        "Candidato",
+        "Etapa",
+        "Rodada",
+        "Gravação",
+        "Repetição",
+        "Tentativa",
+        "Tipo",
+        "Motivo",
+        "Superada",
+    )
     return ["## Falhas", "", *_table(header, failed)]

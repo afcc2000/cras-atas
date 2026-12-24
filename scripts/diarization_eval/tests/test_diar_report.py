@@ -24,6 +24,7 @@ def render(study=None, **options):
         scores=study["scores"],
         runs=study["runs"],
         ruler=ruler,
+        declarations=study["declarations"],
         **options,
     )
 
@@ -75,6 +76,11 @@ def test_final_report_refuses_dry_run_or_failed_check():
     with pytest.raises(ValueError, match="conferência"):
         render(check={"schema": 1, "items": []})
     assert "RASCUNHO" not in render()
+    study = build_study()
+    study["declarations"]["candidates"]["A"]["commercial_license"]["checked_by"] = None
+    with pytest.raises(ValueError, match=r"A\.commercial_license"):
+        render(study)
+    assert "RASCUNHO" in render(study, final=False)
 
 
 def test_report_opens_with_highlights_and_ends_with_the_owner():
@@ -147,20 +153,54 @@ def test_reduced_band_and_crosscheck_as_official_are_declared():
     assert text.index("conta oficial é a da conferência") < text.index("## Recomendação")
 
 
-def test_failures_are_listed_and_do_not_break_the_table():
+def test_report_lists_failures_and_disk():
     study = build_study()
     study["runs"] = [r for r in study["runs"] if r["variant"] != "Ccal"]
     study["scores"]["runs"] = [r for r in study["scores"]["runs"] if r["variant"] != "Ccal"]
-    failed = {
-        **study["runs"][0],
+    base = {**study["runs"][0], "status": "falhou"}
+    blocked = {
+        **base,
         "candidate": "C",
         "variant": "Ccal",
         "key": "Ccal-med-2a-1",
-        "status": "falhou",
+        "failure_kind": "windows_block",
         "reason": "bloqueado | pelo\nWindows",
     }
-    study["runs"].append(failed)
+    overcome = {**base, "stage": "E7", "failure_kind": "crash", "reason": "caiu", "attempt": 1}
+    study["runs"] += [blocked, overcome]
     text = render(study)
-    assert "## Falhas" in text
-    assert "bloqueado / pelo Windows" in text
+
+    section = text.split("## Falhas")[1].split("\n## ")[0]
+    assert (
+        "| C | E5 | Ccal | med-2a | 1 | 1 | windows_block | bloqueado / pelo Windows | não |"
+        in section
+    )
+    assert "| A | E7 | A055 | med-2a | 1 | 1 | crash | caiu | sim |" in section
     assert "sem dado" in text
+
+    # download, em disco e arquivos de A: segmentação e TitaNet-Small
+    cost = text.split("## Tempo, memória e download")[1].split("\n## ")[0]
+    (row,) = [line for line in cost.splitlines() if line.startswith("| A055 |")]
+    assert row.endswith("| 47000000 | 49000000 | 4 |")
+
+
+def test_report_lists_the_declared_facts_and_the_network_limit():
+    study = build_study()
+    study["declarations"]["candidates"]["C"]["no_new_telemetry"]["value"] = None
+    section = render(study).split("## Fatos de P1 e P2")[1].split("\n## ")[0]
+    assert "código nativo" in section
+    assert (
+        "| C | no_new_telemetry | não confirmado | https://example.invalid/fonte | Dev-1 | QA |"
+        in section
+    )
+
+
+def test_report_declares_corpus_limits():
+    section = render().split("## Limitações")[1].split("\n## ")[0]
+    for text in (
+        "frases soltas, sem diálogo coerente",
+        "a mesma voz repete frases dentro de turnos diferentes",
+        "`ram-60` e `ram-120` reaproveitam um banco curto de falas",
+        "a diferença entre candidatos pode sair menor",
+    ):
+        assert text in section, text
