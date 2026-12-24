@@ -1,8 +1,8 @@
-# spec-kit.yaml: ajustes-avisos-ui (gate G3). RASCUNHO, a reconferir depois da F2.
+# spec-kit.yaml: ajustes-avisos-ui (gate G3). Nao aprovar ainda: falta o merge da F2.
 # Contratos: plan.md, secao 4. Textos de tela: spec.md, D1 (N1 a N10). Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: "rascunho: reconferir depois do merge da F2 (#105, PR #159); plan.md, secao 8"
+status: "aguarda o merge da F2 (#105, PR #159): SHA, trechos de app.js e troca de status; plan.md, secao 8"
 slug: ajustes-avisos-ui
 title: "Ajustes de avisos e texto da UI"
 issue: "https://github.com/afcc2000/cras-atas/issues/161"
@@ -13,11 +13,11 @@ repository_visibility: "public"
 base_branch: "sandbox/ajustes-avisos-ui"
 base_sha: "9548a40f89f6066b813c4eca0b9fd8de8118662d"
 spec_merge_sha: "9548a40f89f6066b813c4eca0b9fd8de8118662d"
-code_read_at: { branch: "feat/ata-ia-assinatura-f2", sha: "192ebe3f8b91a1d5c4dd64d695d86012c8ba128b", pr: 159 }
+code_read_at: { branch: "feat/ata-ia-assinatura-f2", sha: "e9eb1a076cfbe1b4765ab579e044ead28f9a264b", pr: 159 }
 risk: baixo
 effort: 2
 wsjf: 3.50
-locked_at: "2026-12-24T10:35:32-03:00"
+locked_at: "2026-12-24T13:25:01-03:00"
 
 artifacts:
   intent: "intent/ajustes-avisos-ui/intent.md"
@@ -46,7 +46,7 @@ isolation_rules:
   autonomous_sandbox_branch: "sandbox/ajustes-avisos-ui"
   branch_pattern: "integ/ajustes-ata-ia-sync-<data> (A0); feat/ajustes-avisos (A1)"
   merge_method: "merge commit; squash e rebase proibidos"
-  merge_gate: "Revisor e QA; job verify verde se o CI monitorar a sandbox, senao bateria completa local colada no PR"
+  merge_gate: "job verify verde; depois QA; depois Revisor; merge por @afcc2000"
   human_gate_g5_owner: "@afcc2000"
   public_repo_prohibitions:
     - "Zero gravacoes, transcricoes, atas ou PII reais em fixtures, testes, PRs e capturas"
@@ -57,7 +57,8 @@ isolation_rules:
 
 decisions_after_spec:
   - { by: Maestro, date: "2026-12-24", decision: "manifest.webmanifest recebe a frase do CA-148.1 na A1, com teste estatico" }
-  - { by: Maestro, date: "2026-12-24", decision: "textos dos CA-148.3 a 148.5 podem chegar prontos por sandbox/demo-e-acabamento-ui: conferir, nao refazer" }
+  - { by: Maestro, date: "2026-12-24", decision: "textos dos CA-148.3 a 148.5 podem chegar prontos por sandbox/demo-e-acabamento-ui: conferir, nao refazer", current_state: "estao so nessa sandbox (PR #167) e o A0 nao os traz: a A1 escreve as frases exatas; se ja estiverem la quando a A1 abrir, so conferir" }
+  - { by: Andre, date: "2026-12-24", decision: "CI desta sandbox autorizado (PR #170); chega pelo A0" }
 
 service_worker_cache:
   expected_on_base: "cras-atas-shell-v9"
@@ -72,6 +73,7 @@ contracts:
   ensure_paired: "ensurePaired(): true so quando GET /meetings respondeu com sucesso; senao false"
   unchanged_functions: [recoverRegenerate, keepOpenEditor, replaceMinutesPrompt, showAlert, clearAlert, errorMessage]
   pinned_literals: "plan.md, secao 4.5"
+  open_until_f2_merge: ["handleReprocess (plan.md, 4.2)", "handleRegenerate (plan.md, 4.3)", "literais de gerar e reprocessar (plan.md, 4.5)"]
 
 slices:
   - id: A0
@@ -83,7 +85,8 @@ slices:
     profile: padrao
     suggested_dev: "Dev-2 ou Dev-3"
     files: []
-    expected_conflicts: ["Docs/STATE.md", "intent/BACKLOG.md"]
+    expected_conflicts: []
+    if_conflict: "Docs/STATE.md ou intent/BACKLOG.md: manter os dois lados; outro arquivo: parar e avisar o Maestro"
   - id: A1
     title: "Avisos com a reuniao certa, pareamento confirmado e textos"
     issues: [133, 147, 148]
@@ -96,14 +99,14 @@ slices:
       - { path: "frontend/index.html", action: alterado }
       - { path: "frontend/manifest.webmanifest", action: alterado }
       - { path: "frontend/sw.js", action: alterado }
-      - { path: "README.md", action: alterado_ou_conferido }
-      - { path: "Docs/PRIVACY.md", action: alterado_ou_conferido }
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
       - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
       - { path: "tests/unit/test_frontend_avisos.py", action: novo }
       - { path: "tests/integration/test_frontend_alerts_browser.py", action: novo }
 
 external_dependencies:
-  - "CI monitorar sandbox/ajustes-avisos-ui: autorizacao pedida ao Andre; fora das fatias"
+  - { item: "CI monitorar sandbox/ajustes-avisos-ui", status: "resolvido: PR #170 em sandbox/ata-ia-assinatura; chega pelo A0" }
 
 standard_test_commands:
   - "uv run ruff check backend tests"
@@ -136,10 +139,10 @@ acceptance_criteria:
   - id: AC-133.4
     rf: [RF-05]
     ca: [CA-133.4]
-    description: "Sucesso e fallback fora da tela sem aviso; dialogo de A nunca abre sobre a B; testes da Onda 4 e da F2 sem edicao."
+    description: "Sucesso e fallback fora da tela sem aviso; gerar confirmado depois de voltar no navegador nao quebra; dialogo de A nunca abre sobre a B (teste da F2); testes da Onda 4 e da F2 sem edicao."
     tests:
       - "tests/integration/test_frontend_alerts_browser.py::test_success_elsewhere_stays_silent"
-      - "tests/integration/test_frontend_alerts_browser.py::test_dialogs_follow_the_meeting_on_screen"
+      - "tests/integration/test_frontend_alerts_browser.py::test_generate_dialog_survives_going_back"
       - "tests/integration/test_frontend_wave4_browser.py"
       - "tests/integration/test_frontend_ai_minutes_browser.py"
       - "tests/unit/test_frontend_wave4_replace_minutes.py"

@@ -1,12 +1,12 @@
 # Plano (G3): Ajustes de avisos e texto da UI (`ajustes-avisos-ui`)
 
-> **RASCUNHO. Não aprovar ainda.** A versão final sai depois do merge da `F2` (#105, PR #159). A seção 8 lista o que será reconferido.
+> **NÃO APROVAR AINDA.** Só falta o que depende do merge da `F2` (#105, PR #159): o SHA, os trechos de `app.js` que a revisão dela vai mudar (seções 4.2, 4.3 e 4.5) e a troca de status. O resto está conferido. Lista na seção 8.
 
 | Campo | Valor |
 | --- | --- |
 | Issue | #161 (`Refs #133, #147, #148`) |
 | Spec aprovada (G2) | [`spec.md`](spec.md), PR #166, merge `9548a40f89f6066b813c4eca0b9fd8de8118662d` |
-| Código lido | `F2`, PR #159 @ `192ebe3f8b91a1d5c4dd64d695d86012c8ba128b` |
+| Código lido | `F2`, PR #159 @ `e9eb1a076cfbe1b4765ab579e044ead28f9a264b`. O head ainda vai mudar: a revisão pediu correções em `app.js` |
 | Risco, esforço, WSJF | baixo, 2, 3.50 |
 | Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no G3 |
 
@@ -19,8 +19,8 @@ Quem implementa precisa deste arquivo, da `spec.md` e do `spec-kit.yaml`. **Text
 | # | Ponto | Como o plano resolve |
 | --- | --- | --- |
 | 1 | A spec pedia o ok do Maestro para o `manifest.webmanifest` | **Aprovado pelo Maestro em 24/12/2026.** A `description` recebe a mesma frase do CA-148.1, nesta fatia, com teste estático |
-| 2 | A spec diz que os testes `U` rodam no CI | Os dois tipos rodam: o workflow executa `tests/unit` e `tests/integration`, e o teste de navegador é obrigatório lá. Só falta o CI monitorar esta sandbox (seção 2) |
-| 3 | A correção de telemetria (#158) e os textos dos CA-148.3 a 148.5 estão indo antes para `sandbox/demo-e-acabamento-ui` | Depois do sync, **conferir, não refazer**: se a frase exata já estiver lá, a fatia só acrescenta o teste. Se estiver diferente da frase do intent, parar e avisar o Maestro |
+| 2 | A spec diz que os testes `U` rodam no CI | Os dois tipos rodam: o workflow executa `tests/unit` e `tests/integration`, e o teste de navegador é obrigatório lá. O CI desta sandbox foi autorizado pelo André em 24/12/2026 (PR #170) e chega pelo A0 |
+| 3 | Os textos dos CA-148.3 a 148.5 já existem, mas só em `sandbox/demo-e-acabamento-ui` (PR #167). O A0 não os traz | **A A1 escreve as três frases exatas do intent.** Se alguma já estiver igual na sandbox quando a A1 abrir, só conferir. Se estiver diferente da frase do intent, parar e avisar o Maestro. A correção de código da telemetria (#158) já está nas duas linhas: não mexer |
 
 ## 1. Arquivos que mudam
 
@@ -32,24 +32,26 @@ Quem implementa precisa deste arquivo, da `spec.md` e do `spec-kit.yaml`. **Text
 | `frontend/index.html` | alterado | Só a `meta description` (linha 8) |
 | `frontend/manifest.webmanifest` | alterado | Só a `description` (linha 5) |
 | `frontend/sw.js` | alterado | `CACHE_NAME` (linha 3): `v9` para `v10` |
-| `README.md` | alterado ou só conferido | Linha 3 (CA-148.3) |
-| `Docs/PRIVACY.md` | alterado ou só conferido | Frase do CA-148.4 depois do parágrafo que linka o documento da Microsoft; frase do CA-148.5 em "Eventos que não ocorrem automaticamente" |
+| `README.md` | alterado | Linha 3 (CA-148.3): trocar só "sem GPU NVIDIA, CUDA, conta de nuvem ou telemetria". O começo da linha e a frase final sobre a ata com IA ficam |
+| `Docs/PRIVACY.md` | alterado | **CA-148.4:** parágrafo novo logo depois da linha 48, na seção "Telemetria do ONNX Runtime". **CA-148.5:** na linha 71, fim da seção "Pareamento, CORS e dados guardados no navegador", trocar só a frase "O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria."; as frases vizinhas (ata com IA e Service Worker) ficam |
 | `tests/unit/test_frontend_shell_cache.py` | alterado | `EXPECTED_CACHE_NAME` e a sequência no docstring ("ajustes = v10") |
 | `tests/unit/test_frontend_avisos.py` | novo | Testes estáticos |
 | `tests/integration/test_frontend_alerts_browser.py` | novo | Testes de navegador |
+
+Linhas do `README.md` e do `PRIVACY.md`: as da sandbox já com o A0 (`2d24b1c3`). As demais: `e9eb1a07`.
 
 Não mudam: `views.js`, `ai-text.js`, `api.js`, CSS, backend, `pyproject.toml`, `uv.lock`, `browser_harness.py` e os demais testes. **Se um teste que já existe quebrar, o erro é do código novo:** não edite o teste.
 
 ## 2. Ordem do trabalho
 
-1. **Sync (A0)**, depois do merge da `F2`: branch `integ/ajustes-ata-ia-sync-<data>`, `git merge --no-ff origin/sandbox/ata-ia-assinatura`, PR para `sandbox/ajustes-avisos-ui`. Conflito esperado só em `Docs/STATE.md` e `intent/BACKLOG.md`: manter os dois lados.
-2. **G3 final:** o Arquiteto reconfere as citações e tira o "RASCUNHO".
+1. **Sync (A0)**, depois do merge da `F2`: branch `integ/ajustes-ata-ia-sync-<data>`, `git merge --no-ff origin/sandbox/ata-ia-assinatura`, PR para `sandbox/ajustes-avisos-ui`. Hoje o merge não dá conflito, nem com a `sandbox/ata-ia-assinatura` (`2d24b1c3`) nem com a `F2` (`e9eb1a07`). Se aparecer em `Docs/STATE.md` ou `intent/BACKLOG.md`, manter os dois lados. Em qualquer outro arquivo, parar e avisar o Maestro.
+2. **G3 final:** o Arquiteto fecha a seção 8 sobre o merge da `F2`. Não precisa esperar o A0.
 3. **Fatia única (A1):** testes novos primeiro, falhando pelo motivo certo; depois `app.js`; depois os textos; o cache por último.
-4. Revisor, QA, merge e G4.
+4. CI verde, QA, depois Revisor, merge do André e G4.
 
 **Não espera a `Q2` nem a `M1`.** O visual (#115) começa depois da A1.
 
-**Dependência externa:** o CI não monitora `sandbox/ajustes-avisos-ui`, e a autorização para mudar `.github/` está com o André. Nenhuma fatia deste plano toca em `.github/`. Sem essa mudança, Dev e QA rodam a bateria completa da seção 5 e colam o resultado no PR.
+**CI:** resolvido. O `ci.yml` que monitora `sandbox/ajustes-avisos-ui` está na `sandbox/ata-ia-assinatura` (PR #170, autorizado pelo André) e vem no A0, cujo próprio PR já roda o CI. Nenhuma fatia deste plano edita `.github/`. Se o CI não rodar na A1, parar e avisar o Maestro.
 
 **Número do cache:** `v10` vale se a sandbox estiver em `v9` quando a A1 abrir. Se não estiver, use o seguinte ao que estiver lá e avise no PR. Nunca reuse um número.
 
@@ -64,7 +66,15 @@ Uma fatia só porque a #133 e a #147 mexem no mesmo arquivo, a #148 é só texto
 
 ## 4. Contratos da A1 (`frontend/js/app.js`)
 
-As linhas são do `192ebe3f`. Os trechos abaixo foram montados numa cópia local descartável e passaram nos testes estáticos atuais que leem essas funções e nos casos da seção 5.
+As linhas são do `e9eb1a07` e mudam quando a `F2` for corrigida: **vale o nome da função.** Os trechos abaixo foram montados numa cópia local descartável e passaram nos testes estáticos atuais que leem essas funções e nos casos da seção 5.
+
+**Em aberto até o SHA novo da `F2`: 4.2, 4.3 e os literais de gerar e reprocessar da 4.5.** A [revisão da `F2`](https://github.com/afcc2000/cras-atas/pull/159#pullrequestreview-6498575268) pediu mudanças nestes pontos:
+
+- gerar e reprocessar quando o `/health` ainda não respondeu (`handleReprocess`, `handleRegenerate`);
+- o consentimento de gravação na mesma situação: a A1 não mexe nele, mas as linhas mudam;
+- o `before` de `handleRegenerate`, que pode estar velho quando um `409` é seguido de queda de conexão.
+
+O comportamento pedido pela spec (N1 a N10) não depende dessas mudanças. O que pode mudar é o lugar exato de cada trecho.
 
 ### 4.1. Funções novas, logo depois de `clearAlert` (linha 265)
 
@@ -85,14 +95,14 @@ function showMeetingAlert(message) {
 - `meetingKeptText(title, code)`: devolve N5. O motivo vem de `aiFailureText(aiProvider(), code)`, que passa a ser importada de `ai-text.js`.
 - O título entra como `“${title || "Reunião sem título"}”`.
 
-### 4.2. `handleReprocess` (linha 1895)
+### 4.2. `handleReprocess` (linha 1895), em aberto
 
-1. A guarda da saúde vira `if (!(await ensureHealth()) || !isCurrentMeeting(meeting.id)) { return; }`.
+1. **Conferir, não refazer.** A `F2` já sai da função quando a pessoa foi para outra reunião durante a espera do `/health`, e já lê `detail` depois da espera.
 2. No `catch`: com `!isCurrentMeeting(meeting.id)`, `showMeetingAlert(meetingFailureText("reprocess", meeting.title, error))`. Senão, o `showAlert` de hoje, igual.
 
-### 4.3. `handleRegenerate` (linha 2030)
+### 4.3. `handleRegenerate` (linha 2032), em aberto
 
-1. Logo depois da guarda da saúde, **antes** do diálogo: `const { title } = state.detail.meeting;` e `const before = state.detail.minutes;`. Remova o `const before` de depois do diálogo.
+1. Logo depois da guarda da saúde, **antes** do diálogo: `const { title } = state.detail.meeting;` e `const before = state.detail.minutes;`. Remova o `const before` de depois do diálogo. Se a `F2` passar a reler a reunião antes do segundo envio, `before` segue o que ela fizer; o `title` continua lido aqui.
 2. No `409 minutes_edited`, a guarda que hoje só faz `return` vira:
 
    ```js
@@ -126,7 +136,7 @@ function showMeetingAlert(message) {
 
 ### 4.5. Literais que os testes atuais prendem
 
-Não renomeie nem reformate:
+Todos presentes em `e9eb1a07`, com as quantidades abaixo. Não renomeie nem reformate:
 
 - `async function ensurePaired({ quiet = false } = {}) {`, `await ensurePaired({ quiet: true })`, `dom.alert.dataset.source === "pair-ticket"` e `clearAlert()`;
 - as 4 ocorrências de `replaceMinutesPrompt(`, as 2 de `views.confirmWithDialog(` em `handleRegenerate` e a única em `handleReprocess`;
@@ -145,9 +155,10 @@ Aproveite `browser_harness`, `COMMON_JS` e `AiMockApi`, **sem editar nenhum dele
 | RF-01, 02, 04 | `test_late_failure_names_its_meeting`: pedido de A retido, abrir a B, editar e digitar, soltar a resposta. Casos N1 a N10; N7 com `500`, `404` e `429`; N1 também no Histórico | Texto exato em `#app-alert`; rota da B; editor aberto com o texto digitado; nenhum diálogo; um envio, sem `force`; sem rolagem lateral |
 | RF-03 | `test_conflict_waits_for_the_open_dialog`: "Excluir definitivamente" aberto e chega o `409`. Cancelar e confirmar | Diálogo igual e aviso oculto enquanto ele está aberto. Cancelar: N1. Confirmar: um `DELETE`, sem aviso. Nunca `force` |
 | RF-05 | `test_success_elsewhere_stays_silent`: sucesso e `fallback` de A com a B aberta | Sem aviso; editor da B intacto |
-| RF-05 | `test_dialogs_follow_the_meeting_on_screen`: `/health` retido, reprocessar A, abrir a B, soltar; e voltar no navegador com o diálogo de gerar aberto e confirmar, com resposta `500` | Primeiro: nenhum diálogo e nenhum envio. Segundo: um envio, N7, nenhum `TypeError` |
+| RF-05 | `test_generate_dialog_survives_going_back`: voltar no navegador com o diálogo de gerar aberto e confirmar, com resposta `500` | Um envio, N7, nenhum `TypeError` |
 | RF-06 | `test_pairing_link_only_confirms_with_the_server`: as quatro linhas da tabela do D3, com `auth_required: true` | Aviso e anúncio exatos. Com a rede caída, "já está pareado" nunca é escrito |
 
+- **Já coberto pela `F2`, não repetir:** `/health` retido, reprocessar A e abrir a B (`test_reprocess_waiting_for_health_stays_with_its_meeting`).
 - **Queda de conexão (N6 e N9):** troque `fetch` da janela do app por um que só rejeita o `POST` de A, com `TypeError`, na hora de "soltar". O N6 leva até 5 s.
 - **Rede caída no pareamento:** com o app já aberto, troque `fetch` por um que sempre rejeita e mude o hash para `#pair=ticket-ficticio`.
 - **Mensagem do servidor nos erros simulados:** use um texto com "esta reuniao", para provar que ele não vaza.
@@ -174,15 +185,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
 
 Esperado: tudo verde. No PR, mostre também que os testes de navegador novos **falham** sem a mudança do `app.js`.
 
-### 5.4. O que já foi visto neste rascunho
+### 5.4. O que já foi visto
 
-Numa cópia local do `192ebe3f`, com os trechos da seção 4:
+Em cópias locais descartáveis, com os trechos da seção 4:
 
-- os 23 casos de navegador (17 de avisos, 4 de pareamento, 2 de borda) deram o resultado esperado, incluindo os textos N1 a N10, em 1280x800 e em 390x844;
-- os 27 testes estáticos atuais de `replace_minutes`, `ai_minutes`, `wave4_finish`, `wave3_integration` e `shell_cache` passaram sem edição, e também os 2 de navegador da Onda 4 sobre diálogo aberto e resposta atrasada e os 8 de `test_frontend_ai_minutes_browser.py` (`F2`);
-- com o `app.js` atual, os 9 casos usados como controle mostraram o defeito, incluindo "já está pareado" com a rede caída.
+| Conferência | `192ebe3f` | `e9eb1a07` | SHA novo da `F2` |
+| --- | --- | --- | --- |
+| 23 casos de navegador (17 de avisos, 4 de pareamento, 2 de borda), 1280x800 | ok | ok | falta |
+| Os mesmos 23 casos, 390x844 | ok | não repetido | falta |
+| 27 testes estáticos atuais (`replace_minutes`, `ai_minutes`, `wave4_finish`, `wave3_integration`, `shell_cache`), sem edição | ok | ok | falta |
+| 2 de navegador da Onda 4 e os 8 de `test_frontend_ai_minutes_browser.py` | ok | não repetido | falta |
+| 9 casos de controle com o `app.js` sem a mudança: o defeito aparece | ok | não repetido | falta |
 
-Isso confere o desenho. Não substitui a bateria do Dev e do QA.
+Entre os dois SHAs, o código do app só mudou em `handleReprocess`. A suíte completa não foi rodada. Isso confere o desenho e não substitui a bateria do Dev e do QA.
 
 ## 6. Riscos
 
@@ -191,7 +206,8 @@ Isso confere o desenho. Não substitui a bateria do Dev e do QA.
 | **Passo mais arriscado:** a ordem das respostas em `handleRegenerate` | Seção 4.3, literais da 4.5 e os testes de navegador da Onda 4 e da `F2` |
 | Aviso esperar para sempre | Todo diálogo do app fecha com `close()`, que dispara o evento; o Esc também |
 | Dois pedidos pendentes com um diálogo aberto | Aparece o último, como já acontece com qualquer aviso |
-| Conflito com a correção de telemetria que chega por outra sandbox | "Conferir, não refazer", com teste da frase exata |
+| A `F2` mudar `app.js` antes do merge | Seções 4.2, 4.3 e 4.5 em aberto; a seção 8 repete as conferências no SHA novo |
+| Conflito futuro na linha 3 do `README.md` e no `Docs/PRIVACY.md`, quando esta linha se juntar com `sandbox/demo-e-acabamento-ui` | As três frases da #148 são as mesmas nas duas. Na união, manter a frase da #148 **e** a frase da ata com IA. O teste da frase exata acusa se uma se perder |
 | Troca futura do `onnxruntime` tornar a frase falsa | O teste de versões falha e pede nova conferência |
 
 Alternativas descartadas: ver a `spec.md`. Três PRs, um por issue, foi descartado pela razão da seção 3.
@@ -206,12 +222,24 @@ git revert -m 1 <merge-da-A1>
 
 No mesmo PR, `CACHE_NAME` recebe um número **novo** (por exemplo, `v11`), nunca o `v9`, senão o celular continua com a versão desfeita. Não há dado, banco nem configuração a restaurar.
 
-## 8. Reconferir antes do G3 final
+## 8. Reconferência para o G3 final
 
-1. `F2` mergeada: SHA do merge e diferença do `app.js` em relação ao `192ebe3f`.
-2. Linhas citadas nas seções 1 e 4 e a lista da 4.5.
-3. Número do cache na sandbox depois do A0.
-4. O que já veio pronto da #148 e da #158 pela `sandbox/demo-e-acabamento-ui`.
-5. Versão do `onnxruntime` no `uv.lock`: a conferência do CA-148.4 vale para a 1.32.0.
-6. Resposta do André sobre o CI desta sandbox.
-7. `base_sha`, `locked_at` e `status` do `spec-kit.yaml`.
+**Já conferido:**
+
+| Item | Resultado |
+| --- | --- |
+| Linhas dos textos | `index.html` 8, `manifest.webmanifest` 5, `sw.js` 3, `README.md` 3, `PRIVACY.md` 48 e 71 |
+| Cache | `F2` em `v9`, com o teste e o docstring iguais. A1 usa `v10` |
+| Textos da #148 | Só em `sandbox/demo-e-acabamento-ui`; a A1 escreve (tabela do início, item 3) |
+| Correção da #158 | Já na `sandbox/ata-ia-assinatura` |
+| Versões | `onnxruntime` 1.32.0 e `sherpa-onnx` 2.0.4 no `uv.lock` e no `PRIVACY.md`. A conferência do CA-148.4 continua valendo |
+| CI desta sandbox | Autorizado; vem no A0 |
+| Conflitos do A0 | Nenhum hoje |
+
+**Falta, tudo preso ao merge da `F2`:**
+
+1. SHA do merge e diferença do `app.js` em relação ao `e9eb1a07`.
+2. Linhas da seção 4, trechos da 4.2 e da 4.3 e literais da 4.5.
+3. Repetir as conferências da seção 5.4.
+4. `code_read_at`, `base_sha`, `locked_at` e `status` do `spec-kit.yaml`, e `Docs/STATE.md`.
+5. Tirar o aviso do topo e pedir o G3.
