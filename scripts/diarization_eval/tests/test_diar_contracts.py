@@ -313,6 +313,30 @@ def test_run_without_labels_serializes_to_valid_executions() -> None:
     assert contracts.RunResult.from_dict(explicit) == result
 
 
+def test_zero_length_turns_leave_word_labels_null() -> None:
+    """Emenda 2 e 4.6 a 4.8: trecho de duração zero fica em `turns`, mas não atribui falante."""
+    head = {"schema": 1, "inputs": {"runs": FAKE_SHA}, "stage": "E5", "candidate": "A"}
+    only_zero = [[1.0, 1.0, "V01"], [2.5, 2.5, "V02"]]
+    result = _run_result(turns=only_zero, word_labels=[None, None])
+    assert result.turns == only_zero
+    assert result.word_labels == [None, None]
+    contracts.validate_result("execucoes", {**head, "runs": [result.to_dict()]})
+    with pytest.raises(ValueError, match="nulo"):
+        _run_result(turns=only_zero, word_labels=[0, 1])
+    broken = {**result.to_dict(), "word_labels": [0, 1]}
+    with pytest.raises(ValueError, match=r"runs\[0\]\.word_labels"):
+        contracts.validate_result("execucoes", {**head, "runs": [broken]})
+
+    mixed = [[1.0, 1.0, "V01"], [1.0, 2.0, "V02"]]
+    labelled = _run_result(turns=mixed, word_labels=[0, 0])
+    contracts.validate_result("execucoes", {**head, "runs": [labelled.to_dict()]})
+    with pytest.raises(ValueError, match="nulo"):
+        _run_result(turns=mixed, word_labels=[None, None])
+    broken = {**labelled.to_dict(), "word_labels": [None, None]}
+    with pytest.raises(ValueError, match=r"runs\[0\]\.word_labels"):
+        contracts.validate_result("execucoes", {**head, "runs": [broken]})
+
+
 def test_ground_truth_needs_turns() -> None:
     document = _valid_documents()["gabaritos"]
     del document["turns"]
