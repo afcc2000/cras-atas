@@ -1,0 +1,431 @@
+# Plano (G3): Estudo comparativo de separação de vozes (`avaliar-diarizacao`)
+
+| Campo | Valor |
+| --- | --- |
+| Issue | #163 (`Refs #48`) |
+| Spec aprovada (G2) | [`spec.md`](spec.md), PR #171, merge `1e53c54d760d8d881b65754ec0198b61bd020067`, com as 8 decisões do Maestro de 24/12/2026 |
+| Código lido | `sandbox/avaliar-diarizacao` @ `1e53c54d` |
+| Risco, esforço, WSJF | baixo, 3, 2.67 |
+| Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no G3 |
+
+**Em uma frase:** sete fatias de código (gerador, runner, pontuação, conferência, régua), um ensaio curto que prova o caminho inteiro e só então as medições, em janelas liberadas pelo Maestro.
+
+Quem implementa precisa deste arquivo, da `spec.md` e do `spec-kit.yaml`. A spec manda no protocolo (vozes, corpus, DER, tempo, RAM); este plano manda em arquivos, contratos, testes e execução. Se algo não bater, pare e devolva ao Maestro.
+
+**Nada foi baixado, instalado ou medido no G3.** Versões, tamanhos e hashes vêm de metadados públicos.
+
+### Spec × plano: o que mudou ao detalhar
+
+Nenhum RF, CA ou número do protocolo muda.
+
+| # | Ponto da spec | Como o plano resolve |
+| --- | --- | --- |
+| 1 | D2 põe o `soundfile` no lock do estudo, porque o `diarize.py` do C o importa no topo | O `diarize.py` só **usa** o `soundfile` dentro de `main()`. O estudo importa o módulo com um substituto vazio em `sys.modules` e passa o áudio em memória. Sai um binário novo (`libsndfile`) |
+| 2 | D2 fala num ambiente do estudo com tudo | Medição, vozes e ASR rodam no ambiente do app como ele está (`uv run --locked`), sem mudar nada nele. O ambiente próprio fica **só para a pontuação** |
+| 3 | `pyannote.metrics` declara `scikit-learn` e `pyannote.database` | Ficam fora do lock: no código da 4.3.0, só `binary_classification.py` e `cli.py` os importam, e o estudo não usa nenhum dos dois |
+| 4 | Licença do `pyannote.metrics` "a reconferir no G3" | **Reconferida: MIT** (arquivo de licença no tag da 4.3.0). Seção 7 |
+| 5 | Mapeamento de falantes "o mesmo da DER" | O `optimal_mapping` público não aplica o collar. Usar a sequência da seção 4.6 |
+
+## 1. Arquivos que mudam
+
+**Fora desta lista, não mexe.** Tudo é novo, menos `Docs/STATE.md` e `intent/BACKLOG.md`. `backend/`, `frontend/`, `.github/`, `pyproject.toml`, `uv.lock` e os testes do app não mudam.
+
+`E/` = `scripts/diarization_eval/` · `F/` = `tests/fixtures/diarization_eval/` · `R/` = `Docs/avaliacoes/diarizacao/`
+
+| Caminho | Fatia | O que é |
+| --- | --- | --- |
+| `E/__init__.py`, `E/__main__.py` | S1 | Pacote (vazio) e CLI com **todos** os subcomandos já registrados, importados só na hora de usar |
+| `E/README.md`, `E/ruff.toml` | S1 | Como rodar, parar, retomar e limpar; ruff do estudo (`extend` do `pyproject.toml` da raiz, `S101` liberado nos testes do estudo) |
+| `E/contracts.py` | S1 | Tipos, chaves, grades, ids e códigos de saída (só stdlib) |
+| `E/assets.json`, `E/integrity.py` | S1 | Lista fixa de downloads; download, SHA-256 e extração segura |
+| `E/privacy.py`, `E/isolation.py`, `E/cleanup.py` | S1 | Trava de publicação, `check-isolation` e `clean` |
+| `E/tests/conftest.py`, `E/tests/test_diar_{contracts,integrity,privacy,isolation,cleanup}.py` | S1 | Testes; o `conftest.py` bloqueia rede e aponta o cache para uma pasta temporária |
+| `E/voices.py`, `E/voice_check.py`, `E/tts_sapi.ps1`, `E/tts_onecore.ps1` | S2 | Síntese por voz e checagem de vozes distintas |
+| `F/vozes.json`, `F/frases-checagem.json` | S2 | Lista ordenada de vozes e as 20 frases da checagem |
+| `E/tests/test_diar_{voices,voice_check}.py` | S2 | Testes |
+| `E/engines.py`, `E/worker.py`, `E/runner.py`, `E/pc_state.py` | S3 | Motores A, B e C; um processo por execução; fila, janela, parada e retomada; estado do PC |
+| `E/words.py`, `E/labels.py`, `E/publish.py`, `E/rehearsal.py` | S3 | Palavras congeladas, falante por palavra, consolidação dos resultados e ensaio |
+| `E/tests/test_diar_{engines,runner,pc_state,labels,publish,rehearsal}.py` | S3 | Testes |
+| `E/scoring/pyproject.toml`, `E/scoring/uv.lock` | S4 | Ambiente só da pontuação (seção 7) |
+| `E/scoring/{__init__,score,calibration,aggregate}.py`, `E/scoring_launch.py` | S4 | DER, JER, acertos, escolha do parâmetro, médias; chamada do ambiente próprio |
+| `E/scoring/tests/test_{score,calibration,aggregate}.py` | S4 | Testes |
+| `E/corpus.py`, `E/groundtruth.py`, `F/roteiros/*.json` | S5 | Mixagem, gabarito e roteiros fictícios |
+| `E/tests/test_diar_{corpus,groundtruth,scripts}.py` | S5 | Testes |
+| `E/crosscheck.py`, `E/tests/test_diar_crosscheck.py` | S6 | Segunda conta, independente |
+| `E/gates.py`, `E/report.py`, `E/tests/test_diar_{gates,report}.py` | S7 | Régua e relatório |
+| `R/manifesto.json` | X1, X2 | Arquivos com SHA-256 (X1); vozes, gravações e WAVs com SHA-256 (X2) |
+| `R/vozes.json`, `R/gabaritos/*.rttm` | X2 | Matriz de AUC, WER e F0; gabaritos |
+| `R/palavras/*.json`, `R/calibracao.json`, `R/execucoes/*.json`, `R/pontuacao.json` | X3 | Palavras congeladas, parâmetro escolhido, resultados brutos, números |
+| `R/conferencia.json`, `R/regua.json`, `R/relatorio.md` | X4 | Conferência, régua e relatório |
+| `Docs/STATE.md`, `intent/BACKLOG.md` | X4 | Situação do estudo (alterados) |
+
+**Dois cuidados com o repositório:** um teste do app lê todo `scripts/**/*.py` como UTF-8 e faz o parse, então nada de BOM nem de `.venv` dentro de `scripts/`; e o `verify-hygiene.ps1` recusa texto acima de 2 MB.
+
+## 2. Ordem do trabalho
+
+1. **Leva 1:** `S1`. Fixa contratos e CLI, para nenhuma fatia paralela editar o mesmo arquivo.
+2. **Leva 2, em paralelo:** `S2`, `S3`, `S4`. **Primeiro passo da `S4`, antes de escrever código:** montar o ambiente da pontuação e importar `pandas`, `scipy` e `pyannote.metrics` neste PC. Se o Windows bloquear, parar e avisar o Maestro (decisão 1 da seção 11).
+3. **Leva 3, em paralelo:** `S5`, `S6`, `S7`.
+4. **`X1`:** E0 (baixar e conferir) e o ensaio curto.
+5. **`X2`:** E1 e E2. **Antes da E4**, conferir se existe versão publicada do `sherpa-onnx` com o C′ e licença confirmada (decisão 7 da spec). Se existir, o Maestro é avisado e o C′ vira emenda deste plano; se não, o relatório o cita.
+6. **`X3`:** E3 a E6 (E7 opcional), só em janela liberada.
+7. **`X4`:** conferência pelo QA, régua e relatório. **`X5`:** limpeza.
+
+Cada fatia é um PR para `sandbox/avaliar-diarizacao` (`feat/diar-<fatia>` para código, `exec/diar-<fatia>` para resultados): Dev, **QA, depois Revisor**, merge commit. Testes novos primeiro, falhando pelo motivo certo.
+
+**As fatias de código não baixam modelo nem voz.** O único download delas é o ambiente da pontuação, na `S4` (~62 MB). O que depende de modelo é provado no ensaio (`X1`); defeito achado ali vira PR de correção da fatia dona.
+
+**Dependência externa:** o CI não monitora `sandbox/avaliar-diarizacao`, e a autorização do André de 24/12/2026 para mudar o workflow não inclui esta sandbox. Nenhuma fatia toca em `.github/`. Por isso Dev e QA rodam a **bateria local completa** (seção 6) e colam o resultado no PR.
+
+## 3. Fatias
+
+### 3.1. Código do estudo
+
+| Fatia | Arquivos | Depende de | Risco | Perfil |
+| --- | --- | --- | --- | --- |
+| **S1** Contratos, integridade, privacidade, limpeza | linhas S1 da seção 1 | G3 aprovado | médio (apaga pasta no `clean`) | sênior (**Dev-1**) |
+| **S2** Vozes e checagem | linhas S2 | S1 | baixo | padrão (**Dev-2**) |
+| **S3** Runner, motores, retomada, ensaio | linhas S3 | S1 | médio (processos, tempo e RAM) | sênior (**Dev-1**) |
+| **S4** Pontuação, calibração e lock | linhas S4 | S1 | médio (binários novos) | padrão (**Dev-3**) |
+| **S5** Corpus, gabarito e roteiros | linhas S5 | S1, S2 | baixo | padrão (**Dev-2**) |
+| **S6** Conferência independente | linhas S6 | S1 | baixo | padrão (**Dev-1**; nunca quem fez a S4) |
+| **S7** Régua e relatório | linhas S7 | S1, S4 | baixo | padrão (**Dev-3**) |
+
+"Risco" aqui é o da fatia; o do estudo é baixo (`risk:low`). Nenhum arquivo aparece em duas fatias da mesma leva.
+
+### 3.2. Execução no PC e relatório
+
+| Fatia | O que faz | Arquivos no PR | Depende de | Risco | Perfil |
+| --- | --- | --- | --- | --- | --- |
+| **X1** Preparo e ensaio | E0 e `rehearsal` | `R/manifesto.json` | S1 a S7 | baixo | sênior (**Dev-1**) |
+| **X2** Vozes e corpus | E1, E2 e checagem do C′ | `R/manifesto.json`, `R/vozes.json`, `R/gabaritos/`; ajuste de `F/roteiros/`, se preciso | X1 com ok do QA | baixo | sênior (**Dev-1**) |
+| **X3a** Palavras e calibração | E3 e E4 | `R/palavras/`, `R/calibracao.json`, `R/execucoes/E4-*.json` | X2, **janela liberada** | médio (tempo de PC) | sênior (**Dev-1**) |
+| **X3b** Medição e RAM | E5 e E6 (E7 opcional) | `R/execucoes/E5-*.json`, `E6-*.json`, `R/pontuacao.json` | X3a **mergeada**, **janelas liberadas** | médio (tempo de PC) | sênior (**Dev-1**) |
+| **X4** Relatório | régua, relatório, STATE e BACKLOG | `R/conferencia.json`, `R/regua.json`, `R/relatorio.md`, docs | X3b com conferência do QA | baixo | padrão (**Dev-3**) |
+| **X5** Limpeza | `clean --apply` | nenhum (resultado na #163) | X4 mergeada e ok do QA | médio (apaga pasta) | sênior (**Dev-1**) |
+
+## 4. Contratos
+
+### 4.1. Pasta de trabalho e ambientes
+
+- `DIAR_EVAL_CACHE` é obrigatória e aponta para uma pasta **só do estudo, fora do repositório**. Sem ela, o comando sai com código 2 e explica como definir. Na criação, a pasta recebe o marcador `.diar-eval-cache`.
+- Subpastas: `downloads/`, `models/`, `voices/`, `utterances/`, `wav/`, `runs/<etapa>/`, `rehearsal/`, `scoring-venv/`, `uv/`.
+- **Pasta recusada:** igual, dentro ou acima do cache de modelos do app (`config.shared_models_root()`) ou do repositório; igual ou acima da pasta do usuário; raiz de disco. Comparar caminhos já resolvidos.
+- O cache de modelos do app é **só leitura**: o runner confere o SHA-256 dos arquivos de A, copia para o cache do estudo e usa a cópia. O whisper `small` é lido onde já está.
+- Pontuação: `scoring_launch.py` define `UV_PROJECT_ENVIRONMENT=<cache>/scoring-venv` e `UV_CACHE_DIR=<cache>/uv` e chama `uv run --project scripts/diarization_eval/scoring --locked --offline python -m scripts.diarization_eval.scoring.<módulo>` na raiz do repositório. Na execução, só a E0 roda sem `--offline`.
+- Depois da E0, todo processo leva `HF_HUB_OFFLINE=1` e `ORT_DISABLE_TELEMETRY=1`.
+
+### 4.2. CLI
+
+`uv run --locked python -m scripts.diarization_eval <comando>`
+
+| Comando | Etapa | Faz |
+| --- | --- | --- |
+| `prepare` / `prepare --verify-remote B` | E0 | baixa, confere e extrai; a opção baixa B de novo e só compara o hash |
+| `rehearsal` | ensaio | seção 5.1 |
+| `voices`, `corpus` | E1, E2 | checagem de vozes; WAVs, gabaritos e manifesto |
+| `words`, `calibrate`, `measure --repetition N`, `ram`, `extras` | E3 a E7 | exigem `--window` e `--until`; `calibrate` roda a grade, pontua, escolhe e amplia a grade se preciso |
+| `status`, `publish` | todas | o que falta e previsão; consolida `runs/` em `R/` |
+| `score`, `crosscheck`, `gates`, `report [--check]` | E8 | números, conferência, régua, relatório |
+| `check-isolation --base <ref>`, `clean [--apply]` | | arquivos fora da lista; limpeza |
+
+Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 janela ou estado do PC; 5 parado a pedido.
+
+### 4.3. Execução (`RunSpec` e `RunResult`)
+
+- `RunSpec`: `stage`, `candidate` (`A`, `B`, `C`), `variant` (`A055`, `Acal`, `Bcal`, `Ccal`, `cal`), `param` (texto com 2 casas), `recording`, `repetition`, `threads`, `expected_speakers`, `wav_sha256`, `model_sha256`, `engine_code_sha256`.
+- **Chave** = SHA-256 do JSON canônico do `RunSpec` (`sort_keys=True`, separadores sem espaço, UTF-8). `engine_code_sha256` = SHA-256 de `engines.py`, `worker.py` e `contracts.py` com fim de linha normalizado para LF.
+- `RunResult`: o `RunSpec`, a chave, `status` (`ok` ou `falhou`) e `reason`; `turns` (`[início, fim, falante]`, segundos com 4 casas); `t_load_s`, `t_proc_s`; memória em bytes (`base_audio`, `after_model`, `peak_working_set`, `peak_pagefile`); `cpu_idle_before`, `ac_power`, `power_plan`, `first_of_session`; versões; `started_at_utc`; `window`; `dry_run`.
+- Gravações: `cal-2`, `cal-3`, `cal-4`, `cal-6`; `med-2a`, `med-2b`, `med-3a`, `med-3b`, `med-4a`, `med-4b`, `med-5`, `med-6`, `med-8` (ou `med-6b`, se faltarem vozes); `ram-60`; opcionais `ram-120` e `estresse-10`; `ensaio-2`.
+
+### 4.4. Integridade (`assets.json`, `integrity.py`)
+
+- `assets.json` repete a tabela D7 da spec: URL fixa, bytes, SHA-256, licença e candidato. Para o C, também os blobs git dos arquivos sem LFS: `diarize.py` 29.205 B `f5b301bc922208c9b7c1c3f9e9b51db803a5fdec`; `LICENSE` 2.619 B `ec297ac5456384786644013ec196da33b916be97`; `NOTICE` 3.748 B `b427088d8139bf12a886e424c5e252278c543c6b` (SHA-1 de `"blob <bytes>\0"` mais o conteúdo).
+- Baixar para `.part`, conferir tamanho e SHA-256, depois `os.replace`. Diferença: apagar o `.part`, sair com 3, sem nova tentativa nem outra fonte. `User-Agent` genérico, sem nome do projeto.
+- **B** entra com `sha256: null`. A primeira baixa grava o hash em `R/manifesto.json` com `author_hash: false`; daí em diante o hash do manifesto é obrigatório. `prepare --verify-remote B`, rodado pelo QA, prova que ele se repete.
+- Pacotes `.tar.bz2`: `tarfile` com `filter="data"`, numa pasta nova, sem links nem caminho fora do destino.
+- O `diarize.py` do C é lido por uma pessoa da squad antes de rodar e só é importado se o blob git bater.
+
+### 4.5. Vozes, corpus e gabarito
+
+- `voices.synthesize(voice_id, text) -> (amostras float32 16 kHz mono, sha256)`, com cache por voz e texto. Piper: `noise_scale=0` e `noise_scale_w=0`. Supertonic: `GenerationConfig` com `extra` contendo `lang="pt"` e semente fixa. Maria por SAPI, Daniel por WinRT, os dois pelo Windows PowerShell 5.1. O texto vai por arquivo UTF-8, nunca na linha de comando.
+- Checagem: AUC do par = chance de uma similaridade "mesma voz" (das duas vozes) ser maior que uma "entre as duas", com empate valendo meio. Entrada gulosa na ordem de `F/vozes.json`.
+- **Alocação fixa**, pela ordem de entrada (1 = primeira voz aceita):
+
+| Gravação | Vozes | Gravação | Vozes |
+| --- | --- | --- | --- |
+| `med-2a` / `med-2b` | 1, 2 / 3, 4 | `med-5` / `med-6` | 1 a 5 / 1 a 6 |
+| `med-3a` / `med-3b` | 1, 3, 5 / 2, 4, 6 | `med-8`, `ram-60` | 1 a 8 |
+| `med-4a` / `med-4b` | 1 a 4 / 3 a 6 | `estresse-10` (opcional) | 1 a 10 |
+| `cal-2`, `cal-3`, `cal-4`, `cal-6`, com 14 ou mais aceitas | 9, 10; 11 a 13; 9, 11, 12, 14; 9 a 14 | as mesmas, com menos de 14 | 5, 6; 1, 4, 6; 2, 3, 5, 6; 1 a 6 |
+
+  Com 6 ou 7 vozes aceitas, vale a faixa "5–6" da spec (`med-6b` no lugar de `med-8`; `ram-60` com 2 variações de tom declaradas). **Com menos de 6, parar e avisar o Maestro.**
+- Roteiro: `{"id", "set", "seed", "coordinator", "turns": [{"slot", "text", "gap_ms", "backchannels": [{"slot", "text", "at"}]}]}`. `gap_ms` de 200 a 1000 é pausa; de −300 a −1200 é começo antecipado; `at` (0 a 1) é a posição da resposta curta dentro do turno. Números por extenso, nomes fictícios.
+- `groundtruth.py` faz o gabarito pela D4 da spec. `corpus` só aceita a gravação se ela cumprir o protocolo: 6 min ± 30 s (calibração 4 min ± 20 s), sobreposição de 6% a 10%, no máximo 2 vozes juntas, coordenação de 25% a 35%, demais vozes com 6% ou mais e 3 turnos ou mais. Fora disso, sai com 2 e o número; o roteiro pode ser ajustado **até a E2 terminar, nunca depois**.
+- WAV gravado com o módulo `wave`, PCM 16 bits; ruído e desvios com `numpy.random.default_rng(seed)`. Se alguma voz não repetir bit a bit, as falas em cache viram a referência, com SHA-256 no manifesto, e o relatório declara.
+
+### 4.6. Pontuação e calibração (`scoring/`)
+
+- Antes de pontuar: unir os trechos do mesmo falante que se tocam ou se cruzam, na referência e na hipótese. UEM explícito, de 0 até a duração do WAV.
+- DER principal: `DiarizationErrorRate(collar=0.5, skip_overlap=False)`. O `collar` é a largura total (conferido no código da 4.3.0), logo ±0,25 s. JER com os mesmos valores.
+- **Mapeamento usado nos acertos:** `ref_c, hyp_c = metric.uemify(ref, hyp, uem=uem, collar=0.5, skip_overlap=False)` e depois `metric.optimal_mapping(ref_c, hyp_c)`, sem `uem`.
+- Porcentagens guardadas sem arredondar; arredondar só no texto do relatório (2 casas).
+- `choose_parameter(curve, default)`, a mesma função para A, B e C: menor DER macro das 4 gravações; pontos a menos de 0,1 ponto percentual do menor contam como empate e vence o mais perto do padrão (persistindo, a menor DER, depois o menor valor). Se o escolhido for ponta da grade, pedir 3 pontos a mais daquele lado, **uma vez**, e escolher de novo. Pontos da grade em `Decimal`, para não haver erro de soma.
+- `calibracao.json` traz a curva inteira, a grade, o escolhido e o motivo. **O runner recusa a E5 se ele não estiver commitado.**
+
+**Casos feitos à mão (CA-DIAR-02), iguais para `score.py` e `crosscheck.py`:**
+
+| Caso | Referência | Hipótese | Resultado esperado |
+| --- | --- | --- | --- |
+| 1, confusão (0 a 20 s) | V01 0–10; V02 10–20 | s0 0–12; s1 12–20 | total 19,0 s; confusão 1,75 s; DER 9,2105%; JER 16,9883%. Sem collar: DER 10,0% |
+| 2, sobreposição, miss e alarme falso (0 a 14 s) | V01 0–10; V02 8–12 | s0 0–10; s1 10–12; s2 12,5–13,5 | total 12,0 s; miss 1,5 s; alarme falso 1,0 s; DER 20,8333%; JER 25,0%. Sem collar: DER 21,4286% |
+
+### 4.7. Motores, palavras e rótulos
+
+- **A e B:** `SherpaOnnxDiarizer` do app, sem alteração, `min_duration_on=0.3`, `min_duration_off=0.5`, 8 threads. `t_load_s` inclui a criação preguiçosa do motor, forçada antes do relógio de `t_proc_s`.
+- **C:** `OnnxDiarizer(pasta, threads=8, model_filename="model.int8.onnx")`, `diarize(...)` e `extract_speaker_dict(probs, limiar)`, do `diarize.py` conferido. `t_proc_s` inclui a extração. C tem teto de 8 falantes: no estresse de 10 isso é declarado.
+- **Um processo por execução.** O worker mede a **própria** memória (`GetProcessMemoryInfo` do processo atual). No Windows, o `python.exe` do ambiente virtual pode ser só um lançador: o worker recebe o PID do runner por argumento, informa o próprio PID ao iniciar, e o runner encerra os dois.
+- **Palavras (E3):** `create_asr` do app com whisper `small`, offline. Se o modelo não estiver no cache do app, parar e avisar; não baixar.
+- **Falante por palavra (`labels.py`):** `_merge_turns(turnos, 1.2)` e `speaker_for_interval` do app, para ter o rótulo bruto de cada palavra. Um teste prova que os trechos resultantes são os mesmos de `align_transcript_and_diarization`.
+
+### 4.8. Conferência independente (`crosscheck.py`)
+
+Quem escreve **não lê `scoring/`** e não importa `pyannote`: só Python e `numpy`. Entra com `R/gabaritos`, `R/palavras` e `R/execucoes` e recalcula:
+
+1. DER, componentes e JER por varredura de intervalos e mapeamento ótimo exato, com a regra da D6 da spec.
+2. Falante por palavra pela regra escrita, sem usar o app: ordenar turnos por início, fim e falante; juntar consecutivos do mesmo falante com intervalo de até 1,2 s (folga de 1e-6); vence a maior sobreposição; no empate, o que começa primeiro; sem sobreposição, o turno mais próximo.
+3. Acertos por palavra e turno, erro de número de falantes, médias por faixa e macro, medianas de tempo e escolha do parâmetro.
+
+Compara com `pontuacao.json` e `calibracao.json`: até **0,01 ponto percentual** nas porcentagens, igualdade exata em contagens e no parâmetro. Qualquer diferença sai com código 1 e vai para `conferencia.json`; o relatório final não sai com conferência reprovada.
+
+### 4.9. Régua (`gates.py`)
+
+Referência: `A055`. Comparar valores sem arredondar.
+
+| Porta | Regra |
+| --- | --- |
+| P1 Licença e proveniência | licença permite uso comercial, SHA-256 conferido, sem conta nem token; falta de hash do autor declarada |
+| P2 Operação | rodou offline, em CPU, no Windows 11, sem telemetria nova; bloqueio ou erro reprova, com o motivo |
+| P3 Download | soma dos arquivos usados ≤ 150.000.000 bytes; total ao lado de A só como informação |
+| P4 RAM | pico do processo em `ram-60` ≤ 1.500.000.000 bytes (decimal, como o download); o relatório diz se o resultado mudaria em GiB |
+| P5 Tempo | soma, nas 9 gravações, da mediana de `t_load_s + t_proc_s` ≤ 2× a de `A055` |
+| P6 RTF | pior gravação ≤ 0,5, com `t_load_s + t_proc_s` ÷ duração |
+| Q1 DER | macro 3,0 pontos ou mais abaixo; **ou** 20% relativos ou mais **com** 1,0 ponto absoluto ou mais |
+| Q2 Faixas | nenhuma faixa (2, 3, 4, 5–8) mais de 1,0 ponto pior |
+| Q3 Número de falantes | erro médio (macro das faixas) não pior que o de `A055` |
+| Q4 Palavras e Q5 Turnos | até 1,0 ponto abaixo na macro e até 2,0 em cada faixa |
+
+**Recomendação** (as portas Q também são calculadas contra `Acal`, para a decisão 1 da spec):
+
+| Situação | Texto |
+| --- | --- |
+| Ninguém passa | manter a stack atual |
+| B passa contra `A055`, mas não contra `Acal` | ajustar o limiar, não trocar o embedding |
+| B passa contra as duas, e C não atende à linha abaixo | trocar só o embedding (TitaNet-Large) |
+| C passa, **e** B não passa contra `A055` ou fica com DER macro 2,0 pontos ou mais acima da de C | avaliar o Nemotron como motor opcional no seletor, nunca padrão; se B também passou, a linha de B aparece como segunda opção |
+| Alguém reprova **só** na P5, com P6 ok | destaque no topo; decisão de `@afcc2000` |
+
+O relatório sempre termina com "adoção é decisão do André".
+
+### 4.10. Arquivos de resultado (esquemas em `contracts.py`, S1)
+
+Todos com `schema: 1` e os SHA-256 das entradas. É por estes campos que `S4`, `S6` e `S7` trabalham em paralelo.
+
+| Arquivo | Campos |
+| --- | --- |
+| `manifesto.json` | `assets[]` (id, candidato, url, bytes, sha256, `author_hash`, licença); `voices[]` (id `V01`…, origem, licença, posição de entrada); `recordings[]` (id, conjunto, vozes, duração, sobreposição, `supertonic_share`, sha256 do WAV, do RTTM e do roteiro) |
+| `calibracao.json` | por candidato: `default`, `grid[]`, `curve[]` (parâmetro, DER das 4 gravações, macro), `extended`, `chosen`, `reason` |
+| `execucoes/<etapa>-<candidato>.json` | lista de `RunResult` (4.3); na E5, também `word_labels[]`, na ordem de `palavras/<gravação>.json` |
+| `palavras/<gravação>.json` | `words[]` (início, fim, texto, segmento) |
+| `pontuacao.json` | `runs[]`: rodada, gravação, repetição, `der`, `miss`, `false_alarm`, `confusion`, `total_s`, `der_no_collar`, `der_skip_overlap`, `jer`, `speakers_true`, `speakers_found`, `speakers_with_words`, `word_accuracy`, `words_scored`, `words_excluded`, `turn_accuracy`, `mapping`; `summary` por rodada: `bands` (2, 3, 4, 5-8), `macro`, `micro`, `with_supertonic`, `without_supertonic`, tempo, RTF e RAM |
+| `conferencia.json` | item, valor oficial, valor conferido, diferença, `ok` |
+| `regua.json` | candidato, porta, valor, limite, referência (`A055` ou `Acal`), `passed`, nota; `recommendation` e `highlights[]` |
+
+DER, JER e acertos em porcentagem (0 a 100). O RTTM usa o id da gravação e os ids `V01`….
+
+## 5. Execução
+
+### 5.1. Ensaio curto (`rehearsal`), antes de qualquer janela
+
+Roda depois da E0, com aviso ao Maestro, em até cerca de 10 min. Prova o caminho inteiro com uma gravação de ~45 s e 2 vozes:
+
+1. uma frase em cada motor de voz (SAPI, WinRT, Piper, Supertonic), sintetizada duas vezes para ver se repete;
+2. corpus, gabarito, palavras e A, B e C no valor padrão, uma vez cada;
+3. calibração de 2 pontos, pontuação, conferência, régua e relatório de rascunho;
+4. **parada proposital** no meio de uma execução e retomada;
+5. `clean` sem `--apply`, listando o que sairia.
+
+Tudo fica em `<cache>/rehearsal/`, marcado `dry_run: true`; `publish` e o `report` final recusam esses dados. Nenhum parâmetro sai do ensaio. **Sem ensaio completo, `words`, `calibrate`, `measure`, `ram` e `extras` não rodam.**
+
+### 5.2. Janelas
+
+- E3 a E7 só rodam com janela liberada pelo Maestro num comentário da #163, com id, início, fim e etapas. O comando leva `--window <id> --until <data e hora>`, e o id fica gravado em cada resultado.
+- O runner não começa uma execução cuja previsão passe do fim. Previsão = maior RTF já visto no candidato × duração × 1,3 + 30 s; sem medida, RTF 0,5.
+- Durante a janela, nenhum teste dos Devs roda no PC. O runner pede ao Windows para não suspender só enquanto roda (`SetThreadExecutionState`), sem mudar configuração.
+
+| Janela sugerida | Etapas | Previsão, não medida |
+| --- | --- | --- |
+| J1 | E3 e E4 (132 execuções; mais 12 por candidato que ampliar a grade) | 45 a 110 min |
+| J2, J3, J4 | E5, uma repetição por janela (36 execuções cada) | 27 a 52 min cada |
+| J5 | E6; E7 se sobrar tempo | 10 a 35 min; E7, 35 a 110 min |
+
+Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não espera CPU ociosa; E5 e E6 esperam (D6 da spec).
+
+### 5.3. Interromper e retomar
+
+- **Parar:** Ctrl+C ou criar o arquivo `STOP` no cache. O runner encerra o worker, descarta a execução parcial, solta a trava e sai com 5. Sem perda além da execução em curso.
+- Cada resultado é gravado em `.tmp` e trocado com `os.replace`: ou existe inteiro, ou não existe. Queda de energia tem o mesmo efeito de parar.
+- **Retomar:** o mesmo comando, numa janela válida. Execuções `ok` com a mesma chave são puladas; `falhou` só roda de novo com `--retry-failed`, e a falha antiga fica registrada.
+- `runner.lock` guarda o PID: dois runners nunca rodam juntos, e trava de PID morto é liberada. Se o runner morrer, o worker se encerra.
+- **Mudou `engines.py`, `worker.py` ou `contracts.py` depois da E4:** a chave muda e as etapas E4 a E6 são refeitas. A pontuação recusa misturar versões.
+
+### 5.4. Quem executa e quem confere
+
+| Papel | Quem | Faz |
+| --- | --- | --- |
+| Executa as medições | Dev-1 | E0 a E7, `publish`, `score` |
+| Confere os números | QA | roda `crosscheck.py`, escrito por quem não fez a pontuação |
+| Libera janelas | Maestro | comentário na #163 |
+| Decide adoção | `@afcc2000` | depois do relatório |
+
+**O que o QA reproduz, sem repetir tudo:**
+
+1. SHA-256 de modelos, WAVs e gabaritos contra o manifesto.
+2. `prepare --verify-remote B`: segunda baixa de B (~101 MB) com o mesmo hash.
+3. `crosscheck` sobre **100%** dos resultados brutos versionados.
+4. **Uma** gravação de medição, escolhida pelo QA depois da publicação, com as rodadas `A055`, `Bcal` e `Ccal`, em janela curta: DER igual; tempo até 25% diferente, senão explicar.
+5. Um WAV regerado do zero com o mesmo SHA-256.
+6. Ids de janela dos resultados contra os comentários da #163.
+7. `report --check`: o relatório regerado é idêntico ao versionado.
+8. A régua aplicada à mão a partir de `pontuacao.json`.
+
+### 5.5. Limpeza (`X5`)
+
+- `clean` lista o que sairia, com tamanhos, e não apaga. `clean --apply` apaga.
+- **Sai:** modelos de B e C, a cópia de A, pacotes de voz, embedding de checagem, falas, WAVs, `runs/`, ensaio, ambiente e cache `uv` da pontuação. **Fica:** o que está versionado em `R/`.
+- Só apaga com o marcador próprio presente e a pasta aprovada pela regra da seção 4.1. Não segue links nem junções.
+- **O cache de modelos do app não é tocado:** o comando compara o SHA-256 dos arquivos de A e a lista do whisper antes e depois, e falha se algo mudar.
+- Roda só depois do relatório mergeado e do ok do QA, porque sem o cache não dá para repetir uma gravação.
+
+## 6. Testes que provam
+
+Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scripts/diarization_eval/tests/` · `S/` = `scripts/diarization_eval/scoring/tests/`
+
+| Critério | Teste | Esperado |
+| --- | --- | --- |
+| **CA-DIAR-01** (RF-01, RF-02) | `T/test_diar_corpus.py::test_same_seed_same_wav_hash`, `T/test_diar_groundtruth.py::test_rttm_matches_known_speech`, `T/test_diar_scripts.py::test_scripts_follow_the_protocol` | falas de brinquedo: dois WAVs com o mesmo SHA-256; RTTM com erro de até 10 ms; pausa de 0,5 s vira corte; roteiros nas faixas da D4 |
+| **CA-DIAR-02** (RF-06) | `S/test_score.py::test_hand_case_confusion`, `S/test_score.py::test_hand_case_overlap_miss_false_alarm`, `T/test_diar_crosscheck.py::test_hand_cases_match` | os dois casos da seção 4.6, com 4 casas, nas duas contas |
+| **CA-DIAR-03** (RF-07) | `T/test_diar_integrity.py::test_wrong_hash_stops_e0`, `::test_first_hash_is_pinned_for_b`, `::test_archive_stays_inside_destination`, `T/test_diar_runner.py::test_nothing_runs_without_verified_assets` | saída 3, `.part` apagado, nenhuma execução iniciada |
+| **CA-DIAR-04** | `T/test_diar_isolation.py::test_changed_paths_are_allowed` e `check-isolation --base origin/sandbox/avaliar-diarizacao` | só caminhos da seção 1; qualquer outro sai com 2 e o nome |
+| **CA-DIAR-05** | `T/test_diar_privacy.py::test_publish_refuses_local_data`, `T/test_diar_publish.py::test_published_files_are_clean_and_small`; `verify-hygiene.ps1` | recusa caminho absoluto, nome do PC, usuário, IP e e-mail; arquivos abaixo de 2 MB |
+| **CA-DIAR-06** (RF-03) | `T/test_diar_voice_check.py::test_auc_known_values`, `::test_greedy_order_and_threshold`, `::test_reduced_band_is_declared`, `T/test_diar_voices.py::test_allocation_table` | AUC 0,95 entra e 0,949 não; com 6 vozes, faixa "5–6" declarada; com 5, para |
+| **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
+| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9 |
+| RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile` | mesmas amostras e threads; C sem `soundfile` |
+| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app |
+| RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando |
+| Limpeza | `T/test_diar_cleanup.py::test_dry_run_is_the_default`, `::test_refuses_app_models_repo_and_home`, `::test_does_not_follow_links` | nada fora da pasta do estudo é apagado |
+
+**Bateria local completa, colada em todo PR:**
+
+```powershell
+uv run --locked ruff check backend tests scripts/diarization_eval
+uv run --locked pytest tests/unit tests/integration -m "not ml_e2e" -q
+uv run --locked pytest scripts/diarization_eval/tests -q
+# a partir da S4, com UV_PROJECT_ENVIRONMENT e UV_CACHE_DIR apontando para o cache do estudo:
+uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests -q
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
+uv run --locked python -m scripts.diarization_eval check-isolation --base origin/sandbox/avaliar-diarizacao
+```
+
+Esperado: saída 0 em todos, sem `skip` novo.
+
+## 7. Versões, hashes e licenças do ambiente da pontuação
+
+`scripts/diarization_eval/scoring/pyproject.toml`:
+
+```toml
+[project]
+name = "diarization-eval-scoring"
+version = "0.0.0"
+requires-python = "==3.12.*"
+dependencies = ["pyannote.metrics==4.3.0", "numpy==2.5.5"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.uv]
+package = false
+no-build = true
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+exclude-dependencies = ["scikit-learn", "pyannote-database"]
+constraint-dependencies = [
+  "pygments==2.21.0", "packaging==26.4", "pluggy==1.7.0", "iniconfig==2.3.1", "colorama==0.4.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["../../.."]
+```
+
+Resolvido em 24/12/2026 com `uv lock`, só por metadados: **14 pacotes, 62.360.063 bytes de wheels**. O `uv.lock` da `S4` precisa trazer exatamente estas versões e hashes; se vier outra, parar.
+
+| Pacote | Versão | Bytes | SHA-256 do wheel | Licença |
+| --- | --- | ---: | --- | --- |
+| `pyannote-metrics` | 4.3.0 | 52.350 | `a3c509323b285d2fb9476a9c76fe2c55cc82c5bf4d3cfe8faeff9e187ba0ead5` | MIT |
+| `pyannote-core` | 6.1.0 | 57.123 | `44208a48a43d540b6a40c0ab07c1cb38c8deacfa3308de2608eb7dffa0e8cb88` | MIT |
+| `numpy` (igual ao do app) | 2.5.5 | 12.580.189 | `919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30` | BSD-3-Clause e outras permissivas |
+| `pandas` | 3.1.2 | 10.679.544 | `32a1b598e148b8c1ea028f3dc1324dd0d8f4d2850e968151638edf6efd31c276` | BSD-3-Clause |
+| `scipy` | 1.18.1 | 36.658.278 | `5e4d44984abc0020154ea81b247adeddcc3ac5527b975ff798bd1ba0adc513c2` | BSD |
+| `sortedcontainers` | 2.4.0 | 29.575 | `a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0` | Apache-2.0 |
+| `python-dateutil` | 4.0.0 | 92.853 | `a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c` | BSD-3-Clause |
+| `tzdata` | 2026.6 | 348.210 | `0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec` | Apache-2.0 |
+| `pytest` (só testes) | 9.2.0 | 411.776 | `07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588` | MIT |
+| `pluggy` (só testes) | 1.7.0 | 27.082 | `7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec` | MIT |
+| `iniconfig` (só testes) | 2.3.1 | 7.552 | `9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7` | MIT |
+| `packaging` (só testes) | 26.4 | 140.049 | `81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2` | Apache-2.0 ou BSD-2-Clause |
+| `pygments` (só testes) | 2.21.0 | 1.250.147 | `2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9` | BSD-2-Clause |
+| `colorama` (só testes) | 0.4.6 | 25.335 | `4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6` | BSD |
+
+- **`pyannote.metrics` 4.3.0: MIT**, conferida no arquivo de licença do repositório oficial, no tag da versão (commit `1c2e370c8309a89a9c5133c967b911851c1ec0f0`). `pyannote.core` 6.1.0: texto MIT, conferido do mesmo jeito (commit `f8f0465a6d9f08843b8b498e2296601d1cc2fe28`). O PyPI não declara a licença desses dois.
+- **Binários novos no PC:** só os de `pandas` e `scipy`. O `numpy` é o mesmo wheel do app.
+- Medição, vozes e ASR usam o `uv.lock` da raiz sem mudança: `sherpa-onnx` 2.0.4, `onnxruntime` 1.32.0, `numpy` 2.5.5.
+
+## 8. Riscos
+
+| Risco | O que fazer |
+| --- | --- |
+| **O passo mais arriscado: a E5.** É longa, no PC compartilhado, e um teste em paralelo estraga o tempo medido | janela liberada, checagem de CPU ociosa e tomada, ordem intercalada, mediana de 3 |
+| O Windows (Controle Inteligente de Aplicativos, ADR-0002) bloqueia `pandas` ou `scipy` | descoberto no primeiro passo da `S4`; parar e avisar. **Nunca desligar defesa do Windows** |
+| `clean` apagar o que não deve | marcador, pastas recusadas, sem links, simulação por padrão, testes próprios, Dev-1 |
+| Menos de 8 vozes distintas | faixa "5–6" declarada; menos de 6, parar |
+| Vozes do Windows ou do Supertonic não repetirem bit a bit | falas em cache com hash viram a referência, declarado |
+| Export do C muda ou some da origem | commit e hash fixos; se falhar, C sai como "não recomendado", com o motivo |
+| Ajustar parâmetro olhando a medição | `calibracao.json` commitado antes da E5; corpus congelado antes da E3; a régua já está fixada |
+| Resultado bom só no áudio sintético | ressalva no topo do relatório; adoção vira outra feature, com spec própria |
+| Vozes de calibração só do Supertonic, com 14 ou mais aceitas | vale igual para A, B e C; o relatório declara e separa com e sem Supertonic |
+
+**Alternativas não escolhidas:**
+
+- **Um ambiente só para tudo:** duplicaria os binários do app e mediria algo diferente do que o app roda.
+- **Pôr `pyannote.metrics` no ambiente do app:** mudaria `pyproject.toml` e `uv.lock` da raiz.
+- **Um processo para várias execuções:** esconderia o tempo de carga e o pico de RAM.
+- **Reaproveitar a saída do C nos 11 limiares da calibração:** pouparia minutos, mas criaria um caminho só para o C. Fica igual para os três.
+- **Testes do estudo em `tests/`:** entrariam na suíte do app, e o CA-DIAR-04 proíbe.
+
+## 9. Rollback
+
+Nada no app muda, então não há dado, migração nem usuário afetado.
+
+- Uma fatia: `git revert -m 1 <merge-da-fatia>`, da mais nova para a mais antiga.
+- O PC: `uv run --locked python -m scripts.diarization_eval clean --apply`, **antes** de reverter a `S1`.
+- Medição errada: corrigir, abrir janela nova e refazer a etapa; os resultados antigos ficam no histórico do Git.
+
+## 10. Segurança e privacidade
+
+Sem dado pessoal, conta, token ou gravação real. Rede só na E0 e na segunda baixa de B. Áudio e modelos ficam fora do Git. O que vai para `R/` passa pela trava de `privacy.py`. O relatório traz as atribuições da D9 da spec.
+
+## 11. Para decidir no G3
+
+1. **Se o Windows bloquear `pandas` ou `scipy`:** `crosscheck.py` pode virar a conta oficial? Recomendo **sim**, só com os casos à mão batendo e o desvio declarado; o QA então confere uma amostra à mão. A alternativa é pontuar em outro computador.
+2. **Se só a A calibrada melhorar, com B e C reprovados:** a régua não cobre. Recomendo manter "manter a stack atual" e mostrar o ganho do limiar em destaque, para `@afcc2000` decidir à parte. O mesmo destaque vale se C passar contra `A055` e não contra `Acal`.

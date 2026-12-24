@@ -1,0 +1,283 @@
+# spec-kit.yaml: avaliar-diarizacao (gate G3).
+# Contratos e execucao: plan.md, secoes 4 e 5. Protocolo: spec.md, D3 a D9. Criterios de aceite = testes que provam.
+schema_version: 1
+spec_version: 1
+slug: avaliar-diarizacao
+title: "Estudo comparativo de separacao de vozes"
+issue: "https://github.com/afcc2000/cras-atas/issues/163"
+related_issues: [48]
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/avaliar-diarizacao"
+base_sha: "1e53c54d760d8d881b65754ec0198b61bd020067"
+spec_merge_sha: "1e53c54d760d8d881b65754ec0198b61bd020067"
+code_read_at: { branch: "sandbox/avaliar-diarizacao", sha: "1e53c54d760d8d881b65754ec0198b61bd020067" }
+risk: baixo
+effort: 3
+wsjf: 2.67
+locked_at: "2026-12-24T12:55:32-03:00"
+
+artifacts:
+  intent: "intent/avaliar-diarizacao/intent.md"
+  spec: "intent/avaliar-diarizacao/spec.md"
+  plan: "intent/avaliar-diarizacao/plan.md"
+  adrs: []
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  app_environment:
+    used_for: [vozes, corpus, medicao, asr, conferencia, regua, relatorio]
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    versions: { python: "3.12", sherpa-onnx: "2.0.4", onnxruntime: "1.32.0", numpy: "2.5.5" }
+  scoring_environment:
+    path: "scripts/diarization_eval/scoring"
+    used_for: [pontuacao, calibracao]
+    packages: 14
+    wheel_bytes: 62360063
+    pins: "plan.md, secao 7 (versao, bytes, SHA-256 e licenca)"
+    main_dependency: { name: "pyannote.metrics", version: "4.3.0", license: MIT }
+    excluded: [scikit-learn, pyannote-database, soundfile]
+    location: "UV_PROJECT_ENVIRONMENT e UV_CACHE_DIR dentro de DIAR_EVAL_CACHE, nunca em scripts/"
+  study_cache: "DIAR_EVAL_CACHE, obrigatoria, fora do repositorio, com marcador .diar-eval-cache"
+  offline_after_stage: E0
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/demo-e-acabamento-ui"
+    - "sandbox/ata-ia-assinatura"
+    - "sandbox/visual-liquid-glass"
+    - "sandbox/ajustes-avisos-ui"
+  autonomous_sandbox_branch: "sandbox/avaliar-diarizacao"
+  branch_pattern: "feat/diar-<fatia> (codigo); exec/diar-<fatia> (resultados)"
+  merge_method: "merge commit; squash e rebase proibidos"
+  merge_gate: "QA, depois Revisor; bateria completa local colada no PR, porque o CI nao monitora esta sandbox"
+  human_gate_g5_owner: "@afcc2000"
+  allowed_paths:
+    - "scripts/diarization_eval/**"
+    - "tests/fixtures/diarization_eval/**"
+    - "Docs/avaliacoes/diarizacao/**"
+    - "intent/avaliar-diarizacao/**"
+    - "Docs/STATE.md"
+    - "intent/BACKLOG.md"
+  public_repo_prohibitions:
+    - "Zero gravacoes, vozes de pessoas, transcricoes ou PII reais"
+    - "Zero audio, modelos, segredos, caminhos locais, nome do PC, usuario, IPs ou e-mails"
+  agents_never:
+    - "tocar em backend/, frontend/, .github/, pyproject.toml ou uv.lock da raiz"
+    - "rodar E3 a E7 sem janela liberada pelo Maestro"
+    - "desligar defesa do Windows ou mudar configuracao do PC"
+    - "escrever no cache de modelos do app"
+
+decisions_after_spec:
+  - { id: 1, by: Maestro, date: "2026-12-24", decision: "referencia = A com 0,55; mostrar tambem A calibrada; B so contra A 0,55 = ajustar o limiar" }
+  - { id: 2, by: Maestro, date: "2026-12-24", decision: "20% relativos exigem tambem 1,0 ponto percentual absoluto" }
+  - { id: 3, by: Maestro, date: "2026-12-24", decision: "porta de 2x fica; reprovado so nela com RTF <= 0,5 sai em destaque; decisao de @afcc2000" }
+  - { id: 4, by: Maestro, date: "2026-12-24", decision: "150 MB decimais por candidato; total ao lado de A so como informacao" }
+  - { id: 5, by: Maestro, date: "2026-12-24", decision: "porta de RAM em 60 min com 8 vozes; 120 min opcional" }
+  - { id: 6, by: Maestro, date: "2026-12-24", decision: "hash fixado na primeira baixa e reproduzivel conta como verificavel, com a falta de hash do autor declarada" }
+  - { id: 7, by: Maestro, date: "2026-12-24", decision: "fica o export joosthel; C' so com versao publicada do sherpa-onnx e licenca confirmada antes da E4" }
+  - { id: 8, by: Maestro, date: "2026-12-24", decision: "Supertonic 3 aceito se passar na checagem; resultado separado com e sem ele" }
+
+open_decisions:
+  - "Se o Windows bloquear pandas ou scipy: crosscheck.py pode virar a conta oficial?"
+  - "Se so a A calibrada melhorar: manter 'manter a stack atual' com destaque?"
+
+ruler:
+  reference: A055
+  gates:
+    P1: "licenca comercial, SHA-256 conferido, sem conta nem token"
+    P2: "offline, CPU, Windows 11, sem telemetria nova"
+    P3_download_bytes_max: 150000000
+    P4_ram_bytes_max: 1500000000
+    P5_time_ratio_max: 2.0
+    P6_rtf_max: 0.5
+    Q1_der: { absolute_pp_min: 3.0, or_relative_min: 0.20, relative_needs_absolute_pp_min: 1.0 }
+    Q2_band_regression_pp_max: 1.0
+    Q3: "erro medio do numero de falantes nao pior"
+    Q4_Q5_accuracy_drop_pp_max: { macro: 1.0, band: 2.0 }
+  nemotron_over_titanet_large_pp_min: 2.0
+
+slices:
+  - { id: S1, title: "Contratos, integridade, privacidade e limpeza", kind: codigo, depends_on: ["G3"], wave: 1, risk: medio, profile: senior, suggested_dev: "Dev-1" }
+  - { id: S2, title: "Vozes e checagem", kind: codigo, depends_on: [S1], wave: 2, risk: baixo, profile: padrao, suggested_dev: "Dev-2" }
+  - { id: S3, title: "Runner, motores, retomada e ensaio", kind: codigo, depends_on: [S1], wave: 2, risk: medio, profile: senior, suggested_dev: "Dev-1" }
+  - { id: S4, title: "Pontuacao, calibracao e lock", kind: codigo, depends_on: [S1], wave: 2, risk: medio, profile: padrao, suggested_dev: "Dev-3", first_step: "importar pandas, scipy e pyannote.metrics neste PC; se bloquear, parar" }
+  - { id: S5, title: "Corpus, gabarito e roteiros", kind: codigo, depends_on: [S1, S2], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-2" }
+  - { id: S6, title: "Conferencia independente", kind: codigo, depends_on: [S1], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-1", constraint: "quem escreve nao fez nem le a S4" }
+  - { id: S7, title: "Regua e relatorio", kind: codigo, depends_on: [S1, S4], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-3" }
+  - { id: X1, title: "E0 e ensaio curto", kind: execucao, depends_on: [S1, S2, S3, S4, S5, S6, S7], suggested_dev: "Dev-1" }
+  - { id: X2, title: "E1, E2 e checagem do C'", kind: execucao, depends_on: [X1], suggested_dev: "Dev-1" }
+  - { id: X3a, title: "E3 e E4", kind: execucao, depends_on: [X2, "janela liberada"], suggested_dev: "Dev-1" }
+  - { id: X3b, title: "E5 e E6; E7 opcional", kind: execucao, depends_on: [X3a, "janelas liberadas"], suggested_dev: "Dev-1" }
+  - { id: X4, title: "Conferencia, regua e relatorio", kind: relatorio, depends_on: [X3b, "conferencia do QA"], suggested_dev: "Dev-3" }
+  - { id: X5, title: "Limpeza do cache do estudo", kind: execucao, depends_on: [X4, "ok do QA"], suggested_dev: "Dev-1" }
+slice_files: "plan.md, secao 1"
+
+external_dependencies:
+  - "CI nao monitora sandbox/avaliar-diarizacao e a autorizacao do Andre de 24/12/2026 nao a inclui: bateria local completa colada em cada PR"
+  - "Janelas de E3 a E7 liberadas pelo Maestro em comentario na issue 163"
+
+standard_test_commands:
+  - "uv run --locked ruff check backend tests scripts/diarization_eval"
+  - "uv run --locked pytest tests/unit tests/integration -m \"not ml_e2e\" -q"
+  - "uv run --locked pytest scripts/diarization_eval/tests -q"
+  - "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests -q"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+  - "uv run --locked python -m scripts.diarization_eval check-isolation --base origin/sandbox/avaliar-diarizacao"
+
+acceptance_criteria:
+  - id: AC-DIAR-01
+    rf: [RF-01, RF-02]
+    ca: [CA-DIAR-01]
+    slices: [S5]
+    description: "Mesmo roteiro, semente e falas geram o mesmo WAV; o RTTM bate com as falas; roteiros nas faixas da D4."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_same_seed_same_wav_hash"
+      - "scripts/diarization_eval/tests/test_diar_groundtruth.py::test_rttm_matches_known_speech"
+      - "scripts/diarization_eval/tests/test_diar_scripts.py::test_scripts_follow_the_protocol"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"corpus or groundtruth or scripts\" -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-DIAR-02
+    rf: [RF-06]
+    ca: [CA-DIAR-02]
+    slices: [S4, S6]
+    description: "Dois casos a mao: DER 9,2105% e JER 16,9883%; DER 20,8333% e JER 25,0%. Iguais nas duas contas."
+    tests:
+      - "scripts/diarization_eval/scoring/tests/test_score.py::test_hand_case_confusion"
+      - "scripts/diarization_eval/scoring/tests/test_score.py::test_hand_case_overlap_miss_false_alarm"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_hand_cases_match"
+    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests -q; uv run --locked pytest scripts/diarization_eval/tests/test_diar_crosscheck.py -q"
+    expected: "Exit 0 nos dois, sem skip"
+  - id: AC-DIAR-03
+    rf: [RF-07]
+    ca: [CA-DIAR-03]
+    slices: [S1, S3]
+    description: "Hash diferente para a E0 com codigo 3, apaga o .part e nenhuma execucao comeca."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_integrity.py::test_wrong_hash_stops_e0"
+      - "scripts/diarization_eval/tests/test_diar_integrity.py::test_first_hash_is_pinned_for_b"
+      - "scripts/diarization_eval/tests/test_diar_integrity.py::test_archive_stays_inside_destination"
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_nothing_runs_without_verified_assets"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"integrity or verified_assets\" -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-DIAR-04
+    rf: []
+    ca: [CA-DIAR-04]
+    slices: [S1]
+    description: "So mudam os caminhos de allowed_paths."
+    tests: ["scripts/diarization_eval/tests/test_diar_isolation.py::test_changed_paths_are_allowed"]
+    command: "uv run --locked pytest scripts/diarization_eval/tests/test_diar_isolation.py -q; uv run --locked python -m scripts.diarization_eval check-isolation --base origin/sandbox/avaliar-diarizacao"
+    expected: "Exit 0 nos dois, em todo PR"
+  - id: AC-DIAR-05
+    rf: []
+    ca: [CA-DIAR-05]
+    slices: [S1, S3]
+    description: "Nada publicado com caminho absoluto, nome do PC, usuario, IP ou e-mail; arquivos abaixo de 2 MB."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_privacy.py::test_publish_refuses_local_data"
+      - "scripts/diarization_eval/tests/test_diar_publish.py::test_published_files_are_clean_and_small"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"privacy or publish\" -q; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    expected: "Exit 0 nos dois"
+  - id: AC-DIAR-06
+    rf: [RF-03]
+    ca: [CA-DIAR-06]
+    slices: [S2]
+    description: "AUC >= 0,95 por par, entrada gulosa em ordem fixa, faixa reduzida declarada, parada com menos de 6 vozes."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_auc_known_values"
+      - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_greedy_order_and_threshold"
+      - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_reduced_band_is_declared"
+      - "scripts/diarization_eval/tests/test_diar_voices.py::test_allocation_table"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"voice\" -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-DIAR-07
+    rf: [RF-05]
+    ca: [CA-DIAR-07]
+    slices: [S4, S7]
+    description: "Mesma regra de calibracao para A, B e C; empate perto do padrao; ponta cresce uma vez; curva inteira no relatorio."
+    tests:
+      - "scripts/diarization_eval/scoring/tests/test_calibration.py::test_same_rule_for_all_candidates"
+      - "scripts/diarization_eval/scoring/tests/test_calibration.py::test_tie_prefers_default"
+      - "scripts/diarization_eval/scoring/tests/test_calibration.py::test_edge_extends_once"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_report_has_the_full_curve"
+    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests/test_calibration.py -q; uv run --locked pytest scripts/diarization_eval/tests/test_diar_report.py -q"
+    expected: "Exit 0 nos dois, sem skip"
+  - id: AC-DIAR-08
+    rf: [RF-08]
+    ca: [CA-DIAR-08]
+    slices: [S7]
+    description: "Cada porta no limite, acima e abaixo; cada linha da tabela de recomendacao; relatorio com numero por porta; recusa ensaio ou conferencia reprovada."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_gates.py::test_each_gate_boundary"
+      - "scripts/diarization_eval/tests/test_diar_gates.py::test_recommendation_table"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_report_has_every_gate_with_its_number"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_final_report_refuses_dry_run_or_failed_check"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"gates or report\" -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-DIAR-RF04
+    rf: [RF-04]
+    ca: []
+    slices: [S3]
+    description: "A, B e C recebem as mesmas amostras e threads; C roda sem soundfile."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_engines.py::test_engines_get_the_same_input"
+      - "scripts/diarization_eval/tests/test_diar_engines.py::test_c_runs_without_soundfile"
+    command: "uv run --locked pytest scripts/diarization_eval/tests/test_diar_engines.py -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-DIAR-RF06
+    rf: [RF-06]
+    ca: []
+    slices: [S3, S4]
+    description: "Medias, acertos e numero de falantes conferidos a mao; rotulos iguais aos do app; memoria medida pelo proprio worker."
+    tests:
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_macro_and_bands"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_word_and_turn_accuracy_known_case"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_speaker_count_error"
+      - "scripts/diarization_eval/tests/test_diar_labels.py::test_labels_match_the_app_alignment"
+      - "scripts/diarization_eval/tests/test_diar_engines.py::test_worker_reports_its_own_peak_memory"
+    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests/test_aggregate.py -q; uv run --locked pytest scripts/diarization_eval/tests -k \"labels or engines\" -q"
+    expected: "Exit 0 nos dois, sem skip"
+  - id: AC-DIAR-RF09
+    rf: [RF-09]
+    ca: []
+    slices: [S3]
+    description: "Retomada pula o que terminou; parada descarta a parcial e encerra o worker; etapas pesadas exigem janela e ensaio; E5 exige calibracao commitada."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_resume_skips_finished_runs"
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_stop_discards_the_partial_run"
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_stop_ends_the_real_worker"
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_heavy_stages_need_window_and_rehearsal"
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_measure_needs_committed_calibration"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_power_and_idle_rules"
+      - "scripts/diarization_eval/tests/test_diar_rehearsal.py::test_rehearsal_runs_every_step"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"runner or pc_state or rehearsal\" -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-DIAR-CLEAN
+    rf: []
+    ca: []
+    slices: [S1]
+    description: "clean simula por padrao, recusa cache do app, repositorio e pasta do usuario, e nao segue links."
+    tests:
+      - "scripts/diarization_eval/tests/test_diar_cleanup.py::test_dry_run_is_the_default"
+      - "scripts/diarization_eval/tests/test_diar_cleanup.py::test_refuses_app_models_repo_and_home"
+      - "scripts/diarization_eval/tests/test_diar_cleanup.py::test_does_not_follow_links"
+    command: "uv run --locked pytest scripts/diarization_eval/tests/test_diar_cleanup.py -q"
+    expected: "Exit 0, sem skip"
+
+execution_evidence:
+  executor: "Dev-1"
+  independent_check: "QA com crosscheck.py; tolerancia de 0,01 ponto percentual"
+  qa_reproduces: "plan.md, secao 5.4 (8 itens)"
+  rehearsal_before_windows: true
+  calibration_committed_before: E5
+
+rollback:
+  command: "git revert -m 1 <merge-da-fatia>, da mais nova para a mais antiga"
+  local_cache: "uv run --locked python -m scripts.diarization_eval clean --apply, antes de reverter a S1"
+  data: "nada a restaurar; o app nao muda"
