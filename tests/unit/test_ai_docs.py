@@ -1,0 +1,147 @@
+"""Frases obrigatórias na documentação da ata com IA (D1; plan.md §4.9 e §5.4; RF-13; CA-ATA-13)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+GUIDE = "Docs/ATA-COM-IA.md"
+PRIVACY = "Docs/PRIVACY.md"
+README = "README.md"
+
+PROVIDERS = {
+    "claude": {
+        "name": "Claude",
+        "company": "Anthropic",
+        "policy": "https://www.anthropic.com/legal/privacy",
+        "training": "https://claude.ai/settings/data-privacy-controls",
+    },
+    "chatgpt": {
+        "name": "ChatGPT",
+        "company": "OpenAI",
+        "policy": "https://openai.com/policies/privacy-policy/",
+        "training": (
+            "https://help.openai.com/en/articles/"
+            "5722486-how-your-data-is-used-to-improve-model-performance"
+        ),
+    },
+}
+CHATGPT_TRAINING_PATH = "Settings > Data controls > Improve the model for everyone"
+
+# N3, N4 e N6 de §4.9: valem nos três documentos.
+EVERYWHERE = (
+    "O áudio nunca sai do PC.",
+    "Uso pessoal, só neste PC e com a sua própria conta. "
+    "O provedor pode limitar ou recusar este uso.",
+    "Desligar não recolhe o que já foi enviado.",
+)
+# N5 e N7: no guia e na política.
+NOTICE = (
+    "Celulares pareados também usam a sua conta. Pareie só aparelhos seus.",
+    "A sua conta é pessoal. Se a opção de treino estiver ligada, o texto da reunião pode treinar "
+    "modelos. Confira antes de ligar.",
+)
+# N9, N10, T2, T4 e T6: textos da tela, iguais nos dois provedores.
+SCREEN = (
+    "Conferi a opção de treino da minha conta",
+    '"Agora não"',
+    '"Ligar"',
+    "`Gerada no PC`",
+    "`, editada por você`",
+    "Confira com a transcrição antes de compartilhar",
+    '"Gerar com o motor local"',
+)
+
+
+def _provider_statements(path: str, provider: dict[str, str]) -> list[str]:
+    """N1, N2 e N8 (e T1, T2, T3, T5 no guia) com o nome ou a empresa do provedor."""
+    name, company = provider["name"], provider["company"]
+    statements = [
+        "O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC "
+        f"e vão para a {company}.",
+        f"[Política de privacidade da {company}]({provider['policy']})",
+        f"({provider['training']})",
+    ]
+    if path == GUIDE:
+        statements += [
+            f"O texto desta reunião será enviado à {company} para escrever a ata",
+            f"`Gerada por {name}`",
+            f"Gerada no PC. O {name} não respondeu: <motivo>",
+            f"Seu texto será substituído por uma ata nova do {name}. "
+            "Se a IA falhar, seu texto fica como está.",
+        ]
+    return statements
+
+
+def _required() -> dict[str, list[str]]:
+    required: dict[str, list[str]] = {
+        GUIDE: [*EVERYWHERE, *NOTICE, *SCREEN, CHATGPT_TRAINING_PATH],
+        PRIVACY: [*EVERYWHERE, *NOTICE, CHATGPT_TRAINING_PATH],
+        README: [*EVERYWHERE],
+    }
+    for provider in PROVIDERS.values():
+        for path in (GUIDE, PRIVACY):
+            required[path] += _provider_statements(path, provider)
+    # Envio opcional, o que é enviado e como desligar.
+    required[GUIDE] += [
+        "A ata com IA é **opcional** e vem desligada.",
+        "Toque em \"Desligar\".",
+        'aba "Ajustes"',
+        # Roteiro §5.4 e regras do isolamento (§4.10).
+        *(f"### Passo {number}." for number in range(1, 11)),
+        "Cada comando faz até 2 chamadas ao modelo",
+        "**Reprovou: não repetir**, mesmo que só o primeiro teste tenha sido feito.",
+        "isolation --provider claude --confirmo-uso-da-minha-conta",
+        "isolation --provider chatgpt --confirmo-uso-da-minha-conta",
+    ]
+    required[PRIVACY] += [
+        "O envio é **opcional** e vem desligado.",
+        '**Como desligar:** toque em "Desligar" na aba "Ajustes"',
+    ]
+    required[README] += [
+        "O envio é opcional e vem desligado.",
+        "o texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC "
+        "e vão para a Anthropic (Claude) ou para a OpenAI (ChatGPT).",
+        '**Como desligar:** toque em "Desligar" na aba "Ajustes"',
+        "(Docs/ATA-COM-IA.md)",
+    ]
+    return required
+
+
+def _flat(text: str) -> str:
+    # Quebra de linha e CRLF não mudam a frase.
+    return " ".join(text.split())
+
+
+def test_docs_have_required_statements() -> None:
+    docs = {
+        path: _flat((ROOT / path).read_text(encoding="utf-8"))
+        for path in (GUIDE, PRIVACY, README)
+    }
+
+    missing = [
+        f"{path}: {statement}"
+        for path, statements in _required().items()
+        for statement in statements
+        if _flat(statement) not in docs[path]
+    ]
+
+    assert missing == []
+
+
+def test_docs_do_not_promise_that_everything_stays_local() -> None:
+    forbidden = re.compile(
+        r"(sempre (é |são |fica |ficam )?(100% )?(local|no PC)|nada sai do (PC|computador)"
+        r"|100% (local|offline)|aba \"?Configurações)",
+        re.IGNORECASE,
+    )
+
+    found = [
+        f"{path}: {match.group(0)}"
+        for path in (GUIDE, PRIVACY, README)
+        for match in forbidden.finditer(_flat((ROOT / path).read_text(encoding="utf-8")))
+    ]
+
+    assert found == []
