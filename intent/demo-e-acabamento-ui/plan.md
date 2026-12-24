@@ -115,16 +115,19 @@ Conflitos esperados e solução:
 
 | Arquivo | Como resolver |
 | --- | --- |
-| `app.js` | Três pontos reais. `askConsent`: somar os parâmetros. `ROUTE_TITLES`: somar as entradas, com o sufixo `· Cras Atas`. `handleReprocess` e `handleRegenerate`: a decisão fica em `replaceMinutesPrompt` |
+| `app.js` | `applyRoute`: ficam os dois trechos, primeiro o `aiSettings.leave()` da ata com IA, depois o `document.title` desta onda. A linha com `· cras.atas` sai. `ROUTE_TITLES`: somar as entradas, nesta ordem: `gravar`, `historico`, `privacidade`, `configuracoes`, `reuniao`. Se a `F2` já tiver entrado: em `askConsent`, somar os parâmetros; em `handleReprocess` e `handleRegenerate`, a decisão fica em `replaceMinutesPrompt` |
 | `views.js` | Ficam `confirmWithDialog(opener)` e o texto por `error_code`. `confirmIfEdited` não volta |
-| `index.html` | Os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento |
-| `sw.js` | União das listas. `CACHE_NAME` = maior número das duas frentes **mais 1**, nunca reutilizado |
+| `index.html` | Os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento. `ai-consent-dialog` e `example-dialog` ficam inteiros, um depois do outro: o Git mostra um só `</dialog>` para os dois, e falta fechar o primeiro |
+| `sw.js` | União das listas: 20 itens. `CACHE_NAME = "cras-atas-shell-v8"`: maior número das duas frentes (`v5` aqui, `v7` na ata com IA) **mais 1**, nunca reutilizado. Se uma delas subir o cache antes do sync, vale a regra, não o `v8` |
 | `ci.yml` | O da ata com IA, com as duas sandboxes nos gatilhos |
-| 4 testes com o literal do cache | Fica o padrão `v\d+`, igual nas duas frentes |
-| `test_frontend_shell_cache.py` | As duas frentes criam o arquivo. Fica o da ata com IA, com o número novo e a lista unida |
+| 4 testes com o literal do cache | Fica o padrão `v\d+`, igual nas duas frentes. Em `test_frontend_wave2_safety.py` só o comentário do topo conflita: fica o desta onda |
+| `test_frontend_shell_cache.py` | As duas frentes criam o arquivo, e só o desta onda confere a lista. Ficam os 3 testes da ata com IA **e** `test_shell_has_fonts_and_expected_cache`, com `FONT_PATHS` e `EXPECTED_APP_SHELL`. Valores: `EXPECTED_CACHE_NAME = "cras-atas-shell-v8"`; `/js/ai-settings.js` e `/js/ai-text.js` na lista; `== 18` vira `== 20`; no comentário do topo, a sequência passa a ser Onda 4 = `v5`, `S1` = `v6`, `F1` = `v7`, sync = `v8`, `F2` = `v9` |
+| `test_frontend_wave4_finish.py` | Não conflita, mas falha depois do merge. Em `test_titles`, a lista esperada de `ROUTE_TITLES` passa a ser exatamente `["gravar", "historico", "privacidade", "configuracoes", "reuniao"]`. Continua lista exata e em ordem; nenhuma outra linha do teste muda |
 | `worker.py`, `start-local.ps1`, `app.css` | Trechos distantes. Ficam os dois |
 
-Hoje o merge das duas pontas só conflita em `Docs/STATE.md` e `intent/BACKLOG.md` (simulado com `git merge-tree`).
+**Testes que o sync pode mudar:** só `test_frontend_shell_cache.py`, `test_titles` e o comentário de `test_frontend_wave2_safety.py`, como na tabela. Outro teste que quebrar indica erro na resolução: corrija a resolução, não o teste.
+
+Simulado em 2026-12-24 com `4d74647` (esta onda) e `e906ab0` (ata com IA): conflitam `ci.yml`, `index.html`, `app.js`, `sw.js`, `test_frontend_shell_cache.py`, `test_frontend_wave2_safety.py`, `Docs/STATE.md` e `intent/BACKLOG.md`. Com a tabela aplicada, nenhuma outra lista fechada das duas frentes quebra.
 
 **Se a `F2` entrar antes desta onda:** o sync mantém `engine`, `outcome` e os textos dela, e passa a decisão de confirmar para `replaceMinutesPrompt`. Escolher um lado inteiro é errado: um perde a confirmação, o outro perde o aviso de envio.
 
@@ -447,5 +450,5 @@ Banco temporário, dados fictícios, nunca o banco real. Antes da `W6`, limpar e
 | `W1` | idem | `W6`, `W5` e `W3`, ou subir o cache | **Volta a substituição sem aviso.** Só com motivo forte |
 | `W0` | idem | todas | O CI deixa de rodar nesta sandbox |
 
-- **"Subir o cache":** reverter só uma fatia do meio exige, no mesmo PR, `CACHE_NAME` com um número nunca usado e o teste do cache atualizado. Hoje é `cras-atas-shell-v9`: `v6` a `v8` são da ata com IA. Depois do sync, é o maior número mais 1.
+- **"Subir o cache":** reverter só uma fatia do meio exige, no mesmo PR, `CACHE_NAME` com um número nunca usado e o teste do cache atualizado. Hoje é `cras-atas-shell-v9`: `v6` e `v7` são da ata com IA, e `v8` fica para o sync (§2.1). Depois do sync, é o maior número mais 1.
 - Nenhum rollback apaga reunião, ata ou áudio.
