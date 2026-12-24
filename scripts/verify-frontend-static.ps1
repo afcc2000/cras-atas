@@ -473,6 +473,8 @@ function Invoke-GlassRule {
     # Só valem declarações de print.css fora de bloco ou em @media print, que vençam a cascata do
     # vidro (:root[data-glass="on"] .x, especificidade 0,3,0): !important, especificidade maior, ou
     # igual com print.css carregado depois de glass.css no index.html. Fundo só opaco.
+    # Especificidade só decide entre seletores que casam com o elemento: o seletor precisa cobrir
+    # .x com o vidro ligado (.x, [html][:root][[data-glass="on"]] .x, com "body" opcional antes).
     $problems = New-Object System.Collections.Generic.List[string]
     $glassSpecificity = Get-CssSpecificity ':root[data-glass="on"] .glass'
     $printAfterGlass = $false
@@ -485,12 +487,23 @@ function Invoke-GlassRule {
     $printDecls = @($decls | Where-Object { $_.File -eq "css/print.css" })
     foreach ($name in $opaque.Keys) {
         $classPattern = '(^|[\s>+~])\.' + [regex]::Escape($name) + '$'
+        $coverPattern = '^(?:(?=[h:\[])(?:html)?(?::root)?(?:\[data-glass="on"\])?\s+)?(?:body\s+)?\.' + [regex]::Escape($name) + '$'
         $mine = @()
         $outOfPrint = $false
         $losing = $false
+        $notCovering = $false
         foreach ($d in $printDecls) {
-            $parts = @(Get-SelectorPart $d.Selector | Where-Object { $_ -cmatch $classPattern })
+            $matching = @(Get-SelectorPart $d.Selector | Where-Object { $_ -cmatch $classPattern })
+            if ($matching.Count -eq 0) {
+                continue
+            }
+            $parts = @($matching | Where-Object {
+                ($_ -replace '\[data-glass=(?:''on''|on)\]', '[data-glass="on"]') -cmatch $coverPattern
+            })
             if ($parts.Count -eq 0) {
+                if ($d.Prop -in @("background", "background-color", "-webkit-backdrop-filter", "backdrop-filter", "box-shadow")) {
+                    $notCovering = $true
+                }
                 continue
             }
             $printOnly = @(@($d.At) | Where-Object { (ConvertTo-CssKey $_) -ne "@mediaprint" }).Count -eq 0
@@ -508,6 +521,9 @@ function Invoke-GlassRule {
         }
         if ($outOfPrint) {
             $problems.Add("css/print.css: regra de .$name em bloco que nao e @media print")
+        }
+        if ($notCovering) {
+            $problems.Add("css/print.css: seletor de .$name que nao cobre a classe com o vidro ligado")
         }
         if ($losing) {
             $problems.Add("css/print.css: regra de .$name sem !important nem especificidade para vencer o vidro")
