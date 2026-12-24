@@ -15,7 +15,11 @@ code_read_at: { branch: "sandbox/avaliar-diarizacao", sha: "1e53c54d760d8d881b65
 risk: baixo
 effort: 3
 wsjf: 2.67
-locked_at: "2026-12-24T12:55:32-03:00"
+locked_at: "2026-12-24T14:20:09-03:00"
+amendments:
+  - { id: 1, date: "2026-12-24", status: "aprovada no G3 (PR 175, merge 930ead9c)", summary: "fecha 19 lacunas da regua, dos contratos, da checagem de vozes, do corpus e do estado do PC antes da S1; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 1" }
+  - { id: 2, date: "2026-12-24", status: "aprovada no G3 (PR 178, merge 4fff835e)", summary: "fecha 8 lacunas: empates nos acertos e no mapeamento, trecho de duracao zero, falante por palavra, falas do roteiro, vozes de ram-120 e duracao de ensaio-2; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 2" }
+  - { id: 3, date: "2026-12-24", status: "para novo G3", summary: "completa o desempate entre mapeamentos otimos, que passa a dar um so vencedor; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, secao Emenda 3" }
 
 artifacts:
   intent: "intent/avaliar-diarizacao/intent.md"
@@ -83,24 +87,180 @@ decisions_after_spec:
   - { id: 7, by: Maestro, date: "2026-12-24", decision: "fica o export joosthel; C' so com versao publicada do sherpa-onnx e licenca confirmada antes da E4" }
   - { id: 8, by: Maestro, date: "2026-12-24", decision: "Supertonic 3 aceito se passar na checagem; resultado separado com e sem ele" }
 
+decisions_at_g3:
+  - { id: 1, pr: 173, decision: "pandas ou scipy bloqueados pelo Windows: crosscheck.py pode virar a conta oficial, com os casos a mao batendo, desvio declarado e amostra conferida a mao pelo QA, uma gravacao por faixa" }
+  - { id: 2, pr: 173, decision: "so a A calibrada melhora, ou C passa contra A055 e nao contra Acal: a recomendacao nao muda e o caso sai em destaque; decisao de @afcc2000" }
+  - { id: 3, pr: 175, decision: "ram-60 conta na P6 so na faixa 5-6, como pede a D3 da spec" }
+  - { id: 4, pr: 178, decision: "no empate de mapeamentos, a JER usa a formula do JaccardErrorRate com o mapeamento escolhido pela regra escrita" }
+  - { id: 5, pr: 178, decision: "leitura da D6: trecho de duracao zero nao conta como falante; no turno, rotulo sem par concorre e e erro" }
+
 open_decisions:
-  - "Se o Windows bloquear pandas ou scipy: crosscheck.py pode virar a conta oficial?"
-  - "Se so a A calibrada melhorar: manter 'manter a stack atual' com destaque?"
+  - "G3 da emenda 3: quando os trechos de um rotulo sao o comeco dos do outro, vence o de menos trechos; convencao igual para A, B e C, sem efeito na DER"
 
 ruler:
   reference: A055
   gates:
-    P1: "licenca comercial, SHA-256 conferido, sem conta nem token"
-    P2: "offline, CPU, Windows 11, sem telemetria nova"
+    P1: "licenca comercial, SHA-256 conferido, sem conta nem token; fatos em ruler.facts"
+    P2: "offline, CPU, Windows 11, sem telemetria nova; fatos em ruler.facts e falhas em ruler.failure_rule"
     P3_download_bytes_max: 150000000
     P4_ram_bytes_max: 1500000000
     P5_time_ratio_max: 2.0
     P6_rtf_max: 0.5
+    P6_recordings: "pior das 9 de medicao, pela mediana das repeticoes; ram-60 so informa, menos na faixa 5-6 (med-6b), em que tambem conta"
     Q1_der: { absolute_pp_min: 3.0, or_relative_min: 0.20, relative_needs_absolute_pp_min: 1.0 }
     Q2_band_regression_pp_max: 1.0
     Q3: "erro medio do numero de falantes nao pior"
     Q4_Q5_accuracy_drop_pp_max: { macro: 1.0, band: 2.0 }
   nemotron_over_titanet_large_pp_min: 2.0
+  facts:
+    measured:
+      sha256: "P1; assets[].sha256 preenchido em todos os arquivos do candidato"
+      offline: "P2; network_attempts = 0 em toda execucao ok de E4 a E6"
+      cpu_only: "P2; provider = cpu em toda execucao ok de E4 a E6"
+      windows_11: "P2; windows_build >= 22000 em toda execucao ok de E4 a E6"
+    declared:
+      file: "Docs/avaliacoes/diarizacao/declaracoes.json"
+      keys: { commercial_license: P1, no_account_or_token: P1, no_new_telemetry: P2 }
+      filled_by: "Dev-1, na X1"
+      checked_by: "QA, no PR da X1"
+      passes_only_with: true
+  failure_rule:
+    counts: "etapas E4 a E6, dry_run false"
+    fails_if:
+      - "uma falha windows_block, mesmo superada"
+      - "uma chave sem execucao ok"
+      - "duas ou mais falhas do candidato com o mesmo failure_kind"
+    overcome_single_failure: "nao reprova; sai no relatorio com motivo e contagem"
+  highlights:
+    - "so a A calibrada melhora: B e C nao passam e DER macro de Acal < A055, qualquer queda, com as duas DER e a diferenca em 2 casas"
+    - "C passa contra A055 e nao contra Acal"
+
+contracts_added_by_amendment_1:
+  run_result:
+    attempt: { type: inteiro, min: 1 }
+    failure_kind: { type: "texto ou nulo", values: [windows_block, out_of_memory, crash, error] }
+    provider: { type: texto }
+    network_attempts: { type: inteiro, unit: tentativas }
+    windows_build: { type: inteiro }
+    cpu_idle_before: { type: "numero ou nulo", unit: "%, 0 a 100", null_when: "E4" }
+    ac_power: { type: booleano }
+    power_plan: { type: "texto, GUID em minusculas e sem chaves" }
+    word_labels: { type: "lista de inteiro ou nulo", stage: E5, null_when: "execucao sem nenhum turno" }
+  manifest_assets:
+    installed_bytes: { type: inteiro, unit: bytes }
+    installed_files: { type: inteiro, unit: arquivos }
+  declarations_fact:
+    value: { type: "booleano ou nulo" }
+    evidence: { type: "lista de textos" }
+    filled_by: { type: texto }
+    checked_by: { type: "texto ou nulo" }
+    date: { type: "texto, AAAA-MM-DD" }
+  voices_file:
+    voices: { id: texto, speaker_id: "texto ou nulo", wer: "numero, %", f0_hz: "numero, Hz", accepted: booleano, reason: "wer, auc ou nulo" }
+    pairs: { a: texto, b: texto, auc: "numero, 0 a 1" }
+  recordings_set: [calibracao, medicao, ram, ensaio, estresse]
+  text_sha256: "roteiro, RTTM e JSON versionados: SHA-256 com fim de linha normalizado para LF; WAV, modelos e arquivos baixados: bytes como estao"
+  owners:
+    S1: [esquemas, installed_bytes, installed_files, "voices/<pacote>/", text_sha256]
+    S2: [vozes.json, "filtro de WER", allocation]
+    S3: [campos do run_result, rotulo nulo, pc_state]
+    S4: [empty_run]
+    S5: [variacao de tom, corpus_rules]
+    S6: [empty_run]
+    S7: [regra das falhas, P6, fatos, disco, matriz de vozes, limitacoes dos roteiros]
+    X1: [manifesto.json, declaracoes.json]
+    X2: [vozes.json]
+
+contracts_added_by_amendment_2:
+  turns_file:
+    path: "Docs/avaliacoes/diarizacao/gabaritos/<gravacao>.json"
+    fields: { schema: 1, recording: texto, wav_sha256: texto, script_sha256: texto, turns: "lista na ordem do roteiro" }
+    turn: { voice: "texto, V01...", start: "numero, s, 3 casas", end: "numero, s, 3 casas" }
+    entries: "uma por item de turns[] do roteiro; resposta curta nao entra; pausas internas ficam dentro"
+    used_for: "so o acerto por turno; DER, JER e acerto por palavra seguem no RTTM"
+  manifest_recordings:
+    turns_sha256: { type: texto, of: "gabaritos/<gravacao>.json, com text_sha256" }
+  owners:
+    S1: [esquema de turns_file, turns_sha256]
+    S3: ["word_labels a partir dos valores gravados em turns e palavras"]
+    S4: [ties, zero_length, mapping_ties, "leitura de turns_file"]
+    S5: ["gravacao de turns_file e turns_sha256", "vozes de ram-120"]
+    S6: [ties, zero_length, mapping_ties, word_label_rule, "leitura de turns_file"]
+    S7: ["turns_sha256 no relatorio"]
+    X2: ["gabaritos/*.json"]
+
+voice_check:
+  similarity: cosseno
+  auc_min: 0.95
+  wer_max_percent: 20
+  order: "WER primeiro, depois entrada gulosa na ordem de vozes.json"
+  package_folder: "<cache>/voices/<pacote>/"
+  reduced_band: { when: "6 ou 7 vozes aceitas", med-6b: [1, 2, 3, 4, 5, 6], ram-60: [1, 2, 3, 4, 5, 6, V01T, V02T], pitch_filter: "asetrate=16000*0.76,aresample=16000,atempo=1.315" }
+  ram-120: "sem linha propria; usa recordings e pitch_variants de ram-60 em allocation()"
+  supertonic: "GenerationConfig.extra atribuido inteiro; item a item e ignorado no sherpa-onnx 2.0.4"
+
+corpus_rules:
+  duration:
+    cal: "4 min +- 20 s"
+    med: "6 min +- 30 s"
+    estresse-10: "6 min +- 30 s"
+    ram-60: "60 a 65 min"
+    ram-120: "120 a 130 min"
+    ensaio-2: "nao e checada; cerca de 45 s e so o alvo do roteiro; o resto do protocolo que fugir vira aviso, sem recusar"
+  overlap_base: "tempo com 2 vozes / tempo com alguma voz"
+  share_base: "fala da voz / soma da fala de todas as vozes; vale para coordenacao e supertonic_share"
+  voice_level_offset: "sorteio uniforme entre -3 e +3 dB, um por voz em cada gravacao, com a semente do roteiro"
+  speech_peak: "quadro de 10 ms com maior RMS da fala"
+  repeated_lines: "so ram-60 e ram-120 repetem o texto inteiro de um turno com a mesma voz; respostas curtas podem repetir"
+  report_limits: [frases soltas sem dialogo coerente, frases repetidas pela mesma voz, banco curto de falas em ram-60 e ram-120]
+
+empty_run:
+  status: "ok; entra nas medias"
+  word_label: "nulo; o app devolve 0 e nao muda"
+  scoring: "palavra com rotulo nulo ou sem par no mapeamento = avaliada e errada; nulo fora do mapeamento e de speakers_with_words"
+  expected: { der_percent: 100, word_accuracy_percent: 0, turn_accuracy_percent: 0, speakers_found: 0, speakers_with_words: 0 }
+
+tie_rules:
+  same_in: [S4, S6]
+  time_unit: "microssegundos inteiros no mapeamento e nos acertos; empate = igualdade exata; nenhum empate interrompe a pontuacao"
+  zero_length: "fim <= inicio, nos valores gravados em turns: sai de tudo, inclusive speakers_found e falante por palavra; continua gravado"
+  accuracy_order:
+    - "mais tempo no intervalo, somando os trechos"
+    - "quem comeca primeiro: primeiro trecho ja unido com tempo em comum, sem cortar na borda"
+    - "menor id de voz; no turno, id da voz pareada, com rotulo sem par por ultimo"
+  unpaired_label_in_turn: "concorre e, se vencer, e erro"
+  words_excluded: "sem fala no gabarito, metade ou mais em sobreposicao (metade exata inclusive), ou duracao zero"
+  mapping_order:
+    - "maior tempo em comum depois do collar; par sem tempo em comum nao entra"
+    - "na primeira voz, em ordem de id, em que diferem: voz sem par perde; entre dois rotulos, os criterios seguintes"
+    - "no primeiro trecho em que diferem: menor inicio, depois menor fim"
+    - "trechos de um sao o comeco dos do outro: vence o de menos trechos"
+    - "trechos todos iguais: menor numero, comparado como inteiro"
+  mapping_segments: "todos os trechos do rotulo, unidos, em microssegundos, sem collar e sem cortar no fim do WAV"
+  voice_id_order: "ordem do texto: V01, V01T, V02; vale tambem nos acertos"
+  mapping_used_in: [acertos, JER]
+  jer_on_mapping_tie: "formula do JaccardErrorRate sobre ref_c e hyp_c com o mapeamento escolhido"
+  hand_cases:
+    - { id: 3, word_accuracy_percent: 50 }
+    - { id: 4, turn_accuracy_percent: 50, jer_percent: 41.6667 }
+    - { id: 5, mapping: { s0: V01 }, der_percent: 73.0769, jer_percent: 86.5385 }
+    - { id: 6, mapping: { s1: V01 }, word_accuracy_percent: 66.6667, turn_accuracy_percent: 100, jer_percent: 50 }
+    - { id: 7, speakers_found: 2, der_percent: 0, jer_percent: 0 }
+    - { id: 8, mapping: { s1: V01 }, der_percent: 122.2222, jer_percent: 0 }
+    - { id: 9, mapping: { s10: V01 }, jer_percent: 18.1818 }
+    - { id: 10, mapping: { s2: V01 }, der_percent: 100, jer_percent: 0 }
+
+word_label_rule:
+  same_as: "speaker_for_interval e _merge_turns do app, menos o rotulo nulo sem turnos"
+  arithmetic: "ponto flutuante de 64 bits, sem arredondar nem passar para microssegundos"
+  overlap_tie: "primeiro da lista ordenada por inicio, fim e falante, ja juntada e sem reordenar; so troca se for estritamente maior"
+  nearest_tie: "primeiro da lista"
+  input: "valores gravados em turns (4 casas) e em palavras/"
+
+pc_state:
+  cpu_idle: { min_percent: 85, window_s: 10, value: "media da janela", attempts_total: 3, wait_between_s: 30, stages: [E5, E6, E7] }
+  ac_power: { stages: [E3, E4, E5, E6, E7], read: "depois da espera da CPU", unplugged_or_unknown: "para na hora, sem nova tentativa" }
+  not_ready: "saida 4, sem RunResult; nao conta na P2"
 
 slices:
   - { id: S1, title: "Contratos, integridade, privacidade e limpeza", kind: codigo, depends_on: ["G3"], wave: 1, risk: medio, profile: senior, suggested_dev: "Dev-1" }
@@ -135,13 +295,21 @@ acceptance_criteria:
   - id: AC-DIAR-01
     rf: [RF-01, RF-02]
     ca: [CA-DIAR-01]
-    slices: [S5]
-    description: "Mesmo roteiro, semente e falas geram o mesmo WAV; o RTTM bate com as falas; roteiros nas faixas da D4."
+    slices: [S1, S5]
+    description: "Mesmo roteiro, semente e falas geram o mesmo WAV; o RTTM bate com as falas; roteiros nas faixas da D4 e de corpus_rules; hash de texto igual com LF ou CRLF; uma entrada por fala do roteiro no arquivo de falas."
     tests:
       - "scripts/diarization_eval/tests/test_diar_corpus.py::test_same_seed_same_wav_hash"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_duration_limits"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_overlap_limits"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_coordinator_share_limits"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_rehearsal_only_warns"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_ram_120_uses_the_ram_60_voices"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_turns_file_has_one_entry_per_script_turn"
       - "scripts/diarization_eval/tests/test_diar_groundtruth.py::test_rttm_matches_known_speech"
       - "scripts/diarization_eval/tests/test_diar_scripts.py::test_scripts_follow_the_protocol"
-    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"corpus or groundtruth or scripts\" -q"
+      - "scripts/diarization_eval/tests/test_diar_scripts.py::test_only_long_recordings_repeat_lines"
+      - "scripts/diarization_eval/tests/test_diar_contracts.py::test_text_hash_ignores_line_endings"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"corpus or groundtruth or scripts or contracts\" -q"
     expected: "Exit 0, sem skip"
   - id: AC-DIAR-02
     rf: [RF-06]
@@ -158,11 +326,13 @@ acceptance_criteria:
     rf: [RF-07]
     ca: [CA-DIAR-03]
     slices: [S1, S3]
-    description: "Hash diferente para a E0 com codigo 3, apaga o .part e nenhuma execucao comeca."
+    description: "Hash diferente para a E0 com codigo 3, apaga o .part e nenhuma execucao comeca; pacote de voz na pasta certa e tamanho em disco sem contar duas vezes."
     tests:
       - "scripts/diarization_eval/tests/test_diar_integrity.py::test_wrong_hash_stops_e0"
       - "scripts/diarization_eval/tests/test_diar_integrity.py::test_first_hash_is_pinned_for_b"
       - "scripts/diarization_eval/tests/test_diar_integrity.py::test_archive_stays_inside_destination"
+      - "scripts/diarization_eval/tests/test_diar_integrity.py::test_voice_package_folder"
+      - "scripts/diarization_eval/tests/test_diar_integrity.py::test_installed_size_counts_each_file_once"
       - "scripts/diarization_eval/tests/test_diar_runner.py::test_nothing_runs_without_verified_assets"
     command: "uv run --locked pytest scripts/diarization_eval/tests -k \"integrity or verified_assets\" -q"
     expected: "Exit 0, sem skip"
@@ -188,12 +358,15 @@ acceptance_criteria:
     rf: [RF-03]
     ca: [CA-DIAR-06]
     slices: [S2]
-    description: "AUC >= 0,95 por par, entrada gulosa em ordem fixa, faixa reduzida declarada, parada com menos de 6 vozes."
+    description: "AUC >= 0,95 por par, WER antes da entrada gulosa, ordem fixa, faixa reduzida declarada, parada com menos de 6 vozes."
     tests:
       - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_auc_known_values"
       - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_greedy_order_and_threshold"
+      - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_wer_filter_comes_first"
+      - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_voices_file_has_the_contract_fields"
       - "scripts/diarization_eval/tests/test_diar_voice_check.py::test_reduced_band_is_declared"
       - "scripts/diarization_eval/tests/test_diar_voices.py::test_allocation_table"
+      - "scripts/diarization_eval/tests/test_diar_voices.py::test_supertonic_gets_portuguese_and_seed"
     command: "uv run --locked pytest scripts/diarization_eval/tests -k \"voice\" -q"
     expected: "Exit 0, sem skip"
   - id: AC-DIAR-07
@@ -211,50 +384,79 @@ acceptance_criteria:
   - id: AC-DIAR-08
     rf: [RF-08]
     ca: [CA-DIAR-08]
-    slices: [S7]
-    description: "Cada porta no limite, acima e abaixo; cada linha da tabela de recomendacao; relatorio com numero por porta; recusa ensaio ou conferencia reprovada."
+    slices: [S1, S7]
+    description: "Cada porta no limite, acima e abaixo; cada linha da tabela de recomendacao; regra das falhas, fatos medidos e declarados e gravacoes da P6; relatorio com numero por porta; recusa ensaio ou conferencia reprovada."
     tests:
       - "scripts/diarization_eval/tests/test_diar_gates.py::test_each_gate_boundary"
       - "scripts/diarization_eval/tests/test_diar_gates.py::test_recommendation_table"
+      - "scripts/diarization_eval/tests/test_diar_gates.py::test_failure_rules"
+      - "scripts/diarization_eval/tests/test_diar_gates.py::test_rtf_recordings"
+      - "scripts/diarization_eval/tests/test_diar_gates.py::test_measured_and_declared_facts"
+      - "scripts/diarization_eval/tests/test_diar_contracts.py::test_declarations_need_value_and_source"
       - "scripts/diarization_eval/tests/test_diar_report.py::test_report_has_every_gate_with_its_number"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_report_lists_failures_and_disk"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_report_declares_corpus_limits"
       - "scripts/diarization_eval/tests/test_diar_report.py::test_final_report_refuses_dry_run_or_failed_check"
-    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"gates or report\" -q"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"gates or report or contracts\" -q"
     expected: "Exit 0, sem skip"
   - id: AC-DIAR-RF04
     rf: [RF-04]
     ca: []
     slices: [S3]
-    description: "A, B e C recebem as mesmas amostras e threads; C roda sem soundfile."
+    description: "A, B e C recebem as mesmas amostras e threads; C roda sem soundfile; CPU, rede, versao do Windows e bloqueio gravados pelo worker."
     tests:
       - "scripts/diarization_eval/tests/test_diar_engines.py::test_engines_get_the_same_input"
       - "scripts/diarization_eval/tests/test_diar_engines.py::test_c_runs_without_soundfile"
+      - "scripts/diarization_eval/tests/test_diar_engines.py::test_worker_reports_cpu_network_and_windows"
+      - "scripts/diarization_eval/tests/test_diar_engines.py::test_windows_block_is_recognized"
     command: "uv run --locked pytest scripts/diarization_eval/tests/test_diar_engines.py -q"
     expected: "Exit 0, sem skip"
   - id: AC-DIAR-RF06
     rf: [RF-06]
     ca: []
-    slices: [S3, S4]
-    description: "Medias, acertos e numero de falantes conferidos a mao; rotulos iguais aos do app; memoria medida pelo proprio worker."
+    slices: [S3, S4, S6]
+    description: "Medias, acertos e numero de falantes conferidos a mao; rotulos iguais aos do app; execucao sem turnos nao ganha acerto; empates e duracao zero iguais nas duas contas; memoria medida pelo proprio worker."
     tests:
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_macro_and_bands"
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_word_and_turn_accuracy_known_case"
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_speaker_count_error"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_empty_run_scores_no_word"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_word_tie_goes_to_the_first_voice"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_turn_tie_goes_to_the_first_label"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_zero_length_turns_are_not_speakers"
+      - "scripts/diarization_eval/scoring/tests/test_score.py::test_mapping_tie_follows_the_written_rule"
+      - "scripts/diarization_eval/scoring/tests/test_score.py::test_mapping_tie_has_a_single_winner"
       - "scripts/diarization_eval/tests/test_diar_labels.py::test_labels_match_the_app_alignment"
+      - "scripts/diarization_eval/tests/test_diar_labels.py::test_no_turns_gives_null_labels"
+      - "scripts/diarization_eval/tests/test_diar_labels.py::test_labels_use_the_recorded_turns"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_empty_run_scores_no_word"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_ties_follow_the_written_rule"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_mapping_tie_follows_the_written_rule"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_mapping_tie_has_a_single_winner"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_zero_length_turns_are_not_speakers"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_word_label_ties_match_the_app"
       - "scripts/diarization_eval/tests/test_diar_engines.py::test_worker_reports_its_own_peak_memory"
-    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests/test_aggregate.py -q; uv run --locked pytest scripts/diarization_eval/tests -k \"labels or engines\" -q"
+    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests -q; uv run --locked pytest scripts/diarization_eval/tests -k \"labels or engines or crosscheck\" -q"
     expected: "Exit 0 nos dois, sem skip"
   - id: AC-DIAR-RF09
     rf: [RF-09]
     ca: []
     slices: [S3]
-    description: "Retomada pula o que terminou; parada descarta a parcial e encerra o worker; etapas pesadas exigem janela e ensaio; E5 exige calibracao commitada."
+    description: "Retomada pula o que terminou; parada descarta a parcial e encerra o worker; etapas pesadas exigem janela e ensaio; E5 exige calibracao commitada; CPU ocupada tem 3 tentativas; fora da tomada para na hora."
     tests:
       - "scripts/diarization_eval/tests/test_diar_runner.py::test_resume_skips_finished_runs"
       - "scripts/diarization_eval/tests/test_diar_runner.py::test_stop_discards_the_partial_run"
       - "scripts/diarization_eval/tests/test_diar_runner.py::test_stop_ends_the_real_worker"
+      - "scripts/diarization_eval/tests/test_diar_runner.py::test_retry_keeps_every_attempt"
       - "scripts/diarization_eval/tests/test_diar_runner.py::test_heavy_stages_need_window_and_rehearsal"
       - "scripts/diarization_eval/tests/test_diar_runner.py::test_measure_needs_committed_calibration"
       - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_power_and_idle_rules"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_the_idle_limit_is_inclusive"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_waits_between_attempts_and_accepts_the_third"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_stops_after_three_busy_attempts"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_battery_stops_without_retrying"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_unknown_power_counts_as_unplugged"
+      - "scripts/diarization_eval/tests/test_diar_pc_state.py::test_stage_that_does_not_time_runs_skips_the_idle_wait"
       - "scripts/diarization_eval/tests/test_diar_rehearsal.py::test_rehearsal_runs_every_step"
     command: "uv run --locked pytest scripts/diarization_eval/tests -k \"runner or pc_state or rehearsal\" -q"
     expected: "Exit 0, sem skip"
@@ -272,8 +474,8 @@ acceptance_criteria:
 
 execution_evidence:
   executor: "Dev-1"
-  independent_check: "QA com crosscheck.py; tolerancia de 0,01 ponto percentual"
-  qa_reproduces: "plan.md, secao 5.4 (8 itens)"
+  independent_check: "QA com crosscheck.py; tolerancia de 0,01 ponto percentual; igualdade exata em contagens, parametro, mapping e word_labels"
+  qa_reproduces: "plan.md, secao 5.4 (9 itens)"
   rehearsal_before_windows: true
   calibration_committed_before: E5
 
