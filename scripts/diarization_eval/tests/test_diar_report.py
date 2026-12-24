@@ -204,3 +204,11 @@ def test_report_declares_corpus_limits():
         "a diferença entre candidatos pode sair menor",
     ):
         assert text in section, text
+
+
+def test_report_shows_the_groundtruth_hash():
+    study = build_study()
+    study["manifest"]["recordings"][0]["turns_sha256"] = "f" * 64
+    text = render(study)
+    assert "SHA-256 do gabarito" in text
+    assert "f" * 64 in text

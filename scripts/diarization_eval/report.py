@@ -436,6 +436,7 @@ def _corpus(manifest, voice_check) -> list[str]:
             "Parte Supertonic",
             "SHA-256 do WAV",
             "SHA-256 do RTTM",
+            "SHA-256 do gabarito",
             "SHA-256 do roteiro",
         ),
         (
@@ -449,6 +450,7 @@ def _corpus(manifest, voice_check) -> list[str]:
                     "supertonic_share",
                     "wav_sha256",
                     "rttm_sha256",
+                    "turns_sha256",
                     "script_sha256",
                 )
             ]
