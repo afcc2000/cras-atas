@@ -443,7 +443,7 @@ class RunResult:
             turns.append([start, end, str(speaker)])
         self.turns = turns
         if self.word_labels is not None:
-            problem = word_labels_problem(self.word_labels, has_turns=bool(self.turns))
+            problem = word_labels_problem(self.word_labels, has_turns=has_speaker_turn(self.turns))
             _require(problem is None, problem or "")
             self.word_labels = list(self.word_labels)
 
@@ -462,17 +462,34 @@ class RunResult:
         return cls(**values)
 
 
+def has_speaker_turn(turns: object) -> bool:
+    """Há falante a atribuir: algum turno de duração positiva (Emenda 2, plano 4.6 a 4.8).
+
+    Trecho de duração zero fica em `turns`, mas não atribui falante a nenhuma palavra.
+    """
+    if not isinstance(turns, list):
+        return False
+    for turn in turns:
+        if not isinstance(turn, (list, tuple)) or len(turn) != 3:
+            continue
+        start, end = turn[0], turn[1]
+        numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (start, end))
+        if numbers and round(float(end), 4) > round(float(start), 4):
+            return True
+    return False
+
+
 def word_labels_problem(labels: object, *, has_turns: bool) -> str | None:
-    """Rótulos inteiros; nulo só na execução sem nenhum turno, e então todos nulos (4.7)."""
+    """Rótulos inteiros; nulo só sem turno de duração positiva, e então todos nulos (4.7)."""
     if not isinstance(labels, list) or any(
         value is not None and (not isinstance(value, int) or isinstance(value, bool))
         for value in labels
     ):
         return "word_labels precisa ser uma lista de inteiros ou nulo"
     if has_turns and any(value is None for value in labels):
-        return "word_labels com nulo só na execução sem nenhum turno"
+        return "word_labels com nulo só na execução sem turno de duração positiva"
     if not has_turns and any(value is not None for value in labels):
-        return "execução sem nenhum turno tem word_labels nulos"
+        return "word_labels não nulos na execução sem turno de duração positiva"
     return None
 
 
@@ -655,9 +672,8 @@ def validate_result(kind: str, document: Mapping[str, Any]) -> None:
                 and isinstance(item, Mapping)
                 and item.get("word_labels") is not None
             ):
-                turns = item.get("turns")
                 problem = word_labels_problem(
-                    item["word_labels"], has_turns=isinstance(turns, list) and bool(turns)
+                    item["word_labels"], has_turns=has_speaker_turn(item.get("turns"))
                 )
                 if problem:
                     problems.append(f"runs[{index}].{problem}")
