@@ -9,6 +9,8 @@
 - Ticket efemero de pareamento (ADR-0007, MOB-SEC-02/03): `v1.<exp>.<nonce>.<sig>`, HMAC-SHA256
   com o token como chave, TTL 300 s e uso unico em `PairingTicketStore` (memoria). O token
   permanente nunca entra no ticket, na URL ou no QR.
+- Sem token (modo local), `LocalHostGuardMiddleware` so aceita `Host` com nome de acesso local
+  e recusa pedidos que alteram dados vindos de outra origem, antes de qualquer rota.
 """
 
 from __future__ import annotations
@@ -62,6 +64,9 @@ _PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "f
 _LOOPBACK_FETCH_SITES = frozenset({"same-origin", "none"})
 _HOST_PORT_SUFFIX = re.compile(r"(?::[0-9]{1,5})?")
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+INVALID_HOST_MESSAGE = "Endereco de acesso invalido. Abra o app pelo endereco local do computador."
+CROSS_ORIGIN_MESSAGE = "Pedido de outra origem recusado."
 
 
 def normalize_path(path: str) -> str:
@@ -429,3 +434,81 @@ class LocalTokenAuthMiddleware:
             await send({"type": "websocket.close", "code": 1008})
             return
         await unauthorized_response()(scope, receive, send)
+
+
+def _error_response(status_code: int, code: ErrorCode, message: str) -> JSONResponse:
+    return JSONResponse(
+        error_payload(code, message),
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def is_local_host_header(scope: Scope) -> bool:
+    """Exatamente um `Host`, bem formado, com nome local (`127.0.0.1`, `localhost`, `[::1]`)."""
+    hosts = Headers(scope=scope).getlist("host")
+    return len(hosts) == 1 and _hostname_from_host_header(hosts[0]) in _LOOPBACK_HOSTNAMES
+
+
+def is_allowed_write_origin(scope: Scope, allowed_origins: Sequence[str]) -> bool:
+    """Origem aceita para pedido que altera dados quando nao ha token.
+
+    - `Origin` presente: a propria origem local `scheme://Host` ou uma origem de
+      `CRAS_CORS_ORIGINS` (ja normalizada); `null` e qualquer outra sao recusadas.
+    - Sem `Origin`: `Sec-Fetch-Site`, se presente, precisa ser `same-origin` ou `none`.
+      Clientes fora do navegador (sem nenhum dos dois) continuam aceitos.
+    """
+    headers = Headers(scope=scope)
+    origin = headers.get("origin")
+    if origin is not None:
+        if _is_same_loopback_origin(origin, scope, headers.get("host", "")):
+            return True
+        try:
+            return normalize_origin(origin) in set(allowed_origins)
+        except ValueError:
+            return False
+    fetch_site = headers.get("sec-fetch-site")
+    return fetch_site is None or fetch_site.strip().lower() in _LOOPBACK_FETCH_SITES
+
+
+class LocalHostGuardMiddleware:
+    """Modo local sem token: valida `Host` e origem antes de qualquer rota (ASGI puro).
+
+    Com `CRAS_ACCESS_TOKEN` nao faz nada: os modos de rede (`-ExposeLan`, `-ExposeTailscale`)
+    usam outros nomes de host e ja exigem sessao ou token em `LocalTokenAuthMiddleware`.
+    Sem token, o servidor so atende pelos nomes locais; um pedido com `Host` ausente, repetido,
+    malformado ou de outro nome recebe `400`, e um pedido que altera dados vindo de outra
+    origem recebe `403`.
+    """
+
+    def __init__(
+        self, app: ASGIApp, access_token: str = "", allowed_origins: Sequence[str] = ()
+    ) -> None:
+        self.app = app
+        self._enabled = not access_token
+        self._allowed_origins = tuple(allowed_origins)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if not self._enabled or scope["type"] not in {"http", "websocket"}:
+            await self.app(scope, receive, send)
+            return
+        if not is_local_host_header(scope):
+            await self._reject(scope, receive, send, 400, ErrorCode.VALIDATION_ERROR,
+                               INVALID_HOST_MESSAGE)
+            return
+        is_write = scope["type"] == "websocket" or scope.get("method", "GET") not in _SAFE_METHODS
+        if is_write and not is_allowed_write_origin(scope, self._allowed_origins):
+            await self._reject(scope, receive, send, 403, ErrorCode.UNAUTHORIZED,
+                               CROSS_ORIGIN_MESSAGE)
+            return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _reject(
+        scope: Scope, receive: Receive, send: Send, status_code: int, code: ErrorCode,
+        message: str,
+    ) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await _error_response(status_code, code, message)(scope, receive, send)
