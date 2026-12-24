@@ -18,7 +18,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T20:40:17-03:00"
+locked_at: "2026-12-23T21:25:10-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -581,9 +581,12 @@ evaluation_contract:
     fields: [resultado, versao_cli, modelo, instrucao_sha256, testes, liberada_por]
     set: [versao_cli, modelo, instrucao_sha256]
     results:
-      passou: "os dois testes passaram"
+      passou: "os dois testes foram feitos e passaram"
       falhou: "vazamento ou refused; trava o conjunto"
       inconclusivo: "outro codigo, como timeout ou invalid_output; nao libera nem trava"
+    stopped_midway:
+      failed_on_call_1: "grava falhou logo apos a chamada 1; a chamada 2 nao e feita; testes.isca = nao_feito"
+      stopped_without_failure: "codigo que para, Ctrl+C ou queda: nada gravado; pode repetir"
     valid_when: "nenhuma falhou sem liberada_por e ao menos uma passou depois da ultima falhou"
     unlock: ["mudar versao, modelo ou instrucao e passar", "decisao de @afcc2000 com link em liberada_por, e passar de novo"]
     run_requires: "isolamento valido para o conjunto de agora; versao ilegivel para sem chamar"
@@ -1198,6 +1201,7 @@ acceptance_criteria:
       - "tests/unit/test_run_minutes_eval.py::test_failed_isolation_is_not_cleared_by_repeating"
       - "tests/unit/test_run_minutes_eval.py::test_run_and_ready_need_isolation_of_the_same_set"
       - "tests/unit/test_run_minutes_eval.py::test_inconclusive_isolation_neither_passes_nor_locks"
+      - "tests/unit/test_run_minutes_eval.py::test_stopped_isolation_keeps_a_failure_already_found"
       - "tests/unit/test_run_minutes_eval.py::test_released_failure_needs_a_new_pass"
       - "tests/integration/test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on"
     manual: "manual_step 5 e 8"

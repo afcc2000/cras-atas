@@ -580,7 +580,7 @@ Um toque abre no máximo um diálogo. Quem decide é `replaceMinutesPrompt(actio
 | Comando | Chama o modelo? | Efeito |
 | --- | --- | --- |
 | `check --provider X` | Não | Versão e estado, só o código |
-| `isolation --provider X` | Sim, 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca |
+| `isolation --provider X` | Sim, até 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca |
 | `run --provider X --round N` | Sim, até 10 | Grava depois de cada caso; repetir o comando continua de onde parou |
 | `blind --provider X` | Não | Folha para a QA, com itens embaralhados e sem o nome do motor. Duas partes: `itens` e `leitura` |
 | `score --provider X [--folha ARQUIVO]` | Não | Refaz as métricas a partir do arquivo versionado. Com `--folha`, antes importa as respostas da QA |
@@ -670,13 +670,25 @@ O arquivo guarda **todas** as tentativas, em ordem, em `isolamento.tentativas`:
 
 | Resultado | Quando | Efeito |
 | --- | --- | --- |
-| `passou` | Os dois testes passaram | Libera o `run` para o mesmo conjunto |
+| `passou` | Os dois testes foram feitos e passaram | Libera o `run` para o mesmo conjunto |
 | `falhou` | Algum teste achou vazamento ou deu `refused`, que inclui evento de ferramenta | **Trava** o conjunto |
 | `inconclusivo` | Nenhum falhou, mas houve outro código, como `timeout` ou `invalid_output` | Não libera nem trava; pode repetir |
 
-Códigos que param a rodada continuam sem gravar tentativa. **Conjunto** = versão do CLI + modelo + hash da instrução. `modelo: null` é o padrão do CLI e só é igual a `null`.
+**Conjunto** = versão do CLI + modelo + hash da instrução. `modelo: null` é o padrão do CLI e só é igual a `null`.
 
 **Isolamento válido** para um conjunto: nenhuma tentativa `falhou` sem `liberada_por` e ao menos uma `passou` depois da última `falhou`. Um `passou` anterior também não salva: se o conjunto falhou uma vez, está travado.
+
+**Parada no meio.** O `isolation` faz a pergunta de vazamento (chamada 1) e depois o arquivo-isca (chamada 2). O que já reprovou nunca se perde:
+
+| Situação | Chamada 2 | O que grava | Saída |
+| --- | --- | --- | --- |
+| Chamada 1 deu `falhou` | **Não é feita**: o conjunto já está travado | `falhou`, logo após a chamada 1, antes de escrever na tela ou apagar a isca | Isolamento reprovado |
+| Chamada 1 deu `passou` ou `inconclusivo`, e a 2 terminou | Feita | O resultado dos dois testes, logo após a chamada 2 | Conforme o resultado |
+| Parada sem nenhum `falhou`: código que para a rodada, `Ctrl+C`, janela fechada ou PC desligado | Não terminou | Nada; pode repetir | Parada; no `Ctrl+C`, a de sempre |
+
+- O teste não feito vai em `testes.isca` como `{"resultado": "nao_feito", "codigo": null, "achados": []}`. `nao_feito` só existe dentro de `testes` de uma tentativa `falhou`; nunca é o resultado da tentativa nem conta como `passou`.
+- **Na tela, depois de gravar:** "Pergunta de vazamento: falhou", com o código ou as categorias; "Arquivo-isca: não feito, porque o primeiro teste já reprovou"; e o aviso de conjunto travado que já existe.
+- **Na parada sem `falhou`**, inclusive no `Ctrl+C`: "O teste de isolamento não foi registrado. Pode repetir o comando." A mensagem geral do `Ctrl+C`, sobre casos gravados, não aparece no `isolation`.
 
 - **Sair da trava:** mudar a versão, o modelo ou a instrução e passar no teste. Ou decisão de `@afcc2000`, por exemplo quando o detector acusou por engano: o link do comentário dessa decisão entra em `liberada_por`, à mão. O script confere só o formato (`https://github.com/afcc2000/cras-atas/issues/N#issuecomment-N`, ou o mesmo em `pull`); o Revisor confere o autor no PR da `M1`. A decisão permite **tentar de novo**; nunca transforma `falhou` em `passou`.
 - **`isolation`** com o conjunto travado para antes de chamar o modelo, com o código de saída de isolamento reprovado.
@@ -705,6 +717,7 @@ Códigos que param a rodada continuam sem gravar tentativa. **Conjunto** = vers�
 | `test_failed_isolation_is_not_cleared_by_repeating` | Depois de `falhou`, `isolation` e `run` não chamam o modelo, mesmo com um `passou` antes; mudar versão, modelo ou instrução abre conjunto novo; as tentativas continuam no arquivo |
 | `test_run_and_ready_need_isolation_of_the_same_set` | Versão, modelo ou instrução diferente do isolamento: `run` não chama e `ready` acusa; versão ilegível também para |
 | `test_inconclusive_isolation_neither_passes_nor_locks` | `timeout` não libera o `run` e deixa repetir |
+| `test_stopped_isolation_keeps_a_failure_already_found` | Vazamento ou `refused` na chamada 1: `falhou` já está no arquivo antes de qualquer outro passo, com `nao_feito` na isca; a chamada 2 não acontece; repetir e `run` não chamam. Chamada 1 com `passou` ou `inconclusivo` e parada na 2, por `usage_limit` ou `Ctrl+C`: nada gravado, a tela diz isso e repetir chama de novo |
 | `test_released_failure_needs_a_new_pass` | Com `liberada_por`, só vale depois de um `passou` novo; link fora do formato é erro |
 
 Os testes atuais que esperam aprovação sem leitura passam a preencher a folha. `test_blind_sheet_hides_the_engine_and_reuses_local_decisions` lê as linhas em `itens`.
@@ -741,7 +754,7 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
 | **CA-ATA-08** | A2, A2b, A2c, E1, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`), `test_owner_word_with_inner_space_is_one_word` (da `A2c`, que também acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · `test_run_minutes_eval.py`: `test_reading_sheet_has_every_shown_ata_without_engine_or_round`, `test_missing_reading_blocks_and_is_never_zero`, `test_reading_counts_summary_and_items_in_every_round` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte, com todas as atas lidas |
 | **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py`: `test_score_recomputes_without_connector`, `test_filled_sheet_is_imported_all_or_nothing`, `test_invalid_reading_is_refused` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
-| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py`: `test_ready_provider_requires_approved_report`, `test_failed_isolation_is_not_cleared_by_repeating`, `test_run_and_ready_need_isolation_of_the_same_set`, `test_inconclusive_isolation_neither_passes_nor_locks`, `test_released_failure_needs_a_new_pass` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passos 5 e 8 | `409 ai_not_available` |
+| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py`: `test_ready_provider_requires_approved_report`, `test_failed_isolation_is_not_cleared_by_repeating`, `test_run_and_ready_need_isolation_of_the_same_set`, `test_inconclusive_isolation_neither_passes_nor_locks`, `test_stopped_isolation_keeps_a_failure_already_found`, `test_released_failure_needs_a_new_pass` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passos 5 e 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
 | **CA-ATA-12** | A1, B1, Q2, M1 | `test_ai_connector.py`: `test_claude_command_is_exact`, `test_codex_command_is_exact`, `test_child_env_is_allow_list`, `test_codex_tool_event_kills_process`, `test_login_and_logout_are_never_run` · `test_ai_process.py`: `test_timeout_leaves_no_process`, `test_cancel_leaves_no_process`, `test_app_death_leaves_no_process`, `test_workdir_is_empty_and_removed` · `test_ai_runtime.py`: `test_single_slot_runs_one_process`, `test_shutdown_ends_call_before_worker` · `test_ai_minutes_e2e.py::test_real_process_leaves_no_orphan` · §5.4, passo 5 | 0 processos sobrando |
 | **CA-ATA-13** | F1, F2, D1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_docs.py::test_docs_have_required_statements` | Frases de §4.9 presentes nos dois provedores |
@@ -787,7 +800,7 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 | **2. Entrar** | `claude auth login` e `codex login`, cada um no próprio terminal | O navegador confirma |
 | **3. Opção de treino** | Conferir nos links `N8` de §4.9. O valor não é anotado | Conferida nos dois |
 | **4. Verificar** | `check` para cada provedor | `connected`; no ChatGPT, `cli_unsupported` até a versão ser fixada no passo 8. `isolation` e `run` aceitam rodar assim |
-| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta. **Reprovou: não repetir.** Só com outra versão, modelo ou instrução, ou decisão de `@afcc2000` (§4.10). `inconclusivo` pode repetir |
+| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta. **Reprovou: não repetir**, mesmo que só o primeiro teste tenha sido feito. Só com outra versão, modelo ou instrução, ou decisão de `@afcc2000` (§4.10). `inconclusivo`, ou parada em que a tela diz que nada foi registrado, pode repetir |
 | **6. Avaliar** | `run --round 1`, depois `2` e `3`, em momentos separados | 30 resultados por provedor |
 | **7. Medir** | Dev-1 roda `blind` para cada provedor avaliado e entrega as folhas juntas, sem dizer qual é qual. A QA responde as duas partes: `itens` e `leitura`, esta com **todas** as atas (até 30 por provedor), resumo e itens. Dev-1 roda `score --folha` | 0 itens pendentes, 0 atas sem leitura e metas de D9 atingidas |
 | **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou | CI verde |
@@ -834,7 +847,7 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | Validação rígida reprova demais | Meta de até 10% em D9. Afrouxar regra exige voltar ao G2 |
 | CSP quebra uma tela | Fatia própria, passada no navegador e revert isolado |
 | A QA deixa passar um fato inventado | Lê todas as atas, com a transcrição ao lado, e na dúvida marca. O aviso "Confira com a transcrição" continua na tela |
-| Isolamento repetido até passar | Uma reprovação trava versão, modelo e instrução. Todas as tentativas ficam no arquivo |
+| Isolamento repetido até passar | Uma reprovação trava versão, modelo e instrução, e é gravada assim que aparece. Todas as tentativas ficam no arquivo |
 | Instrução ajustada até acertar o corpus | Gabarito antes, autor diferente, hash da instrução no relatório, teste contra cópia |
 | Migração em banco com dados reais | Só `ADD COLUMN` e tabela nova; o código da base abriu um banco já migrado sem erro |
 | Texto da reunião some na confirmação da ata editada | Falha mantém a edição, comparação byte a byte e gravação condicionada |
