@@ -46,7 +46,7 @@ MEASUREMENT = {
     "med-6": (1, 2, 3, 4, 5, 6),
 }
 FULL_BAND = {"med-8": tuple(range(1, 9)), "ram-60": tuple(range(1, 9))}
-# O plano não diz quais vozes formam o segundo grupo de 6; aqui são as mesmas de med-6.
+# Com 6 ou 7 aceitas: med-6b usa as vozes de med-6, com outro roteiro.
 REDUCED_BAND = {"med-6b": tuple(range(1, 7)), "ram-60": tuple(range(1, 7))}
 CALIBRATION_OWN_VOICES = {
     "cal-2": (9, 10),
@@ -95,7 +95,8 @@ def allocation(accepted: list[str]) -> dict:
             name: [accepted[position - 1] for position in chosen]
             for name, chosen in positions.items()
         },
-        "pitch_variants": {"ram-60": 2} if reduced else {},
+        # Posições das vozes que ganham variação de tom (ids V01T e V02T); a S5 aplica o filtro.
+        "pitch_variants": {"ram-60": [1, 2]} if reduced else {},
         "calibration_repeats_measurement": not own_voices,
     }
 

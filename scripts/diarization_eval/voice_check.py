@@ -1,20 +1,16 @@
-"""Checagem de vozes distintas: AUC por par e entrada gulosa (spec D3, plano 4.5).
+"""Checagem de vozes distintas: AUC por par, entrada gulosa e `R/vozes.json` (plano 4.5 e 4.10).
 
-Só as contas. O embedding neutro, o WER e o F0 dependem de modelo e entram na integração.
+Só as contas. O embedding, o WER e o F0 saem do áudio e entram na integração.
 """
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import combinations
 
 import numpy as np
 
 MIN_AUC = 0.95
-MAX_WER = 0.20
-
-
-class AmbiguousVoiceCheck(ValueError):
-    """A spec admite duas leituras e elas dão listas de vozes diferentes."""
+MAX_WER = 20.0  # %
 
 
 def pair_auc(same: Sequence[float], between: Sequence[float]) -> float:
@@ -46,32 +42,60 @@ def _unit(vectors: Sequence) -> np.ndarray:
 
 def greedy_entry(
     order: Sequence[str],
-    auc: dict[frozenset[str], float],
-    wer: dict[str, float] | None = None,
+    auc: Mapping[frozenset[str], float],
+    wer: Mapping[str, float] | None = None,
 ) -> list[str]:
     """Vozes aceitas, na ordem da lista: cada uma distinta de todas as já aceitas.
 
-    Com `wer`, voz acima do limite sai. A spec não diz se ela sai antes ou depois da entrada
-    gulosa; quando isso muda a lista, a conta para.
+    Com `wer` (em %), a voz acima de 20% sai antes: não ocupa lugar nem barra outra.
     """
-    if wer is None:
-        return _greedy(order, auc)
-    missing = [voice for voice in order if voice not in wer]
-    if missing:
-        raise ValueError(f"sem WER para: {', '.join(missing)}")
-    filtered = _greedy([voice for voice in order if wer[voice] <= MAX_WER], auc)
-    removed_after = [voice for voice in _greedy(order, auc) if wer[voice] <= MAX_WER]
-    if filtered != removed_after:
-        raise AmbiguousVoiceCheck(
-            "o WER muda a entrada gulosa: filtrando antes entram "
-            f"{filtered}; tirando depois, {removed_after}"
-        )
-    return filtered
-
-
-def _greedy(order: Sequence[str], auc: dict[frozenset[str], float]) -> list[str]:
+    if wer is not None:
+        _require("WER", wer, order)
+        order = [voice for voice in order if wer[voice] <= MAX_WER]
     accepted: list[str] = []
     for voice in order:
         if all(auc[frozenset((voice, other))] >= MIN_AUC for other in accepted):
             accepted.append(voice)
     return accepted
+
+
+def voices_file(
+    order: Sequence[str],
+    auc: Mapping[frozenset[str], float],
+    wer: Mapping[str, float],
+    f0: Mapping[str, float],
+) -> dict:
+    """Conteúdo de `R/vozes.json`. Os SHA-256 das entradas entram com os contratos da S1.
+
+    `order` são os ids de `F/vozes.json`; `wer` em % e `f0` em Hz (mediana), um por voz.
+    """
+    _require("WER", wer, order)
+    _require("F0", f0, order)
+    accepted = greedy_entry(order, auc, wer)
+    speaker_ids = {voice: f"V{index:02d}" for index, voice in enumerate(accepted, 1)}
+    voices = []
+    for voice in order:
+        reason = None
+        if voice not in speaker_ids:
+            reason = "wer" if wer[voice] > MAX_WER else "auc"
+        voices.append(
+            {
+                "id": voice,
+                "speaker_id": speaker_ids.get(voice),
+                "wer": float(wer[voice]),
+                "f0_hz": float(f0[voice]),
+                "accepted": voice in speaker_ids,
+                "reason": reason,
+            }
+        )
+    pairs = [
+        {"a": first, "b": second, "auc": float(auc[frozenset((first, second))])}
+        for first, second in combinations(order, 2)
+    ]
+    return {"schema": 1, "voices": voices, "pairs": pairs}
+
+
+def _require(label: str, values: Mapping[str, float], order: Sequence[str]) -> None:
+    missing = [voice for voice in order if voice not in values]
+    if missing:
+        raise ValueError(f"sem {label} para: {', '.join(missing)}")

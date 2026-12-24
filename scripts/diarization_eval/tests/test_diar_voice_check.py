@@ -1,5 +1,7 @@
 """AUC entre vozes, entrada gulosa e faixa reduzida (CA-DIAR-06), com números feitos à mão."""
 
+import json
+
 import pytest
 from scripts.diarization_eval import voice_check, voices
 
@@ -50,20 +52,55 @@ def test_greedy_order_and_threshold() -> None:
     assert voice_check.greedy_entry(order, matrix(order, {("a", "c"): 0.5})) == ["a", "b"]
 
 
-def test_wer_limit() -> None:
+def test_wer_filter_comes_first() -> None:
     order = ["a", "b", "c"]
-    wer = {"a": 0.20, "b": 0.2001, "c": 0.0}
-    assert voice_check.greedy_entry(order, matrix(order), wer) == ["a", "c"]
+    # "a" reprova no WER (20,1%) e se confunde com "b": não ocupa lugar nem barra "b".
+    low = matrix(order, {("a", "b"): 0.5})
+    wer = {"a": 20.1, "b": 20.0, "c": 0.0}
+    assert voice_check.greedy_entry(order, low, wer) == ["b", "c"]
+    assert voice_check.greedy_entry(order, low, {**wer, "a": 20.0}) == ["a", "c"]
     with pytest.raises(ValueError, match="WER"):
-        voice_check.greedy_entry(order, matrix(order), {"a": 0.0})
+        voice_check.greedy_entry(order, low, {"a": 0.0})
 
 
-def test_stops_when_wer_order_changes_the_result() -> None:
-    # "a" reprova no WER e se confunde com "b": filtrar o WER antes aceita "b"; depois, não.
-    order = ["a", "b"]
-    auc = matrix(order, {("a", "b"): 0.5})
-    with pytest.raises(voice_check.AmbiguousVoiceCheck, match="WER"):
-        voice_check.greedy_entry(order, auc, {"a": 0.5, "b": 0.0})
+def test_voices_file_has_the_contract_fields() -> None:
+    order = ["a", "b", "c", "d"]
+    auc = matrix(order, {("b", "c"): 0.5})
+    wer = {"a": 25.0, "b": 3.5, "c": 0.0, "d": 20.0}
+    f0 = {"a": 100.0, "b": 210.5, "c": 99.0, "d": 180.0}
+    written = json.loads(json.dumps(voice_check.voices_file(order, auc, wer, f0)))
+
+    assert set(written) == {"schema", "voices", "pairs"}
+    assert written["schema"] == 1
+    fields = ("id", "speaker_id", "wer", "f0_hz", "accepted", "reason")
+    assert [tuple(voice) for voice in written["voices"]] == [fields] * 4
+    assert [tuple(voice.values()) for voice in written["voices"]] == [
+        ("a", None, 25.0, 100.0, False, "wer"),
+        ("b", "V01", 3.5, 210.5, True, None),
+        ("c", None, 0.0, 99.0, False, "auc"),
+        ("d", "V02", 20.0, 180.0, True, None),
+    ]
+    # Um item por par, também das vozes recusadas.
+    pairs = [(pair["a"], pair["b"], pair["auc"]) for pair in written["pairs"]]
+    assert pairs == [
+        ("a", "b", 1.0),
+        ("a", "c", 1.0),
+        ("a", "d", 1.0),
+        ("b", "c", 0.5),
+        ("b", "d", 1.0),
+        ("c", "d", 1.0),
+    ]
+    with pytest.raises(ValueError, match="F0"):
+        voice_check.voices_file(order, auc, wer, {"a": 100.0})
+
+
+def test_speaker_ids_are_the_same_as_in_the_allocation() -> None:
+    order = accepted(7)
+    written = voice_check.voices_file(
+        order, matrix(order), dict.fromkeys(order, 0.0), dict.fromkeys(order, 120.0)
+    )
+    ids = {voice["id"]: voice["speaker_id"] for voice in written["voices"]}
+    assert ids == voices.allocation(order)["voice_ids"]
 
 
 def accepted(count: int) -> list[str]:
@@ -76,7 +113,7 @@ def test_reduced_band_is_declared() -> None:
         assert plan["band"] == "5-6"
         assert plan["recordings"]["med-6b"] == accepted(6)
         assert plan["recordings"]["ram-60"] == accepted(6)
-        assert plan["pitch_variants"] == {"ram-60": 2}
+        assert plan["pitch_variants"] == {"ram-60": [1, 2]}
         assert "med-8" not in plan["recordings"]
         assert "estresse-10" not in plan["recordings"]
     full = voices.allocation(accepted(8))
