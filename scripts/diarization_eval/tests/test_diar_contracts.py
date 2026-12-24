@@ -259,22 +259,25 @@ def _valid_documents() -> dict[str, dict[str, Any]]:
                     "candidate": "B",
                     "url": "https://example.invalid/b.onnx",
                     "bytes": 10,
+                    "installed_bytes": 10,
+                    "installed_files": 1,
                     "sha256": FAKE_SHA,
                     "author_hash": False,
                     "license": "CC-BY-4.0",
                 }
             ],
-            "voices": [{"id": "V01", "origin": "piper", "license": "CC0", "position": 1}],
+            "voices": [{"id": "V01", "source": "piper", "license": "CC0", "position": 1}],
             "recordings": [
                 {
                     "id": "med-2a",
                     "set": "medicao",
                     "voices": ["V01", "V02"],
-                    "duration_s": 360.0,
-                    "overlap_share": 0.08,
+                    "duration": 360.0,
+                    "overlap": 0.08,
                     "supertonic_share": 0.0,
                     "wav_sha256": FAKE_SHA,
                     "rttm_sha256": FAKE_SHA,
+                    "turns_sha256": FAKE_SHA,
                     "script_sha256": FAKE_SHA,
                 }
             ],
@@ -297,6 +300,35 @@ def _valid_documents() -> dict[str, dict[str, Any]]:
             **head,
             "recording": "med-2a",
             "words": [{"start": 0.0, "end": 0.4, "text": "bom", "segment": 0}],
+        },
+        "gabaritos": {
+            **head,
+            "recording": "med-2a",
+            "wav_sha256": FAKE_SHA,
+            "script_sha256": FAKE_SHA,
+            "turns": [{"voice": "V01", "start": 0.0, "end": 1.0}],
+        },
+        "declaracoes": {
+            **head,
+            "candidates": {
+                candidate: {
+                    fact: {
+                        "value": True,
+                        "evidence": ["fonte fictícia"],
+                        "filled_by": "Dev-1",
+                        "checked_by": None,
+                        "date": "2026-12-24",
+                    }
+                    for fact in ("commercial_license", "no_account_or_token", "no_new_telemetry")
+                }
+                for candidate in contracts.CANDIDATES
+            },
+        },
+        "vozes": {
+            **head,
+            "voices": [{"id": "voz-a", "speaker_id": "V01", "wer": 0.0,
+                        "f0_hz": 180.0, "accepted": True, "reason": None}],
+            "pairs": [{"a": "voz-a", "b": "voz-b", "auc": 0.95}],
         },
         "pontuacao": {**head, "runs": [], "summary": {}},
         "conferencia": {
@@ -352,6 +384,21 @@ def test_amended_contract_schemas_and_fields() -> None:
             "turns": [{"voice": "V01", "start": 0.0, "end": 1.0}],
         },
     )
+    executions = {
+        "schema": 1,
+        "inputs": {"runs": FAKE_SHA},
+        "stage": "E5",
+        "candidate": "A",
+        "runs": [],
+        "word_labels": [0, None, 1],
+    }
+    contracts.validate_result("execucoes", executions)
+    with pytest.raises(ValueError, match="inteiros ou nulo"):
+        contracts.validate_result("execucoes", {**executions, "word_labels": ["V01"]})
+    manifest = _valid_documents()["manifesto"]
+    manifest["recordings"][0]["set"] = "desconhecido"
+    with pytest.raises(ValueError, match="set desconhecido"):
+        contracts.validate_result("manifesto", manifest)
 
 
 def test_every_command_is_registered() -> None:

@@ -80,10 +80,14 @@ SLICE_PATTERNS = {
         "scripts/diarization_eval/tests/test_diar_report.py",
     ),
     "X3a": (
+        "Docs/avaliacoes/diarizacao/palavras/**",
         "Docs/avaliacoes/diarizacao/execucoes/E4-*.json",
         "Docs/avaliacoes/diarizacao/calibracao.json",
     ),
-    "X1": ("Docs/avaliacoes/diarizacao/manifesto.json",),
+    "X1": (
+        "Docs/avaliacoes/diarizacao/manifesto.json",
+        "Docs/avaliacoes/diarizacao/declaracoes.json",
+    ),
     "X2": (
         "Docs/avaliacoes/diarizacao/manifesto.json",
         "Docs/avaliacoes/diarizacao/vozes.json",

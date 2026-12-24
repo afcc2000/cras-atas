@@ -315,7 +315,8 @@ def test_voice_package_folder(tmp_path: Path) -> None:
         manifest_path=tmp_path / "manifest.json",
         opener=FakeServer({asset.url: data}),
     )
-    assert integrity.asset_path(cache, asset) == cache.sub("voices") / source.stem
+    package = source.name.removesuffix(".tar.bz2")
+    assert integrity.asset_path(cache, asset) == cache.sub("voices") / package
 
 
 def test_installed_size_counts_each_file_once(tmp_path: Path) -> None:

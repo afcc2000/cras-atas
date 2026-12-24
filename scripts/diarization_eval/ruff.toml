@@ -4,3 +4,4 @@ extend = "../../pyproject.toml"
 
 [lint.extend-per-file-ignores]
 "tests/**/*.py" = ["S101"]
+"scripts/diarization_eval/scoring/tests/**/*.py" = ["S101"]

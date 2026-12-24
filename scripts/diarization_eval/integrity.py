@@ -29,7 +29,7 @@ class InnerFile:
 @dataclass(frozen=True)
 class Asset:
     id: str
-    candidate: str
+    candidate: str | list[str]
     url: str
     bytes: int
     sha256: str | None
@@ -63,7 +63,19 @@ def asset_path(cache: contracts.StudyCache, asset: Asset) -> Path:
         root = cache.sub("voices")
     else:
         raise contracts.UsageError(f"área desconhecida: {asset.area}")
-    return root / asset.id if asset.kind == "archive" else root / asset.id / asset.filename
+    if asset.kind == "archive":
+        if asset.area == "voices":
+            package = asset.filename.removesuffix(".tar.bz2")
+            return root / package
+        return root / asset.id
+    return root / asset.id / asset.filename
+
+
+def installed_size(path: Path) -> tuple[int, int]:
+    """Bytes e arquivos instalados, contando cada caminho de arquivo uma vez."""
+    files = [path] if path.is_file() else [child for child in path.rglob("*") if child.is_file()]
+    unique = {child.resolve(): child for child in files}
+    return sum(child.stat().st_size for child in unique.values()), len(unique)
 
 
 def _digest(path: Path) -> tuple[int, str]:
@@ -237,11 +249,14 @@ def prepare(
             if asset.git_blob:
                 require_git_blob(target, asset.git_blob)
 
+        installed_bytes, installed_files = installed_size(target)
         record = {
             "id": asset.id,
             "candidate": asset.candidate,
             "url": asset.url,
             "bytes": asset.bytes,
+            "installed_bytes": installed_bytes,
+            "installed_files": installed_files,
             "sha256": digest,
             "author_hash": bool(asset.author_hash and (asset.sha256 or asset.git_blob)),
             "license": asset.license,

@@ -51,7 +51,13 @@ def find_problems(text: str, identity: LocalIdentity | None = None) -> list[Prob
         kind = None
         if any(pattern.search(line) for pattern in path_patterns):
             kind = "caminho absoluto"
-        elif re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{1,4}:[0-9a-f:]{2,}\b", line, re.I):
+        elif re.search(
+            r"\b(?:\d{1,3}\.){3}\d{1,3}\b|"
+            r"(?<![\w:])(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?![\w:])|"
+            r"(?<![\w:])(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}:?){0,7}(?![\w:])",
+            line,
+            re.I,
+        ):
             kind = "IP"
         elif "@" in line and re.search(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", line, re.I):
             kind = "e-mail"

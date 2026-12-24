@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 # --- Códigos de saída (plano 4.2) -------------------------------------------------------
 
@@ -317,6 +317,13 @@ def canonical_json(value: Any) -> bytes:
     ).encode("utf-8")
 
 
+def text_sha256(text: str | bytes) -> str:
+    """Hash de texto versionado, normalizando CRLF e CR para LF antes do SHA-256."""
+    value = text.decode("utf-8") if isinstance(text, bytes) else text
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
@@ -402,10 +409,28 @@ class RunResult:
     started_at_utc: str
     window: str | None
     dry_run: bool
+    attempt: int = 1
+    failure_kind: str | None = None
+    provider: str = "cpu"
+    network_attempts: int = 0
+    windows_build: int = 0
 
     def __post_init__(self) -> None:
         _require(self.key == self.spec.key(), "a chave não é a do RunSpec")
         _require(self.status in RUN_STATUSES, f"status desconhecido: {self.status}")
+        _require(_is_int(self.attempt) and self.attempt >= 1, "attempt precisa ser 1 ou mais")
+        _require(
+            self.failure_kind in (None, "windows_block", "out_of_memory", "crash", "error"),
+            "failure_kind desconhecido",
+        )
+        if self.status == "ok":
+            _require(self.failure_kind is None, "execução ok não pode ter failure_kind")
+        else:
+            _require(self.failure_kind is not None, "execução que falhou precisa de failure_kind")
+        _require(_is_int(self.network_attempts) and self.network_attempts >= 0,
+                 "network_attempts precisa ser 0 ou mais")
+        _require(_is_int(self.windows_build) and self.windows_build >= 0,
+                 "windows_build precisa ser 0 ou mais")
         if self.status == "falhou":
             _require(bool(self.reason.strip()), "execução que falhou precisa de motivo")
         turns: list[list[Any]] = []
@@ -456,47 +481,57 @@ class ResultSchema:
     fields: tuple[str, ...]
     lists: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     mappings: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    arrays: tuple[str, ...] = ()
 
 
-MANIFEST_ASSET_FIELDS = ("id", "candidate", "url", "bytes", "sha256", "author_hash", "license")
-MANIFEST_VOICE_FIELDS = ("id", "origin", "license", "position")
+MANIFEST_ASSET_FIELDS = (
+    "id", "candidate", "url", "bytes", "installed_bytes", "installed_files",
+    "sha256", "author_hash", "license",
+)
+MANIFEST_VOICE_FIELDS = ("id", "source", "license", "position")
 MANIFEST_RECORDING_FIELDS = (
     "id",
     "set",
     "voices",
-    "duration_s",
-    "overlap_share",
+    "duration",
+    "overlap",
     "supertonic_share",
     "wav_sha256",
     "rttm_sha256",
+    "turns_sha256",
     "script_sha256",
 )
 CALIBRATION_FIELDS = ("default", "grid", "curve", "extended", "chosen", "reason")
 CALIBRATION_POINT_FIELDS = ("param", "der", "macro")
 RUN_RESULT_FIELDS = tuple(RunResult.__dataclass_fields__)
-WORD_LABEL_FIELDS = ("key", "recording", "labels")
 WORD_FIELDS = ("start", "end", "text", "segment")
-SCORE_RUN_FIELDS = (
-    "round",
-    "recording",
-    "repetition",
-    "der",
-    "miss",
-    "false_alarm",
-    "confusion",
-    "total_s",
-    "der_no_collar",
-    "der_skip_overlap",
-    "jer",
-    "speakers_true",
-    "speakers_found",
-    "speakers_with_words",
-    "word_accuracy",
-    "words_scored",
-    "words_excluded",
-    "turn_accuracy",
-    "mapping",
-)
+
+
+class ScoreRun(TypedDict):
+    """A pontuação de uma rodada; `miss`, `false_alarm`, `confusion` e `total_s` são segundos."""
+
+    round: int
+    recording: str
+    repetition: int
+    der: float
+    miss: float
+    false_alarm: float
+    confusion: float
+    total_s: float
+    der_no_collar: float
+    der_skip_overlap: float
+    jer: float
+    speakers_true: int
+    speakers_found: int
+    speakers_with_words: int
+    word_accuracy: float
+    words_scored: int
+    words_excluded: int
+    turn_accuracy: float
+    mapping: dict[str, str]
+
+
+SCORE_RUN_FIELDS = tuple(ScoreRun.__annotations__)
 SCORE_SUMMARY_FIELDS = (
     "bands",
     "macro",
@@ -519,10 +554,21 @@ RESULT_SCHEMAS: dict[str, ResultSchema] = {
             "recordings": MANIFEST_RECORDING_FIELDS,
         },
     ),
+    "declaracoes": ResultSchema(fields=("candidates",), mappings={"candidates": ()}),
+    "vozes": ResultSchema(
+        fields=("voices", "pairs"),
+        lists={"voices": ("id", "speaker_id", "wer", "f0_hz", "accepted", "reason"),
+               "pairs": ("a", "b", "auc")},
+    ),
+    "gabaritos": ResultSchema(
+        fields=("recording", "wav_sha256", "script_sha256"),
+        lists={"turns": ("voice", "start", "end")},
+    ),
     "calibracao": ResultSchema(fields=("candidates",), mappings={"candidates": CALIBRATION_FIELDS}),
     "execucoes": ResultSchema(
         fields=("stage", "candidate", "runs"),
-        lists={"runs": RUN_RESULT_FIELDS, "word_labels": WORD_LABEL_FIELDS},
+        lists={"runs": RUN_RESULT_FIELDS},
+        arrays=("word_labels",),
     ),
     "palavras": ResultSchema(fields=("recording", "words"), lists={"words": WORD_FIELDS}),
     "pontuacao": ResultSchema(
@@ -566,6 +612,34 @@ def validate_result(kind: str, document: Mapping[str, Any]) -> None:
             continue
         for index, item in enumerate(items):
             problems += _missing(item, fields, f"{name}[{index}]")
+            if kind == "manifesto" and name == "assets":
+                candidate = item.get("candidate") if isinstance(item, Mapping) else None
+                valid_candidates = {"A", "B", "C", "voz", "checagem"}
+                if isinstance(candidate, str):
+                    valid = candidate in valid_candidates
+                elif isinstance(candidate, list):
+                    valid = bool(candidate) and all(
+                        isinstance(value, str) and value in valid_candidates for value in candidate
+                    )
+                else:
+                    valid = False
+                if not valid:
+                    problems.append(
+                        f"assets[{index}].candidate precisa ser texto ou lista de candidatos"
+                    )
+            if kind == "manifesto" and name == "recordings":
+                recording_set = item.get("set") if isinstance(item, Mapping) else None
+                if recording_set not in ("calibracao", "medicao", "ram", "ensaio", "estresse"):
+                    problems.append(f"recordings[{index}].set desconhecido")
+    for name in schema.arrays:
+        items = document.get(name, [])
+        if not isinstance(items, list):
+            problems.append(f"{name} precisa ser uma lista")
+        elif name == "word_labels" and any(
+            value is not None and (not isinstance(value, int) or isinstance(value, bool))
+            for value in items
+        ):
+            problems.append("word_labels precisa conter inteiros ou nulo")
     for name, fields in schema.mappings.items():
         entries = document.get(name, {})
         if not isinstance(entries, Mapping):
@@ -573,6 +647,23 @@ def validate_result(kind: str, document: Mapping[str, Any]) -> None:
             continue
         for key, item in entries.items():
             problems += _missing(item, fields, f"{name}.{key}")
+    if kind == "declaracoes":
+        candidates = document.get("candidates", {})
+        fact_fields = ("value", "evidence", "filled_by", "checked_by", "date")
+        expected_facts = ("commercial_license", "no_account_or_token", "no_new_telemetry")
+        if not isinstance(candidates, Mapping):
+            problems.append("candidates precisa ser um objeto")
+        else:
+            for candidate in ("A", "B", "C"):
+                facts = candidates.get(candidate)
+                if not isinstance(facts, Mapping):
+                    problems.append(f"candidates.{candidate} precisa ser um objeto")
+                    continue
+                problems += _missing(facts, expected_facts, f"candidates.{candidate}")
+                for name in expected_facts:
+                    if name in facts:
+                        location = f"candidates.{candidate}.{name}"
+                        problems += _missing(facts[name], fact_fields, location)
     if kind == "calibracao":
         candidates = document.get("candidates", {})
         for key, item in candidates.items() if isinstance(candidates, Mapping) else ():
