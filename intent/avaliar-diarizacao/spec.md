@@ -14,7 +14,7 @@
 > 3. **Protocolo:** DER com collar de **±0,25 s** em cada fronteira e **sobreposição contada**; 9 gravações de medição de **6 min**; **3 repetições**, cada uma num processo novo; **8 threads**; pico de RAM pelo working set do Windows; gate de RAM numa gravação de **8 vozes com 60 min**.
 > 4. **Comparação justa:** cada candidato calibra **um** parâmetro, numa grade de **11 pontos**, em **4 gravações só de calibração**, com a mesma regra de escolha.
 > 5. **Tempo no PC:** **2,5 a 5,5 h de CPU** em etapas de no máximo 2 h, retomáveis; mais 0,5 a 2 h com os opcionais.
-> 6. **Régua mantida.** Oito pontos ficam para o Maestro decidir antes de medir (seção "Pontos de atenção"), entre eles o export oficial do Nemotron que o `sherpa-onnx` publicou em 21/12/2026.
+> 6. **Régua do intent com as 8 decisões do Maestro de 24/12/2026** (seção "Pontos de atenção"), tomadas antes de medir. As que mudam a conta: a referência é A com 0,55, e quem passar pelos 20% relativos precisa também de 1,0 ponto percentual absoluto a menos.
 
 ## Requisitos funcionais
 
@@ -27,7 +27,7 @@
 | RF-05 | Calibrar o parâmetro de cada candidato no conjunto de calibração, com a mesma regra para todos (D5). A também é medida com 0,55, como está no app. | "limiar 0,55"; pedido do Maestro |
 | RF-06 | Medir DER e componentes, JER, acerto de falante por palavra e por turno, erro do número de falantes, tempo de parede, RTF, tempo de carga, pico de RAM, download, disco e número de arquivos (D6). | "Medidas" 1 a 5 |
 | RF-07 | Registrar licença, proveniência, versão e SHA-256 de cada arquivo baixado, e a operação no PC: offline, sem GPU, sem conta, dependência ou binário novo, Smart App Control, telemetria (D7). | "Medidas" 6 e 7 |
-| RF-08 | Aplicar a régua do intent **sem mudança** e escrever `Docs/avaliacoes/diarizacao/relatorio.md` com a recomendação ao André (D9). | "Régua"; "Resultado esperado" |
+| RF-08 | Aplicar a régua do intent **com as 8 decisões do Maestro**, sem outra mudança, e escrever `Docs/avaliacoes/diarizacao/relatorio.md` com a recomendação ao André (D9). | "Régua"; "Resultado esperado" |
 | RF-09 | Execução por etapas retomáveis, com checagem de PC ocioso e na tomada antes de cada medição (D8). | pedido do Maestro (encaixe sem atrapalhar as outras fatias) |
 
 ## Requisitos não funcionais
@@ -137,13 +137,14 @@ Os parâmetros não têm o mesmo significado (distância de agrupamento em A e B
 
 - **DER principal:** `pyannote.metrics` `DiarizationErrorRate(collar=0.5, skip_overlap=False)`. No `pyannote.metrics` o `collar` é a largura total, então `0.5` = **±0,25 s em cada fronteira** do gabarito, igual ao `md-eval -c 0.25` do NIST. Sobreposição contada; UEM = arquivo inteiro; mapeamento ótimo de falantes por gravação. Componentes: miss, alarme falso e confusão.
 - **Médias:** DER macro por faixa = média das gravações da faixa; **DER macro geral = média das 4 faixas** (2, 3, 4, 5–8), como na régua. DER micro (ponderada pelo tempo) só como apoio.
+- **Porta da DER (decisões 1 e 2):** contra A com 0,55, a DER macro geral precisa cair **3,0 pontos percentuais ou mais**, ou **20% relativos ou mais com pelo menos 1,0 ponto percentual absoluto**; e nenhuma faixa piora mais de 1 ponto.
 - **DER secundárias:** collar 0 com sobreposição (protocolo dos cartões da NVIDIA e do export; só para olhar de longe os números publicados) e ±0,25 s sem sobreposição (isola o efeito da fala sobreposta). **JER:** `JaccardErrorRate(collar=0.5, skip_overlap=False)`.
 - **Palavras congeladas:** o `faster-whisper` `small` int8 transcreve cada gravação de medição **uma vez**, com a configuração do app (`language="pt"`, `vad_filter=True`, `word_timestamps=True`). O JSON fica versionado e é o mesmo para todos os candidatos.
 - **Acerto por palavra:** falante de referência = voz do gabarito com maior sobreposição com a palavra. Palavra sem fala no gabarito, ou com metade ou mais do tempo em sobreposição, fica fora e é contada à parte. Falante da hipótese = o que `align_transcript_and_diarization` dá, com o mesmo mapeamento ótimo da DER. Acerto = palavras certas ÷ palavras avaliadas.
 - **Acerto por turno:** turno = uma fala do roteiro. Falante da hipótese no turno = rótulo mapeado com mais tempo de fala dentro do turno; turno sem fala na hipótese conta como erro. Não depende do ASR.
 - **Limite de "não piorar" (palavra e turno, cada um):** o candidato não pode ficar mais de **1,0 ponto percentual** abaixo da referência na média macro, nem mais de **2,0 pontos** abaixo em nenhuma faixa. O relatório diz também a direção (melhora, igual, piora).
 - **Número de falantes:** rótulos distintos na saída bruta da diarização; erro = |detectado − real| por gravação, média por faixa e macro. Como apoio, o número de rótulos que recebem ao menos uma palavra depois do alinhamento (o que aparece na ata).
-- **Tempo:** cada execução num **processo novo**. `t_carga` = criar os objetos do modelo; `t_proc` = diarizar as amostras já em memória (decodificação do áudio fora da conta, igual para todos); RTF = `t_proc` ÷ duração. Relógio `time.perf_counter`. **3 repetições**; vale a **mediana**, e a primeira execução sai à parte. Gate de tempo: soma de `t_carga + t_proc` nas 9 gravações contra A com 0,55. Gate de RTF: pior gravação, com `t_carga + t_proc`.
+- **Tempo:** cada execução num **processo novo**. `t_carga` = criar os objetos do modelo; `t_proc` = diarizar as amostras já em memória (decodificação do áudio fora da conta, igual para todos); RTF = `t_proc` ÷ duração. Relógio `time.perf_counter`. **3 repetições**; vale a **mediana**, e a primeira execução sai à parte. Gate de tempo: soma de `t_carga + t_proc` nas 9 gravações, até 2× a de A com 0,55. Gate de RTF: pior gravação, com `t_carga + t_proc`. Quem reprovar **só** no gate de 2×, com RTF ≤ 0,5, sai em destaque no relatório, e a decisão é de `@afcc2000` (decisão 3).
 - **Cache frio e quente:** limpar o cache de arquivos do Windows exige mudar o sistema e fica de fora. A primeira execução do candidato na sessão é relatada como aproximação de cache frio, declarada; a mediana das 3 é o cache quente.
 - **Threads:** **8** para todos, o valor de `effective_cpu_threads` do app neste PC (`min(8, cpu_count)`). A e B: `num_threads=8` na segmentação e no embedding, como `from_settings`. C: `intra_op_num_threads=8`. Apoio: 1 thread só na gravação de 8 vozes (opcional).
 - **RAM:** `PeakWorkingSetSize` de `GetProcessMemoryInfo` (Windows, via `ctypes`, sem dependência nova) no fim de cada processo, mais a linha de base depois de carregar o áudio e depois de carregar o modelo, e `PeakPagefileUsage` como apoio. O **gate** usa o pico do processo inteiro (com o áudio em memória, como no app) na gravação de 8 vozes com **60 min**; o acréscimo sobre a linha de base também sai no relatório.
@@ -157,7 +158,7 @@ Os parâmetros não têm o mesmo significado (distância de agrupamento em A e B
 | A: `sherpa-onnx-pyannote-segmentation-3-0.tar.bz2` | 6.958.444 | `24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488` | release `speaker-segmentation-models` do `k2-fsa/sherpa-onnx` | não; já fixado pelo app |
 | A: `model.int8.onnx` (dentro do pacote) | 1.540.506 | `d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d` | idem | não; já fixado pelo app |
 | A: `nemo_en_titanet_small.onnx` | 40.257.283 | `ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e` | release `speaker-recongition-models` | não; já fixado pelo app |
-| B: `nemo_en_titanet_large.onnx` | 101.405.493 | fixado na primeira baixa e gravado no manifesto | release `speaker-recongition-models` (2024-10-14) | **não** (como o `titanet_small` de A) |
+| B: `nemo_en_titanet_large.onnx` | 101.405.493 | fixado na primeira baixa e gravado no manifesto (decisão 6) | release `speaker-recongition-models` (2024-10-14) | **não** (como o `titanet_small` de A) |
 | C: `model.int8.onnx` | 103.726.888 | `17fd04215d655d2feee413a44f96e57d4ebd96cdd9cdbdf8c26da266e08bc835` | `joosthel/Nemotron-3-Diarization-ONNX` @ `4a911fc3ca821b76a99fffd5ce5135bd1efca540` | sim (LFS da Hugging Face) |
 | C: `preprocessor_core.onnx` | 135.897 | `28e815a770a8cbe47c351cd36908dd129a0b36ab31461aa8f370a369419703e1` | idem | sim (LFS) |
 | C: `constants.npz` | 6.244 | `fd49737a61e90e1990f4e90a3c0088f2f3ef649860ecdaa4abc76ad2428876df` | idem | sim (LFS) |
@@ -170,7 +171,7 @@ Os parâmetros não têm o mesmo significado (distância de agrupamento em A e B
 | Checagem: `wespeaker_en_voxceleb_resnet34_LM.onnx` | 26.530.589 | `ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b` | release `speaker-recongition-models` | sim |
 
 - **Download do estudo:** cerca de **630 MB** de modelos e vozes (A sai do cache do app, se existir; senão mais ~47 MB), além dos pacotes Python do ambiente do estudo. **Disco:** até ~2 GB com pacotes extraídos e ~0,5 GB de áudio gerado, tudo no cache do estudo.
-- **Download por candidato, para a régua:** A ~47 MB; B ~108 MB (segmentação + TitaNet-Large); C ~104 MB (os quatro arquivos usados). O `model.onnx` fp32 de ~397 MB do C não é baixado.
+- **Download por candidato, para a régua (decisão 4):** até **150 MB decimais** (150.000.000 bytes), contando os arquivos que o candidato usa. A ~47 MB; B ~108 MB (segmentação + TitaNet-Large); C ~104 MB (os quatro arquivos usados). O total instalado ao lado de A sai no relatório como informação. O `model.onnx` fp32 de ~397 MB do C não é baixado.
 - Os pacotes Piper trazem `espeak-ng-data` (GPL-3.0). Ele só gera o áudio de teste, fica no cache e não entra no produto nem no repositório.
 
 ### D8. Etapas e previsão de tempo no PC
@@ -196,10 +197,10 @@ E0 pode rodar a qualquer hora. E1 e E2 podem rodar com o PC em uso leve. E3 a E7
 
 `Docs/avaliacoes/diarizacao/relatorio.md`, com tudo o que a seção "Resultado esperado" do intent pede, mais:
 - curva de calibração por candidato e ponto escolhido;
-- comparação contra **A com 0,55** e contra **A calibrada**, lado a lado;
-- matriz de vozes distintas, WER e F0 por voz; vozes usadas em cada gravação e quanto da fala é do Supertonic;
+- comparação contra **A com 0,55** (a referência da régua) e contra **A calibrada**, lado a lado; se B só passar contra A com 0,55, a recomendação é "ajustar o limiar", não "trocar o embedding";
+- matriz de vozes distintas, WER e F0 por voz; vozes usadas em cada gravação e quanto da fala é do Supertonic; resultado separado das gravações com e sem ele;
 - manifesto com versões e SHA-256 (D7); atribuições: CC BY 4.0 (dataset do `edresson`, WeSpeaker VoxCeleb e TitaNet-Large pelo cartão da Hugging Face), aviso e cópia da OpenMDW 1.1 (C) e da OpenRAIL-M (Supertonic), caso algo seja redistribuído (o estudo não redistribui modelos);
-- régua aplicada ponto a ponto e recomendação ao André.
+- régua aplicada ponto a ponto, com as 8 decisões, e recomendação ao André.
 
 ## Critérios de aceite do estudo (para o G3 virar testes)
 
@@ -212,7 +213,7 @@ E0 pode rodar a qualquer hora. E1 e E2 podem rodar com o PC em uso leve. E3 a E7
 | CA-DIAR-05 | Resultados JSON sem caminho absoluto, nome do PC, usuário, IP ou e-mail; `verify-hygiene.ps1` passa. | RNF |
 | CA-DIAR-06 | Cada vaga de voz da medição tem AUC ≥ 0,95 contra as outras, ou o relatório declara a faixa reduzida. | RF-03 |
 | CA-DIAR-07 | Os três candidatos seguem a mesma regra de calibração, e a curva inteira está no relatório. | RF-05 |
-| CA-DIAR-08 | O relatório aplica a régua sem mudança e cada candidato tem passa ou falha por porta, com o número. | RF-08 |
+| CA-DIAR-08 | O relatório aplica a régua com as 8 decisões, sem outra mudança, e cada candidato tem passa ou falha por porta, com o número. | RF-08 |
 
 ## Decisões e alternativas descartadas
 
@@ -224,20 +225,20 @@ E0 pode rodar a qualquer hora. E1 e E2 podem rodar com o PC em uso leve. E3 a E7
 - **DER feita à mão:** `pyannote.metrics` (MIT) é a referência usual e evita erro de conta; o `md-eval` do NIST exige Perl. Descartado.
 - **Limpar o cache do Windows para cache frio:** exige mudar o sistema. Descartado e declarado.
 - **Gravações de 10 min:** 6 min ficam dentro da sugestão do intent (5 a 10), dão turnos suficientes e cabem nas janelas do PC; a gravação longa cobre a memória.
-- **Export oficial do Nemotron no `sherpa-onnx`:** não é candidato do intent; vai para decisão do Maestro (ponto 7).
+- **Export oficial do Nemotron no `sherpa-onnx`:** não é candidato do intent; fica o export `joosthel`, e o do `sherpa-onnx` só entra como C′ nas condições da decisão 7.
 
 ## Pontos de atenção
 
-**Para o Maestro decidir antes de medir.** A régua do intent foi mantida como está; nada abaixo foi aplicado por conta própria.
+**Decisões do Maestro (24/12/2026, antes de medir).** Registradas no [comentário do PR #171](https://github.com/afcc2000/cras-atas/pull/171#issuecomment-8038107704). O resto da régua do intent fica como está.
 
-1. **Referência da régua:** "stack atual" é A com 0,55 (como no app) ou A calibrada? Proposta: a régua vale contra A com 0,55, que é o texto literal, e o relatório mostra também contra A calibrada. Se B só passar contra A com 0,55, o relatório diz que o ganho veio do limiar, não do embedding.
-2. **Piso da DER:** no áudio sintético a DER de A pode sair baixa (por exemplo, 4%). Aí "3 pontos" fica impossível e "20% de redução relativa" vira menos de 1 ponto, perto da diferença entre duas gravações da mesma faixa. Opções: manter, ou exigir também uma diferença absoluta mínima (por exemplo, 1 ponto).
-3. **"≤ 2× o tempo da stack atual":** o embedding de B é ~2,5× maior (101 MB contra 40 MB) e B pode reprovar só no tempo, com RTF ainda longe de 0,5. Opções: manter, ou valer só o RTF ≤ 0,5.
-4. **Unidade e soma do download:** a régua diz "≤ 150 MB" por candidato. C sozinho tem ~104 MB; se C entrar como motor opcional ao lado de A, o usuário baixa ~151 MB (144 MiB). Decidir MB ou MiB e se o limite é por candidato ou pelo total instalado.
-5. **Duração do gate de RAM:** fixei 60 min com 8 vozes; 120 min fica informativo. Se as reuniões passarem de 1 h com frequência, o Maestro pode pedir 120 min.
-6. **"Proveniência verificável com SHA-256":** B não tem SHA-256 publicado pelo autor, como o `titanet_small` que o app já usa. Proposta: hash fixado na primeira baixa e reproduzível conta como verificável, igual para A e B.
-7. **Export oficial do Nemotron no `sherpa-onnx`:** o `k2-fsa/sherpa-onnx` publicou em 21/12/2026 `sherpa-onnx-nemotron-3-diarization-int8-2026-12-21.tar.bz2` (67.813.246 bytes, SHA-256 `cbc655c4bead88b20d4b229b84db6084631a1699170d3c8c5ea38bfa3e5ccf53`, publicado pelo GitHub), exportado do checkpoint oficial da NVIDIA, no mesmo runtime do app (API `OnlineSpeakerDiarization`, com perfil de 30,4 s para gravação inteira). Ele **não está na 2.0.4** (09/12/2026; o commit `e7160abf` veio 55 commits depois) e o PyPI ainda está na 2.0.4. Licença do pacote: **não confirmada** (o modelo de origem é OpenMDW 1.1). Opções: (a) manter só o export `joosthel`, como no intent; (b) medir também como C′, se sair versão publicada do `sherpa-onnx` com ele antes da execução, só no ambiente do estudo; (c) trocar C por ele. Recomendo (a), com (b) se a versão sair.
-8. **Supertonic 3 como fonte de vozes:** é "português" sem variante declarada, e a checagem objetiva não mede sotaque. Opções: aceitar como complemento declarado (recomendo; uma escuta rápida por uma pessoa é opcional) ou usar só as 6 confirmadas e a faixa "5–6".
+1. **Referência da régua:** vale A com 0,55, como no app. O relatório mostra também A calibrada. Se B só passar contra A com 0,55, a recomendação é "ajustar o limiar", não "trocar o embedding".
+2. **Piso da DER:** quem passar pelos 20% relativos precisa também de pelo menos 1,0 ponto percentual absoluto a menos.
+3. **Tempo:** a porta de 2× fica. Se um candidato reprovar só nela, com RTF ≤ 0,5, o relatório diz isso em destaque, e a decisão é de `@afcc2000`.
+4. **Download:** 150 MB decimais por candidato, contando os arquivos que ele usa. O total instalado ao lado de A sai no relatório como informação.
+5. **RAM:** a porta é medida em 60 min com 8 vozes. 120 min continua opcional e informativo.
+6. **Proveniência:** hash fixado na primeira baixa e reproduzível conta como verificável, igual para A e B, com a falta de hash do autor declarada.
+7. **Nemotron do `sherpa-onnx`:** fica o export `joosthel`. O C′ (`sherpa-onnx-nemotron-3-diarization-int8-2026-12-21.tar.bz2`, 67.813.246 bytes, SHA-256 `cbc655c4bead88b20d4b229b84db6084631a1699170d3c8c5ea38bfa3e5ccf53`, fora da 2.0.4) só entra se, antes da E4, houver versão publicada do `sherpa-onnx` com ele e a licença do pacote estiver confirmada, e só no ambiente do estudo. Se não, o relatório o cita como próximo passo.
+8. **Supertonic 3:** aceito como complemento declarado, se passar na checagem de vozes. O relatório separa o resultado das gravações com e sem ele.
 
 **Riscos e dependências:**
 - Poucas vozes femininas confirmadas: Maria é a única com gênero feminino declarado fora do Supertonic. Sem o Supertonic, o corpus fica quase todo com vozes de gênero não declarado ou masculino, o que pode facilitar ou dificultar a separação; o relatório registra.
@@ -255,7 +256,7 @@ E0 pode rodar a qualquer hora. E1 e E2 podem rodar com o PC em uso leve. E3 a E7
 | TitaNet-Large (`nvidia/speakerverification_en_titanet_large`) | cartão oficial da Hugging Face: CC-BY-4.0; NGC: "licença do NeMo Toolkit" (repo `NVIDIA-NeMo/NeMo`: Apache-2.0) | as duas permitem uso comercial; **não confirmado** qual vale para o ONNX do `k2-fsa`. No relatório, tratar como CC-BY-4.0 (a mais exigente, com atribuição) até confirmar |
 | Nemotron 3 Diarization (modelo oficial) | cartão oficial da NVIDIA: "Use of this model is governed by the OpenMDW License Agreement, version 1.1" | confirmada |
 | Export `joosthel` (C) | OpenMDW-1.1 no cartão, no `LICENSE` (texto oficial) e no cabeçalho SPDX dos `.py`; "not affiliated with, or endorsed by, NVIDIA" | licença confirmada; origem de terceiro, conferida por commit e SHA-256 |
-| Export Nemotron do `sherpa-onnx` (ponto 7) | modelo de origem OpenMDW 1.1; runtime Apache-2.0 | licença do pacote **não confirmada** |
+| Export Nemotron do `sherpa-onnx` (decisão 7) | modelo de origem OpenMDW 1.1; runtime Apache-2.0 | licença do pacote **não confirmada** |
 | Vozes Piper `cadu`, `faber`, `jeff` / `edresson` | datasets CC0 / CC BY 4.0; repo `rhasspy/piper-voices` MIT | confirmadas |
 | Supertonic 3 | pesos BigScience OpenRAIL-M; código MIT | confirmada |
 | WeSpeaker VoxCeleb (checagem) | documentação oficial do WeSpeaker: segue a licença do dataset, CC BY 4.0 | confirmada |
