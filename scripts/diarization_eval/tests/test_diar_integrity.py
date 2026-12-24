@@ -45,6 +45,18 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def test_assets_urls_and_candidates_match_the_plan() -> None:
+    assets = integrity.load_assets()
+    by_id = {asset.id: asset for asset in assets}
+    assert len(assets) == 15
+    assert all("/download/v2.0.4/" not in asset.url for asset in assets)
+    assert by_id["C-preprocessor"].filename == "preprocessor_core.onnx"
+    assert by_id["voice-supertonic"].filename.endswith("2026-05-11.tar.bz2")
+    assert by_id["voice-supertonic"].license == "OpenRAIL-M"
+    assert by_id["voice-cadu"].candidate == "voz"
+    assert by_id["check-wespeaker"].candidate == "checagem"
+
+
 def file_asset(asset_id: str, url: str, data: bytes, **changes: Any) -> integrity.Asset:
     values: dict[str, Any] = {
         "id": asset_id,
@@ -282,6 +294,53 @@ def test_archive_asset_is_extracted_and_inner_file_checked(tmp_path: Path) -> No
             opener=FakeServer({asset.url: data}),
         )
     assert not integrity.asset_path(other, bad_inner).exists()
+
+
+def test_voice_package_folder(tmp_path: Path) -> None:
+    voice = b"voz ficticia"
+    source = tmp_path / "vits-piper-pt_BR-cadu-medium.tar.bz2"
+    data = make_archive(source, [regular("pacote/model.onnx", voice)])
+    asset = file_asset(
+        "voice-cadu",
+        RELEASES + "tts-models/" + source.name,
+        data,
+        kind="archive",
+        area="voices",
+        inner=(integrity.InnerFile("pacote/model.onnx", len(voice), sha256(voice)),),
+    )
+    cache = contracts.open_cache()
+    integrity.prepare(
+        cache,
+        [asset],
+        manifest_path=tmp_path / "manifest.json",
+        opener=FakeServer({asset.url: data}),
+    )
+    assert integrity.asset_path(cache, asset) == cache.sub("voices") / source.stem
+
+
+def test_installed_size_counts_each_file_once(tmp_path: Path) -> None:
+    one, two = b"primeiro", b"segundo"
+    source = tmp_path / "pacote.tar.bz2"
+    data = make_archive(source, [regular("pacote/a.bin", one), regular("pacote/b.bin", two)])
+    asset = file_asset(
+        "voice-cadu",
+        RELEASES + "tts-models/" + source.name,
+        data,
+        kind="archive",
+        area="voices",
+        inner=(
+            integrity.InnerFile("pacote/a.bin", len(one), sha256(one)),
+            integrity.InnerFile("pacote/b.bin", len(two), sha256(two)),
+        ),
+    )
+    records = integrity.prepare(
+        contracts.open_cache(),
+        [asset],
+        manifest_path=tmp_path / "m.json",
+        opener=FakeServer({asset.url: data}),
+    )
+    assert records[0]["installed_bytes"] == len(one) + len(two)
+    assert records[0]["installed_files"] == 2
 
 
 def dataclasses_replace_inner(asset: integrity.Asset, digest: str) -> integrity.Asset:

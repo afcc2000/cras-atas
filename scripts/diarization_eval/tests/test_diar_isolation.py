@@ -84,6 +84,11 @@ def test_each_slice_only_touches_its_rows() -> None:
         isolation.disallowed(["tests/fixtures/diarization_eval/roteiros/cal-2.json"], slice_id="S5")
         == []
     )
+
+
+def test_execution_slices_include_their_result_files() -> None:
+    assert "Docs/avaliacoes/diarizacao/declaracoes.json" in isolation.SLICE_PATTERNS["X1"]
+    assert "Docs/avaliacoes/diarizacao/palavras/**" in isolation.SLICE_PATTERNS["X3a"]
     assert isolation.disallowed(["Docs/avaliacoes/diarizacao/execucoes/E4-A.json"], "X3a") == []
     assert isolation.disallowed(["Docs/avaliacoes/diarizacao/execucoes/E5-A.json"], "X3a") == [
         "Docs/avaliacoes/diarizacao/execucoes/E5-A.json"

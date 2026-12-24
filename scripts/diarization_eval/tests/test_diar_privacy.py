@@ -81,6 +81,10 @@ def test_clean_results_pass(tmp_path: Path) -> None:
     privacy.ensure_publishable(paths, identity=IDENTITY)
 
 
+def test_clock_times_are_not_ipv6_addresses() -> None:
+    assert privacy.find_problems("A reunião começou às 10:00 e terminou às 10:30.", IDENTITY) == []
+
+
 def test_files_must_stay_below_2_mb(tmp_path: Path) -> None:
     assert privacy.MAX_BYTES == 2 * 1024 * 1024
     small = write(tmp_path, "pequeno.json", "x" * (privacy.MAX_BYTES - 1))

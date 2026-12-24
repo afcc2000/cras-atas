@@ -327,6 +327,33 @@ def test_result_schemas_require_version_and_fields() -> None:
         contracts.validate_result("desconhecido", {})
 
 
+def test_text_hash_ignores_line_endings() -> None:
+    assert contracts.text_sha256("linha 1\nlinha 2\n") == contracts.text_sha256(
+        "linha 1\r\nlinha 2\r\n"
+    )
+
+
+def test_amended_contract_schemas_and_fields() -> None:
+    assert {"installed_bytes", "installed_files"} <= set(contracts.MANIFEST_ASSET_FIELDS)
+    assert "source" in contracts.MANIFEST_VOICE_FIELDS
+    assert {"duration", "overlap", "turns_sha256"} <= set(contracts.MANIFEST_RECORDING_FIELDS)
+    assert {"attempt", "failure_kind", "provider", "network_attempts", "windows_build"} <= set(
+        contracts.RUN_RESULT_FIELDS
+    )
+    assert {"declaracoes", "vozes", "gabaritos"} <= set(contracts.RESULT_SCHEMAS)
+    contracts.validate_result(
+        "gabaritos",
+        {
+            "schema": 1,
+            "inputs": {"script": FAKE_SHA, "wav": FAKE_SHA},
+            "recording": "med-2a",
+            "wav_sha256": FAKE_SHA,
+            "script_sha256": FAKE_SHA,
+            "turns": [{"voice": "V01", "start": 0.0, "end": 1.0}],
+        },
+    )
+
+
 def test_every_command_is_registered() -> None:
     expected = {
         "prepare",
