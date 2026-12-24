@@ -126,3 +126,16 @@ def test_hand_case_seven_zero_duration_is_not_a_speaker_or_error():
     result = score_recording(reference, hypothesis, 8.0)
     assert result["der"] == pytest.approx(0.0)
     assert result["jer"] == pytest.approx(0.0)
+
+
+def test_reads_turns_from_groundtruth_file(tmp_path):
+    import json
+
+    from scripts.diarization_eval.scoring.score import read_turns_file
+
+    path = tmp_path / "ensaio-2.json"
+    path.write_text(
+        json.dumps({"schema": 1, "turns": [{"voice": "V01", "start": 0, "end": 1.25}]}),
+        encoding="utf-8",
+    )
+    assert read_turns_file(path) == [(0.0, 1.25, "V01")]

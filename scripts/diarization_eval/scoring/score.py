@@ -1,13 +1,24 @@
 """DER, JER, acertos e falantes de uma gravação (plano, seção 4.6)."""
 
+import json
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from functools import cache
+from pathlib import Path
 
 from pyannote.core import Annotation, Segment, Timeline
 from pyannote.metrics.diarization import DiarizationErrorRate
 
 COLLAR = 0.5
 Turn = tuple[float, float, str]
+
+
+def read_turns_file(path: str | Path) -> list[Turn]:
+    """Lê os turnos gravados no gabarito, preservando a ordem do roteiro."""
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    return [
+        (float(turn["start"]), float(turn["end"]), str(turn["voice"]))
+        for turn in payload["turns"]
+    ]
 
 
 def _valid_turns(turns: Iterable[Turn]) -> list[Turn]:
