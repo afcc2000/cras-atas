@@ -33,7 +33,8 @@ APP_JS = (FRONTEND / "js" / "app.js").read_text(encoding="utf-8")
 CSS = "\n".join(
     (FRONTEND / "css" / name).read_text(encoding="utf-8") for name in ("tokens.css", "app.css")
 )
-PUBLIC_METHODS = {"element", "load", "playFrom", "toggle", "stop", "setDisabled", "showError"}
+PUBLIC_METHODS = {"element", "load", "playFrom", "toggle", "stop", "setDisabled", "showError",
+                  "isCurrentSource"}
 
 
 def _code(source: str) -> str:
@@ -258,7 +259,7 @@ def test_play_rejection_ignores_abort_and_reports_other_errors() -> None:
 
     failed = _function("mediaFailed")
     _ordered(failed, "if (errorReported)", "errorReported = true;", "audio.pause();",
-             "reportMediaError(meetingId);")
+             "reportMediaError(meetingId, source);")
     error = _listener("error")
     assert "if (sourceSet)" in error and "mediaFailed();" in error
     assert re.search(r'typeof onMediaError === "function" \? onMediaError', CODE)

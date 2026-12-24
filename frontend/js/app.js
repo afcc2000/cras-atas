@@ -183,7 +183,7 @@ const recorder = new MeetingRecorder();
 const player = createMeetingPlayer({
   audioUrl: (meetingId) => api.meetingAudioUrl(meetingId),
   crossOrigin: () => api.isCrossOrigin(),
-  onMediaError: (meetingId) => handlePlayerMediaError(meetingId),
+  onMediaError: (meetingId, source) => handlePlayerMediaError(meetingId, source),
 });
 // Reunião carregada no player e contador de paradas: um erro de mídia que chega depois de
 // sair, excluir, reprocessar ou desconectar não aparece em outra tela.
@@ -1405,16 +1405,52 @@ function mountPlayer(detail) {
   slot.prepend(player.element);
 }
 
+// O player fica no topo da transcrição: a fala aparece entre a base dele e o fim da janela.
+function speechSpace() {
+  const playerBase = player.element.getBoundingClientRect().bottom;
+  return { top: Math.max(0, playerBase), bottom: window.innerHeight };
+}
+
+// Fala ou tempo da transcrição com o foco e ao menos em parte à vista; senão, null.
+function focusedVisibleSpeech() {
+  const node = document.activeElement;
+  if (!node || !node.matches(".segment, .time-link") || !node.closest("#apoio-transcricao")) {
+    return null;
+  }
+  const box = node.getBoundingClientRect();
+  const space = speechSpace();
+  return box.bottom > space.top && box.top < space.bottom ? node : null;
+}
+
+// A caixa de erro aumenta o player e empurra a fala para baixo (CA-100.1). Rola só quando ela
+// deixa de caber, sem animação e sem mexer no foco, para o role="alert" ser anunciado.
+function keepSpeechVisible(speech) {
+  if (!speech || document.activeElement !== speech) {
+    return;
+  }
+  const box = speech.getBoundingClientRect();
+  const space = speechSpace();
+  if (box.top >= space.top && box.bottom <= space.bottom) {
+    return;
+  }
+  speech.scrollIntoView({ block: "start" });
+  const covered = speechSpace().top - speech.getBoundingClientRect().top;
+  if (covered > 0) {
+    window.scrollBy(0, -(covered + 8));
+  }
+}
+
 // O elemento de mídia não diz o motivo do erro: o status da reunião diz. 401 abre o
 // pareamento; falha de rede fica com o banner offline; o resto mostra a mensagem e
-// "Tentar de novo". Reunião e sessão são conferidas de novo depois de cada espera.
-async function handlePlayerMediaError(meetingId) {
+// "Tentar de novo". Reunião, sessão e fonte são conferidas de novo depois de cada espera.
+async function handlePlayerMediaError(meetingId, source) {
   const epoch = playerState.epoch;
   const stillShowing = () => epoch === playerState.epoch
     && playerState.meetingId === meetingId
     && isCurrentMeeting(meetingId)
     && Boolean(state.detail)
-    && state.detail.meeting.id === meetingId;
+    && state.detail.meeting.id === meetingId
+    && player.isCurrentSource(source);
   let failure = null;
   try {
     await api.getMeetingStatus(meetingId);
@@ -1435,7 +1471,9 @@ async function handlePlayerMediaError(meetingId) {
       return;
     }
   }
+  const speech = focusedVisibleSpeech();
   player.showError(AUDIO_ERROR_MESSAGE);
+  keepSpeechVisible(speech);
 }
 
 // Um só ouvinte para todos os tempos da tela (CA-46.2). Toca no mesmo gesto do clique e não
