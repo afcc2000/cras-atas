@@ -20,7 +20,7 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 | | Histórico e outras reuniões |
 
 - O áudio nunca sai do PC.
-- Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
+- Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, não as da reunião. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
 - Com a IA ligada, o texto de um arquivo de áudio importado também é enviado.
 - O que foi dito vai junto: se alguém falou uma data, um valor ou um nome, isso está no texto enviado.
 - O botão "Testar conexão" envia só uma frase fictícia, sem dado de reunião.
@@ -79,7 +79,7 @@ Se o arquivo de configuração do PC (`.env`) usa `CRAS_MINUTES_PROVIDER=openai_
 
 ## Na tela
 
-**Linha de envio**, ao gravar, ao gerar a ata de novo e ao reprocessar:
+**Linha de envio**, ao gravar, ao importar um áudio, ao gerar a ata de novo e ao reprocessar. Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de envio aparece também no formulário de importar, antes de enviar o arquivo.
 
 - `O texto desta reunião será enviado à Anthropic para escrever a ata`
 - `O texto desta reunião será enviado à OpenAI para escrever a ata`
@@ -220,9 +220,9 @@ Depois, `--round 2` e `--round 3`. Para o ChatGPT, troque `claude` por `chatgpt`
 
 ### Passo 8. Preparar o PR
 
-O Dev-1 abre a branch da `M1` com os relatórios, as versões, o modelo e `availability=ready` **só** para quem passou.
+O Dev-1 abre a branch da `M1` com os relatórios, as versões, o modelo e `availability=ready` **só** para quem passou. No mesmo PR, troca o texto sobre a situação da avaliação no [README](../README.md), na [política de privacidade](PRIVACY.md) e neste guia pela [situação de cada provedor](#situação-de-cada-provedor).
 
-**Passa quando:** o CI (a conferência automática do GitHub) fica verde.
+**Passa quando:** o CI (a conferência automática do GitHub) fica verde, com o teste `test_docs_state_matches_provider_profiles`.
 
 ### Passo 9. Testar no app
 
@@ -240,9 +240,21 @@ Rode o app **nessa branch** (veja [Iniciar e acessar](../README.md#iniciar-e-ace
 
 ### Passo 10. Fechar
 
-O merge só acontece depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR.
+O merge só acontece depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR, e a frase dos três documentos muda junto.
 
 **Passa quando:** o relatório é aprovado pela QA.
+
+### Situação de cada provedor
+
+Vale para os passos 8 e 10, no `README.md`, em `Docs/PRIVACY.md` e neste guia.
+
+| Resultado | `availability` | Frase |
+| --- | --- | --- |
+| Passou | `ready` | `<Nome>: avaliado em <data> e disponível. Continua desligado até você ligar.` |
+| Não passou, no isolamento, nas metas ou no app | `not_evaluated` | `<Nome>: avaliado em <data> e não aprovado. Não pode ser ligado.` |
+| Não foi avaliado | `not_evaluated` | `<Nome>: ainda não avaliado. Não pode ser ligado.` |
+
+O trecho trocado inclui o que depende dele no mesmo parágrafo, como "Ainda não disponível" e "não há promessa". O resto do texto não muda, e a frase nunca diz que o provedor permite o uso.
 
 ### Se só um provedor passar
 

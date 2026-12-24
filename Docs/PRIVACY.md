@@ -63,9 +63,9 @@ O envio é **opcional** e vem desligado. Ligar só funciona no próprio PC, na a
 
 O áudio nunca sai do PC. Também não saem caminhos de arquivos, identificadores internos, histórico nem outras reuniões.
 
-Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
+Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, não as da reunião. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
 
-Com a IA ligada, o texto de um arquivo de áudio importado também é enviado.
+Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de envio aparece também no formulário de importar, antes de enviar o arquivo.
 
 **Condições:**
 
@@ -122,7 +122,7 @@ Quando uma reunião termina ou falha, ela fica marcada como "não vista" no banc
 ## Consentimento, retenção e exclusão
 
 - **Gravação e transcrição (`RF-01`):** antes de iniciar uma gravação, o operador deve avisar os participantes e confirmar o aviso explicitamente na interface. O horário de confirmação é registrado localmente; o processamento da gravação ocorre após essa confirmação. A importação de um arquivo é iniciada pelo usuário, que deve confirmar que tem autorização para tratar aquele conteúdo.
-- **Ata com IA:** com a IA ligada, o app avisa que o texto da reunião será enviado à empresa do provedor ao gravar, ao gerar a ata de novo e ao reprocessar.
+- **Ata com IA:** com a IA ligada, o app avisa que o texto da reunião será enviado à empresa do provedor ao gravar, ao importar um áudio (no formulário de importar, antes de enviar o arquivo), ao gerar a ata de novo e ao reprocessar.
 - **Retenção:** os dados permanecem na máquina até que o usuário os exclua ou remova a pasta de dados. O usuário é responsável por proteger o computador, suas contas, backups e arquivos exportados.
 - **Exclusão (`RF-10`):** a exclusão de uma reunião remove o áudio mantido pela aplicação, os registros relacionados do banco e cancela o job ativo quando aplicável. SQLite usa `secure_delete=ON` e o banco em modo WAL.
 - **Limite da exclusão:** isso remove os artefatos controlados pela aplicação, mas não garante sobrescrita forense de todos os meios de armazenamento. SSDs, snapshots, sincronização em nuvem, backups do sistema, arquivos exportados e cópias criadas fora do aplicativo podem conservar dados e devem ser tratados separadamente. Excluir a reunião também não apaga o texto que já foi enviado à IA.

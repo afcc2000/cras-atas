@@ -46,7 +46,8 @@ NOTICE = (
 # Exceção ao que não é enviado: o título padrão leva data e hora (review da D1).
 TITLE_EXCEPTION = (
     "Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, "
-    "e o título é enviado."
+    "e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, "
+    "não as da reunião."
 )
 # N9, N10, T2, T4 e T6: textos da tela, iguais nos dois provedores.
 SCREEN = (
