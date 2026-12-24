@@ -158,3 +158,73 @@ def test_mapping_tie_has_a_single_winner():
     assert second["jer"] == pytest.approx(18.1818, abs=FOUR_PLACES)
     assert third["der"] == pytest.approx(100.0)
     assert third["jer"] == pytest.approx(0.0)
+
+
+def test_optional_stage_stays_out_of_the_summary(tmp_path):
+    """Emenda 4: a E7 em med-* com 8 threads é só informação (plano 4.3)."""
+    import json
+
+    from scripts.diarization_eval import contracts
+    from scripts.diarization_eval.scoring.score import score_study
+
+    def write(path, **fields):
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps({"schema": 1, "inputs": {}, **fields}).encode("utf-8")
+        target.write_bytes(raw)
+        return contracts.text_sha256(raw)
+
+    recording, wav_sha, script_sha = "med-2a", "a" * 64, "b" * 64
+    rttm = (
+        "SPEAKER med-2a 1 0.000 4.000 <NA> <NA> V01 <NA> <NA>\n"
+        "SPEAKER med-2a 1 4.000 4.000 <NA> <NA> V02 <NA> <NA>\n"
+    )
+    turns_sha = write(
+        "gabaritos/med-2a.json", recording=recording, wav_sha256=wav_sha, script_sha256=script_sha,
+        turns=[{"voice": "V01", "start": 0, "end": 4}, {"voice": "V02", "start": 4, "end": 8}],
+    )
+    (tmp_path / "gabaritos/med-2a.rttm").write_text(rttm, encoding="utf-8")
+    write(
+        "manifesto.json", assets=[], voices=[], recordings=[{
+            "id": recording, "set": "medicao", "voices": ["V01", "V02"],
+            "duration": 8.0, "overlap": 0.0, "supertonic_share": 0.0,
+            "wav_sha256": wav_sha, "script_sha256": script_sha,
+            "turns_sha256": turns_sha, "rttm_sha256": contracts.text_sha256(rttm),
+        }],
+    )
+    write(
+        "palavras/med-2a.json", recording=recording,
+        words=[{"start": 1, "end": 2, "text": "um", "segment": 0}],
+    )
+
+    def run(stage, repetition, turns, seconds, variant="Acal", **extra):
+        candidate = variant[0]
+        spec = contracts.RunSpec(
+            stage, candidate, variant, "0.60", recording, repetition, 8, 2, wav_sha,
+            "c" * 64, "d" * 64,
+        )
+        return contracts.RunResult(
+            spec=spec, key=spec.key(), status="ok", reason="", turns=turns,
+            t_load_s=0.5, t_proc_s=seconds, memory=contracts.Memory(), cpu_idle_before=90,
+            ac_power=True, power_plan=None, first_of_session=repetition == 1, versions={},
+            started_at_utc="2026-12-24T12:00:00Z", window=None, dry_run=False, **extra,
+        ).to_dict()
+
+    write("execucoes/E5-A.json", stage="E5", candidate="A", runs=[
+        run("E5", repetition, [[0, 4, 0], [4, 8, 1]], 1.5, word_labels=[0])
+        for repetition in (1, 2, 3)
+    ])
+    without = score_study(tmp_path)
+
+    write("execucoes/E7-A.json", stage="E7", candidate="A",
+          runs=[run("E7", 1, [[0, 8, 0]], 99.0)])
+    # variante que só existe na E7 não pode abrir uma linha vazia no resumo
+    write("execucoes/E7-B.json", stage="E7", candidate="B",
+          runs=[run("E7", 1, [[0, 8, 0]], 99.0, variant="Bcal")])
+    with_e7 = score_study(tmp_path)
+
+    assert with_e7["summary"] == without["summary"]
+    assert with_e7["runs"] == without["runs"]
+    assert list(with_e7["summary"]) == ["Acal"]
+    assert with_e7["summary"]["Acal"]["repetitions"]["med-2a"]["count"] == 3
+    assert with_e7["summary"]["Acal"]["time"]["sum_s"] == 2.0
