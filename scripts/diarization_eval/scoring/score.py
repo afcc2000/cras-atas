@@ -1,12 +1,18 @@
 """DER, JER, acertos e falantes de uma gravação (plano, seção 4.6)."""
 
 import json
+import sys
 from collections.abc import Hashable, Iterable, Mapping, Sequence
-from functools import cache, cmp_to_key
+from functools import cmp_to_key
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
+import numpy as np
 from pyannote.core import Annotation, Segment, Timeline
 from pyannote.metrics.diarization import DiarizationErrorRate
+from scipy.optimize import linear_sum_assignment
+from scripts.diarization_eval import contracts, privacy
+from scripts.diarization_eval.scoring import aggregate
 
 COLLAR = 0.5
 Turn = tuple[float, float, str]
@@ -14,7 +20,10 @@ Turn = tuple[float, float, str]
 
 def read_turns_file(path: str | Path) -> list[Turn]:
     """Lê os turnos gravados no gabarito, preservando a ordem do roteiro."""
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    return _script_turns(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def _script_turns(payload: Mapping) -> list[Turn]:
     return [
         (float(turn["start"]), float(turn["end"]), str(turn["voice"]))
         for turn in payload["turns"]
@@ -69,45 +78,40 @@ def _deterministic_mapping(
     ref: Annotation, hyp: Annotation, tie_hyp: Annotation | None = None
 ) -> dict[Hashable, Hashable]:
     """Maximum-overlap mapping with the deterministic tie-break from Emenda 2."""
-    refs = sorted(ref.labels(), key=_label_number)
-    hyps = sorted(hyp.labels(), key=_label_number)
+    refs = sorted(ref.labels(), key=str)
+    hyps = hyp.labels()
     tie_hyp = tie_hyp or hyp
     ordered_hyps = sorted(hyps, key=cmp_to_key(lambda a, b: _compare_labels(tie_hyp, a, b)))
-    label_rank = {label: index for index, label in enumerate(ordered_hyps)}
-    overlap = {
-        (reference, hypothesis): _us(
-            ref.label_timeline(reference).crop(hyp.label_timeline(hypothesis)).duration()
-        )
-        for reference in refs
-        for hypothesis in hyps
-    }
+    # Colunas de peso zero permitem que qualquer voz fique sem par.
+    overlap = np.zeros((len(refs), len(hyps) + len(refs)), dtype=np.int64)
+    hyp_timelines = [hyp.label_timeline(label) for label in ordered_hyps]
+    for row, reference in enumerate(refs):
+        for col, timeline in enumerate(hyp_timelines):
+            overlap[row, col] = sum(
+                _time_inside(segment.start, segment.end, timeline)
+                for segment in ref.label_timeline(reference)
+            )
 
-    @cache
-    def best(index: int, used: tuple[Hashable, ...]):
-        if index == len(refs):
-            return 0, ()
-        reference = refs[index]
-        used_set = set(used)
-        options = [None, *(label for label in hyps if label not in used_set)]
-        candidates = []
-        for label in options:
-            next_used = used if label is None else (*used, label)
-            tail_score, tail_mapping = best(index + 1, next_used)
-            score = tail_score + (overlap[reference, label] if label is not None else 0)
-            candidates.append((score, ((reference, label), *tail_mapping)))
-        best_score = max(score for score, _ in candidates)
-        tied = [mapping for score, mapping in candidates if score == best_score]
-        chosen = min(
-            tied,
-            key=lambda mapping: tuple(
-                len(hyps) + 1 if label is None else label_rank[label]
-                for _, label in mapping
-            ),
-        )
-        return best_score, chosen
+    def maximum(weights: np.ndarray) -> int:
+        rows, cols = linear_sum_assignment(weights, maximize=True)
+        return int(weights[rows, cols].sum())
 
-    _, pairs = best(0, ())
-    return {label: reference for reference, label in pairs if label is not None}
+    remaining = list(range(overlap.shape[1]))
+    target = maximum(overlap)
+    mapping = {}
+    for row, reference in enumerate(refs):
+        options = [col for col in remaining if overlap[row, col] > 0]
+        options.append(next(col for col in remaining if col >= len(hyps)))
+        for col in options:
+            rest = [other for other in remaining if other != col]
+            value = int(overlap[row, col])
+            if value + maximum(overlap[row + 1 :, rest]) == target:
+                if value:
+                    mapping[ordered_hyps[col]] = reference
+                target -= value
+                remaining = rest
+                break
+    return mapping
 
 
 def _evaluation_annotations(
@@ -146,6 +150,7 @@ def score_recording(
     reference: Iterable[Turn], hypothesis: Iterable[Turn], duration: float
 ) -> dict[str, float]:
     """Porcentagens de 0 a 100; componentes e total permanecem em segundos."""
+    reference, hypothesis = list(reference), list(hypothesis)
     ref, hyp = to_annotation(reference), to_annotation(hypothesis)
     uem = Timeline([Segment(0.0, duration)])
 
@@ -176,8 +181,12 @@ def optimal_mapping(
     return dict(_deterministic_mapping(ref, hyp, hyp_raw))
 
 
-def _time_inside(start: float, end: float, timeline: Timeline) -> float:
-    return sum(max(0.0, min(end, segment.end) - max(start, segment.start)) for segment in timeline)
+def _time_inside(start: float, end: float, timeline: Timeline) -> int:
+    left, right = _us(start), _us(end)
+    return sum(
+        max(0, min(right, _us(segment.end)) - max(left, _us(segment.start)))
+        for segment in timeline
+    )
 
 
 def _leaders(annotation: Annotation, start: float, end: float) -> list[Hashable]:
@@ -185,7 +194,7 @@ def _leaders(annotation: Annotation, start: float, end: float) -> list[Hashable]
     values = []
     for label in annotation.labels():
         timeline = annotation.label_timeline(label)
-        time = _us(_time_inside(start, end, timeline))
+        time = _time_inside(start, end, timeline)
         if not time:
             continue
         first = min(
@@ -201,7 +210,7 @@ def _leaders(annotation: Annotation, start: float, end: float) -> list[Hashable]
     return [
         label
         for label, time, _ in sorted(
-            values, key=lambda row: (-row[1], row[2], _label_number(row[0]))
+            values, key=lambda row: (-row[1], row[2], str(row[0]))
         )
         if time == best
     ]
@@ -222,8 +231,7 @@ def _choose_hypothesis(annotation: Annotation, start: float, end: float, mapping
                 )
             ),
             0 if mapping.get(label) is not None else 1,
-            _label_number(mapping[label]) if mapping.get(label) is not None else (9, ""),
-            _label_number(label),
+            mapping.get(label, ""),
         ),
     )
 
@@ -242,7 +250,7 @@ def word_accuracy(
         if end <= start:
             continue
         voices = _leaders(ref, start, end)
-        if not voices or _us(2 * _time_inside(start, end, overlap)) >= _us(end - start):
+        if not voices or 2 * _time_inside(start, end, overlap) >= _us(end) - _us(start):
             continue
         scored += 1
         correct += mapping.get(label) == voices[0]
@@ -282,3 +290,178 @@ def speaker_counts(
         "speakers_found": len(to_annotation(hypothesis).labels()),
         "speakers_with_words": len({label for label in labels if label is not None}),
     }
+
+
+class StudyInputs:
+    """Leitura dos resultados publicados, guardando o hash do texto realmente usado."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self.hashes: dict[str, str] = {}
+        self._text: dict[str, str] = {}
+
+    def read(self, name: str, expected: str | None = None) -> str:
+        if name not in self._text:
+            try:
+                data = (self.folder / name).read_bytes()
+            except FileNotFoundError as exc:
+                raise contracts.UsageError(f"Falta publicar {name}.") from exc
+            self.hashes[name] = contracts.text_sha256(data)
+            self._text[name] = data.decode("utf-8")
+        if expected is not None and self.hashes[name] != expected:
+            raise contracts.IntegrityError(f"SHA-256 diferente para {name}.")
+        return self._text[name]
+
+    def result(self, kind: str, name: str, expected: str | None = None) -> dict:
+        try:
+            document = json.loads(self.read(name, expected))
+            contracts.validate_result(kind, document)
+        except ValueError as exc:
+            raise contracts.IntegrityError(f"Contrato inválido em {name}: {exc}") from exc
+        return document
+
+    def references(self, entry: Mapping) -> list[Turn]:
+        recording = entry["id"]
+        name = f"gabaritos/{recording}.rttm"
+        turns = []
+        for line in self.read(name, entry["rttm_sha256"]).splitlines():
+            if not line.strip():
+                continue
+            fields = line.split()
+            if len(fields) != 10 or fields[:2] != ["SPEAKER", recording]:
+                raise contracts.IntegrityError(f"Turno RTTM inválido em {name}.")
+            start, duration = map(float, fields[3:5])
+            turns.append((start, start + duration, fields[7]))
+        return turns
+
+    def runs(self, stages: Sequence[str]) -> Iterable[contracts.RunResult]:
+        seen = set()
+        for stage in stages:
+            for candidate in contracts.CANDIDATES:
+                name = f"execucoes/{stage}-{candidate}.json"
+                if not (self.folder / name).is_file():
+                    continue
+                document = self.result("execucoes", name)
+                for row in document["runs"]:
+                    if row["status"] != "ok" or row["dry_run"]:
+                        continue
+                    try:
+                        run = contracts.RunResult.from_dict(row)
+                    except (TypeError, ValueError) as exc:
+                        raise contracts.IntegrityError(
+                            f"Execução inválida em {name}: {exc}"
+                        ) from exc
+                    if (run.spec.stage, run.spec.candidate) != (stage, candidate):
+                        raise contracts.IntegrityError(f"Execução em arquivo incorreto: {name}.")
+                    if run.key in seen:
+                        raise contracts.IntegrityError(f"Execução ok duplicada em {name}.")
+                    seen.add(run.key)
+                    yield run
+
+
+def _measurement(
+    inputs: StudyInputs, run: contracts.RunResult, entry: Mapping, reference: list[Turn],
+) -> dict:
+    recording = run.spec.recording
+    gabarito = inputs.result("gabaritos", f"gabaritos/{recording}.json", entry["turns_sha256"])
+    if any(gabarito[key] != entry[key] for key in ("wav_sha256", "script_sha256")):
+        raise contracts.IntegrityError(f"Gabarito e manifesto divergem para {recording}.")
+    words_doc = inputs.result("palavras", f"palavras/{recording}.json")
+    if gabarito["recording"] != recording or words_doc["recording"] != recording:
+        raise contracts.IntegrityError(f"Identificador de gravação incorreto em {recording}.")
+    words = [(word["start"], word["end"]) for word in words_doc["words"]]
+    labels = run.word_labels
+    if labels is None and not contracts.has_speaker_turn(run.turns):
+        labels = [None] * len(words)
+    if labels is None or len(labels) != len(words):
+        raise contracts.IntegrityError(f"Rótulos e palavras de {recording} não conferem.")
+    labels = [str(label) if label is not None else None for label in labels]
+    turns = _script_turns(gabarito)
+    duration = entry["duration"]
+    mapping = optimal_mapping(reference, run.turns, duration)
+    return {
+        **score_recording(reference, run.turns, duration),
+        **word_accuracy(reference, words, labels, mapping),
+        **speaker_counts(reference, run.turns, labels),
+        "turn_accuracy": turn_accuracy(turns, run.turns, mapping),
+        "mapping": mapping,
+    }
+
+
+def score_study(folder: Path) -> dict:
+    inputs = StudyInputs(folder)
+    manifest = inputs.result("manifesto", "manifesto.json")
+    recordings = {entry["id"]: entry for entry in manifest["recordings"]}
+    rows = []
+    variants = [name for name in contracts.VARIANTS if name != "cal"]
+    seen = set()
+    for run in inputs.runs(("E5", "E6", "E7")):
+        spec = run.spec
+        if spec.variant not in variants:
+            continue
+        entry = recordings.get(spec.recording)
+        if entry is None or entry["wav_sha256"] != spec.wav_sha256:
+            raise contracts.IntegrityError(f"WAV da execução {spec.recording} difere do manifesto.")
+        key = (spec.stage, spec.variant, spec.recording, spec.repetition, spec.threads)
+        if key in seen:
+            raise contracts.IntegrityError(f"Mais de uma execução ok para {spec.recording}.")
+        seen.add(key)
+        standard = spec.threads == contracts.THREADS
+        reference = inputs.references(entry)
+        metrics = (
+            _measurement(inputs, run, entry, reference)
+            if spec.stage == "E5" else score_recording(reference, run.turns, entry["duration"])
+        )
+        rows.append({
+            "round": variants.index(spec.variant) + 1,
+            "variant": spec.variant,
+            "recording": spec.recording,
+            "repetition": spec.repetition,
+            "stage": spec.stage,
+            "threads": spec.threads,
+            "standard": standard,
+            "t_load_s": run.t_load_s,
+            "t_proc_s": run.t_proc_s,
+            "first_of_session": run.first_of_session,
+            "memory": run.to_dict()["memory"],
+            **metrics,
+        })
+    if not any(row["stage"] == "E5" for row in rows):
+        raise contracts.UsageError("Faltam execuções ok publicadas da E5.")
+    document = {
+        "schema": contracts.SCHEMA_VERSION,
+        "inputs": inputs.hashes,
+        "runs": [row for row in rows if row["stage"] == "E5" and row["standard"]],
+        "summary": {
+            variant: aggregate.variant_summary(rows, recordings, variant)
+            for variant in variants if any(row["variant"] == variant for row in rows)
+        },
+    }
+    contracts.validate_result("pontuacao", document)
+    return document
+
+
+def write_result(path: Path, document: dict) -> None:
+    with NamedTemporaryFile(dir=path.parent, suffix=".json", delete=False) as temp:
+        partial = Path(temp.name)
+    try:
+        partial.write_text(json.dumps(document, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        privacy.ensure_publishable([partial])
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def main() -> int:
+    try:
+        folder = contracts.RESULTS_DIR
+        write_result(folder / "pontuacao.json", score_study(folder))
+    except contracts.DiarEvalError as exc:
+        print(f"Erro: {exc}", file=sys.stderr)
+        return int(exc.exit_code)
+    print("Pontuação gravada em pontuacao.json.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

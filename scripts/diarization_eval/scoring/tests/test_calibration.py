@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from scripts.diarization_eval import contracts
 from scripts.diarization_eval.scoring.calibration import choose_parameter
 
 
@@ -58,3 +59,22 @@ def test_edge_extends_once():
     again = choose_parameter(bigger, default, extended=True)
     assert again.chosen == Decimal("0.18")
     assert again.extend == ()
+
+
+def test_calibration_rows_use_the_contract_grid_and_wait_for_extension():
+    from scripts.diarization_eval.scoring.calibration import calibration_candidate
+
+    grid = contracts.GRIDS["C"]
+    per_recording = dict.fromkeys(contracts.CALIBRATION_RECORDINGS, 10.0)
+    ders = {point: dict.fromkeys(per_recording, 20.0) for point in grid.points()}
+    ders[grid.points()[0]] = per_recording
+    row, pending = calibration_candidate("C", ders)
+    assert row is None
+    assert pending == ["0.18", "0.22", "0.26"]
+
+    ders.update({point: dict.fromkeys(per_recording, 2.0) for point in pending})
+    row, pending = calibration_candidate("C", ders)
+    assert pending == []
+    assert row["extended"] is True
+    assert row["chosen"] == "0.26"
+    assert row["curve"][0] == {"param": "0.18", "der": ders["0.18"], "macro": 2.0}

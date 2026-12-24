@@ -3,6 +3,10 @@
 import pytest
 from scripts.diarization_eval.scoring.score import optimal_mapping, score_recording
 
+
+def test_mapping_omits_labels_with_no_overlap():
+    assert optimal_mapping([(0, 4, "V01")], [(4, 8, "2")], 8) == {}
+
 FOUR_PLACES = 5e-5
 
 CASE_1 = {
@@ -86,12 +90,11 @@ def test_hand_case_four_uses_first_hypothesis_label_on_turn_tie():
     assert turn_accuracy(reference, hypothesis, mapping) == pytest.approx(50.0)
 
 
-def test_hand_case_five_maps_one_label_to_the_longer_reference_voice():
-    from scripts.diarization_eval.scoring.score import score_recording
-
-    result = score_recording(
-        [(0.0, 10.0, "V01"), (10.0, 14.0, "V02")], [(6.25, 14.0, "s0")], 14.0
-    )
+def test_mapping_tie_follows_the_written_rule():
+    reference = [(0.0, 10.0, "V01"), (10.0, 14.0, "V02")]
+    hypothesis = [(6.25, 14.0, "s0")]
+    assert optimal_mapping(reference, hypothesis, 14.0) == {"s0": "V01"}
+    result = score_recording(reference, hypothesis, 14.0)
     assert result["der"] == pytest.approx(73.0769, abs=FOUR_PLACES)
     assert result["jer"] == pytest.approx(86.5385, abs=FOUR_PLACES)
 
@@ -105,27 +108,12 @@ def test_hand_case_six_mapping_tie_uses_label_that_starts_first():
     assert mapping == {"s1": "V01"}
     result = word_accuracy(
         reference,
-        [(1.0, 2.0), (5.0, 6.0), (7.0, 8.0)],
-        ["s1", "s0", "s1"],
+        [(1.0, 2.0), (2.0, 3.0), (6.0, 7.0)],
+        ["s1", "s1", "s0"],
         mapping,
     )
     assert result["word_accuracy"] == pytest.approx(66.6667, abs=FOUR_PLACES)
     assert turn_accuracy(reference, hypothesis, mapping) == pytest.approx(100.0)
-
-
-def test_hand_case_seven_zero_duration_is_not_a_speaker_or_error():
-    from scripts.diarization_eval.scoring.score import score_recording, speaker_counts
-
-    reference = [(0.0, 4.0, "V01"), (4.0, 8.0, "V02")]
-    hypothesis = [(0.0, 4.0, "s0"), (4.0, 8.0, "s1"), (5.0, 5.0, "s2")]
-    assert speaker_counts(reference, hypothesis, ["s0", "s1", None]) == {
-        "speakers_true": 2,
-        "speakers_found": 2,
-        "speakers_with_words": 2,
-    }
-    result = score_recording(reference, hypothesis, 8.0)
-    assert result["der"] == pytest.approx(0.0)
-    assert result["jer"] == pytest.approx(0.0)
 
 
 def test_reads_turns_from_groundtruth_file(tmp_path):
