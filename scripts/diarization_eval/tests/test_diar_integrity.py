@@ -340,8 +340,8 @@ def test_installed_size_counts_each_file_once(tmp_path: Path) -> None:
         kind="archive",
         area="voices",
         inner=(
-            integrity.InnerFile("pacote/a.bin", len(one), sha256(one)),
-            integrity.InnerFile("pacote/b.bin", len(two), sha256(two)),
+            integrity.InnerFile("a.bin", len(one), sha256(one)),
+            integrity.InnerFile("b.bin", len(two), sha256(two)),
         ),
     )
     records = integrity.prepare(
