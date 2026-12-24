@@ -165,7 +165,7 @@ def safe_extract(archive: Path, destination: Path) -> None:
             import shutil
 
             shutil.rmtree(destination)
-        raise contracts.IntegrityError("arquivo compactado invÃ¡lido ou inseguro") from exc
+        raise contracts.IntegrityError("arquivo compactado inválido ou inseguro") from exc
     except Exception:
         if destination.exists():
             import shutil
@@ -174,9 +174,9 @@ def safe_extract(archive: Path, destination: Path) -> None:
         raise
 
 
-def _flatten_voice_package(target: Path) -> None:
+def _flatten_voice_package(target: Path, package: str) -> None:
     """Remove a package-named root folder already represented by `target`."""
-    nested = target / target.name
+    nested = target / package
     if not nested.is_dir() or len(list(target.iterdir())) != 1:
         return
     children = list(nested.iterdir())
@@ -207,18 +207,70 @@ def _keep_inner_files(target: Path, inner: tuple[InnerFile, ...]) -> None:
             path.unlink()
 
 
-def _manifest_hashes(path: Path) -> dict[str, str]:
+def _load_manifest(path: Path) -> dict[str, object]:
     if not path.is_file():
         return {}
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise contracts.IntegrityError("manifesto.json inválido") from None
+    if not isinstance(document, dict) or not isinstance(document.get("assets", []), list):
+        raise contracts.IntegrityError("manifesto.json inválido")
+    return document
+
+
+def _manifest_hashes(path: Path) -> dict[str, str]:
+    try:
         return {
             entry["id"]: entry["sha256"]
-            for entry in document.get("assets", [])
+            for entry in _load_manifest(path).get("assets", [])
             if entry.get("sha256")
         }
-    except (ValueError, KeyError, TypeError):
+    except (KeyError, TypeError, AttributeError):
         raise contracts.IntegrityError("manifesto.json inválido") from None
+
+
+def _check_inner(asset: Asset, folder: Path) -> None:
+    for inner in asset.inner:
+        child = folder / inner.path
+        if not child.is_file() or _digest(child) != (inner.bytes, inner.sha256):
+            raise contracts.IntegrityError(f"{asset.id}: arquivo interno inválido")
+
+
+def _install_archive(asset: Asset, archive: Path, target: Path) -> None:
+    """Extrai numa pasta `.part` e só troca para o destino com tudo conferido.
+
+    Interrupção (Ctrl+C, queda de energia) deixa no máximo a `.part`, que a próxima
+    execução apaga e refaz; o destino ou existe completo, ou não existe.
+    """
+    import shutil
+
+    staging = target.with_name(target.name + ".part")
+    if staging.exists():
+        shutil.rmtree(staging)
+    try:
+        safe_extract(archive, staging)
+        if asset.area == "voices":
+            _flatten_voice_package(staging, target.name)
+        if asset.id == "A-segmentation":
+            _keep_inner_files(staging, asset.inner)
+        _check_inner(asset, staging)
+        os.replace(staging, target)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def _copy_atomic(source: Path, target: Path) -> None:
+    import shutil
+
+    part = target.with_name(target.name + ".part")
+    try:
+        shutil.copyfile(source, part)
+        os.replace(part, target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def prepare(
@@ -230,6 +282,7 @@ def prepare(
     app_models: Path | None = None,
 ) -> list[dict[str, object]]:
     opener = opener or open_url
+    previous = _load_manifest(manifest_path)
     pinned = _manifest_hashes(manifest_path)
     records: list[dict[str, object]] = []
     for asset in assets:
@@ -246,16 +299,9 @@ def prepare(
             else:
                 digest = _download(asset, archive, expected, opener)
             if not target.exists():
-                safe_extract(archive, target)
-            if asset.area == "voices":
-                _flatten_voice_package(target)
-            if asset.id == "A-segmentation":
-                _keep_inner_files(target, asset.inner)
+                _install_archive(asset, archive, target)
             try:
-                for inner in asset.inner:
-                    child = target / inner.path
-                    if not child.is_file() or _digest(child) != (inner.bytes, inner.sha256):
-                        raise contracts.IntegrityError(f"{asset.id}: arquivo interno inválido")
+                _check_inner(asset, target)
             except contracts.IntegrityError:
                 import shutil
 
@@ -273,9 +319,7 @@ def prepare(
                 if _digest(target) != (size, digest):
                     raise contracts.IntegrityError(f"{asset.id}: cópia existente diferente")
             else:
-                import shutil
-
-                shutil.copyfile(source, target)
+                _copy_atomic(source, target)
         else:
             if target.exists():
                 size, digest = _digest(target)
@@ -300,12 +344,22 @@ def prepare(
         }
         records.append(record)
         pinned[asset.id] = digest
+    # Só `assets` e o hash de assets.json mudam; voices, recordings (X2) e o resto ficam.
+    prepared = {record["id"]: record for record in records}
+    kept = [
+        prepared.pop(entry["id"], entry)
+        for entry in previous.get("assets", [])
+        if isinstance(entry, dict) and "id" in entry
+    ]
+    inputs = dict(previous.get("inputs") or {})
+    inputs["assets.json"] = hashlib.sha256(ASSETS_PATH.read_bytes()).hexdigest()
     document = {
+        **previous,
         "schema": 1,
-        "inputs": {"assets.json": hashlib.sha256((ASSETS_PATH).read_bytes()).hexdigest()},
-        "assets": records,
-        "voices": [],
-        "recordings": [],
+        "inputs": inputs,
+        "assets": kept + list(prepared.values()),
+        "voices": previous.get("voices", []),
+        "recordings": previous.get("recordings", []),
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = manifest_path.with_suffix(manifest_path.suffix + ".tmp")

@@ -129,17 +129,28 @@ def check(
     out: TextIO = sys.stdout,
     err: TextIO = sys.stderr,
 ) -> int:
+    # --no-renames: um arquivo do app movido aparece também pelo caminho de origem.
+    # ls-files --others: arquivo novo ainda não rastreado também conta.
+    commands = (
+        ["git", "diff", "--name-only", "--no-renames", "-z", base, "--"],
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+    )
+    paths: list[str] = []
     try:
-        result = subprocess.run(  # noqa: S603 - fixed git diff args, base is a git ref
-            ["git", "diff", "--name-only", "-z", base, "--"],  # noqa: S607
-            cwd=repo_root,
-            capture_output=True,
-            check=True,
-        )
+        for command in commands:
+            result = subprocess.run(  # noqa: S603 - fixed git args, base is a git ref
+                command,
+                cwd=repo_root,
+                capture_output=True,
+                check=True,
+            )
+            for name in result.stdout.split(b"\0"):
+                path = name.decode("utf-8", errors="replace")
+                if path and path not in paths:
+                    paths.append(path)
     except (OSError, subprocess.CalledProcessError):
         print(f"Base inválida ou indisponível: {base}", file=err)
         return int(contracts.ExitCode.USAGE)
-    paths = [name.decode("utf-8", errors="replace") for name in result.stdout.split(b"\0") if name]
     refused = disallowed(paths, slice_id)
     if refused:
         print("Arquivos fora da lista permitida: " + ", ".join(refused), file=err)

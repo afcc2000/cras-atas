@@ -414,6 +414,8 @@ class RunResult:
     provider: str = "cpu"
     network_attempts: int = 0
     windows_build: int = 0
+    # E5 (plano 4.10): um rótulo por palavra de `palavras/<gravação>.json`, na ordem.
+    word_labels: list[int | None] | None = None
 
     def __post_init__(self) -> None:
         _require(self.key == self.spec.key(), "a chave não é a do RunSpec")
@@ -440,6 +442,10 @@ class RunResult:
             _require(0 <= start <= end, "turno com início depois do fim")
             turns.append([start, end, str(speaker)])
         self.turns = turns
+        if self.word_labels is not None:
+            problem = word_labels_problem(self.word_labels, has_turns=bool(self.turns))
+            _require(problem is None, problem or "")
+            self.word_labels = list(self.word_labels)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -452,6 +458,20 @@ class RunResult:
         values["spec"] = RunSpec(**values["spec"])
         values["memory"] = Memory(**values["memory"])
         return cls(**values)
+
+
+def word_labels_problem(labels: object, *, has_turns: bool) -> str | None:
+    """Rótulos inteiros; nulo só na execução sem nenhum turno, e então todos nulos (4.7)."""
+    if not isinstance(labels, list) or any(
+        value is not None and (not isinstance(value, int) or isinstance(value, bool))
+        for value in labels
+    ):
+        return "word_labels precisa ser uma lista de inteiros ou nulo"
+    if has_turns and any(value is None for value in labels):
+        return "word_labels com nulo só na execução sem nenhum turno"
+    if not has_turns and any(value is not None for value in labels):
+        return "execução sem nenhum turno tem word_labels nulos"
+    return None
 
 
 ENGINE_CODE_FILES = ("engines.py", "worker.py", "contracts.py")
@@ -481,7 +501,6 @@ class ResultSchema:
     fields: tuple[str, ...]
     lists: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     mappings: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    arrays: tuple[str, ...] = ()
 
 
 MANIFEST_ASSET_FIELDS = (
@@ -503,7 +522,10 @@ MANIFEST_RECORDING_FIELDS = (
 )
 CALIBRATION_FIELDS = ("default", "grid", "curve", "extended", "chosen", "reason")
 CALIBRATION_POINT_FIELDS = ("param", "der", "macro")
-RUN_RESULT_FIELDS = tuple(RunResult.__dataclass_fields__)
+RUN_RESULT_OPTIONAL_FIELDS = ("word_labels",)
+RUN_RESULT_FIELDS = tuple(
+    name for name in RunResult.__dataclass_fields__ if name not in RUN_RESULT_OPTIONAL_FIELDS
+)
 WORD_FIELDS = ("start", "end", "text", "segment")
 
 
@@ -561,14 +583,13 @@ RESULT_SCHEMAS: dict[str, ResultSchema] = {
                "pairs": ("a", "b", "auc")},
     ),
     "gabaritos": ResultSchema(
-        fields=("recording", "wav_sha256", "script_sha256"),
+        fields=("recording", "wav_sha256", "script_sha256", "turns"),
         lists={"turns": ("voice", "start", "end")},
     ),
     "calibracao": ResultSchema(fields=("candidates",), mappings={"candidates": CALIBRATION_FIELDS}),
     "execucoes": ResultSchema(
         fields=("stage", "candidate", "runs"),
         lists={"runs": RUN_RESULT_FIELDS},
-        arrays=("word_labels",),
     ),
     "palavras": ResultSchema(fields=("recording", "words"), lists={"words": WORD_FIELDS}),
     "pontuacao": ResultSchema(
@@ -627,19 +648,17 @@ def validate_result(kind: str, document: Mapping[str, Any]) -> None:
                     problems.append(
                         f"assets[{index}].candidate precisa ser texto ou lista de candidatos"
                     )
+            if kind == "execucoes" and isinstance(item, Mapping) and "word_labels" in item:
+                turns = item.get("turns")
+                problem = word_labels_problem(
+                    item["word_labels"], has_turns=isinstance(turns, list) and bool(turns)
+                )
+                if problem:
+                    problems.append(f"runs[{index}].{problem}")
             if kind == "manifesto" and name == "recordings":
                 recording_set = item.get("set") if isinstance(item, Mapping) else None
                 if recording_set not in ("calibracao", "medicao", "ram", "ensaio", "estresse"):
                     problems.append(f"recordings[{index}].set desconhecido")
-    for name in schema.arrays:
-        items = document.get(name, [])
-        if not isinstance(items, list):
-            problems.append(f"{name} precisa ser uma lista")
-        elif name == "word_labels" and any(
-            value is not None and (not isinstance(value, int) or isinstance(value, bool))
-            for value in items
-        ):
-            problems.append("word_labels precisa conter inteiros ou nulo")
     for name, fields in schema.mappings.items():
         entries = document.get(name, {})
         if not isinstance(entries, Mapping):

@@ -82,11 +82,11 @@ def clean(*, apply: bool = False) -> int:
             reason = contracts.refusal_reason(root)
             if reason:
                 raise contracts.UsageError(f"pasta recusada: {reason}") from None
-            print("Nada para limpar; o cache do estudo ainda nÃ£o existe.")
+            print("Nada para limpar; o cache do estudo ainda não existe.")
             return 0
         raise
     if not cache.root.exists():
-        print("Nada para limpar; o cache do estudo ainda nÃ£o existe.")
+        print("Nada para limpar; o cache do estudo ainda não existe.")
         return 0
     if cache.root.joinpath(contracts.LOCK_FILENAME).exists():
         raise contracts.UsageError("runner.lock está presente; a pasta não pode ser limpa agora")
