@@ -49,6 +49,9 @@ const dom = {
   recTimer: $("rec-timer"),
   recLive: $("rec-live"),
   btnImportAudio: $("btn-import-audio"),
+  btnExample: $("btn-example"),
+  exampleDialog: $("example-dialog"),
+  btnExampleClose: $("btn-example-close"),
   btnRecord: $("btn-record"),
   btnPause: $("btn-pause"),
   btnStop: $("btn-stop"),
@@ -918,6 +921,8 @@ function updateCaptureVisibility() {
   // ata em edição sem aviso (Nit 2 do review do PR #92).
   const capturing = ["recording", "paused", "stopping"].includes(recorder.state);
   dom.btnImportAudio.hidden = capturing || !onCapture;
+  // "Ver exemplo de ata" (#29) segue a mesma regra e não depende do PC (fica livre offline).
+  dom.btnExample.hidden = dom.btnImportAudio.hidden;
 }
 
 function leaveMeeting() {
@@ -1969,9 +1974,44 @@ async function handleExport(action, { status, button }) {
 
 // --- Gravação (RF-01/RF-02) ------------------------------------------------------------------
 
-function readSpeakers(input) {
-  const value = Number.parseInt(input.value, 10);
-  return Number.isInteger(value) && value >= 1 && value <= 20 ? value : null;
+// Participantes (#37, RF-02/RF-03): "1", "2" e "3" enviam o número; "4+" sem número exato e
+// "Não sei" devolvem null, e buildMeetingFormData omite expected_speakers (contagem automática).
+const SPEAKERS_HINT = "Ajuda a separar as vozes. Se não souber, o app conta sozinho.";
+const SPEAKERS_HINT_MANY =
+  "Sem o número exato, o app conta as vozes sozinho. Informe o número só se tiver certeza.";
+
+function speakerChoice(fieldset) {
+  const checked = fieldset.querySelector('input[type="radio"]:checked');
+  return checked ? checked.value : "";
+}
+
+function readSpeakers(fieldset) {
+  const choice = speakerChoice(fieldset);
+  if (choice === "4+") {
+    const exact = Number.parseInt($(`${fieldset.id}-exact`).value, 10);
+    return Number.isInteger(exact) && exact >= 4 && exact <= 20 ? exact : null;
+  }
+  const value = Number.parseInt(choice, 10);
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
+// Em cada `change`: a lista do número exato só aparece com "4+" e volta ao vazio ao sair dele.
+// Não move o foco.
+function syncSpeakers(fieldset) {
+  const many = speakerChoice(fieldset) === "4+";
+  const exact = $(`${fieldset.id}-exact`);
+  if (!many) {
+    exact.value = "";
+  }
+  $(`${fieldset.id}-exact-row`).hidden = !many;
+  $(`${fieldset.id}-hint`).textContent = many ? SPEAKERS_HINT_MANY : SPEAKERS_HINT;
+}
+
+function resetSpeakers(fieldset) {
+  for (const radio of fieldset.querySelectorAll('input[type="radio"]')) {
+    radio.checked = radio.value === "";
+  }
+  syncSpeakers(fieldset);
 }
 
 function askConsent() {
@@ -1979,7 +2019,7 @@ function askConsent() {
   dom.consentCheck.checked = false;
   dom.consentStart.disabled = true;
   dom.consentTitle.value = "";
-  dom.consentSpeakers.value = "";
+  resetSpeakers(dom.consentSpeakers);
   syncAsrControls({ resetConsent: true });
   return new Promise((resolve) => {
     const finish = (value) => {
@@ -2300,6 +2340,15 @@ function bindRecorder() {
 function bindImport() {
   bindAsrSelect(dom.importAsr, dom.importAsrHint);
   bindAsrSelect(dom.consentAsr, dom.consentAsrHint);
+  for (const fieldset of [dom.importSpeakers, dom.consentSpeakers]) {
+    fieldset.addEventListener("change", () => syncSpeakers(fieldset));
+    syncSpeakers(fieldset);
+  }
+  // O navegador pode devolver os valores do formulário depois do `init` (Voltar, aba restaurada)
+  // sem disparar `change`: no `pageshow` a lista e a dica voltam a refletir a escolha.
+  window.addEventListener("pageshow", () => {
+    [dom.importSpeakers, dom.consentSpeakers].forEach(syncSpeakers);
+  });
   // Seletor de arquivo próprio (#40): botão em português no lugar do "Choose File" nativo.
   const openPicker = () => {
     state.importFromCapture = false;
@@ -2374,6 +2423,7 @@ function bindImport() {
     try {
       const meeting = await callApi(() => api.createMeeting(form));
       dom.importForm.reset();
+      resetSpeakers(dom.importSpeakers);
       updateFilePicker();
       syncAsrControls({ resetImport: true });
       dom.importStatus.textContent = "";
@@ -2404,6 +2454,30 @@ function updateFilePicker() {
   dom.btnChooseFile.hidden = Boolean(file);
   dom.filePickerActions.hidden = !file;
   syncImportLock();
+}
+
+// --- Exemplo de ata (#29, RF-01) -------------------------------------------------------------
+// Diálogo fixo do index.html: não chama a api, não grava e não muda o hash, então funciona com
+// o PC desligado e não entra no Histórico do navegador nem no do app.
+
+function openExample() {
+  views.openDialog(dom.exampleDialog, { focus: $("example-heading") });
+}
+
+// Atende "Fechar exemplo" e o `cancel` (Esc). Uma troca de rota com o exemplo aberto (toque no
+// aviso do sistema) pode esconder o botão: aí o foco vai para o conteúdo, não para o <body>.
+function closeExample() {
+  views.closeDialog(dom.exampleDialog);
+  focusElement(dom.btnExample.hidden ? dom.main : dom.btnExample);
+}
+
+function bindExample() {
+  dom.btnExample.addEventListener("click", openExample);
+  dom.btnExampleClose.addEventListener("click", closeExample);
+  dom.exampleDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeExample();
+  });
 }
 
 // --- Histórico, privacidade e navegação ------------------------------------------------------
@@ -2553,6 +2627,7 @@ async function init() {
   bindQr();
   bindRecorder();
   bindImport();
+  bindExample();
   bindHistory();
   bindPrivacy();
   bindMeetingPlayer();
