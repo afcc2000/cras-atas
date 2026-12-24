@@ -344,6 +344,12 @@ time {
   scroll-margin-bottom: 6.5rem;
 }
 
+/* F2 (§4.9): de onde veio a ata (T2/T3), logo depois do texto dela. */
+.minutes .minutes-origin {
+  margin-top: var(--space-4);
+  font-size: 0.9375rem;
+}
+
 .btn-tertiary-danger {
   min-width: var(--target-min);
   min-height: var(--target-min);

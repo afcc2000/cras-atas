@@ -15,7 +15,7 @@ FRONTEND = ROOT / "frontend"
 SW_JS = (FRONTEND / "sw.js").read_text(encoding="utf-8")
 TOKENS_CSS = (FRONTEND / "css" / "tokens.css").read_text(encoding="utf-8")
 
-EXPECTED_CACHE_NAME = "cras-atas-shell-v8"
+EXPECTED_CACHE_NAME = "cras-atas-shell-v9"
 FONT_PATHS = (
     "/fonts/CinzelDecorative-Regular.ttf",
     "/fonts/CormorantGaramond-MediumItalic-latin.woff2",
