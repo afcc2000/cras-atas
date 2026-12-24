@@ -25,12 +25,19 @@ def _replace(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+def _add_sheet(match: re.Match[str]) -> str:
+    tag = match.group(0)
+    if 'class="' in tag:
+        return tag.replace('class="', 'class="glass-sheet ', 1)
+    return tag.replace("<dialog", '<dialog class="glass-sheet"', 1)
+
+
 def _wire(frontend: Path) -> None:
     """Liga só na cópia as classes que a V4 vai pôr no HTML e nos componentes."""
     index = frontend / "index.html"
     text = index.read_text(encoding="utf-8")
     text = text.replace('<nav class="tab-bar"', '<nav class="tab-bar glass-dark"', 1)
-    text = re.sub(r"<dialog(?=\s)", '<dialog class="glass-sheet"', text)
+    text = re.sub(r"<dialog\b[^>]*>", _add_sheet, text)
     index.write_text(text, encoding="utf-8")
 
     views = frontend / "js" / "views.js"
@@ -57,7 +64,7 @@ def _wire(frontend: Path) -> None:
     app_css = frontend / "css" / "app.css"
     text = app_css.read_text(encoding="utf-8")
     text = re.sub(
-        r"(\.speaker-option\s*\{[^}]*?)\s*box-shadow:\s*inset[^;]+;",
+        r"(\.speaker-option[^{]*\{[^}]*?)\s*box-shadow:\s*inset[^;]+;",
         r"\1 outline: 2px solid var(--ink-dark);",
         text,
         count=1,
@@ -82,6 +89,8 @@ def _run(frontend: Path) -> subprocess.CompletedProcess[str]:
         ],
         cwd=ROOT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         check=False,
         timeout=60,
@@ -116,6 +125,12 @@ def _mutants() -> list[tuple[str, str, object]]:
             path = frontend / "css" / "glass.css"
             source = path.read_text(encoding="utf-8")
             path.write_text(transform(source, marker), encoding="utf-8")
+
+        return apply
+
+    def create(relative: str, content: str):
+        def apply(frontend: Path) -> None:
+            (frontend / relative).write_text(content + "\n", encoding="utf-8")
 
         return apply
 
@@ -214,7 +229,7 @@ def _mutants() -> list[tuple[str, str, object]]:
             lambda frontend: (
                 lambda p: p.write_text(
                     p.read_text(encoding="utf-8").replace(
-                        "</style>", " .card { backdrop-filter: blur(2px); }\\n</style>", 1
+                        "</style>", " .card { backdrop-filter: blur(2px); }\n</style>", 1
                     ),
                     encoding="utf-8",
                 )
@@ -265,7 +280,7 @@ def _mutants() -> list[tuple[str, str, object]]:
         (
             "svg gradient",
             "G10",
-            append(
+            create(
                 "icons/mutante.svg", '<svg><linearGradient id="mutante"></linearGradient></svg>'
             ),
         ),
