@@ -76,6 +76,18 @@ function Remove-CssComment {
     return [regex]::Replace($Text, '/\*[\s\S]*?\*/', $blank)
 }
 
+# Comentário de JS vira espaço; texto entre aspas ou crases fica, porque pode ir para a tela.
+function Remove-JsComment {
+    param([AllowEmptyString()][string]$Text)
+
+    $keep = [System.Text.RegularExpressions.MatchEvaluator] {
+        param($match)
+        if ($match.Value.StartsWith("/")) { return ' ' * $match.Value.Length }
+        return $match.Value
+    }
+    return [regex]::Replace($Text, '"(?:[^"\\\r\n]|\\.)*"|''(?:[^''\\\r\n]|\\.)*''|`(?:[^`\\]|\\.)*`|/\*[\s\S]*?\*/|//[^\r\n]*', $keep)
+}
+
 function ConvertTo-CssLine {
     param([AllowEmptyString()][string]$Text)
 
@@ -332,6 +344,15 @@ function Invoke-GlassRule {
             }
         }
     }
+    # Material de vidro (tokens --glass-* e --shadow-float) só dentro do @supports.
+    foreach ($d in $glassDecls) {
+        if (@($d.At | Where-Object { $_ -like "@supports*" }).Count -gt 0) {
+            continue
+        }
+        if ($d.Value -match '(?i)var\(\s*--(glass-[\w-]+|shadow-float)\s*[,)]') {
+            $problems.Add("${glassFile}: $($Matches[1]) em '$($d.Selector)' fora do @supports")
+        }
+    }
     Add-GlassResult "G3" @($problems)
 
     # G4 Base opaca
@@ -363,9 +384,13 @@ function Invoke-GlassRule {
 
     # G5 Preferências
     $problems = New-Object System.Collections.Generic.List[string]
+    # O bloco é o @media que cita duas ou mais das três preferências; cada condição dele precisa
+    # ser exatamente uma das três, sem negação nem outra condição.
+    $preferenceTerms = @("(prefers-reduced-transparency:reduce)", "(prefers-contrast:more)", "(forced-colors:active)")
     $preferences = @($glassBlocks | Where-Object {
         $key = ConvertTo-CssKey $_.Prelude
-        $key.StartsWith("@media") -and $key.Contains("prefers-reduced-transparency:reduce") -and $key.Contains("prefers-contrast:more") -and $key.Contains("forced-colors:active")
+        $named = @(@("prefers-reduced-transparency", "prefers-contrast", "forced-colors") | Where-Object { $key.Contains($_) }).Count
+        $key.StartsWith("@media") -and $named -ge 2
     })
     if (-not $hasGlass) {
         $problems.Add($missingGlass)
@@ -375,6 +400,17 @@ function Invoke-GlassRule {
     }
     else {
         $media = $preferences[0]
+        $terms = @(($media.Prelude -replace '(?i)^@media\s*', '') -split '(?i)\s*,\s*|\s+or\s+' | ForEach-Object { ConvertTo-CssKey $_ } | Where-Object { $_ })
+        foreach ($term in $terms) {
+            if ($term -notin $preferenceTerms) {
+                $problems.Add("${glassFile}: condicao '$term' no @media de preferencias nao e uma das tres")
+            }
+        }
+        foreach ($term in $preferenceTerms) {
+            if ($term -notin $terms) {
+                $problems.Add("${glassFile}: @media de preferencias sem $term")
+            }
+        }
         if ($media.Start -lt $supportsEnd) {
             $problems.Add("${glassFile}: bloco de preferencias antes do @supports")
         }
@@ -431,33 +467,49 @@ function Invoke-GlassRule {
             $problems.Add("css/tokens.css: $($limit[0]) ausente")
         }
         foreach ($d in $found) {
+            # O plano V1 fixa o valor do token: alfa exato, nem menos (vidro demais) nem mais.
             $colors = @(Get-CssColor $d.Value)
-            if ($colors.Count -eq 0 -or @($colors | Where-Object { $_.Alpha -lt ($limit[1] - 0.0001) }).Count -gt 0) {
-                $problems.Add("css/tokens.css: $($limit[0]) com alfa abaixo de $($limit[1])")
+            if ($colors.Count -ne 1 -or [math]::Abs($colors[0].Alpha - $limit[1]) -gt 0.0001) {
+                $problems.Add("css/tokens.css: $($limit[0]) precisa de alfa $($limit[1])")
             }
         }
     }
+    # Desfoque: 14 px fora de bloco e 20 px só em @media (min-width: 769px), nada além disso.
+    $desktopKey = ConvertTo-CssKey "@media (min-width: 769px)"
     $blurs = @($tokenDecls | Where-Object { $_.Prop -eq "--glass-blur" })
-    if (@($blurs | Where-Object { @($_.At).Count -eq 0 }).Count -eq 0) {
-        $problems.Add("css/tokens.css: --glass-blur sem valor padrao")
-    }
+    $blurPlaces = @{ "padrao" = 0; "desktop" = 0 }
     foreach ($d in $blurs) {
+        $at = @($d.At)
+        $place = ""
+        $expected = 0
+        if ($at.Count -eq 0) {
+            $place = "padrao"
+            $expected = 14
+        }
+        elseif ($at.Count -eq 1 -and (ConvertTo-CssKey $at[0]) -eq $desktopKey) {
+            $place = "desktop"
+            $expected = 20
+        }
+        else {
+            $problems.Add("css/tokens.css: --glass-blur em '$($at -join ' > ')', fora do padrao e de @media (min-width: 769px)")
+            continue
+        }
+        $blurPlaces[$place] += 1
         $match = [regex]::Match($d.Value, '(?i)blur\(\s*([\d.]+)px\s*\)')
         if (-not $match.Success) {
             $problems.Add("css/tokens.css: --glass-blur sem desfoque em px")
             continue
         }
         $pixels = [double]::Parse($match.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
-        $maximum = 14
-        foreach ($at in @($d.At)) {
-            $width = [regex]::Match($at, '(?i)min-width\s*:\s*(\d+)px')
-            if ($width.Success -and [int]$width.Groups[1].Value -ge 769) {
-                $maximum = 20
-            }
+        if ($pixels -ne $expected) {
+            $problems.Add("css/tokens.css: --glass-blur de ${pixels}px no $place; o plano pede ${expected}px")
         }
-        if ($pixels -gt $maximum) {
-            $problems.Add("css/tokens.css: --glass-blur de ${pixels}px passa de ${maximum}px nessa largura")
-        }
+    }
+    if ($blurPlaces["padrao"] -ne 1) {
+        $problems.Add("css/tokens.css: precisa de um --glass-blur padrao (14px)")
+    }
+    if ($blurPlaces["desktop"] -ne 1) {
+        $problems.Add("css/tokens.css: precisa de um --glass-blur de 20px em @media (min-width: 769px)")
     }
     foreach ($d in $glassDecls) {
         if (@($d.At | Where-Object { (ConvertTo-CssKey $_) -eq $supportsKey }).Count -eq 0) {
@@ -485,10 +537,12 @@ function Invoke-GlassRule {
         foreach ($tag in [regex]::Matches($markup, '<([a-zA-Z][\w-]*)\b([^>]*)>')) {
             $element = $tag.Groups[1].Value.ToLowerInvariant()
             $attributes = $tag.Groups[2].Value
-            $classes = @(foreach ($class in [regex]::Matches($attributes, '(?i)\sclass\s*=\s*"([^"]*)"')) {
-                $class.Groups[1].Value -split '\s+' | Where-Object { $_ }
+            # Atributo com aspas duplas, simples ou sem aspas: o navegador aceita os três.
+            $classes = @(foreach ($class in [regex]::Matches($attributes, '(?i)\sclass\s*=\s*(?:"([^"]*)"|''([^'']*)''|([^\s"''>]+))')) {
+                ($class.Groups[1].Value + $class.Groups[2].Value + $class.Groups[3].Value) -split '\s+' | Where-Object { $_ }
             })
-            $id = [regex]::Match($attributes, '(?i)\sid\s*=\s*"([^"]*)"').Groups[1].Value
+            $idMatch = [regex]::Match($attributes, '(?i)\sid\s*=\s*(?:"([^"]*)"|''([^'']*)''|([^\s"''>]+))')
+            $id = $idMatch.Groups[1].Value + $idMatch.Groups[2].Value + $idMatch.Groups[3].Value
             $label = "<$element" + $(if ($id) { "#$id" } else { "" }) + ">"
             $isTabBar = $element -eq "nav" -and $classes -ccontains "tab-bar"
             if ($element -eq "dialog" -and $classes -cnotcontains "glass-sheet") {
@@ -546,6 +600,9 @@ function Invoke-GlassRule {
         if ($relative -like "*.css") {
             $subject = Remove-CssComment $subject
         }
+        elseif ($relative -like "*.js") {
+            $subject = Remove-JsComment $subject
+        }
         if ($subject -match '(?i)(?:-(?:webkit|moz|ms|o)-)?(?:repeating-)?(?:linear|radial|conic)-gradient\s*\(') {
             $problems.Add("${relative}: gradiente")
         }
@@ -596,6 +653,8 @@ function Invoke-GlassRule {
     # G13 Sombra
     $problems = New-Object System.Collections.Generic.List[string]
     $glassLayers = @("var(--shadow-float)", "var(--glass-shine)", "var(--glass-shine-dark)")
+    # "Como hoje" (spec G13): o valor atual do app.css, não qualquer sombra no seletor.
+    $captureTileShadow = ConvertTo-CssKey "0 0.3rem 1rem rgba(0, 0, 0, 0.24)"
     foreach ($d in $decls) {
         if ($d.Prop -notin @("box-shadow", "-webkit-box-shadow") -or $d.Value -eq "none") {
             continue
@@ -607,7 +666,7 @@ function Invoke-GlassRule {
                 continue
             }
         }
-        elseif ($d.File -eq "css/app.css" -and @($parts | Where-Object { $_ -cnotmatch '\.capture-tile$' }).Count -eq 0) {
+        elseif ($d.File -eq "css/app.css" -and @($parts | Where-Object { $_ -cnotmatch '\.capture-tile$' }).Count -eq 0 -and (ConvertTo-CssKey $d.Value) -eq $captureTileShadow) {
             continue
         }
         elseif (@($parts | Where-Object { $_ -cnotmatch '\.card$' }).Count -eq 0 -and (ConvertTo-CssKey $d.Value) -eq "var(--shadow-card)") {
