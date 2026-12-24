@@ -99,6 +99,12 @@ def test_execution_slices_include_their_result_files() -> None:
         isolation.disallowed([], slice_id="S9")
 
 
+def test_optional_stage_files_belong_to_x3b() -> None:
+    path = "Docs/avaliacoes/diarizacao/execucoes/E7-A.json"
+    assert isolation.disallowed([path], slice_id="X3b") == []
+    assert isolation.disallowed([path], slice_id="X3a") == [path]
+
+
 def _git(repo: Path, *args: str) -> str:
     git = shutil.which("git")
     assert git
