@@ -473,6 +473,24 @@
     {"slot": 8, "text": "Vou entrar em contato de novo até quinta-feira. Há anotações de duas semanas atrás ainda em papel. Também ajuda entregar um papel com a lista do que trazer.", "gap_ms": 900, "backchannels": [{"slot": 5, "text": "certo", "at": 0.54}]},
     {"slot": 7, "text": "A fila de atualização de cadastro aumentou bastante.", "gap_ms": -700, "backchannels": []},
     {"slot": 1, "text": "O primeiro ponto é o balanço das visitas do mês.", "gap_ms": -1000, "backchannels": []},
-    {"slot": 4, "text": "Só não esqueçam de devolver ao final do encontro. Há anotações de duas semanas atrás ainda em papel. Hoje são quarenta e dois pedidos aguardando atendimento.", "gap_ms": -1200, "backchannels": []}
+    {"slot": 4, "text": "Só não esqueçam de devolver ao final do encontro. Há anotações de duas semanas atrás ainda em papel. Hoje são quarenta e dois pedidos aguardando atendimento.", "gap_ms": -1200, "backchannels": []},
+    {"slot": 7, "text": "Ótimo, então a representação está resolvida. Já reiniciei várias vezes e o problema continua.", "gap_ms": -650, "backchannels": []},
+    {"slot": 2, "text": "Temos dezesseis em bom estado e quatro quebradas. Reservem uma hora por dia para colocar isso em ordem.", "gap_ms": -1050, "backchannels": []},
+    {"slot": 7, "text": "O primeiro ponto é o balanço das visitas do mês. Se não houver retorno, levamos o assunto para a coordenação.", "gap_ms": 500, "backchannels": [{"slot": 5, "text": "pode ser", "at": 0.45}]},
+    {"slot": 3, "text": "Alguém precisa representar a nossa equipe nesse encontro. Quero que metade participe em cada data.", "gap_ms": -800, "backchannels": []},
+    {"slot": 7, "text": "Posso organizar o novo roteiro até amanhã cedo. Podemos incluir essa orientação no convite. Troco com você sem problema nenhum. A campanha de agasalhos arrecadou mais do que o esperado.", "gap_ms": -450, "backchannels": []},
+    {"slot": 1, "text": "Em duas delas não havia ninguém em casa. Precisamos checar o percurso e levar água. Quem fica responsável pela lista de participantes?", "gap_ms": 400, "backchannels": [{"slot": 3, "text": "pode ser", "at": 0.49}]},
+    {"slot": 7, "text": "Também ajuda entregar um papel com a lista do que trazer. Bom dia, pessoal, vamos abrir a reunião de hoje.", "gap_ms": -650, "backchannels": []},
+    {"slot": 5, "text": "Enquanto isso, anotem os dados no formulário impresso. Serão dois encontros de três horas cada.", "gap_ms": -750, "backchannels": []},
+    {"slot": 7, "text": "A distribuição pode começar logo na segunda-feira. Fizemos doze visitas e restaram três para remarcar. Enquanto isso, anotem os dados no formulário impresso.", "gap_ms": -500, "backchannels": []},
+    {"slot": 6, "text": "Dá para pegar algumas emprestadas na sala de espera. A sala de atividades precisa de mais cadeiras.", "gap_ms": 300, "backchannels": [{"slot": 2, "text": "pode ser", "at": 0.36}]},
+    {"slot": 8, "text": "Assim o atendimento ao público não para. Em duas delas não havia ninguém em casa.", "gap_ms": -750, "backchannels": []},
+    {"slot": 7, "text": "A distribuição pode começar logo na segunda-feira. Fizemos doze visitas e restaram três para remarcar. Enquanto isso, anotem os dados no formulário impresso.", "gap_ms": 550, "backchannels": [{"slot": 1, "text": "certo", "at": 0.48}]},
+    {"slot": 4, "text": "Assim o transporte rende mais e sobra tempo. Vou pedir apoio técnico ainda nesta manhã. Assim o atendimento ao público não para. A sala de atividades precisa de mais cadeiras.", "gap_ms": -400, "backchannels": []},
+    {"slot": 3, "text": "Bom dia, pessoal, vamos abrir a reunião de hoje. Vale agrupar os endereços mais próximos no mesmo turno. Ótimo, então a representação está resolvida.", "gap_ms": -1100, "backchannels": []},
+    {"slot": 2, "text": "Proponho um mutirão rápido na sexta à tarde. Alguém precisa representar a nossa equipe nesse encontro. Falta separar as peças por tamanho e estado.", "gap_ms": 500, "backchannels": [{"slot": 3, "text": "certo", "at": 0.49}]},
+    {"slot": 5, "text": "Dá para pegar algumas emprestadas na sala de espera. Eu posso ir, desde que troquem meu plantão. A rede de apoio do território se reúne na próxima semana.", "gap_ms": 400, "backchannels": [{"slot": 3, "text": "pode ser", "at": 0.5}]},
+    {"slot": 7, "text": "Há anotações de duas semanas atrás ainda em papel. Para encerrar, vamos repassar as tarefas combinadas. Fico com a lista e com as autorizações.", "gap_ms": -1150, "backchannels": []},
+    {"slot": 1, "text": "O motorista avisou que na sexta só atende pela manhã. Precisamos checar o percurso e levar água. Só não esqueçam de devolver ao final do encontro.", "gap_ms": -400, "backchannels": []}
   ]
 }

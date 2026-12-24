@@ -1,12 +1,14 @@
 """Mixagem das gravações a partir dos roteiros e recusa do que foge do protocolo (spec D4).
 
 A síntese entra como função `synthesize(voz, texto) -> (amostras 16 kHz mono, sha256)`; este
-módulo não depende de modelo. Mesma semente e mesmas falas geram o mesmo WAV.
+módulo não depende de modelo. Mesma semente e mesmas falas geram o mesmo WAV. As variações de
+tom saem da fala já sintetizada, pelo FFmpeg do `imageio-ffmpeg`.
 """
 
 import os
+import subprocess
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,8 +23,18 @@ NOISE_BELOW_DB = 30.0
 NOISE_BLOCK = 2**20  # um bloco periódico de ruído rosa, repetido sem emenda audível
 # ESTIMATIVA para escrever roteiros; a duração real só sai com as vozes de verdade.
 ESTIMATED_WORDS_PER_SECOND = 2.5
-# Duração alvo e tolerância em segundos. O plano não dá tolerância para `ram` nem `ensaio`.
-DURATION_S = {"cal": (240, 20), "med": (360, 30), "estresse": (360, 30)}
+# Duração aceita em segundos, limites inclusos, por gravação ou pelo começo do id. `ensaio-2`
+# é "cerca de 45 s", sem margem no plano: a duração dela não é conferida.
+DURATION_S = {
+    "cal": (220, 260),
+    "med": (330, 390),
+    "estresse": (330, 390),
+    "ram-60": (3600, 3900),
+    "ram-120": (7200, 7800),
+}
+# O filtro do fixture atual do app: voz mais grave, quase sem mudar a duração.
+PITCH_FILTER = "asetrate=16000*0.76,aresample=16000,atempo=1.315"
+PITCH_TIMEOUT_S = 120
 MIN_OVERLAP, MAX_OVERLAP = 6, 10
 MIN_COORDINATOR, MAX_COORDINATOR = 25, 35
 MIN_SHARE, MIN_TURNS = 6, 3
@@ -42,7 +54,8 @@ class Recording:
     duration: float
     overlap: float  # fração do tempo com alguma voz em que há duas
     max_voices: int
-    utterances: dict[str, list[str]]  # SHA-256 das falas usadas, por voz
+    utterances: dict[str, list[str]]  # SHA-256 das falas usadas, por voz (na variação, a origem)
+    warnings: list[str]  # só o ensaio: o que fugiu do protocolo
 
     def rttm(self) -> str:
         return rttm(self.id, self.segments)
@@ -50,6 +63,27 @@ class Recording:
 
 def estimated_seconds(text: str) -> float:
     return len(text.split()) / ESTIMATED_WORDS_PER_SECOND
+
+
+def shift_pitch(samples: np.ndarray) -> np.ndarray:
+    """A mesma fala com o tom mudado (ids `V01T` e `V02T`), em float32 16 kHz mono."""
+    import imageio_ffmpeg
+
+    raw = ["-f", "f32le", "-ac", "1", "-ar", str(SAMPLE_RATE)]
+    args = [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", *raw, "-i", "pipe:0"]
+    args += ["-af", PITCH_FILTER, *raw, "pipe:1"]
+    result = subprocess.run(  # noqa: S603 - FFmpeg do imageio-ffmpeg, argumentos fixos, sem shell
+        args,
+        input=samples.astype("<f4").tobytes(),
+        capture_output=True,
+        shell=False,
+        timeout=PITCH_TIMEOUT_S,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg terminou com código {result.returncode}")
+    return np.frombuffer(result.stdout, dtype="<f4").astype(np.float32)
 
 
 def protocol_problems(
@@ -63,10 +97,10 @@ def protocol_problems(
     stats = speech_stats(segments)
     total = sum(stats.speech.values())
     problems = []
-    limits = DURATION_S.get(recording_id.split("-")[0])
-    if limits and abs(duration - limits[0] * SAMPLE_RATE) > limits[1] * SAMPLE_RATE:
+    limits = DURATION_S.get(recording_id) or DURATION_S.get(recording_id.split("-")[0])
+    if limits and not limits[0] * SAMPLE_RATE <= duration <= limits[1] * SAMPLE_RATE:
         seconds = duration / SAMPLE_RATE
-        problems.append(f"duração de {seconds:.2f} s (esperado {limits[0]} ± {limits[1]} s)")
+        problems.append(f"duração de {seconds:.2f} s (esperado de {limits[0]} a {limits[1]} s)")
     # Contas em inteiros: o limite exato entra.
     if not MIN_OVERLAP * stats.union <= 100 * stats.overlap <= MAX_OVERLAP * stats.union:
         share = 100 * stats.overlap / stats.union
@@ -91,26 +125,35 @@ def build_recording(
     voices: list[str],
     voice_ids: dict[str, str],
     synthesize: Callable[[str, str], tuple[np.ndarray, str]],
+    variants: Sequence[int] = (),
+    pitch: Callable[[np.ndarray], np.ndarray] = shift_pitch,
     check: bool = True,
 ) -> Recording:
     """Monta a gravação de um roteiro. `voices` segue a ordem dos `slot` (1 = primeira).
 
-    `voice_ids` dá o id anônimo (`V01`…) de cada voz. Com `check`, recusa o que foge do
-    protocolo.
+    `voice_ids` dá o id anônimo (`V01`…) de cada voz. `variants` são posições em `voices`
+    (como em `allocation()["pitch_variants"]`): cada uma ganha uma cópia com o tom mudado, no
+    `slot` seguinte e com o id terminado em `T`. Com `check`, recusa o que foge do protocolo;
+    no ensaio, só avisa em `warnings`.
     """
+    # Por `slot`: voz que sintetiza, id anônimo e se o tom muda.
+    speakers = [(voice, voice_ids[voice], False) for voice in voices]
+    speakers += [(speakers[place - 1][0], speakers[place - 1][1] + "T", True) for place in variants]
     used = {turn["slot"] for turn in script["turns"]}
     used |= {reply["slot"] for turn in script["turns"] for reply in turn["backchannels"]}
-    if used != set(range(1, len(voices) + 1)):
-        raise ValueError(f"{script['id']}: o roteiro usa {len(used)} vozes, vieram {len(voices)}")
+    if used != set(range(1, len(speakers) + 1)):
+        raise ValueError(f"{script['id']}: o roteiro usa {len(used)} vozes, vieram {len(speakers)}")
 
     cache: dict[tuple[int, str], tuple] = {}
-    utterances: dict[str, list[str]] = {voice_ids[voice]: [] for voice in voices}
+    utterances: dict[str, list[str]] = {speaker: [] for _, speaker, _ in speakers}
 
     def utterance(slot: int, text: str) -> tuple:
         if (slot, text) not in cache:
-            samples, digest = synthesize(voices[slot - 1], text)
-            cache[slot, text] = trim(np.asarray(samples, dtype=np.float32))
-            utterances[voice_ids[voices[slot - 1]]].append(digest)
+            voice, speaker, shifted = speakers[slot - 1]
+            samples, digest = synthesize(voice, text)
+            samples = np.asarray(samples, dtype=np.float32)
+            cache[slot, text] = trim(pitch(samples) if shifted else samples)
+            utterances[speaker].append(digest)
         return cache[slot, text]
 
     placed: list[tuple[int, int, np.ndarray, list]] = []  # slot, início, fala, trechos
@@ -122,7 +165,7 @@ def build_recording(
         start = max(0, previous_end + turn["gap_ms"] * SAMPLE_RATE // 1000)
         previous_end = start + len(samples)
         placed.append((turn["slot"], start, samples, active))
-        voice = voice_ids[voices[turn["slot"] - 1]]
+        voice = speakers[turn["slot"] - 1][1]
         turn_counts[voice] += 1
         turns.append(
             {"voice": voice, "start": start / SAMPLE_RATE, "end": previous_end / SAMPLE_RATE}
@@ -134,7 +177,7 @@ def build_recording(
 
     segments = sorted(
         (
-            (voice_ids[voices[slot - 1]], start + begin, start + end)
+            (speakers[slot - 1][1], start + begin, start + end)
             for slot, start, _, active in placed
             for begin, end in active
         ),
@@ -147,16 +190,18 @@ def build_recording(
         last_end[voice] = end
     length = max(start + len(samples) for _, start, samples, _ in placed) + TAIL
 
+    problems = []
     if check:
-        coordinator = voice_ids[voices[script["coordinator"] - 1]]
+        coordinator = speakers[script["coordinator"] - 1][1]
         problems = protocol_problems(script["id"], length, segments, turn_counts, coordinator)
-        if problems:
+        # Nenhum número do ensaio sai no relatório: ele avisa em vez de recusar.
+        if problems and not script["id"].startswith("ensaio"):
             raise ProtocolError(f"{script['id']}: " + "; ".join(problems))
 
     stats = speech_stats(segments)
     return Recording(
         id=script["id"],
-        pcm=_mix(placed, len(voices), length, script["seed"]),
+        pcm=_mix(placed, len(speakers), length, script["seed"]),
         segments=segments,
         turns=turns,
         speech={voice: stats.speech[voice] / SAMPLE_RATE for voice in utterances},
@@ -164,6 +209,7 @@ def build_recording(
         overlap=stats.overlap / stats.union,
         max_voices=stats.max_voices,
         utterances=utterances,
+        warnings=problems,
     )
 
 

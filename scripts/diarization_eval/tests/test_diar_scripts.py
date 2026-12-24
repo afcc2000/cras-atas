@@ -5,6 +5,7 @@ que a gravação com vozes de verdade cumpre o protocolo. Quem decide é o coman
 """
 
 import json
+from collections import Counter
 from functools import cache
 from pathlib import Path
 
@@ -88,9 +89,21 @@ def test_scripts_follow_the_protocol(name: str) -> None:
     recording = corpus.build_recording(
         load(name), voices=voices, voice_ids=ids, synthesize=toy, check=True
     )
-    targets = {"ram-60": 3600, "ram-120": 7200, "ensaio-2": 45}
-    if name in targets:
-        assert recording.duration == pytest.approx(targets[name], rel=0.1)
+    assert recording.warnings == []  # o ensaio só avisa; aqui nem aviso pode ter
+    if name == "ensaio-2":
+        assert recording.duration == pytest.approx(45, rel=0.1)
+
+
+def repeated_lines(name: str) -> int:
+    """Turnos inteiros que a mesma voz já tinha dito na gravação."""
+    lines = Counter((turn["slot"], turn["text"]) for turn in load(name)["turns"])
+    return sum(count - 1 for count in lines.values())
+
+
+def test_only_long_recordings_repeat_lines() -> None:
+    short = [name for name in PRESENT if not name.startswith("ram")]
+    assert {name: repeated_lines(name) for name in short if repeated_lines(name)} == {}
+    assert all(repeated_lines(name) for name in PRESENT if name.startswith("ram"))
 
 
 def texts(prefix: str) -> set[str]:

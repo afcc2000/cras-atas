@@ -1,6 +1,9 @@
 """Mixagem, gabarito do roteiro e recusa do protocolo, com vozes de brinquedo (CA-DIAR-01)."""
 
 import hashlib
+import subprocess
+import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -117,7 +120,72 @@ def test_voice_count_must_match_the_script() -> None:
 
 def test_build_refuses_a_recording_out_of_protocol() -> None:
     with pytest.raises(corpus.ProtocolError, match="turnos"):
-        build(check=True)
+        corpus.build_recording(
+            script() | {"id": "med-2a", "set": "medicao"},
+            voices=["maria", "daniel"],
+            voice_ids={"maria": "V01", "daniel": "V02"},
+            synthesize=synthesize,
+        )
+
+
+def test_rehearsal_only_warns() -> None:
+    recording = build(check=True)
+    assert any("turnos" in warning for warning in recording.warnings)
+    assert np.array_equal(recording.pcm, build(check=False).pcm)
+    assert build(check=False).warnings == []
+
+
+def test_pitch_variants_take_the_next_slots() -> None:
+    shifted = []
+
+    def pitch(samples: np.ndarray) -> np.ndarray:
+        shifted.append(len(samples))
+        return samples[::-1]
+
+    third = script()
+    third["turns"].append({"slot": 3, "text": "um", "gap_ms": 300, "backchannels": []})
+    recording = corpus.build_recording(
+        third,
+        voices=["maria", "daniel"],
+        voice_ids={"maria": "V01", "daniel": "V02"},
+        synthesize=synthesize,
+        variants=[1],
+        pitch=pitch,
+        check=False,
+    )
+    assert [turn["voice"] for turn in recording.turns] == ["V01", "V02", "V01", "V01T"]
+    assert len(shifted) == 1  # só a fala da variação passa pelo filtro
+    assert recording.speech["V01T"] == 5.0
+    assert recording.utterances["V01T"] == ["sha-maria-um"]  # hash da fala de origem
+    assert "V01T" in recording.rttm()
+
+
+def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch, returncode: int = 0) -> dict:
+    seen: dict = {}
+    module = types.ModuleType("imageio_ffmpeg")
+    module.get_ffmpeg_exe = lambda: "ffmpeg-do-pacote"
+    monkeypatch.setitem(sys.modules, "imageio_ffmpeg", module)
+
+    def run(args, **kwargs):
+        seen.update(kwargs, args=args)
+        return subprocess.CompletedProcess(args, returncode, kwargs["input"], b"")
+
+    monkeypatch.setattr(corpus.subprocess, "run", run)
+    return seen
+
+
+def test_pitch_filter_is_the_one_in_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = fake_ffmpeg(monkeypatch)
+    samples = np.array([0.5, -0.5, 0.25], np.float32)
+    assert np.array_equal(corpus.shift_pitch(samples), samples)  # o falso devolve a entrada
+    args = seen["args"]
+    assert args[0] == "ffmpeg-do-pacote"
+    assert args[args.index("-af") + 1] == "asetrate=16000*0.76,aresample=16000,atempo=1.315"
+    assert seen["shell"] is False and seen["input"] == samples.astype("<f4").tobytes()
+
+    fake_ffmpeg(monkeypatch, returncode=1)
+    with pytest.raises(RuntimeError, match="código 1"):
+        corpus.shift_pitch(samples)
 
 
 S = RATE  # um "segundo" em amostras, para os limites exatos
@@ -144,19 +212,25 @@ def test_accepts_a_recording_inside_the_protocol() -> None:
 
 
 @pytest.mark.parametrize(
-    ("recording", "target", "tolerance"),
-    [("med-2a", 360, 30), ("med-6b", 360, 30), ("estresse-10", 360, 30), ("cal-4", 240, 20)],
+    ("recording", "lowest", "highest"),
+    [
+        ("med-2a", 330, 390),
+        ("med-6b", 330, 390),
+        ("estresse-10", 330, 390),
+        ("cal-4", 220, 260),
+        ("ram-60", 3600, 3900),
+        ("ram-120", 7200, 7800),
+    ],
 )
-def test_duration_limits(recording: str, target: int, tolerance: int) -> None:
-    for edge, outward in (((target - tolerance) * S, -1), ((target + tolerance) * S, 1)):
+def test_duration_limits(recording: str, lowest: int, highest: int) -> None:
+    for edge, outward in ((lowest * S, -1), (highest * S, 1)):
         assert problems(two_voices(), recording=recording, duration=edge) == ""
         assert problems(two_voices(), recording=recording, duration=edge - outward) == ""
         assert "duração" in problems(two_voices(), recording=recording, duration=edge + outward)
 
 
-@pytest.mark.parametrize("recording", ["ram-60", "ram-120", "ensaio-2"])
-def test_duration_without_a_tolerance_is_not_checked(recording: str) -> None:
-    assert problems(two_voices(), recording=recording, duration=S) == ""
+def test_rehearsal_duration_has_no_stated_tolerance() -> None:
+    assert problems(two_voices(), recording="ensaio-2", duration=S) == ""
 
 
 def test_overlap_limits() -> None:
