@@ -346,6 +346,7 @@
             </select>
             <p id="import-asr-hint" class="field-hint">Pronto no PC · 100% local. Recomendado para a maioria das reuniões.</p>
           </details>
+          <p id="import-ai-notice" class="field-hint" hidden></p>
           <div class="btn-row">
             <button type="submit" id="btn-import" class="btn-primary">Enviar arquivo</button>
           </div>
@@ -376,7 +377,7 @@
 
     <section id="view-privacidade" data-view="privacidade" class="privacy-content" aria-labelledby="privacy-heading" hidden>
       <h2 id="privacy-heading" tabindex="-1">Privacidade e dados locais</h2>
-      <p>O cras.atas processa as reuniões no seu PC. Por padrão, nenhum áudio, transcrição ou ata é enviado para a internet.</p>
+      <p id="privacy-intro">O cras.atas processa as reuniões no seu PC. Por padrão, nenhum áudio, transcrição ou ata é enviado para a internet.</p>
       <h3>O que é guardado</h3>
       <ul>
         <li>O áudio da reunião, a transcrição, os nomes dos participantes e a ata ficam no banco local e na pasta de dados do PC onde o servidor roda.</li>
@@ -436,13 +437,14 @@
   </main>
 
   <footer class="site-footer">
-    <p>Processamento local no seu PC · Exclusão definitiva disponível no Histórico</p>
+    <p id="site-footer-text">Processamento local no seu PC · Exclusão definitiva disponível no Histórico</p>
   </footer>
 
   <dialog id="consent-dialog" aria-labelledby="consent-heading" aria-describedby="consent-text">
     <form id="consent-form" novalidate>
       <h2 id="consent-heading">Aviso de gravação</h2>
       <p id="consent-text">Antes de gravar, avise todas as pessoas presentes que a reunião será gravada para gerar a ata. O microfone só será ativado depois da sua confirmação.</p>
+      <p id="consent-ai-notice" class="field-hint" hidden></p>
       <label for="consent-title">Título da reunião (opcional)</label>
       <input id="consent-title" type="text" maxlength="200" autocomplete="off">
       <fieldset id="consent-speakers" class="speaker-choice" aria-describedby="consent-speakers-hint">
