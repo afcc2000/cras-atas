@@ -67,6 +67,11 @@ def test_keeps_the_order_of_the_words() -> None:
     assert labels.word_labels([(5.1, 5.5), (0.1, 0.5), (3.9, 4.0)], turns) == [7, 3, 7]
 
 
-def test_without_turns_follows_the_app() -> None:
-    assert labels.word_labels([(0.0, 1.0)], []) == [0]
-    assert labels.word_labels([], [(0.0, 1.0, 1)]) == []
+@pytest.mark.parametrize(
+    "turns",
+    [[], [(1.0, 1.0, 1), (3.0, 2.0, 2)]],
+    ids=["sem turno", "nenhum turno sobra depois de juntar"],
+)
+def test_no_turns_gives_null_labels(turns: list[tuple[float, float, int]]) -> None:
+    assert labels.word_labels([(0.0, 1.0), (2.0, 2.5)], turns) == [None, None]
+    assert labels.word_labels([], turns) == []

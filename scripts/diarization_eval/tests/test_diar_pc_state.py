@@ -63,7 +63,8 @@ def test_waits_between_attempts_and_accepts_the_third() -> None:
 
 def test_stops_after_three_busy_attempts() -> None:
     pc = FakePc([50, 60, 70, 99])
-    with pytest.raises(pc_state.PcNotReadyError, match=r"70\.0%") as error:
+    three = r"50\.0%, 60\.0% e 70\.0%"
+    with pytest.raises(pc_state.PcNotReadyError, match=three) as error:
         check(pc)
     assert error.value.readings == pytest.approx((50, 60, 70))
     assert pc.sleeps == [10, 30, 10, 30, 10]  # sem espera depois da última
@@ -75,6 +76,24 @@ def test_battery_stops_without_retrying() -> None:
     with pytest.raises(pc_state.PcNotReadyError, match="tomada"):
         check(pc)
     assert pc.sleeps == [10]
+
+
+@pytest.mark.parametrize("line_status", [0, 255], ids=["na bateria", "desconhecido"])
+def test_unknown_power_counts_as_unplugged(
+    monkeypatch: pytest.MonkeyPatch, line_status: int
+) -> None:
+    """A resposta do Windows é falsa: 255 é o valor de "estado desconhecido"."""
+
+    def read(status) -> int:
+        status._obj.ACLineStatus = line_status
+        return 1
+
+    monkeypatch.setattr(pc_state, "_function", lambda *signature: read)
+    pc = FakePc([90, 90])
+    pc.ac_power = pc_state.WindowsPc().ac_power
+    with pytest.raises(pc_state.PcNotReadyError, match="tomada"):
+        check(pc)
+    assert pc.sleeps == [10]  # parou na primeira leitura, sem nova tentativa
 
 
 def test_unplugged_while_waiting_stops() -> None:

@@ -15,7 +15,7 @@ from typing import Protocol
 MIN_CPU_IDLE = 85.0  # %
 IDLE_WINDOW_S = 10
 ATTEMPTS = 3
-RETRY_WAIT_S = 30  # o plano não fixa a espera entre tentativas
+RETRY_WAIT_S = 30
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
@@ -133,8 +133,9 @@ def check(
             return PcState(True, pc.power_plan(), idle)
         if attempt < ATTEMPTS:
             sleep(RETRY_WAIT_S)
+    *earlier, last = [f"{reading:.1f}%" for reading in readings]
     raise PcNotReadyError(
-        f"CPU ocupada em {ATTEMPTS} tentativas: {readings[-1]:.1f}% ociosa na última "
+        f"CPU ocupada em {ATTEMPTS} tentativas: {', '.join(earlier)} e {last} ociosa "
         f"(mínimo {MIN_CPU_IDLE:.0f}%)",
         readings,
     )
