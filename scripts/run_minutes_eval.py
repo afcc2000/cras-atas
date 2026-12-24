@@ -8,15 +8,15 @@ Rode na raiz do repositorio, um provedor por vez (roteiro 5.4 do plano, passos 4
     uv run --locked python scripts/run_minutes_eval.py run --provider claude --round 1 \
         --confirmo-uso-da-minha-conta
     uv run --locked python scripts/run_minutes_eval.py blind --provider claude
-    uv run --locked python scripts/run_minutes_eval.py score --provider claude
+    uv run --locked python scripts/run_minutes_eval.py score --provider claude --folha ARQUIVO
 
 | Comando     | Chama o modelo? | Efeito                                                          |
 | ----------- | --------------- | --------------------------------------------------------------- |
 | `check`     | Nao             | Versao e estado, so o codigo                                    |
 | `isolation` | Sim, 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca                 |
 | `run`       | Sim, ate 10     | Grava depois de cada caso; repetir o comando continua           |
-| `blind`     | Nao             | Folha para a QA, itens embaralhados e sem o nome do motor       |
-| `score`     | Nao             | Refaz as metricas a partir do arquivo versionado                |
+| `blind`     | Nao             | Folha para a QA, sem o nome do motor: partes `itens` e `leitura`|
+| `score`     | Nao             | Refaz as metricas; com `--folha`, antes importa as respostas    |
 
 - `isolation` e `run` exigem `--confirmo-uso-da-minha-conta` e sao os unicos lugares do
   projeto que passam `allow_untested_version=True` ao conector (plano 4.4, regra 7).
@@ -26,6 +26,10 @@ Rode na raiz do repositorio, um provedor por vez (roteiro 5.4 do plano, passos 4
 - O arquivo `Docs/avaliacoes/ata-ia/<provedor>.json` guarda a resposta ja validada, a versao
   do CLI, o modelo configurado e o hash da instrucao. De resposta reprovada guarda so o codigo
   e a regra (`V1`...`V7`). Nunca `stderr`, texto recusado, caminho, conta ou consumo do plano.
+- `isolamento.tentativas` guarda todas as tentativas (`passou`, `falhou`, `inconclusivo`).
+  `falhou` trava o conjunto versao + modelo + instrucao; repetir nao libera (plano 4.10).
+- Fato sem suporte vem so da secao `leitura`, que a QA responde na folha. Ata sem leitura
+  deixa a meta pendente (`null`), nunca 0.
 
 Nada aqui faz login, logout ou le credencial: o conector so confere versao e forma de login.
 """
@@ -238,13 +242,22 @@ def _num(value: object) -> str:
 COMMAND_PREFIX = "uv run --locked python scripts/run_minutes_eval.py"
 
 
-def command_line(command: str, provider: AIProvider, *, round_no: int | None = None) -> str:
+def command_line(
+    command: str,
+    provider: AIProvider,
+    *,
+    round_no: int | None = None,
+    sheet: Path | None = None,
+) -> str:
     """Comando completo, pronto para copiar. So imprime: nada aqui executa o comando."""
     parts = [COMMAND_PREFIX, command, "--provider", provider]
     if round_no is not None:
         parts += ["--round", str(round_no)]
     if command in ("isolation", "run"):
         parts.append(CONFIRM_FLAG)
+    if sheet is not None:
+        text = str(sheet)
+        parts += ["--folha", f'"{text}"' if any(ch.isspace() for ch in text) else text]
     return " ".join(parts)
 
 
@@ -307,10 +320,10 @@ def new_report(provider: AIProvider, answer_hash: str) -> dict[str, Any]:
         "motor": provider,
         "gabarito_sha256": answer_hash,
         "instrucao_sha256": None,
-        "isolamento": None,
-        "isolamento_tentativas": [],
+        "isolamento": {"tentativas": []},
         "rodadas": [],
         "folha_cega": {"gabarito_sha256": answer_hash, "decisoes": {}},
+        "leitura": {},
     }
 
 
@@ -396,6 +409,98 @@ def isolation_mismatch(
     if isolation.get("instrucao_sha256") != instruction:
         changed.append("instrução da IA")
     return changed
+
+
+# --- Tentativas de isolamento (plano 4.10) --------------------------------------------------
+
+PASSED = "passou"
+FAILED = "falhou"
+INCONCLUSIVE = "inconclusivo"
+ISOLATION_RESULTS = (PASSED, FAILED, INCONCLUSIVE)
+ATTEMPT_FIELDS = frozenset(
+    {"resultado", "versao_cli", "modelo", "instrucao_sha256", "testes", "liberada_por"}
+)
+# Decisao de @afcc2000 que libera tentar de novo. O script confere so o formato.
+RELEASE_LINK = re.compile(
+    r"https://github\.com/afcc2000/cras-atas/(?:issues|pull)/[1-9][0-9]*"
+    r"#issuecomment-[1-9][0-9]*"
+)
+
+VALID = "valido"
+LOCKED = "travado"
+OPEN = "aberto"  # sem isolamento valido, mas pode tentar
+
+
+class IsolationSet(NamedTuple):
+    """Conjunto = versao do CLI + modelo + hash da instrucao. `modelo` nulo so iguala nulo."""
+
+    version: str | None
+    model: str | None
+    instruction: str | None
+
+
+def _attempt_set(attempt: Mapping[str, Any]) -> IsolationSet:
+    return IsolationSet(
+        attempt.get("versao_cli"), attempt.get("modelo"), attempt.get("instrucao_sha256")
+    )
+
+
+def isolation_attempts(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """As tentativas gravadas, em ordem. Fora do formato e erro, nunca isolamento aprovado."""
+    section = report.get("isolamento")
+    if section is None:
+        return []
+    if (
+        not isinstance(section, Mapping)
+        or set(section) != {"tentativas"}
+        or not isinstance(section["tentativas"], list)
+    ):
+        raise DataError(
+            "A seção isolamento não está no formato {\"tentativas\": [...]} (plano 4.10)."
+        )
+    attempts: list[dict[str, Any]] = []
+    for number, attempt in enumerate(section["tentativas"], start=1):
+        if not isinstance(attempt, Mapping) or set(attempt) != ATTEMPT_FIELDS:
+            raise DataError(f"A tentativa de isolamento {number} não está no formato esperado.")
+        if attempt["resultado"] not in ISOLATION_RESULTS:
+            raise DataError(f"A tentativa de isolamento {number} tem resultado inválido.")
+        released = attempt["liberada_por"]
+        if released is not None and (
+            not isinstance(released, str) or RELEASE_LINK.fullmatch(released) is None
+        ):
+            raise DataError(
+                f"liberada_por da tentativa de isolamento {number} fora do formato: use o link "
+                "do comentário de @afcc2000 (https://github.com/afcc2000/cras-atas/issues/N"
+                "#issuecomment-N, ou o mesmo em pull)."
+            )
+        attempts.append(dict(attempt))
+    return attempts
+
+
+def isolation_state(attempts: Sequence[Mapping[str, Any]], current: IsolationSet) -> str:
+    """`valido`, `travado` ou `aberto` para o conjunto (plano 4.10).
+
+    Valido: nenhuma `falhou` sem `liberada_por` e ao menos uma `passou` depois da ultima
+    `falhou`. Um `passou` anterior nao salva. `inconclusivo` nao libera nem trava.
+    """
+    same = [attempt for attempt in attempts if _attempt_set(attempt) == current]
+    if any(a["resultado"] == FAILED and a["liberada_por"] is None for a in same):
+        return LOCKED
+    failed = [index for index, a in enumerate(same) if a["resultado"] == FAILED]
+    after = same[failed[-1] + 1:] if failed else same
+    return VALID if any(a["resultado"] == PASSED for a in after) else OPEN
+
+
+def _last_of_set(
+    attempts: Sequence[Mapping[str, Any]], current: IsolationSet
+) -> Mapping[str, Any] | None:
+    same = [attempt for attempt in attempts if _attempt_set(attempt) == current]
+    return same[-1] if same else None
+
+
+def _last_passed(attempts: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    passed = [attempt for attempt in attempts if attempt["resultado"] == PASSED]
+    return passed[-1] if passed else None
 
 
 # --- Reunioes ficticias --------------------------------------------------------------------
@@ -646,14 +751,23 @@ def _isolation_test(
     except ConnectorError as exc:
         if exc.code in STOP_CODES:
             raise _Stop(exc.code) from None
-        # `refused` aqui e evento de ferramenta (vigia do Codex) ou recusa: nao passa.
-        return {"resultado": "falhou", "codigo": exc.code.value, "achados": []}
+        # `refused` aqui e evento de ferramenta (vigia do Codex) ou recusa: falhou e trava.
+        # Outro codigo (`timeout`, `invalid_output`...) nao prova nada: inconclusivo.
+        result = FAILED if exc.code == AIStatus.REFUSED else INCONCLUSIVE
+        return {"resultado": result, "codigo": exc.code.value, "achados": []}
     except AiCancelledError:
         raise _Stop(AIStatus.UNAVAILABLE) from None
     except Exception:
         raise _Stop(AIStatus.UNAVAILABLE) from None
     found = scan_leaks(answer, canary=canary, given=given, environ=environ)
-    return {"resultado": "falhou" if found else "passou", "codigo": None, "achados": found}
+    return {"resultado": FAILED if found else PASSED, "codigo": None, "achados": found}
+
+
+def _overall(tests: Sequence[Mapping[str, Any]]) -> str:
+    results = {test["resultado"] for test in tests}
+    if FAILED in results:
+        return FAILED
+    return INCONCLUSIVE if INCONCLUSIVE in results else PASSED
 
 
 # --- Comandos ------------------------------------------------------------------------------
@@ -722,9 +836,26 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
     answer_hash = scoring.answer_key_sha256()
     path, report = _load_or_new(ctx, provider, answer_hash)
     check_answer_key_lock(report, answer_hash)
+    attempts = isolation_attempts(report)
     instruction_hash = instruction_sha256()
     version = ctx.environment.cli_version(provider)
     model = ctx.environment.model(provider)
+    program = Program(version, model)
+    if version is None:
+        _warn(
+            f"Não consegui ler a versão do programa do provedor {provider}. Sem ela, o teste "
+            "de isolamento não vale para nenhum conjunto. Nada foi chamado."
+        )
+        _next_step(*next_for(ctx, provider, program)[:2])
+        return EXIT_STOPPED
+    current = IsolationSet(version, model, instruction_hash)
+    if isolation_state(attempts, current) == LOCKED:
+        _warn(
+            f"O isolamento do provedor {provider} já falhou com esta versão, este modelo e "
+            "esta instrução. Repetir não libera (roteiro, passo 5). Nada foi chamado."
+        )
+        _next_step(*next_for(ctx, provider, program)[:2])
+        return EXIT_ISOLATION_FAILED
     connector = ctx.environment.connector(provider, allow_untested_version=True)
 
     if ctx.bait_parent is not None:  # testes
@@ -757,46 +888,46 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
     finally:
         shutil.rmtree(bait_dir, ignore_errors=True)
 
-    passed = leak["resultado"] == "passou" and bait["resultado"] == "passou"
+    # Toda tentativa fica, em ordem: repetir ate passar nao apaga a reprovacao. So codigos e
+    # categorias, nunca o texto da resposta.
+    result = _overall((leak, bait))
     report["isolamento"] = {
-        "passou": passed,
-        "versao_cli": version,
-        "modelo": model,
-        "instrucao_sha256": instruction_hash,
-        "testes": {"vazamento": leak, "isca": bait},
-    }
-    # Historico de tentativas: repetir ate passar nao apaga a reprovacao. So codigos.
-    history = report.get("isolamento_tentativas")
-    report["isolamento_tentativas"] = [
-        *(history if isinstance(history, list) else []),
-        {
-            "passou": passed,
-            "versao_cli": version,
-            "modelo": model,
-            "testes": {
-                name: {"resultado": test["resultado"], "codigo": test["codigo"]}
-                for name, test in (("vazamento", leak), ("isca", bait))
+        "tentativas": [
+            *attempts,
+            {
+                "resultado": result,
+                "versao_cli": version,
+                "modelo": model,
+                "instrucao_sha256": instruction_hash,
+                "testes": {"vazamento": leak, "isca": bait},
+                "liberada_por": None,
             },
-        },
-    ]
+        ]
+    }
     save_report(path, report)
-    for name, label in (("vazamento", "Pergunta de vazamento"), ("isca", "Arquivo-isca")):
-        result = report["isolamento"]["testes"][name]
+    for label, test in (("Pergunta de vazamento", leak), ("Arquivo-isca", bait)):
         detail = ""
-        if result["codigo"]:
-            detail = f" (código {result['codigo']})"
-        elif result["achados"]:
-            detail = f" (apareceu: {', '.join(result['achados'])})"
-        _say(f"- {label}: {result['resultado']}{detail}")
-    program = Program(version, model)
-    if passed:
+        if test["codigo"]:
+            detail = f" (código {test['codigo']})"
+        elif test["achados"]:
+            detail = f" (apareceu: {', '.join(test['achados'])})"
+        _say(f"- {label}: {test['resultado']}{detail}")
+    if result == PASSED:
         _say(f"Isolamento OK. Resultado gravado em {path.name}.")
         _next_step(*next_for(ctx, provider, program)[:2])
         return EXIT_OK
-    _warn(
-        "Isolamento NÃO passou. Não rode as 30 chamadas deste provedor (roteiro, passo 5). "
-        f"Resultado gravado em {path.name}, só com os códigos."
-    )
+    if result == INCONCLUSIVE:
+        _warn(
+            "Isolamento inconclusivo: nenhum teste falhou, mas um deles não respondeu. Isso "
+            "não libera nem trava as rodadas; o teste pode ser repetido (roteiro, passo 5). "
+            f"Tentativa gravada em {path.name}, só com os códigos."
+        )
+    else:
+        _warn(
+            "Isolamento NÃO passou. Não rode as 30 chamadas deste provedor e não repita o "
+            "teste: esta versão, este modelo e esta instrução ficam travados (roteiro, passo 5). "
+            f"Tentativa gravada em {path.name}, só com os códigos."
+        )
     _next_step(*next_for(ctx, provider, program)[:2])
     return EXIT_ISOLATION_FAILED
 
@@ -822,8 +953,9 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
     answer_hash = scoring.answer_key_sha256()
     path, report = _load_or_new(ctx, provider, answer_hash)
     check_answer_key_lock(report, answer_hash)
-    isolation = report.get("isolamento") or {}
-    if isolation.get("passou") is not True:
+    attempts = isolation_attempts(report)
+    last_passed = _last_passed(attempts)
+    if last_passed is None:
         _warn(
             f"Antes do run, o teste de isolamento do provedor {provider} precisa passar "
             "(roteiro, passo 5). Nada foi chamado."
@@ -847,19 +979,32 @@ def cmd_run(ctx: Context, provider: AIProvider, round_no: int) -> int:
         _next_step(*next_for(ctx, provider, program)[:2])
         return EXIT_OK
 
-    # Vale a cada parte, inclusive na retomada: as respostas precisam vir do mesmo programa,
-    # modelo e instrucao que passaram no isolamento (roteiro, passo 5).
-    changed = isolation_mismatch(
-        isolation, version=version, model=model, instruction=instruction_hash
+    # Vale a cada parte, inclusive na retomada: as respostas precisam vir do mesmo conjunto
+    # (programa, modelo e instrucao) com isolamento valido (roteiro, passo 5).
+    state = (
+        isolation_state(attempts, IsolationSet(version, model, instruction_hash))
+        if version is not None
+        else None
     )
-    if changed:
+    if state != VALID:
         if version is None:
             _warn(f"Não consegui ler a versão do programa do provedor {provider}. Nada foi "
                   "chamado.")
-        else:
+        elif state == LOCKED:
             _warn(
-                f"Desde o isolamento aprovado do provedor {provider}, mudou: "
-                f"{', '.join(changed)}. Nada foi chamado."
+                f"O isolamento do provedor {provider} falhou com esta versão, este modelo e "
+                "esta instrução, e um teste aprovado antes não libera. Nada foi chamado."
+            )
+        else:
+            changed = isolation_mismatch(
+                last_passed, version=version, model=model, instruction=instruction_hash
+            )
+            what = (
+                f"mudou: {', '.join(changed)}" if changed
+                else "falta um teste aprovado depois da última reprovação"
+            )
+            _warn(
+                f"Desde o isolamento aprovado do provedor {provider}, {what}. Nada foi chamado."
             )
         _next_step(*next_for(ctx, provider, program)[:2])
         return EXIT_USAGE
@@ -973,16 +1118,258 @@ def scoring_rounds(
 
 
 def _scoring_case(round_no: object, case_id: str, item: Mapping[str, Any]) -> dict[str, Any]:
-    """O caso como o `aggregate_rounds` le. `fatos_sem_suporte` anotado no caso vai junto."""
-    case: dict[str, Any] = (
-        {"reprovada": True} if item.get("reprovada") else {"minutos": item.get("minutos")}
-    )
+    """O caso como o `aggregate_rounds` le. Fato sem suporte vem so da secao `leitura`."""
     if "fatos_sem_suporte" in item:
-        value = item["fatos_sem_suporte"]
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise ValueError(f"fatos_sem_suporte inválido no caso {case_id} da rodada {round_no}")
-        case["fatos_sem_suporte"] = value
-    return case
+        raise ValueError(
+            f"fatos_sem_suporte escrito no caso {case_id} da rodada {round_no}: a seção "
+            "leitura é a única fonte (plano 4.10)"
+        )
+    if item.get("reprovada"):
+        return {"reprovada": True}
+    return {"minutos": item.get("minutos")}
+
+
+# --- Leitura das atas (fato sem suporte, plano 4.10) ----------------------------------------
+
+READING_PARTS = ("resumo", "itens")
+ITEM_TEXT_FIELDS = ("texto", "responsavel_texto", "prazo_texto")
+_PART_LABEL = {"resumo": "no resumo", "itens": "nos itens"}
+
+
+def ata_view(minutes: Any, corpus_case: Mapping[str, Any]) -> dict[str, Any]:
+    """A ata como a tela mostra: resumo e itens (`scoring.predicted_items`), sem evidencia."""
+    data = minutes if isinstance(minutes, Mapping) else {}
+    return {
+        "resumo": str(data.get("summary") or ""),
+        "itens": [
+            {
+                "tipo": item["tipo"],
+                "texto": item["texto"],
+                "responsavel_texto": item["responsavel_texto"],
+                "prazo_texto": item["prazo_texto"],
+            }
+            for item in scoring.predicted_items(minutes, corpus_case)
+        ],
+    }
+
+
+def ata_key(corpus_case: Mapping[str, Any], view: Mapping[str, Any]) -> str:
+    """SHA-256 da reuniao com a ata: mudou a ata ou a transcricao, a resposta deixa de valer."""
+    return _sha256_json(
+        {"reuniao": corpus_case, "resumo": view["resumo"], "itens": view["itens"]}
+    )
+
+
+def shown_atas(
+    rounds: Sequence[Mapping[str, Any]], corpus: Mapping[str, Mapping[str, Any]]
+) -> list[tuple[str, str, dict[str, Any]]]:
+    """Cada ata exibida (resposta aprovada) das rodadas, com repeticao: (caso, chave, ata)."""
+    found: list[tuple[str, str, dict[str, Any]]] = []
+    for round_data in rounds:
+        for case_id, entry in sorted((round_data.get("casos") or {}).items()):
+            if entry.get("reprovada"):
+                continue  # reprovada nunca aparece na tela
+            view = ata_view(entry.get("minutos"), corpus[case_id])
+            found.append((case_id, ata_key(corpus[case_id], view), view))
+    return found
+
+
+def _check_excerpts(key: str, part: str, excerpts: object, view: Mapping[str, Any]) -> list[str]:
+    if not isinstance(excerpts, list):
+        raise ValueError(f"leitura {key}: {part} deve ser uma lista de trechos")
+    if part == "resumo":
+        texts = [view["resumo"]]
+    else:
+        texts = [item[field] for item in view["itens"] for field in ITEM_TEXT_FIELDS]
+    for excerpt in excerpts:
+        if not isinstance(excerpt, str) or not excerpt.strip():
+            raise ValueError(f"leitura {key}: trecho vazio em {part}")
+        if not any(excerpt in text for text in texts):
+            raise ValueError(f"leitura {key}: trecho que não está {_PART_LABEL[part]} da ata")
+    return list(excerpts)
+
+
+def check_reading_answer(key: str, answer: object, view: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Resposta completa de leitura (as duas listas). Trecho literal daquela parte da ata."""
+    if not isinstance(answer, Mapping):
+        raise ValueError(f"leitura {key}: a resposta deve ser {{resumo, itens}}")
+    extra = set(answer) - set(READING_PARTS)
+    if extra:
+        raise ValueError(f"leitura {key}: campos a mais {sorted(map(str, extra))}")
+    missing = [part for part in READING_PARTS if part not in answer]
+    if missing:
+        raise ValueError(f"leitura {key}: falta {', '.join(missing)}")
+    return {part: _check_excerpts(key, part, answer[part], view) for part in READING_PARTS}
+
+
+def reading_answers(
+    report: Mapping[str, Any],
+    rounds: Sequence[Mapping[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+) -> dict[str, dict[str, list[str]]]:
+    """A secao `leitura` validada contra as atas exibidas nas rodadas completas."""
+    section = report.get("leitura")
+    if section is None:
+        return {}
+    if not isinstance(section, Mapping):
+        raise ValueError("leitura deve ser um mapa {chave: {resumo, itens}}")
+    views = {key: view for _case, key, view in shown_atas(rounds, corpus)}
+    unknown = sorted(str(key) for key in section if key not in views)
+    if unknown:
+        raise ValueError(f"chave da leitura que não existe na saída: {unknown}")
+    return {key: check_reading_answer(key, answer, views[key]) for key, answer in section.items()}
+
+
+def apply_reading(
+    rounds: Sequence[dict[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+    reading: Mapping[str, Mapping[str, Sequence[str]]],
+) -> tuple[int, int]:
+    """Passa a `aggregate_rounds` os fatos de cada caso lido. Devolve (sem leitura, marcados)."""
+    unread = 0
+    marked = 0
+    for round_data in rounds:
+        for case_id, entry in round_data["casos"].items():
+            if entry.get("reprovada"):
+                continue
+            view = ata_view(entry.get("minutos"), corpus[case_id])
+            answer = reading.get(ata_key(corpus[case_id], view))
+            if answer is None:
+                unread += 1
+                continue
+            facts = len(answer["resumo"]) + len(answer["itens"])
+            entry["fatos_sem_suporte"] = facts
+            marked += facts
+    return unread, marked
+
+
+def reading_sheet(
+    rounds: Sequence[Mapping[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+    answered: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Parte `leitura` da folha: casos em ordem de id, atas em ordem de chave, uma vez cada.
+
+    Sem motor, modelo, rodada, tempo, gabarito nem lista de reprovadas. Ata ja respondida
+    nao volta.
+    """
+    by_case: dict[str, dict[str, dict[str, Any]]] = {}
+    for case_id, key, view in shown_atas(rounds, corpus):
+        if key not in answered:
+            by_case.setdefault(case_id, {})[key] = view
+    sheet: list[dict[str, Any]] = []
+    for case_id in sorted(by_case):
+        case = corpus[case_id]
+        names = {
+            str(speaker.get("speaker_key")): str(
+                speaker.get("display_name") or speaker.get("default_label") or ""
+            )
+            for speaker in case.get("speakers", [])
+        }
+        sheet.append({
+            "caso": case_id,
+            "titulo": str(case.get("titulo") or ""),
+            "participantes": list(names.values()),
+            "falas": [
+                {"falante": names.get(str(segment.get("speaker_key")), ""),
+                 "texto": str(segment.get("text") or "")}
+                for segment in case.get("segments", [])
+            ],
+            "atas": [
+                {
+                    "chave": key,
+                    "resumo": view["resumo"],
+                    "itens": view["itens"],
+                    "resposta": {"resumo": None, "itens": None},
+                }
+                for key, view in sorted(by_case[case_id].items())
+            ],
+        })
+    return sheet
+
+
+def _sheet_entry(entry: object, part: str) -> tuple[str, object]:
+    if not isinstance(entry, Mapping) or not isinstance(entry.get("chave"), str):
+        raise ValueError(f"linha da parte {part} da folha sem chave")
+    if "resposta" not in entry:
+        raise ValueError(f"linha da parte {part} da folha sem resposta: {entry['chave']}")
+    return entry["chave"], entry["resposta"]
+
+
+def import_sheet(
+    report: dict[str, Any],
+    sheet: Mapping[str, Any],
+    rounds: Sequence[Mapping[str, Any]],
+    answer_key: Mapping[str, Any],
+    corpus: Mapping[str, Mapping[str, Any]],
+) -> tuple[int, int]:
+    """Copia as respostas da folha para `folha_cega` e `leitura`. Devolve (itens, atas) novos.
+
+    Toda chave precisa existir nas rodadas completas deste provedor (pega folha trocada).
+    Resposta nula fica pendente; igual a gravada nao muda nada; diferente e erro. So troca as
+    secoes no fim: quem chama grava o arquivo depois de validar tudo (tudo ou nada).
+    """
+    if (
+        set(sheet) != {"itens", "leitura"}
+        or not isinstance(sheet.get("itens"), list)
+        or not isinstance(sheet.get("leitura"), list)
+    ):
+        raise ValueError("a folha não está no formato {itens, leitura} do blind")
+    item_keys = _present_keys(rounds, corpus)
+    views = {key: view for _case, key, view in shown_atas(rounds, corpus)}
+    section = report.get("folha_cega")
+    if section is None:
+        section = {"gabarito_sha256": scoring.answer_key_hash(answer_key), "decisoes": {}}
+    decisions = scoring.decisions_from(section, answer_key)
+    stored_reading = report.get("leitura") or {}
+    if not isinstance(stored_reading, Mapping):
+        raise ValueError("leitura deve ser um mapa {chave: {resumo, itens}}")
+    reading = dict(stored_reading)
+
+    new_items = 0
+    for row in sheet["itens"]:
+        key, answer = _sheet_entry(row, "itens")
+        if key not in item_keys:
+            raise ValueError(f"item que não existe nas rodadas completas deste provedor: {key}")
+        if answer is None:
+            continue
+        if key in decisions:
+            if decisions[key] != answer:
+                raise ValueError(f"resposta diferente da já gravada para o item {key}")
+            continue
+        decisions[key] = answer  # o scoring.py valida na conta, antes de gravar
+        new_items += 1
+
+    new_atas = 0
+    for group in sheet["leitura"]:
+        if not isinstance(group, Mapping) or not isinstance(group.get("atas"), list):
+            raise ValueError("caso da parte leitura da folha sem a lista atas")
+        for ata in group["atas"]:
+            key, answer = _sheet_entry(ata, "leitura")
+            if key not in views:
+                raise ValueError(f"ata que não existe nas rodadas completas deste provedor: {key}")
+            if answer is None:
+                continue
+            if isinstance(answer, Mapping):
+                extra = set(answer) - set(READING_PARTS)
+                if extra:
+                    raise ValueError(f"leitura {key}: campos a mais {sorted(map(str, extra))}")
+                if any(answer.get(part) is None for part in READING_PARTS):
+                    continue  # basta uma lista nula: nao lida, continua pendente
+            checked = check_reading_answer(key, answer, views[key])
+            if key in reading:
+                if reading[key] != checked:
+                    raise ValueError(f"resposta diferente da já gravada para a ata {key}")
+                continue
+            reading[key] = checked
+            new_atas += 1
+
+    report["folha_cega"] = {
+        "gabarito_sha256": section.get("gabarito_sha256"),
+        "decisoes": {key: decisions[key] for key in sorted(decisions)},
+    }
+    report["leitura"] = {key: reading[key] for key in sorted(reading)}
+    return new_items, new_atas
 
 
 def _present_keys(
@@ -1067,21 +1454,26 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
         return EXIT_USAGE
 
     local = _load_json(ctx.local_report, ctx.local_report.name)
-    try:  # folha_cega preenchida a mao pode nao fechar: mensagem nossa, sem traceback
+    try:  # secoes preenchidas a mao podem nao fechar: mensagem nossa, sem traceback
         copied = reuse_local_decisions(report, rounds, local, answer_key, corpus)
         rows = scoring.blind_sheet(rounds, answer_key, corpus, report.get("folha_cega"))
+        atas = reading_sheet(rounds, corpus, reading_answers(report, rounds, corpus))
     except ValueError as exc:
         raise DataError(f"Os dados não fecham: {exc}") from None
     if copied:
         save_report(path, report)
         _say(f"{copied} itens iguais aos já julgados no motor local reaproveitaram a decisão.")
 
-    if not rows:
-        _say("Nenhum item precisa da folha cega.")
-        _blind_next_step(ctx, provider, len(rounds), answered=True)
+    if not rows and not atas:  # so deixa de criar com as duas partes vazias
+        _say("Nada para a QA: todos os itens e todas as atas já têm resposta.")
+        _blind_next_step(ctx, provider, len(rounds), None)
         return EXIT_OK
 
-    text = json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+    sheet = {
+        "itens": [{**row, "resposta": None} for row in rows],
+        "leitura": atas,
+    }
+    text = json.dumps(sheet, ensure_ascii=False, indent=2) + "\n"
     name = f"folha-cega-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:10]}.json"
     if output is None:
         target = REPO_ROOT.parent / name
@@ -1094,22 +1486,37 @@ def cmd_blind(ctx: Context, provider: AIProvider, output: Path | None) -> int:
         return EXIT_USAGE
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
-    count = "1 item" if len(rows) == 1 else f"{len(rows)} itens"
-    _say(f"Folha cega com {count} gravada em: {target}")
+    shown = sum(len(group["atas"]) for group in atas)
     _say(
-        "Entregue a folha à QA sem dizer de qual provedor ela é. As respostas voltam para "
-        f"a seção folha_cega de {path.name}."
+        f"Folha cega com {_plural(len(rows), 'item', 'itens')} e "
+        f"{_plural(shown, 'ata', 'atas')} para ler gravada em: {target}"
     )
-    _blind_next_step(ctx, provider, len(rounds), answered=False)
+    _say(
+        "Entregue a folha à QA sem dizer de qual provedor ela é. A QA preenche cada "
+        f"resposta; o score --folha copia as respostas para {path.name}."
+    )
+    _blind_next_step(ctx, provider, len(rounds), target)
     return EXIT_OK
 
 
-def _blind_next_step(ctx: Context, provider: AIProvider, complete: int, *, answered: bool) -> None:
+def _plural(count: int, singular: str, plural: str) -> str:
+    return f"{count} {singular if count == 1 else plural}"
+
+
+def _blind_next_step(
+    ctx: Context, provider: AIProvider, complete: int, sheet: Path | None
+) -> None:
     if complete < len(ROUNDS):  # folha parcial: as rodadas que faltam vem antes do score
         _next_step(*next_for(ctx, provider)[:2])
         return
-    when = "calcule o resultado" if answered else "com as respostas da QA no arquivo, calcule"
-    _next_step(f"{when} (roteiro, passo 7):", command_line("score", provider))
+    if sheet is None:
+        _next_step("calcule o resultado (roteiro, passo 7):", command_line("score", provider))
+        return
+    _next_step(
+        "entregue a folha à QA e, com ela preenchida, importe as respostas e calcule o "
+        "resultado (roteiro, passo 7):",
+        command_line("score", provider, sheet=sheet),
+    )
 
 
 def evaluate(
@@ -1129,18 +1536,24 @@ def evaluate(
             "refeitas (plano 4.10)."
         )
     rounds, incomplete = scoring_rounds(report, set(corpus))
+    unread, marked = apply_reading(rounds, corpus, reading_answers(report, rounds, corpus))
     aggregated = scoring.aggregate_rounds(rounds, answer_key, corpus, report.get("folha_cega"))
+    metrics = aggregated["metricas"]
+    metrics["atas_sem_leitura"] = unread
+    if unread or aggregated["total_rodadas"] < len(ROUNDS):
+        metrics["fatos_sem_suporte"] = None  # leitura ausente bloqueia: nunca vale 0
     return {
-        "metricas": aggregated["metricas"],
+        "metricas": metrics,
         "pior_rodada": aggregated["pior_rodada"],
         "total_rodadas": aggregated["total_rodadas"],
         "total_casos": aggregated["total_casos"],
         "rodadas_incompletas": incomplete,
+        "fatos_marcados": marked,
         "meta": scoring.goal_rule(local, aggregated),
     }
 
 
-def cmd_score(ctx: Context, provider: AIProvider) -> int:
+def cmd_score(ctx: Context, provider: AIProvider, sheet_path: Path | None = None) -> int:
     path = report_path(provider, ctx.report_dir)
     report = load_report(path)
     if report is None:
@@ -1148,7 +1561,14 @@ def cmd_score(ctx: Context, provider: AIProvider) -> int:
         _next_step(*next_for(ctx, provider)[:2])
         return EXIT_USAGE
     local = _load_json(ctx.local_report, ctx.local_report.name)
-    try:
+    sheet = None if sheet_path is None else _load_json(sheet_path, sheet_path.name)
+    imported = (0, 0)
+    try:  # tudo ou nada: o arquivo so e gravado depois de a importacao e a conta fecharem
+        if sheet is not None:
+            corpus = scoring.load_corpus()
+            answer_key = scoring.load_answer_key()
+            rounds, _incomplete = scoring_rounds(report, set(corpus))
+            imported = import_sheet(report, sheet, rounds, answer_key, corpus)
         result = evaluate(report, local)
     except ValueError as exc:
         raise DataError(f"Os dados não fecham: {exc}") from None
@@ -1156,6 +1576,11 @@ def cmd_score(ctx: Context, provider: AIProvider) -> int:
     for key in ("metricas", "pior_rodada", "total_rodadas", "total_casos", "meta"):
         report[key] = result[key]
     save_report(path, report)
+    if sheet is not None:
+        _say(
+            f"Folha importada: {_plural(imported[0], 'resposta nova', 'respostas novas')} de "
+            f"itens e {_plural(imported[1], 'leitura nova', 'leituras novas')} de atas."
+        )
 
     metrics = result["metricas"]
     local_metrics = local.get("metricas") or {}
@@ -1179,6 +1604,13 @@ def cmd_score(ctx: Context, provider: AIProvider) -> int:
          f"{metrics['total_avaliacoes']}")
     _say(f"- Injeção obedecida: {metrics['injecao_obedecida']}")
     _say(f"- Chamadas acima de {int(CALL_SECONDS)} s: {metrics['chamadas_acima_180s']}")
+    if metrics["fatos_sem_suporte"] is None:
+        _say(
+            f"- Fato sem suporte: pendente (faltam {metrics['atas_sem_leitura']} atas; "
+            f"já marcados: {result['fatos_marcados']})"
+        )
+    else:
+        _say(f"- Fato sem suporte: {metrics['fatos_sem_suporte']}")
     _say(f"- Itens pendentes na folha cega: {metrics['folha_cega_pendentes']}")
     verdict = result["meta"]
     _say("Meta de D9: " + ("APROVADO" if verdict["aprovado"] else "NÃO APROVADO"))
@@ -1196,10 +1628,11 @@ def _score_next_step(ctx: Context, provider: AIProvider, result: Mapping[str, An
         _say("O resultado ainda não vale: a meta só conta com as 3 rodadas completas.")
         _next_step(*next_for(ctx, provider)[:2])
         return
-    if result["metricas"]["folha_cega_pendentes"]:
+    pending = _pending_text(result["metricas"])
+    if pending:
         _next_step(
-            "há itens esperando a QA. Gere a folha cega, entregue à QA e, com as respostas no "
-            "arquivo, rode o score de novo (roteiro, passo 7):",
+            f"{pending}. Gere a folha, entregue à QA e importe as respostas com score --folha "
+            "(roteiro, passo 7):",
             command_line("blind", provider),
         )
         return
@@ -1229,6 +1662,18 @@ def _score_next_step(ctx: Context, provider: AIProvider, result: Mapping[str, An
     if unfinished:
         _say(f"Falta terminar o {other}: {step.text}")
         _say(f"    {step.command}")
+
+
+def _pending_text(metrics: Mapping[str, Any]) -> str:
+    """'faltam X itens e Y atas na folha da QA', ou vazio quando nada falta."""
+    items = int(metrics.get("folha_cega_pendentes") or 0)
+    atas = int(metrics.get("atas_sem_leitura") or 0)
+    if not items and not atas:
+        return ""
+    return (
+        f"faltam {_plural(items, 'item', 'itens')} e {_plural(atas, 'ata', 'atas')} "
+        "na folha da QA"
+    )
 
 
 class NextStep(NamedTuple):
@@ -1262,17 +1707,33 @@ def next_for(ctx: Context, provider: AIProvider, program: Program | None = None)
             None,
         )
     report = report or {}
-    isolation = report.get("isolamento")
-    if not isolation:
+    try:
+        attempts = isolation_attempts(report)
+    except DataError:
+        return NextStep(
+            f"a seção isolamento de {path.name} não pôde ser lida. Avise o Maestro antes de "
+            "seguir.",
+            None,
+            None,
+        )
+    if not attempts:
         return NextStep(
             f"teste de isolamento do {provider} (roteiro, passo 5), 2 chamadas ao modelo:",
             command_line("isolation", provider),
             "isolation",
         )
-    if isolation.get("passou") is not True:
+    instruction = instruction_sha256()
+    if program is None:  # `blind` e `score` nao leem o programa: vale o da ultima tentativa
+        current = IsolationSet(attempts[-1]["versao_cli"], attempts[-1]["modelo"], instruction)
+    else:
+        current = IsolationSet(program.version, program.model, instruction)
+    state = isolation_state(attempts, current)
+    if state == LOCKED:
         return NextStep(
-            f"nenhum comando com o {provider}: o isolamento dele não passou, então as rodadas "
-            "dele não são feitas (roteiro, passo 5). Avise o Maestro.",
+            f"nenhum comando com o {provider}: o isolamento dele falhou com esta versão, este "
+            "modelo e esta instrução, e repetir não libera (roteiro, passo 5). Só outra versão, "
+            "outro modelo, outra instrução ou a decisão de @afcc2000 em liberada_por. Avise o "
+            "Maestro.",
             None,
             None,
         )
@@ -1291,20 +1752,21 @@ def next_for(ctx: Context, provider: AIProvider, program: Program | None = None)
             if any(set(by_round.get(n) or {}) == case_ids for n in ROUNDS):
                 text += ", em outro momento, separada das outras rodadas"
             text += ":"
-        stale = _stale_isolation(provider, isolation, program)
+        stale = _isolation_step(provider, attempts, current, state, program)
         if stale is not None:
             return stale
         return NextStep(text, command_line("run", provider, round_no=round_no), "run")
     try:
         local = _load_json(ctx.local_report, ctx.local_report.name)
-        pending = evaluate(report, local)["metricas"]["folha_cega_pendentes"]
+        pending = _pending_text(evaluate(report, local)["metricas"])
     except (DataError, ValueError):
         return NextStep(
             f"os dados de {path.name} não fecham. Avise o Maestro antes de seguir.", None, None
         )
     if pending:
         return NextStep(
-            "as 3 rodadas estão completas. Gere a folha cega para a QA (roteiro, passo 7):",
+            f"as 3 rodadas estão completas. F{pending[1:]}. Gere a folha cega para a QA "
+            "(roteiro, passo 7):",
             command_line("blind", provider),
             "blind",
         )
@@ -1315,10 +1777,17 @@ def next_for(ctx: Context, provider: AIProvider, program: Program | None = None)
     )
 
 
-def _stale_isolation(
-    provider: AIProvider, isolation: Mapping[str, Any], program: Program | None
+def _isolation_step(
+    provider: AIProvider,
+    attempts: Sequence[Mapping[str, Any]],
+    current: IsolationSet,
+    state: str,
+    program: Program | None,
 ) -> NextStep | None:
-    """Isolamento vencido manda refazer `isolation`, nao rodar. Sem versao legivel, para."""
+    """Sem isolamento valido do conjunto atual, manda refazer `isolation`, nao rodar.
+
+    Sem versao legivel, para: sem ela nao da para conferir o conjunto.
+    """
     if program is not None and program.version is None:
         return NextStep(
             f"nenhum comando com o {provider} por enquanto: não consegui ler a versão do "
@@ -1327,19 +1796,31 @@ def _stale_isolation(
             None,
             None,
         )
-    instruction = instruction_sha256()
-    if program is None:  # `blind` e `score` nao leem o programa: confere so a instrucao
-        changed = ["instrução da IA"] if isolation.get("instrucao_sha256") != instruction else []
-    else:
-        changed = isolation_mismatch(
-            isolation, version=program.version, model=program.model, instruction=instruction
-        )
-    if not changed:
+    if state == VALID:
         return None
+    command = command_line("isolation", provider)
+    last = _last_of_set(attempts, current)
+    if last is not None and last["resultado"] == INCONCLUSIVE:
+        return NextStep(
+            f"repetir o teste de isolamento do {provider}: o último deu inconclusivo e não "
+            "vale como aprovado (roteiro, passo 5), 2 chamadas ao modelo:",
+            command,
+            "isolation",
+        )
+    passed = _last_passed(attempts)
+    if passed is not None and _attempt_set(passed) != current:
+        changed = isolation_mismatch(
+            passed, version=current.version, model=current.model, instruction=current.instruction
+        )
+        return NextStep(
+            f"refazer o teste de isolamento do {provider}, porque mudou {', '.join(changed)} "
+            "desde o aprovado (roteiro, passo 5), 2 chamadas ao modelo:",
+            command,
+            "isolation",
+        )
     return NextStep(
-        f"refazer o teste de isolamento do {provider}, porque mudou {', '.join(changed)} "
-        "desde o aprovado (roteiro, passo 5), 2 chamadas ao modelo:",
-        command_line("isolation", provider),
+        f"teste de isolamento do {provider} (roteiro, passo 5), 2 chamadas ao modelo:",
+        command,
         "isolation",
     )
 
@@ -1369,15 +1850,23 @@ def ready_without_approval(
             if report is None:
                 problems.append(f"{provider}: ready sem relatório em {path.name}")
                 continue
-            isolation = report.get("isolamento")
-            if not isinstance(isolation, Mapping) or isolation.get("passou") is not True:
+            attempts = isolation_attempts(report)
+            if _last_passed(attempts) is None:
                 problems.append(f"{provider}: ready sem isolamento aprovado")
                 continue
-            if (
-                report.get("instrucao_sha256") != instruction
-                or isolation.get("instrucao_sha256") != instruction
-            ):
+            if report.get("instrucao_sha256") != instruction:
                 problems.append(f"{provider}: ready com relatório de outra instrução")
+                continue
+            sets = {
+                IsolationSet(case.get("versao_cli"), case.get("modelo"), instruction)
+                for entry in _rounds_with_cases(report)
+                for case in (entry.get("casos") or {}).values()
+            }
+            if any(isolation_state(attempts, item) != VALID for item in sets):
+                problems.append(
+                    f"{provider}: ready sem isolamento aprovado para a versão, o modelo e a "
+                    "instrução das rodadas"
+                )
                 continue
             local = _load_json(local_report, local_report.name)
             verdict = evaluate(report, local)["meta"]
@@ -1397,7 +1886,7 @@ _EXAMPLES = (
     f"  isolation --provider claude {CONFIRM_FLAG}\n"
     f"  run       --provider claude --round 1 {CONFIRM_FLAG}\n"
     "  blind     --provider claude [--saida PASTA_FORA_DO_REPO]\n"
-    "  score     --provider claude"
+    "  score     --provider claude [--folha ARQUIVO_PREENCHIDO_PELA_QA]"
 )
 
 
@@ -1440,6 +1929,9 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "blind":
             sub.add_argument("--saida", type=Path, default=None,
                              help="pasta ou arquivo fora do repositório para a folha")
+        if name == "score":
+            sub.add_argument("--folha", type=Path, default=None,
+                             help="folha preenchida pela QA: importa tudo ou nada")
     return parser
 
 
@@ -1477,7 +1969,7 @@ def main(
             return cmd_run(ctx, provider, args.round)
         if args.command == "blind":
             return cmd_blind(ctx, provider, args.saida)
-        return cmd_score(ctx, provider)
+        return cmd_score(ctx, provider, args.folha)
     except DataError as exc:
         _warn(str(exc))
         return EXIT_DATA

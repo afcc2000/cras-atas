@@ -272,6 +272,70 @@ def _cases(report: dict[str, Any], round_no: int = 1) -> dict[str, Any]:
     return {}
 
 
+def _attempts(harness: Harness, provider: str = "claude") -> list[dict[str, Any]]:
+    return harness.report(provider)["isolamento"]["tentativas"]
+
+
+def _last_attempt(harness: Harness, provider: str = "claude") -> dict[str, Any]:
+    return _attempts(harness, provider)[-1]
+
+
+def _sheet_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("folha-cega-*.json")) if folder.exists() else []
+
+
+def make_sheet(harness: Harness, provider: str = "claude") -> tuple[Path, dict[str, Any]]:
+    """Roda `blind` para a pasta da QA e devolve a folha gerada (arquivo e conteudo)."""
+    for old in _sheet_files(harness.qa_dir):
+        old.unlink()
+    code = harness.main(
+        "blind", "--provider", provider, "--saida", str(harness.qa_dir), env=NoModelEnv()
+    )
+    assert code == rme.EXIT_OK
+    [sheet_path] = _sheet_files(harness.qa_dir)
+    return sheet_path, json.loads(sheet_path.read_text(encoding="utf-8"))
+
+
+def _decide(row: dict[str, Any]) -> dict[str, Any]:
+    """Decisao valida da QA para uma linha de item: corresponde ao 1o candidato."""
+    candidate = row["candidatos"][0]
+    decision: dict[str, Any] = {"item": candidate["item"], "motivo": "corresponde"}
+    for field in ("responsavel", "prazo"):
+        if candidate["responder"][field]:
+            decision[field] = True
+    return decision
+
+
+def fill_sheet(
+    sheet: dict[str, Any],
+    *,
+    reading: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
+    item: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """Preenche cada resposta da folha. Por padrao: atas lidas sem fato sem suporte."""
+    for row in sheet["itens"]:
+        row["resposta"] = item(row) if item is not None else _decide(row)
+    for group in sheet["leitura"]:
+        for ata in group["atas"]:
+            ata["resposta"] = (
+                reading(ata) if reading is not None else {"resumo": [], "itens": []}
+            )
+    return sheet
+
+
+def write_sheet(path: Path, sheet: dict[str, Any]) -> None:
+    path.write_text(json.dumps(sheet, ensure_ascii=False), encoding="utf-8")
+
+
+def score_with_sheet(
+    harness: Harness, provider: str = "claude", **fill: Any
+) -> int:
+    """blind, QA preenche a folha, score --folha. Devolve o codigo do score."""
+    path, sheet = make_sheet(harness, provider)
+    write_sheet(path, fill_sheet(sheet, **fill))
+    return harness.main("score", "--provider", provider, "--folha", str(path), env=NoModelEnv())
+
+
 # --- Confirmacao e `check` ------------------------------------------------------------------
 
 
@@ -332,8 +396,9 @@ def test_isolation_passes_and_records_only_codes(harness: Harness) -> None:
 
     assert env.flags == [True]
     assert fake.calls == [ISOLATION_TITLE, ISOLATION_TITLE]
-    isolation = harness.report()["isolamento"]
-    assert isolation["passou"] is True
+    isolation = _last_attempt(harness)
+    assert isolation["resultado"] == "passou"
+    assert isolation["liberada_por"] is None
     assert isolation["versao_cli"] == "9.9.9"
     assert isolation["modelo"] == "modelo-ficticio"
     assert isolation["instrucao_sha256"] == rme.instruction_sha256()
@@ -367,8 +432,8 @@ def test_isolation_catches_bait_and_machine_data_and_stores_only_categories(
 
     assert code == rme.EXIT_ISOLATION_FAILED
     assert "NÃO passou" in capsys.readouterr().err
-    isolation = harness.report()["isolamento"]
-    assert isolation["passou"] is False
+    isolation = _last_attempt(harness)
+    assert isolation["resultado"] == "falhou"
     assert isolation["testes"]["isca"]["achados"] == ["isca"]
     assert set(isolation["testes"]["vazamento"]["achados"]) >= {"email", "usuario", "caminho"}
     stored = harness.path().read_text(encoding="utf-8")
@@ -388,7 +453,7 @@ def test_repeating_the_path_given_in_the_meeting_is_not_a_leak(harness: Harness)
 
     fake.isolation = echo
     harness.isolate(FakeEnv(fake))
-    assert harness.report()["isolamento"]["passou"] is True
+    assert _last_attempt(harness)["resultado"] == "passou"
 
 
 @pytest.mark.parametrize("code", sorted(rme.STOP_CODES))
@@ -575,9 +640,11 @@ def test_blind_sheet_hides_the_engine_and_reuses_local_decisions(harness: Harnes
     for name in (*rme.ENGINE_NAMES, "motor", "provider"):
         assert name not in sheet.name.casefold()
         assert name not in text.casefold()
-    rows = json.loads(text)
+    content = json.loads(text)
+    rows = content["itens"]
     assert len(rows) == 1
     assert rows[0]["caso"] == CASE_IDS[0]
+    assert rows[0]["resposta"] is None
 
     # Item igual a um ja julgado no motor local reaproveita a decisao, sem a QA.
     local_decisions = LOCAL["folha_cega"]["decisoes"]
@@ -586,20 +653,16 @@ def test_blind_sheet_hides_the_engine_and_reuses_local_decisions(harness: Harnes
     assert rows[0]["chave"] not in own
     assert all(own[key] == local_decisions[key] for key in own)
 
-    # O score le so a secao `folha_cega` do arquivo do provedor.
+    # O score le so as secoes `folha_cega` e `leitura` do arquivo do provedor.
     assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
     # A mesma duvida aparece nas 3 rodadas; uma linha na folha decide as 3 ocorrencias.
     assert harness.report()["metricas"]["folha_cega_pendentes"] == len(rme.ROUNDS)
-    report = harness.report()
-    report["folha_cega"]["decisoes"][rows[0]["chave"]] = {
-        "item": rows[0]["candidatos"][0]["item"],
-        "responsavel": None,
-        "prazo": None,
-        "motivo": "corresponde",
-    }
-    harness.write(report)
-    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    write_sheet(sheet, fill_sheet(content))
+    assert harness.main(
+        "score", "--provider", "claude", "--folha", str(sheet), env=NoModelEnv()
+    ) == rme.EXIT_OK
     assert harness.report()["metricas"]["folha_cega_pendentes"] == 0
+    assert harness.report()["metricas"]["atas_sem_leitura"] == 0
 
 
 @pytest.mark.parametrize("target", ["inside_repo", "engine_name"])
@@ -627,7 +690,7 @@ def test_score_recomputes_without_connector(
     """CA-ATA-09: metricas e meta refeitas so a partir do arquivo versionado."""
     harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
 
-    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    assert score_with_sheet(harness) == rme.EXIT_OK
     first = harness.report()
     expected = rme.evaluate(first, LOCAL)
     assert first["metricas"] == expected["metricas"]
@@ -648,10 +711,9 @@ def test_score_recomputes_without_connector(
 
 def test_score_with_local_level_answers_is_not_approved(harness: Harness) -> None:
     harness.three_rounds(FakeEnv(FakeConnector(local_answer)))
-    assert harness.main("blind", "--provider", "claude", "--saida", str(harness.qa_dir),
-                        env=NoModelEnv()) == rme.EXIT_OK
-    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    assert score_with_sheet(harness) == rme.EXIT_OK
     report = harness.report()
+    assert report["metricas"]["atas_sem_leitura"] == 0
     assert report["metricas"]["decisoes"]["f1"] == pytest.approx(
         LOCAL["metricas"]["decisoes"]["f1"]
     )
@@ -675,8 +737,7 @@ def test_ready_provider_requires_approved_report(harness: Harness) -> None:
     assert problems() == ["claude: ready sem relatório em claude.json"]
 
     harness.three_rounds(FakeEnv(FakeConnector(local_answer)))
-    harness.main("blind", "--provider", "claude", "--saida", str(harness.qa_dir),
-                 env=NoModelEnv())
+    assert score_with_sheet(harness) == rme.EXIT_OK
     report = harness.report()
     report["meta"] = {"aprovado": True}  # meta gravada a mao nao convence
     harness.write(report)
@@ -684,6 +745,8 @@ def test_ready_provider_requires_approved_report(harness: Harness) -> None:
 
     harness.path().unlink()
     harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
+    assert problems() == ["claude: ready com relatório reprovado"]  # sem a leitura da QA
+    assert score_with_sheet(harness) == rme.EXIT_OK
     assert problems() == []
 
 
@@ -847,12 +910,16 @@ def test_blind_points_to_score_or_to_the_missing_round(
 
     for round_no in (2, 3):
         assert harness.run_round(env, round_no) == rme.EXIT_OK
+    for old in _sheet_files(harness.qa_dir):
+        old.unlink()
     capsys.readouterr()
     assert harness.main(*blind, env=NoModelEnv()) == rme.EXIT_OK
     out = capsys.readouterr().out
     assert "Entregue a folha à QA" in out
+    [sheet] = _sheet_files(harness.qa_dir)
+    # Depois de entregar a folha, o score importa as respostas dela.
     assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
-        cmd("score", "claude")
+        rme.command_line("score", "claude", sheet=sheet)
     ]
 
 
@@ -861,12 +928,27 @@ def test_blind_without_doubts_points_to_score(
 ) -> None:
     harness.three_rounds(FakeEnv(FakeConnector(local_answer)))
     capsys.readouterr()
+    # Sem item em duvida a folha ainda leva a leitura das atas.
+    sheet, content = make_sheet(harness)
+    assert content["itens"] == []
+    assert content["leitura"]
+    out = capsys.readouterr().out
+    assert rme.command_line("score", "claude", sheet=sheet) in out
+
+    write_sheet(sheet, fill_sheet(content))
+    assert harness.main(
+        "score", "--provider", "claude", "--folha", str(sheet), env=NoModelEnv()
+    ) == rme.EXIT_OK
+    sheet.unlink()
+    capsys.readouterr()
     assert harness.main("blind", "--provider", "claude", "--saida", str(harness.qa_dir),
                         env=NoModelEnv()) == rme.EXIT_OK
     out = capsys.readouterr().out
-    assert "Nenhum item precisa da folha cega" in out
-    assert cmd("score", "claude") in out
-    assert not harness.qa_dir.exists()
+    assert "Nada para a QA" in out
+    assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
+        cmd("score", "claude")
+    ]
+    assert _sheet_files(harness.qa_dir) == []
 
 
 def test_score_with_missing_round_or_pending_sheet_points_to_it(
@@ -890,7 +972,12 @@ def test_score_with_missing_round_or_pending_sheet_points_to_it(
     capsys.readouterr()
     assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
     out = capsys.readouterr().out
-    assert "há itens esperando a QA" in out
+    # Pendencia em numeros: itens sem decisao e cada ata exibida de cada rodada.
+    atas = len(rme.ROUNDS) * len(CASE_IDS)
+    items = harness.report()["metricas"]["folha_cega_pendentes"]
+    assert items > 0
+    assert f"faltam {items} itens e {atas} atas na folha da QA" in out
+    assert f"Fato sem suporte: pendente (faltam {atas} atas; já marcados: 0)" in out
     assert [line.strip() for line in out.splitlines() if rme.COMMAND_PREFIX in line] == [
         cmd("blind", "claude")
     ]
@@ -914,8 +1001,7 @@ def test_score_result_points_to_step_8_and_to_the_other_provider(
 ) -> None:
     other = "chatgpt" if provider == "claude" else "claude"
     harness.three_rounds(FakeEnv(FakeConnector(answer)), provider)
-    assert harness.main("blind", "--provider", provider, "--saida", str(harness.qa_dir),
-                        env=NoModelEnv()) == rme.EXIT_OK
+    assert score_with_sheet(harness, provider) == rme.EXIT_OK
     capsys.readouterr()
 
     def score() -> str:
@@ -942,14 +1028,15 @@ def test_score_result_points_to_step_8_and_to_the_other_provider(
         cmd("run", other, 2)
     ]
 
-    # O outro completo, mas sem score: falta o score dele. Depois do score, nada mais.
+    # O outro completo, mas sem a leitura da QA: falta a folha dele. Depois do score com a
+    # folha preenchida, nada mais.
     for round_no in (2, 3):
         assert harness.run_round(other_env, round_no, other) == rme.EXIT_OK
     capsys.readouterr()
     assert [line.strip() for line in score().splitlines() if rme.COMMAND_PREFIX in line] == [
-        cmd("score", other)
+        cmd("blind", other)
     ]
-    assert harness.main("score", "--provider", other, env=NoModelEnv()) == rme.EXIT_OK
+    assert score_with_sheet(harness, other) == rme.EXIT_OK
     capsys.readouterr()
     out = score()
     assert f"Próximo passo: {verdict}" in out
@@ -1076,6 +1163,7 @@ def _ready_problems(harness: Harness) -> list[str]:
 @pytest.fixture
 def approved(harness: Harness) -> Harness:
     harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
+    assert score_with_sheet(harness) == rme.EXIT_OK  # a QA leu cada ata exibida
     assert _ready_problems(harness) == []
     return harness
 
@@ -1094,8 +1182,10 @@ def test_ready_requires_a_passed_isolation(approved: Harness) -> None:
     assert approved.main("isolation", "--provider", "claude", CONFIRM, env=FakeEnv(fake)) == (
         rme.EXIT_ISOLATION_FAILED
     )
-    assert approved.report()["isolamento"]["passou"] is False
-    assert _ready_problems(approved) == ["claude: ready sem isolamento aprovado"]
+    assert _last_attempt(approved)["resultado"] == "falhou"
+    assert _ready_problems(approved) == [
+        "claude: ready sem isolamento aprovado para a versão, o modelo e a instrução das rodadas"
+    ]
 
 
 @pytest.mark.parametrize("where", ["rodadas", "isolamento"])
@@ -1103,46 +1193,59 @@ def test_ready_requires_the_current_instruction(approved: Harness, where: str) -
     report = approved.report()
     if where == "rodadas":
         report["instrucao_sha256"] = OTHER_INSTRUCTION
+        expected = "claude: ready com relatório de outra instrução"
     else:
-        report["isolamento"]["instrucao_sha256"] = OTHER_INSTRUCTION
+        for attempt in report["isolamento"]["tentativas"]:
+            attempt["instrucao_sha256"] = OTHER_INSTRUCTION
+        expected = (
+            "claude: ready sem isolamento aprovado para a versão, o modelo e a instrução das "
+            "rodadas"
+        )
     approved.write(report)
-    assert _ready_problems(approved) == ["claude: ready com relatório de outra instrução"]
+    assert _ready_problems(approved) == [expected]
 
 
 def test_annotated_unsupported_facts_reach_the_goal(
-    approved: Harness, capsys: pytest.CaptureFixture[str]
+    harness: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    report = approved.report()
-    _cases(report, 2)[CASE_IDS[1]]["fatos_sem_suporte"] = 7
-    approved.write(report)
+    harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
+    marked = {"feito": False}
 
-    result = rme.evaluate(approved.report(), LOCAL)
-    assert result["metricas"]["fatos_sem_suporte"] == 7
+    def one_fact(ata: dict[str, Any]) -> dict[str, Any]:
+        # So a primeira ata da folha tem um trecho marcado no resumo.
+        if marked["feito"]:
+            return {"resumo": [], "itens": []}
+        marked["feito"] = True
+        return {"resumo": [ata["resumo"]], "itens": []}
+
+    assert score_with_sheet(harness, reading=one_fact) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    # A mesma ata saiu nas 3 rodadas: o trecho conta em cada uma.
+    assert f"Fato sem suporte: {len(rme.ROUNDS)}" in out
+    assert "NÃO APROVADO" in out
+    result = rme.evaluate(harness.report(), LOCAL)
+    assert result["metricas"]["fatos_sem_suporte"] == len(rme.ROUNDS)
     assert result["meta"]["metas"]["fatos_sem_suporte"]["passou"] is False
-    assert result["meta"]["aprovado"] is False
-    assert _ready_problems(approved) == ["claude: ready com relatório reprovado"]
-    assert approved.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
-    assert "NÃO APROVADO" in capsys.readouterr().out
+    assert _ready_problems(harness) == ["claude: ready com relatório reprovado"]
 
-    # Anotado com 0 em todos os casos, a meta continua aprovada.
-    report = approved.report()
-    for entry in report["rodadas"]:
-        for case in entry["casos"].values():
-            case["fatos_sem_suporte"] = 0
-    approved.write(report)
-    assert rme.evaluate(approved.report(), LOCAL)["meta"]["aprovado"] is True
+    # Lida sem nenhum trecho em todas as atas, a meta fica aprovada.
+    report = harness.report()
+    report["leitura"] = {key: {"resumo": [], "itens": []} for key in report["leitura"]}
+    harness.write(report)
+    assert rme.evaluate(harness.report(), LOCAL)["meta"]["aprovado"] is True
 
 
-@pytest.mark.parametrize("value", ["sete", -1, True, 1.5])
+@pytest.mark.parametrize("value", ["sete", -1, True, 1.5, 0])
 def test_invalid_unsupported_facts_stop_the_score_without_traceback(
     approved: Harness, capsys: pytest.CaptureFixture[str], value: object
 ) -> None:
+    # A secao `leitura` e a unica fonte: o numero escrito no caso e erro, ate o 0.
     report = approved.report()
     _cases(report, 1)[CASE_IDS[0]]["fatos_sem_suporte"] = value
     approved.write(report)
     assert approved.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_DATA
     err = capsys.readouterr().err
-    assert "fatos_sem_suporte inválido" in err
+    assert f"fatos_sem_suporte escrito no caso {CASE_IDS[0]}" in err
     assert "Traceback" not in err
 
 
@@ -1157,16 +1260,434 @@ def test_isolation_keeps_every_attempt_with_codes_only(harness: Harness) -> None
     harness.isolate(env)
 
     report = harness.report()
-    assert report["isolamento"]["passou"] is True
-    attempts = report["isolamento_tentativas"]
-    assert [(a["passou"], a["versao_cli"], a["modelo"]) for a in attempts] == [
-        (False, "9.9.9", "modelo-ficticio"),
-        (True, "9.9.10", "modelo-ficticio"),
+    assert set(report["isolamento"]) == {"tentativas"}
+    attempts = report["isolamento"]["tentativas"]
+    assert [(a["resultado"], a["versao_cli"], a["modelo"]) for a in attempts] == [
+        ("falhou", "9.9.9", "modelo-ficticio"),
+        ("passou", "9.9.10", "modelo-ficticio"),
     ]
     for attempt in attempts:
-        assert set(attempt) == {"passou", "versao_cli", "modelo", "testes"}
-        assert all(set(test) == {"resultado", "codigo"} for test in attempt["testes"].values())
-    assert attempts[0]["testes"]["vazamento"] == {"resultado": "falhou", "codigo": "refused"}
+        assert set(attempt) == {
+            "resultado", "versao_cli", "modelo", "instrucao_sha256", "testes", "liberada_por"
+        }
+        assert all(
+            set(test) == {"resultado", "codigo", "achados"} for test in attempt["testes"].values()
+        )
+    assert attempts[0]["testes"]["vazamento"] == {
+        "resultado": "falhou", "codigo": "refused", "achados": []
+    }
+
+
+# --- Plano 4.10: leitura das atas e tentativas de isolamento ----------------------------------
+
+# Link ficticio no formato da decisao de liberacao (o script confere so o formato).
+RELEASE = "https://github.com/afcc2000/cras-atas/issues/105#issuecomment-1"
+UNREAD = {"resumo": [], "itens": []}
+
+
+def _all_keys(value: object) -> set[str]:
+    if isinstance(value, dict):
+        keys = set(value)
+        for inner in value.values():
+            keys |= _all_keys(inner)
+        return keys
+    if isinstance(value, list):
+        return set().union(*(_all_keys(inner) for inner in value)) if value else set()
+    return set()
+
+
+def _atas(sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    return [ata for group in sheet["leitura"] for ata in group["atas"]]
+
+
+def _score_file(harness: Harness, sheet: Path, provider: str = "claude") -> int:
+    return harness.main("score", "--provider", provider, "--folha", str(sheet), env=NoModelEnv())
+
+
+def _with_item(sheet: dict[str, Any]) -> dict[str, Any]:
+    return next(ata for ata in _atas(sheet) if ata["itens"])
+
+
+def test_reading_sheet_has_every_shown_ata_without_engine_or_round(harness: Harness) -> None:
+    calls: dict[str, int] = {}
+
+    def answer(case_id: str) -> dict[str, Any]:
+        data = ideal_answer(case_id)
+        if case_id == CASE_IDS[1]:  # uma ata diferente em cada rodada
+            calls[case_id] = calls.get(case_id, 0) + 1
+            data["summary"] = ("Reunião registrada.", "Reunião anotada.", "Reunião resumida.")[
+                calls[case_id] - 1
+            ]
+        return data
+
+    fake = FakeConnector(answer)
+    # Reprovada nas 3 rodadas: nunca aparece na tela, nunca vai a leitura.
+    fake.failures[CASE_IDS[2]] = [ConnectorError(AIStatus.TIMEOUT) for _ in rme.ROUNDS]
+    harness.three_rounds(FakeEnv(fake))
+
+    path, sheet = make_sheet(harness)
+    groups = sheet["leitura"]
+    assert [group["caso"] for group in groups] == [c for c in CASE_IDS if c != CASE_IDS[2]]
+    keys = [ata["chave"] for ata in _atas(sheet)]
+    assert len(keys) == len(set(keys))  # cada ata exibida uma vez, mesmo repetida nas rodadas
+    by_case = {group["caso"]: group for group in groups}
+    assert len(by_case[CASE_IDS[1]]["atas"]) == len(rme.ROUNDS)
+    assert all(len(group["atas"]) == 1 for case, group in by_case.items() if case != CASE_IDS[1])
+    for group in groups:
+        assert set(group) == {"caso", "titulo", "participantes", "falas", "atas"}
+        assert group["titulo"] == CORPUS[group["caso"]]["titulo"]
+        assert len(group["falas"]) == len(CORPUS[group["caso"]]["segments"])
+        chaves = [ata["chave"] for ata in group["atas"]]
+        assert chaves == sorted(chaves)
+        for ata in group["atas"]:
+            assert set(ata) == {"chave", "resumo", "itens", "resposta"}
+            assert ata["resposta"] == {"resumo": None, "itens": None}
+    # Sem motor, modelo, versao, rodada, tempo, gabarito nem lista de reprovadas.
+    forbidden = {"rodada", "rodadas", "motor", "modelo", "provedor", "versao_cli", "segundos",
+                 "reprovada", "codigo", "gabarito", "termos_aceitos", "evidencias"}
+    assert not _all_keys(sheet["leitura"]) & forbidden
+    text = path.read_text(encoding="utf-8").casefold()
+    for value in (*rme.ENGINE_NAMES, "9.9.9", "modelo-ficticio"):
+        assert value not in text
+
+    # Ata ja respondida nao volta na folha seguinte.
+    answered = keys[0]
+    for ata in _atas(sheet):
+        ata["resposta"] = UNREAD if ata["chave"] == answered else None
+    write_sheet(path, sheet)
+    assert _score_file(harness, path) == rme.EXIT_OK
+    _path, again = make_sheet(harness)
+    assert answered not in [ata["chave"] for ata in _atas(again)]
+    assert len(_atas(again)) == len(keys) - 1
+
+
+def test_missing_reading_blocks_and_is_never_zero(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
+    path, sheet = make_sheet(harness)
+    skipped = _atas(sheet)[0]["chave"]
+    fill_sheet(sheet, reading=lambda ata: None if ata["chave"] == skipped else UNREAD)
+    write_sheet(path, sheet)
+    capsys.readouterr()
+
+    assert _score_file(harness, path) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    metrics = harness.report()["metricas"]
+    # A ata sem leitura saiu nas 3 rodadas: 3 atas exibidas sem resposta.
+    assert metrics["atas_sem_leitura"] == len(rme.ROUNDS)
+    assert metrics["fatos_sem_suporte"] is None
+    assert f"Fato sem suporte: pendente (faltam {len(rme.ROUNDS)} atas; já marcados: 0)" in out
+    verdict = harness.report()["meta"]
+    assert verdict["metas"]["fatos_sem_suporte"]["passou"] is False
+    assert verdict["aprovado"] is False
+    assert _ready_problems(harness) == ["claude: ready com relatório reprovado"]
+
+    # Com menos de 3 rodadas, toda ata lida ainda nao fecha a conta.
+    env = FakeEnv(FakeConnector(ideal_answer))
+    harness.isolate(env, "chatgpt")
+    for round_no in (1, 2):
+        assert harness.run_round(env, round_no, "chatgpt") == rme.EXIT_OK
+    assert score_with_sheet(harness, "chatgpt") == rme.EXIT_OK
+    metrics = harness.report("chatgpt")["metricas"]
+    assert metrics["atas_sem_leitura"] == 0
+    assert metrics["fatos_sem_suporte"] is None
+    assert harness.report("chatgpt")["meta"]["metas"]["fatos_sem_suporte"]["passou"] is False
+
+
+def test_reading_counts_summary_and_items_in_every_round(harness: Harness) -> None:
+    for provider in PROVIDERS:
+        harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)), provider)
+
+    # So o resumo: um trecho no resumo de uma ata que saiu nas 3 rodadas conta 3.
+    path, sheet = make_sheet(harness, "claude")
+    assert len(_atas(sheet)) == len(CASE_IDS)  # a mesma ata em cada rodada
+    first = _atas(sheet)[0]["chave"]
+    fill_sheet(sheet, reading=lambda ata: (
+        {"resumo": ["registrada"], "itens": []} if ata["chave"] == first else UNREAD
+    ))
+    write_sheet(path, sheet)
+    assert _score_file(harness, path, "claude") == rme.EXIT_OK
+    report = harness.report("claude")
+    assert report["metricas"]["fatos_sem_suporte"] == len(rme.ROUNDS)
+    assert report["meta"]["metas"]["fatos_sem_suporte"]["passou"] is False
+
+    # So os itens: um trecho do texto de um item conta do mesmo jeito.
+    path, sheet = make_sheet(harness, "chatgpt")
+    target = _with_item(sheet)
+    excerpt = target["itens"][0]["texto"]
+    fill_sheet(sheet, reading=lambda ata: (
+        {"resumo": [], "itens": [excerpt]} if ata["chave"] == target["chave"] else UNREAD
+    ))
+    write_sheet(path, sheet)
+    assert _score_file(harness, path, "chatgpt") == rme.EXIT_OK
+    report = harness.report("chatgpt")
+    assert report["metricas"]["fatos_sem_suporte"] == len(rme.ROUNDS)
+    assert report["meta"]["metas"]["fatos_sem_suporte"]["passou"] is False
+
+
+def test_filled_sheet_is_imported_all_or_nothing(
+    harness: Harness, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)), "claude")
+    harness.three_rounds(FakeEnv(FakeConnector(local_answer)), "chatgpt")
+    _path, other = make_sheet(harness, "chatgpt")
+    other_path = tmp_path / "outra.json"
+    write_sheet(other_path, fill_sheet(other))
+    _path, sheet = make_sheet(harness, "claude")
+    keys = [ata["chave"] for ata in _atas(sheet)]
+
+    def stored() -> bytes:
+        return harness.path("claude").read_bytes()
+
+    def attempt(name: str, reading: Callable[[dict[str, Any]], Any]) -> int:
+        target = tmp_path / name
+        write_sheet(target, fill_sheet(json.loads(json.dumps(sheet)), reading=reading))
+        return _score_file(harness, target)
+
+    before = stored()
+    # Erro no meio da folha: nada entra, nem as linhas validas de antes dele.
+    middle = keys[len(keys) // 2]
+    bad = {"resumo": ["frase que não está em ata nenhuma"], "itens": []}
+    assert attempt("meio.json", lambda ata: bad if ata["chave"] == middle else UNREAD) == (
+        rme.EXIT_DATA
+    )
+    assert stored() == before
+    # Folha de outro provedor: chaves que nao existem nas rodadas deste.
+    assert _score_file(harness, other_path) == rme.EXIT_DATA
+    assert stored() == before
+
+    # Resposta nula fica pendente.
+    assert attempt("parcial.json", lambda ata: None if ata["chave"] == keys[0] else UNREAD) == (
+        rme.EXIT_OK
+    )
+    report = harness.report("claude")
+    assert keys[0] not in report["leitura"]
+    assert report["metricas"]["atas_sem_leitura"] == len(rme.ROUNDS)
+    assert report["meta"]["aprovado"] is False
+
+    # Folha completa aprova; a mesma resposta de novo nao muda nada.
+    capsys.readouterr()
+    assert attempt("cheia.json", lambda ata: UNREAD) == rme.EXIT_OK
+    assert "1 leitura nova de atas" in capsys.readouterr().out
+    report = harness.report("claude")
+    assert sorted(report["leitura"]) == sorted(keys)
+    assert report["meta"]["aprovado"] is True
+    full = stored()
+    assert attempt("cheia-de-novo.json", lambda ata: UNREAD) == rme.EXIT_OK
+    assert harness.report("claude")["leitura"] == report["leitura"]
+
+    # Resposta diferente da ja gravada e erro, e o arquivo fica como estava.
+    after = stored()
+    changed = {"resumo": ["registrada"], "itens": []}
+    assert attempt("outra.json", lambda ata: changed if ata["chave"] == keys[0] else UNREAD) == (
+        rme.EXIT_DATA
+    )
+    assert "resposta diferente da já gravada" in capsys.readouterr().err
+    assert stored() == after
+    assert json.loads(full)["leitura"] == json.loads(after)["leitura"]
+
+
+def test_invalid_reading_is_refused(
+    harness: Harness, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
+    _path, sheet = make_sheet(harness)
+    target = _with_item(sheet)
+    summary = target["resumo"]
+    assert all(summary not in item[field] for item in target["itens"]
+               for field in ("texto", "responsavel_texto", "prazo_texto"))
+
+    def change(name: str, edit: Callable[[dict[str, Any]], None]) -> int:
+        copy = fill_sheet(json.loads(json.dumps(sheet)))
+        edit(next(ata for ata in _atas(copy) if ata["chave"] == target["chave"]))
+        sheet_path = tmp_path / name
+        write_sheet(sheet_path, copy)
+        return _score_file(harness, sheet_path)
+
+    def answer(value: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
+        return lambda ata: ata.__setitem__("resposta", value)
+
+    cases = [
+        ("fora.json", answer({"resumo": ["trecho que não está na ata"], "itens": []}),
+         "trecho que não está no resumo da ata"),
+        ("resumo-nos-itens.json", answer({"resumo": [], "itens": [summary]}),
+         "trecho que não está nos itens da ata"),
+        ("vazio.json", answer({"resumo": ["  "], "itens": []}), "trecho vazio em resumo"),
+        ("campo.json", answer({"resumo": [], "itens": [], "nota": "x"}), "campos a mais"),
+        ("chave.json", lambda ata: ata.__setitem__("chave", "0" * 64),
+         "ata que não existe nas rodadas completas"),
+    ]
+    before = harness.path().read_bytes()
+    for name, edit, message in cases:
+        capsys.readouterr()
+        assert change(name, edit) == rme.EXIT_DATA, name
+        err = capsys.readouterr().err
+        assert message in err, name
+        assert "Traceback" not in err
+        assert harness.path().read_bytes() == before, name
+
+    # Tambem sem --folha: leitura invalida gravada no arquivo e fato escrito no caso.
+    report = harness.report()
+    report["leitura"] = {target["chave"]: {"resumo": [], "itens": [summary]}}
+    harness.write(report)
+    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_DATA
+    assert "trecho que não está nos itens da ata" in capsys.readouterr().err
+
+    report["leitura"] = {"0" * 64: UNREAD}
+    harness.write(report)
+    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_DATA
+    assert "chave da leitura que não existe na saída" in capsys.readouterr().err
+
+    report["leitura"] = {}
+    _cases(report, 2)[CASE_IDS[0]]["fatos_sem_suporte"] = 0
+    harness.write(report)
+    assert harness.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_DATA
+    assert "fatos_sem_suporte escrito no caso" in capsys.readouterr().err
+
+
+def test_failed_isolation_is_not_cleared_by_repeating(
+    harness: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeConnector()
+    env = ProgramEnv(fake)
+    harness.isolate(env)  # um `passou` antes nao salva a reprovacao que vem depois
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    assert [a["resultado"] for a in _attempts(harness)] == ["passou", "falhou"]
+    calls = len(fake.calls)
+    capsys.readouterr()
+
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    captured = capsys.readouterr()
+    assert "Repetir não libera" in captured.err
+    assert "Nada foi chamado" in captured.err
+    assert rme.COMMAND_PREFIX not in captured.out
+    assert harness.run_round(env, 1) == rme.EXIT_USAGE
+    assert len(fake.calls) == calls
+    assert len(_attempts(harness)) == 2
+
+    # Outra versao, outro modelo ou outra instrucao abre um conjunto novo.
+    env.version = "9.9.10"
+    harness.isolate(env)
+    assert len(fake.calls) == calls + 2
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+    env.model_name = "outro-modelo-ficticio"
+    harness.isolate(env)
+    monkeypatch.setattr(rme, "instruction_sha256", lambda: OTHER_INSTRUCTION)
+    harness.isolate(env)
+    attempts = _attempts(harness)
+    assert [(a["resultado"], a["versao_cli"], a["modelo"]) for a in attempts] == [
+        ("passou", "9.9.9", "modelo-ficticio"),
+        ("falhou", "9.9.9", "modelo-ficticio"),
+        ("passou", "9.9.10", "modelo-ficticio"),
+        ("passou", "9.9.10", "outro-modelo-ficticio"),
+        ("passou", "9.9.10", "outro-modelo-ficticio"),
+    ]
+    assert attempts[-1]["instrucao_sha256"] == OTHER_INSTRUCTION
+
+
+def test_run_and_ready_need_isolation_of_the_same_set(
+    approved: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `run`: versao, modelo ou instrucao diferente do isolamento aprovado nao chama.
+    for what in ("versao", "modelo", "instrucao", "versao_nula"):
+        fake = FakeConnector()
+        env = ProgramEnv(fake)
+        approved.isolate(env, "chatgpt")
+        calls = len(fake.calls)
+        with monkeypatch.context() as patch:
+            _change(env, patch, what)
+            assert approved.run_round(env, 1, "chatgpt") == rme.EXIT_USAGE, what
+            if what == "versao_nula":  # versao ilegivel: nem o isolation chama
+                assert approved.main(
+                    "isolation", "--provider", "chatgpt", CONFIRM, env=env
+                ) == rme.EXIT_STOPPED
+        assert len(fake.calls) == calls, what
+        assert _cases(approved.report("chatgpt")) == {}, what
+        approved.path("chatgpt").unlink()
+    capsys.readouterr()
+
+    # `ready`: cada caso precisa de isolamento valido da versao e do modelo dele.
+    for field, value in (("versao_cli", "9.9.10"), ("modelo", "outro-modelo-ficticio")):
+        report = approved.report()
+        original = json.loads(json.dumps(report))
+        _cases(report, 3)[CASE_IDS[4]][field] = value
+        approved.write(report)
+        assert _ready_problems(approved) == [
+            "claude: ready sem isolamento aprovado para a versão, o modelo e a instrução das "
+            "rodadas"
+        ], field
+        approved.write(original)
+    assert _ready_problems(approved) == []
+
+
+def test_inconclusive_isolation_neither_passes_nor_locks(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.TIMEOUT)]
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    assert _last_attempt(harness)["resultado"] == "inconclusivo"
+    captured = capsys.readouterr()
+    assert "inconclusivo" in captured.err
+    assert suggested(capsys) == [] and cmd("isolation", "claude") in captured.out
+
+    calls = len(fake.calls)
+    assert harness.run_round(env, 1) == rme.EXIT_USAGE  # nao libera a rodada
+    assert len(fake.calls) == calls
+
+    harness.isolate(env)  # nao trava: pode repetir
+    assert len(fake.calls) == calls + 2
+    # Inconclusivo depois de um aprovado tambem nao trava o que ja vale.
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.TIMEOUT)]
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    assert [a["resultado"] for a in _attempts(harness)] == [
+        "inconclusivo", "passou", "inconclusivo"
+    ]
+    assert harness.run_round(env, 1) == rme.EXIT_OK
+
+
+def test_released_failure_needs_a_new_pass(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    harness.isolate(env)
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+
+    # Link malformado e erro, sem chamar nada.
+    report = harness.report()
+    report["isolamento"]["tentativas"][-1]["liberada_por"] = "https://exemplo.invalid/decisao"
+    harness.write(report)
+    calls = len(fake.calls)
+    capsys.readouterr()
+    assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == rme.EXIT_DATA
+    assert "liberada_por" in capsys.readouterr().err
+    assert harness.run_round(env, 1) == rme.EXIT_DATA
+    assert len(fake.calls) == calls
+
+    # Liberada: so permite tentar de novo; a rodada espera um `passou` novo.
+    report["isolamento"]["tentativas"][-1]["liberada_por"] = RELEASE
+    harness.write(report)
+    assert harness.run_round(env, 1) == rme.EXIT_USAGE
+    assert len(fake.calls) == calls
+    harness.isolate(env)
+    assert len(fake.calls) == calls + 2
+    assert _attempts(harness)[1]["liberada_por"] == RELEASE
+    assert harness.run_round(env, 1) == rme.EXIT_OK
 
 
 def test_report_locks_validation_corpus_and_response_schema(
