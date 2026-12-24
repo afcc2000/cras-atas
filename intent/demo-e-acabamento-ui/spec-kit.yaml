@@ -18,7 +18,7 @@ spec_merge_sha: "b98c1dd287227223d21a11b9277bc65bac79bc82"
 risk: baixo
 effort: 3
 wsjf: 3.00
-locked_at: "2026-12-23T22:00:31-03:00"
+locked_at: "2026-12-24T00:57:10-03:00"
 
 artifacts:
   intent: "intent/demo-e-acabamento-ui/intent.md"
@@ -173,6 +173,7 @@ service_worker_cache:
   only_exact_test: "tests/unit/test_frontend_shell_cache.py"
   other_tests_pattern: "cras-atas-shell-v\\d+"
   never_reuse: ["v6", "v7", "v8"]
+  ata_ia_sync: "cras-atas-shell-v8"
   next_free_for_partial_rollback: "cras-atas-shell-v9"
 
 ata_ia_sync:
@@ -187,14 +188,33 @@ ata_ia_sync:
     - "CA-DC17.1 a CA-DC17.6 executados, sem skip"
     - "revisao do diff de app.js por quem escreveu a W1"
   conflicts:
-    - { path: "frontend/js/app.js", resolution: "somar askConsent e ROUTE_TITLES; decisao de confirmar so em replaceMinutesPrompt" }
+    - { path: "frontend/js/app.js", resolution: "applyRoute: aiSettings.leave() e depois o document.title desta onda; sai a linha com o sufixo cras.atas. ROUTE_TITLES somado na ordem gravar, historico, privacidade, configuracoes, reuniao. Se a F2 ja entrou: somar askConsent; decisao de confirmar so em replaceMinutesPrompt" }
     - { path: "frontend/js/views.js", resolution: "manter confirmWithDialog(opener) e texto por error_code; confirmIfEdited nao volta" }
-    - { path: "frontend/index.html", resolution: "manter os dois lados; linha da IA logo antes da caixa de consentimento" }
-    - { path: "frontend/sw.js", resolution: "uniao do APP_SHELL; cache = maior + 1" }
-    - { path: "tests/unit/test_frontend_shell_cache.py", resolution: "fica o da ata com IA, com numero novo e lista unida" }
+    - { path: "frontend/index.html", resolution: "manter os dois lados; linha da IA logo antes da caixa de consentimento; ai-consent-dialog e example-dialog inteiros, cada um com o seu </dialog>" }
+    - { path: "frontend/sw.js", resolution: "uniao do APP_SHELL, 20 itens; cache = maior + 1 = cras-atas-shell-v8 (v5 aqui, v7 na ata com IA); se uma frente subir o cache antes, vale a regra" }
+    - { path: "tests/unit/test_frontend_shell_cache.py", resolution: "ficam os 3 testes da ata com IA e test_shell_has_fonts_and_expected_cache desta onda; ver allowed_test_changes" }
+    - { path: "tests/unit/test_frontend_wave2_safety.py", resolution: "so o comentario do topo conflita; fica o desta onda" }
+    - { path: "tests/unit/test_frontend_wave4_finish.py", resolution: "nao conflita, mas falha depois do merge; ver allowed_test_changes" }
     - { path: ".github/workflows/ci.yml", resolution: "as duas sandboxes nos gatilhos" }
     - { path: "Docs/STATE.md", resolution: "Maestro une" }
     - { path: "intent/BACKLOG.md", resolution: "Maestro une" }
+  allowed_test_changes:
+    - path: "tests/unit/test_frontend_wave4_finish.py"
+      exhaustive: true
+      changes:
+        - { test: "test_titles", action: trocar_lista_exata, from: ["gravar", "historico", "privacidade", "reuniao"], to: ["gravar", "historico", "privacidade", "configuracoes", "reuniao"] }
+    - path: "tests/unit/test_frontend_shell_cache.py"
+      exhaustive: true
+      changes:
+        - { test: "EXPECTED_CACHE_NAME", action: trocar_literal, to: "cras-atas-shell-v8" }
+        - { test: "EXPECTED_APP_SHELL", action: acrescentar, to: ["/js/ai-settings.js", "/js/ai-text.js"] }
+        - { test: "test_shell_has_fonts_and_expected_cache", action: trocar_literal, from: "== 18", to: "== 20" }
+        - { test: "comentario do topo", action: atualizar_sequencia, to: "Onda 4 = v5, S1 = v6, F1 = v7, sync = v8, F2 = v9" }
+    - path: "tests/unit/test_frontend_wave2_safety.py"
+      exhaustive: true
+      changes:
+        - { test: "comentario do topo", action: manter, to: "o desta onda" }
+  simulated: { onda4: "4d74647", ata_ia: "e906ab0", date: "2026-12-24" }
 
 ci_contract:
   slice: W0
