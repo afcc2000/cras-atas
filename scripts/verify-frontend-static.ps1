@@ -143,6 +143,7 @@ function Read-CssDeclaration {
                     File = $File
                     Prop = (ConvertTo-CssLine $buffer.Substring(0, $colon)).ToLowerInvariant()
                     Value = ($raw -replace '(?i)\s*!\s*important$', '')
+                    Important = $raw -match '(?i)!\s*important$'
                     Selector = $stack[$stack.Count - 1].Prelude
                     At = @($stack | Where-Object { $_.IsAt } | ForEach-Object { $_.Prelude })
                     Position = $bufferAt
@@ -159,6 +160,26 @@ function Read-CssDeclaration {
         $bufferAt = $token.Index
     }
     return [pscustomobject]@{ Declarations = $declarations; Blocks = $blocks }
+}
+
+# Especificidade (a, b, c) de um seletor simples, como número a*10000 + b*100 + c.
+# :where() vale zero; :is(), :not() e :has() valem o argumento (aproximação: soma plana).
+function Get-CssSpecificity {
+    param([AllowEmptyString()][string]$Selector)
+
+    $s = [regex]::Replace($Selector, '(?i):where\([^()]*\)', '')
+    $s = [regex]::Replace($s, '(?i):(is|not|has)\(', ' ')
+    $s = $s -replace '\)', ' '
+    $s = [regex]::Replace($s, '"[^"]*"|''[^'']*''', '""')
+    $ids = [regex]::Matches($s, '#[\w-]+').Count
+    $attributes = [regex]::Matches($s, '\[[^\]]*\]').Count
+    $s = [regex]::Replace($s, '\[[^\]]*\]', ' ')
+    $elements = [regex]::Matches($s, '::[\w-]+').Count
+    $s = [regex]::Replace($s, '::[\w-]+', ' ')
+    $classes = [regex]::Matches($s, '\.[\w-]+').Count + [regex]::Matches($s, ':[\w-]+').Count
+    $s = [regex]::Replace($s, '[#.:][\w-]+', ' ')
+    $elements += [regex]::Matches($s, '(?<![\w-])[a-zA-Z][\w-]*').Count
+    return $ids * 10000 + ($attributes + $classes) * 100 + $elements
 }
 
 function ConvertTo-ColorNumber {
@@ -264,8 +285,8 @@ function Invoke-GlassRule {
             foreach ($match in [regex]::Matches($text, '(?is)<style\b[^>]*>(.*?)</style>')) {
                 $parsedList += Read-CssDeclaration $match.Groups[1].Value "$relative <style>"
             }
-            foreach ($match in [regex]::Matches($text, '(?i)\sstyle\s*=\s*(?:"([^"]*)"|''([^'']*)'')')) {
-                $parsedList += Read-CssDeclaration ("[style]{" + $match.Groups[1].Value + $match.Groups[2].Value + "}") "$relative [style]"
+            foreach ($match in [regex]::Matches($text, '(?i)\sstyle\s*=\s*(?:"([^"]*)"|''([^'']*)''|([^\s"''<>=`]+))')) {
+                $parsedList += Read-CssDeclaration ("[style]{" + $match.Groups[1].Value + $match.Groups[2].Value + $match.Groups[3].Value + "}") "$relative [style]"
             }
             foreach ($match in [regex]::Matches($text, '(?i)\s(fill|stroke|stop-color|flood-color|lighting-color|color)\s*=\s*"([^"]*)"')) {
                 $attributeColors.Add([pscustomobject]@{ File = $relative; Prop = $match.Groups[1].Value.ToLowerInvariant(); Value = $match.Groups[2].Value })
@@ -414,10 +435,23 @@ function Invoke-GlassRule {
         if ($media.Start -lt $supportsEnd) {
             $problems.Add("${glassFile}: bloco de preferencias antes do @supports")
         }
+        # Nada aninhado no bloco: um @media interno pode nunca valer.
+        foreach ($inner in @($glassBlocks | Where-Object { $_.Start -gt $media.Start -and $_.Start -lt $media.End })) {
+            $problems.Add("${glassFile}: bloco '$($inner.Prelude)' aninhado no @media de preferencias")
+        }
+        # Depois das preferências, nada volta a mexer em fundo, desfoque ou sombra das três classes.
+        $watched = @("background", "background-color", "-webkit-backdrop-filter", "backdrop-filter", "box-shadow")
+        foreach ($d in @($glassDecls | Where-Object { $_.Position -gt $media.End -and $_.Prop -in $watched })) {
+            foreach ($part in (Get-SelectorPart $d.Selector)) {
+                if ($part -cmatch '\.(glass|glass-dark|glass-sheet)(?![\w-])') {
+                    $problems.Add("${glassFile}: $($d.Prop) de '$part' depois do @media de preferencias")
+                }
+            }
+        }
         foreach ($name in $opaque.Keys) {
             $selector = $permission + $name
             $inside = @($glassDecls | Where-Object {
-                $_.Position -gt $media.Start -and $_.Position -lt $media.End -and (Get-SelectorPart $_.Selector) -ccontains $selector
+                $_.Position -gt $media.Start -and $_.Position -lt $media.End -and @($_.At).Count -eq 1 -and (Get-SelectorPart $_.Selector) -ccontains $selector
             })
             $needed = [ordered]@{
                 "background" = $opaque[$name]
@@ -436,13 +470,56 @@ function Invoke-GlassRule {
     Add-GlassResult "G5" @($problems)
 
     # G6 Impressão
+    # Só valem declarações de print.css fora de bloco ou em @media print, que vençam a cascata do
+    # vidro (:root[data-glass="on"] .x, especificidade 0,3,0): !important, especificidade maior, ou
+    # igual com print.css carregado depois de glass.css no index.html. Fundo só opaco.
     $problems = New-Object System.Collections.Generic.List[string]
+    $glassSpecificity = Get-CssSpecificity ':root[data-glass="on"] .glass'
+    $printAfterGlass = $false
+    if ($texts.ContainsKey("index.html")) {
+        $glassLink = $texts["index.html"].IndexOf("css/glass.css")
+        $printLink = $texts["index.html"].IndexOf("css/print.css")
+        $printAfterGlass = $glassLink -ge 0 -and $printLink -gt $glassLink
+    }
+    $printBackgrounds = @("var(--bg-snow)", "var(--bg-void)", "#ffffff", "#fff", "white", "rgb(255,255,255)")
     $printDecls = @($decls | Where-Object { $_.File -eq "css/print.css" })
     foreach ($name in $opaque.Keys) {
         $classPattern = '(^|[\s>+~])\.' + [regex]::Escape($name) + '$'
-        $mine = @($printDecls | Where-Object { @(Get-SelectorPart $_.Selector | Where-Object { $_ -cmatch $classPattern }).Count -gt 0 })
-        if (@($mine | Where-Object { $_.Prop -in @("background", "background-color") }).Count -eq 0) {
+        $mine = @()
+        $outOfPrint = $false
+        $losing = $false
+        foreach ($d in $printDecls) {
+            $parts = @(Get-SelectorPart $d.Selector | Where-Object { $_ -cmatch $classPattern })
+            if ($parts.Count -eq 0) {
+                continue
+            }
+            $printOnly = @(@($d.At) | Where-Object { (ConvertTo-CssKey $_) -ne "@mediaprint" }).Count -eq 0
+            if (-not $printOnly) {
+                $outOfPrint = $true
+                continue
+            }
+            $best = ($parts | ForEach-Object { Get-CssSpecificity $_ } | Measure-Object -Maximum).Maximum
+            $wins = $d.Important -or $best -gt $glassSpecificity -or ($best -eq $glassSpecificity -and $printAfterGlass)
+            if (-not $wins) {
+                $losing = $true
+                continue
+            }
+            $mine += $d
+        }
+        if ($outOfPrint) {
+            $problems.Add("css/print.css: regra de .$name em bloco que nao e @media print")
+        }
+        if ($losing) {
+            $problems.Add("css/print.css: regra de .$name sem !important nem especificidade para vencer o vidro")
+        }
+        $backgrounds = @($mine | Where-Object { $_.Prop -in @("background", "background-color") })
+        if ($backgrounds.Count -eq 0) {
             $problems.Add("css/print.css: .$name sem fundo anulado")
+        }
+        foreach ($d in $backgrounds) {
+            if ((ConvertTo-CssKey $d.Value) -notin $printBackgrounds) {
+                $problems.Add("css/print.css: fundo de .$name na impressao precisa ser opaco (#FFFFFF, var(--bg-snow) ou var(--bg-void))")
+            }
         }
         foreach ($prop in @("-webkit-backdrop-filter", "backdrop-filter", "box-shadow")) {
             if (@($mine | Where-Object { $_.Prop -eq $prop -and $_.Value -eq "none" }).Count -eq 0) {
