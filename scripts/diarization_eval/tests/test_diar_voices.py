@@ -50,11 +50,18 @@ class FakeEngine:
         return samples, self.rate
 
 
-def test_cache_per_voice_and_text(tmp_path: Path) -> None:
+@pytest.fixture
+def prepared_cache() -> Path:
+    return contracts.open_cache().root
+
+
+@pytest.mark.parametrize("explicit", [False, True], ids=["ambiente", "argumento"])
+def test_cache_per_voice_and_text(prepared_cache: Path, explicit: bool) -> None:
     engine = FakeEngine()
+    args = {"cache_dir": prepared_cache} if explicit else {}
 
     def say(voice_id: str, text: str):
-        return voices.synthesize(voice_id, text, cache_dir=tmp_path, engine=engine)
+        return voices.synthesize(voice_id, text, engine=engine, **args)
 
     first, first_sha = say("cadu", "olá")
     again, again_sha = say("cadu", "olá")
@@ -64,11 +71,11 @@ def test_cache_per_voice_and_text(tmp_path: Path) -> None:
     say("cadu", "outra frase")
     say("faber", "olá")
     assert len(engine.calls) == 3
-    assert len(list((tmp_path / "utterances").rglob("*.wav"))) == 3
-    assert not list(tmp_path.rglob("*.part"))
+    assert len(list((prepared_cache / "utterances").rglob("*.wav"))) == 3
+    assert not list(prepared_cache.rglob("*.part"))
 
 
-def test_other_rates_are_resampled_to_16k(tmp_path: Path) -> None:
+def test_other_rates_are_resampled_to_16k(prepared_cache: Path) -> None:
     seen = []
 
     def resample(samples, rate):
@@ -76,7 +83,7 @@ def test_other_rates_are_resampled_to_16k(tmp_path: Path) -> None:
         return samples[::2]
 
     samples, _ = voices.synthesize(
-        "cadu", "olá", cache_dir=tmp_path, engine=FakeEngine(32_000), resample=resample
+        "cadu", "olá", cache_dir=prepared_cache, engine=FakeEngine(32_000), resample=resample
     )
     assert seen == [32_000] and samples.shape == (80,)
 
@@ -94,7 +101,8 @@ def test_synthesis_refuses_cache_before_any_write(
     if not explicit:
         monkeypatch.setenv("DIAR_EVAL_CACHE", str(folder))
     engine = FakeEngine()
-    with pytest.raises(contracts.UsageError, match="app|marcador"):
+    reason = "cache de modelos do app" if protected else "marcador"
+    with pytest.raises(contracts.UsageError, match=reason):
         voices.synthesize("cadu", "texto fictício", engine=engine, **args)
     assert not engine.calls
     assert sorted(path.name for path in folder.iterdir()) == ["sentinela.txt"]
@@ -102,7 +110,7 @@ def test_synthesis_refuses_cache_before_any_write(
 
 def test_cache_folder_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DIAR_EVAL_CACHE", raising=False)
-    with pytest.raises(ValueError, match="DIAR_EVAL_CACHE"):
+    with pytest.raises(contracts.UsageError, match="DIAR_EVAL_CACHE"):
         voices.synthesize("cadu", "olá", engine=FakeEngine())
     with pytest.raises(ValueError, match="desconhecida"):
         voices.synthesize("ninguem", "olá", cache_dir=Path("x"), engine=FakeEngine())
@@ -116,7 +124,7 @@ def test_cache_folder_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_windows_text_goes_by_utf8_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, voice_id: str, script: str, name: str
+    prepared_cache: Path, monkeypatch: pytest.MonkeyPatch, voice_id: str, script: str, name: str
 ) -> None:
     seen = {}
 
@@ -132,23 +140,23 @@ def test_windows_text_goes_by_utf8_file(
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
     monkeypatch.setattr(voices.subprocess, "run", fake_run)
-    samples, _ = voices.synthesize(voice_id, TEXT, cache_dir=tmp_path)
+    samples, _ = voices.synthesize(voice_id, TEXT, cache_dir=prepared_cache)
     assert seen["text"] == TEXT.encode("utf-8")
     assert not seen["shell"]
     assert not any(TEXT in part or "Reunião" in part for part in seen["args"])
     assert Path(seen["args"][seen["args"].index("-File") + 1]) == STUDY / script
     assert seen["args"][seen["args"].index("-VoiceName") + 1] == name
     assert samples.shape == (32,) and samples[0] == 0.25
-    assert not list(tmp_path.rglob("text.txt"))
+    assert not list(prepared_cache.rglob("text.txt"))
 
 
-def test_windows_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_failure_is_reported(prepared_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_run(args, **kwargs):
         return subprocess.CompletedProcess(args, 3, b"", b"")
 
     monkeypatch.setattr(voices.subprocess, "run", fake_run)
     with pytest.raises(RuntimeError, match=r"maria.*3"):
-        voices.synthesize("maria", "olá", cache_dir=tmp_path)
+        voices.synthesize("maria", "olá", cache_dir=prepared_cache)
 
 
 def fake_sherpa(seen: dict) -> types.ModuleType:
@@ -205,11 +213,11 @@ def install(cache: Path, voice_id: str) -> None:
             (folder / name).write_bytes(b"x")
 
 
-def test_piper_has_no_noise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_piper_has_no_noise(prepared_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict = {}
     monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa(seen))
-    install(tmp_path, "cadu")
-    voices.synthesize("cadu", "olá", cache_dir=tmp_path)
+    install(prepared_cache, "cadu")
+    voices.synthesize("cadu", "olá", cache_dir=prepared_cache)
     vits = seen["config"].model.vits
     assert (vits.noise_scale, vits.noise_scale_w) == (0.0, 0.0)
     assert Path(vits.model).name == "pt_BR-cadu-medium.onnx"
@@ -217,21 +225,21 @@ def test_piper_has_no_noise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_supertonic_gets_portuguese_and_seed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    prepared_cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict = {}
     monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa(seen))
-    install(tmp_path, "supertonic-3")
-    voices.synthesize("supertonic-3", "olá", cache_dir=tmp_path)
+    install(prepared_cache, "supertonic-3")
+    voices.synthesize("supertonic-3", "olá", cache_dir=prepared_cache)
     generation = seen["generate"][1][0]
     assert generation.sid == 3
     assert generation.extra == {"lang": "pt", "seed": str(voices.SUPERTONIC_SEED)}
 
 
-def test_missing_voice_files_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_voice_files_stop(prepared_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa({}))
     with pytest.raises(FileNotFoundError, match="voices/vits-piper-pt_BR-jeff-medium"):
-        voices.synthesize("jeff", "olá", cache_dir=tmp_path)
+        voices.synthesize("jeff", "olá", cache_dir=prepared_cache)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell 5.1")

@@ -17,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from scripts.diarization_eval import contracts
 
 HERE = Path(__file__).resolve().parent
 VOICES_PATH = HERE.parents[1] / "tests" / "fixtures" / "diarization_eval" / "vozes.json"
@@ -113,16 +114,12 @@ def synthesize(
     voice = next((item for item in load_voices() if item["id"] == voice_id), None)
     if voice is None:
         raise ValueError(f"voz desconhecida: {voice_id}")
-    if cache_dir is None:
-        if not os.environ.get("DIAR_EVAL_CACHE"):
-            raise ValueError("defina DIAR_EVAL_CACHE com a pasta do estudo, fora do repositório")
-        cache_dir = Path(os.environ["DIAR_EVAL_CACHE"])
-    cache_dir = Path(cache_dir).resolve()
-    folder = cache_dir / "utterances" / voice_id
+    cache = contracts.open_cache(str(cache_dir) if cache_dir is not None else None, create=False)
+    folder = cache.sub("utterances") / voice_id
     path = folder / f"{_cache_key(voice, text)}.wav"
     if not path.is_file():
         folder.mkdir(parents=True, exist_ok=True)
-        samples, rate = (engine or _default_engine)(voice, text, cache_dir)
+        samples, rate = (engine or _default_engine)(voice, text, cache.root)
         samples = np.asarray(samples, dtype=np.float32)
         if rate != SAMPLE_RATE:
             samples = (resample or _resample)(samples, rate)
