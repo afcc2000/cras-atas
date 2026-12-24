@@ -656,6 +656,94 @@ def test_notice_appears_when_health_arrives_after_the_screen(browser: Path) -> N
     assert not failures, "\n".join(failures)
 
 
+SWITCH_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+const healthSeen = async () => (await apiRequests())
+  .filter((item) => item.path === "/health").length;
+const titleOf = (doc) => {
+  const node = doc.querySelector("[data-meeting-title]");
+  return node ? node.textContent.trim() : null;
+};
+
+// Reunião A aberta pelo link com o /health retido; o toque em "Reprocessar reunião" espera o
+// /health; a pessoa vai para a B; o /health chega.
+await step("configura");
+await configure({ health: SPEC.health, meetings: [SPEC.a, SPEC.b], hold: ["/health"] });
+const win = await openApp(`#/reuniao/${SPEC.a.meeting.id}`, VIEWPORT);
+const doc = appDocument();
+win.focus();
+await waitFor(() => meetingScreen(doc) && titleOf(doc) === SPEC.a.meeting.title, "tela da A");
+await waitFor(async () => (await healthSeen()) > 0, "/health retido");
+const dialog = doc.getElementById("confirm-dialog");
+let opens = 0;
+let wasOpen = dialog.open;
+const observer = new win.MutationObserver(() => {
+  if (dialog.open && !wasOpen) opens += 1;
+  wasOpen = dialog.open;
+});
+observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+await pressButton(doc, { selector: "#btn-reprocess-confirm" });
+await sleep(300);
+const out = { dialog_before_health: dialog.open };
+win.location.hash = `#/reuniao/${SPEC.b.meeting.id}`;
+await waitFor(() => meetingScreen(doc) && titleOf(doc) === SPEC.b.meeting.title, "tela da B");
+await step("na B");
+await release("/health");
+await waitFor(() => dialog.open, "diálogo depois do /health", 1500).catch(() => false);
+out.dialog_title = dialog.open ? dialog.querySelector("[data-confirm-title]").textContent : null;
+// Quem vê um diálogo sobre a B e confirma: o pedido que sair daqui é o que importa.
+if (dialog.open) dialog.querySelector("[data-confirm-ok]").click();
+await sleep(150);
+await quiet();
+observer.disconnect();
+out.dialog_count = opens;
+out.dialog_open = dialog.open;
+out.reprocess = (await apiRequests())
+  .filter((item) => item.method === "POST" && item.path.endsWith("/reprocess"))
+  .map((item) => item.path);
+out.hash = win.location.hash;
+out.title = titleOf(doc);
+return out;
+"""
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["ata", "ata editada"])
+def test_reprocess_waiting_for_health_stays_with_its_meeting(browser: Path, edited: bool) -> None:
+    """P1 do QA no PR #159: o toque em reprocessar da A que espera o ``/health`` não abre
+    diálogo sobre a B nem envia ``/reprocess`` depois que a pessoa troca de reunião."""
+    failures: list[str] = []
+    with browser_harness(browser) as harness:
+        harness.api = AiMockApi()
+        for provider in AI_IDS:
+            spec = {
+                "health": ai_health(provider),
+                "a": meeting_detail(MEETING_ID, title="Reunião fictícia A", edited=edited),
+                "b": meeting_detail("reuniao-ficticia-ia-b", title="Reunião fictícia B"),
+            }
+            HealthResponse.model_validate(spec["health"])
+            for item in (spec["a"], spec["b"]):
+                MeetingDetailResponse.model_validate(item)
+            for viewport, (width, height) in VIEWPORTS.items():
+                script = (SWITCH_JS
+                          .replace("__VIEWPORT__", _viewport(width, height))
+                          .replace("__SPEC__", json.dumps(spec)))
+                got = harness.run(script, timeout=45)
+                expected = {
+                    "dialog_before_health": False,
+                    "dialog_title": None,
+                    "dialog_count": 0,
+                    "dialog_open": False,
+                    "reprocess": [],
+                    "hash": "#/reuniao/reuniao-ficticia-ia-b",
+                    "title": "Reunião fictícia B",
+                }
+                for key, value in expected.items():
+                    if got.get(key) != value:
+                        failures.append(f"[{provider} {viewport}] {key}={got.get(key)!r}, "
+                                        f"esperado {value!r}")
+    assert not failures, "\n".join(failures)
+
+
 IMPORT_JS = r"""
 const VIEWPORT = __VIEWPORT__;
 const SPEC = __SPEC__;
