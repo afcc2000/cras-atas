@@ -8,7 +8,8 @@
 | Risco, esforço, WSJF | baixo, 3, 2.67 |
 | Data e autoria | 24/12/2026, Arquiteto (IA), aprovado no G3 (PR #173) |
 | Emenda 1 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #175, merge `930ead9c`) |
-| Emenda 2 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de a S1 travar os contratos e de qualquer medição |
+| Emenda 2 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #178, merge `4fff835e`) |
+| Emenda 3 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de qualquer medição |
 
 **Em uma frase:** sete fatias de código (gerador, runner, pontuação, conferência, régua), um ensaio curto que prova o caminho inteiro e só então as medições, em janelas liberadas pelo Maestro.
 
@@ -56,6 +57,10 @@ Mesma condição: limites, candidatos, corpus, ordem das fatias e spec não muda
 | 6 | Mapeamentos ótimos empatados entre rótulo e voz | 4.6 | S4, S6 |
 | 7 | Falante por palavra: a mesma conta do app, também nos empates | 4.7 e 4.8 | S3, S6 |
 | 8 | Trecho de duração zero no falante por palavra: regra do ponto 2 | 4.6 e 4.8 | S6 |
+
+### Emenda 3: fim do desempate entre mapeamentos
+
+Mesma condição das anteriores. Só muda a regra "Mapeamentos ótimos empatados" da 4.6, para S4 e S6, que agora dá sempre um só vencedor. Diz o que faltava: quem vence quando os trechos de um rótulo são o começo dos do outro; que início e fim menores vencem; que o trecho não é cortado no fim do WAV; e como comparar número de rótulo e id de voz. Casos 8 a 10.
 
 ### Spec × plano: o que mudou ao detalhar
 
@@ -264,7 +269,12 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
   3. o menor id de voz (`V01` antes de `V02`); no turno, o id da voz pareada com o rótulo, com rótulo sem par por último.
 
   No turno, rótulo sem par também concorre e, se vencer, é erro. O número bruto do rótulo nunca decide, porque cada candidato numera do seu jeito. Palavra com exatamente metade do tempo em sobreposição, ou de duração zero, fica em `words_excluded`.
-- **Mapeamentos ótimos empatados:** o tempo em comum é o de `ref_c` e `hyp_c`, e par sem tempo em comum não entra. Entre os mapeamentos de maior total, olhar as vozes em ordem de id; na primeira em que diferem, vence o que dá a ela o rótulo que começa primeiro, e voz sem par perde. Se os rótulos começam juntos, comparar o fim do primeiro trecho e depois os trechos seguintes, já unidos e sem collar; se todos forem iguais, o menor número.
+- **Mapeamentos ótimos empatados:** o tempo em comum é o de `ref_c` e `hyp_c`, e par sem tempo em comum não entra. Entre os mapeamentos de maior total, olhar as vozes em ordem de id. Na primeira em que diferem, voz sem par perde; entre dois rótulos, vence, nesta ordem:
+  1. o de menor início ou, com inícios iguais, de menor fim, no primeiro trecho em que os dois diferem, comparando trecho a trecho na ordem do tempo;
+  2. se os trechos de um são o começo dos do outro, o que tem menos trechos;
+  3. se todos os trechos são iguais, o de menor número, comparado como inteiro (2 antes de 10).
+
+  Entram todos os trechos do rótulo, com ou sem tempo em comum com a voz: já unidos, em microssegundos, sem collar e sem cortar no fim do WAV. A ordem de id de voz é a do texto (`V01`, `V01T`, `V02`), aqui e nos acertos.
 - **O mapeamento escolhido vale para os acertos e para a JER.** Sem empate, a JER é o número do `JaccardErrorRate`. Com empate, é a mesma fórmula sobre `ref_c` e `hyp_c` com o mapeamento escolhido, porque a biblioteca escolheria um deles pela ordem interna. A DER não muda.
 - Porcentagens guardadas sem arredondar; arredondar só no texto do relatório (2 casas).
 - `choose_parameter(curve, default)`, a mesma função para A, B e C: menor DER macro das 4 gravações; pontos a menos de 0,1 ponto percentual do menor contam como empate e vence o mais perto do padrão (persistindo, a menor DER, depois o menor valor). Se o escolhido for ponta da grade, pedir 3 pontos a mais daquele lado, **uma vez**, e escolher de novo. Pontos da grade em `Decimal`, para não haver erro de soma.
@@ -286,6 +296,9 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 | 5, rótulo que serve a duas vozes (0 a 14 s) | V01 0–10; V02 10–14 | s0 6,25–14 | s0 = V01; DER 73,0769%; JER 86,5385% (com s0 = V02 seria 75,0%) |
 | 6, voz com dois rótulos (0 a 8 s) | V01 0–8 | s1 0–4; s0 4–8 | s1 = V01, porque começa primeiro; palavras 1–2, 2–3 e 6–7: acerto 66,6667%; por turno 100%; JER 50,0% |
 | 7, duração zero (0 a 8 s) | V01 0–4; V02 4–8 | s0 0–4; s1 4–8; s2 5–5 | `speakers_found` 2; DER e JER 0% |
+| 8, um rótulo é o começo do outro (0 a 8 s) | V01 0–5 | s0 0–5 e 7–8; s1 0–5 | s1 = V01, porque tem menos trechos; DER 122,2222%; JER 0% (com s0 = V01 seria 18,1818%) |
+| 9, trecho além do fim do WAV (0 a 8 s) | V01 0–5 | s2 0–5 e 7–8,2; s10 0–5 e 7–8,1 | s10 = V01, porque 8,1 vem antes de 8,2; JER 18,1818% |
+| 10, trechos iguais (0 a 8 s) | V01 0–5 | s2 0–5; s10 0–5 | s2 = V01, pelo número inteiro; DER 100%; JER 0% |
 
 ### 4.7. Motores, palavras e rótulos
 
@@ -477,7 +490,7 @@ Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scrip
 | **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
 | **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_report_declares_corpus_limits`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b` |
 | RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; C sem `soundfile`; fatos medidos da P2 gravados |
-| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `::test_word_tie_goes_to_the_first_voice`, `::test_turn_tie_goes_to_the_first_label`, `::test_zero_length_turns_are_not_speakers`, `S/test_score.py::test_mapping_tie_follows_the_written_rule`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `::test_labels_use_the_recorded_turns`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `::test_ties_follow_the_written_rule`, `::test_mapping_tie_follows_the_written_rule`, `::test_zero_length_turns_are_not_speakers`, `::test_word_label_ties_match_the_app`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas; casos 3 a 7 da 4.6 iguais nas duas; nos empates, o rótulo da S6 é o do app (o teste pode importar o app; o `crosscheck.py`, não) |
+| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `::test_word_tie_goes_to_the_first_voice`, `::test_turn_tie_goes_to_the_first_label`, `::test_zero_length_turns_are_not_speakers`, `S/test_score.py::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `::test_labels_use_the_recorded_turns`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `::test_ties_follow_the_written_rule`, `::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_zero_length_turns_are_not_speakers`, `::test_word_label_ties_match_the_app`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas; casos 3 a 10 da 4.6 iguais nas duas (8 a 10 em `test_mapping_tie_has_a_single_winner`); nos empates, o rótulo da S6 é o do app (o teste pode importar o app; o `crosscheck.py`, não) |
 | RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `::test_the_idle_limit_is_inclusive`, `::test_waits_between_attempts_and_accepts_the_third`, `::test_stops_after_three_busy_attempts`, `::test_battery_stops_without_retrying`, `::test_unknown_power_counts_as_unplugged`, `::test_stage_that_does_not_time_runs_skips_the_idle_wait`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando; 85% passa e 84,9% não; `ACLineStatus` 0 ou 255 para na primeira leitura |
 | Limpeza | `T/test_diar_cleanup.py::test_dry_run_is_the_default`, `::test_refuses_app_models_repo_and_home`, `::test_does_not_follow_links` | nada fora da pasta do estudo é apagado |
 
@@ -591,7 +604,9 @@ Na aprovação da Emenda 1 ([PR #175](https://github.com/afcc2000/cras-atas/pull
 
 3. **P6 na faixa 5–6:** `ram-60` também conta na porta, como pede a D3 da spec. Só vale se menos de 8 vozes passarem na checagem.
 
-**Para o G3 da Emenda 2, dois pontos pedem atenção:**
+Na aprovação da Emenda 2 ([PR #178](https://github.com/afcc2000/cras-atas/pull/178)):
 
-- **JER no empate de mapeamentos:** a spec pede o `JaccardErrorRate`. O plano mantém a fórmula dele e só fixa qual mapeamento usar, porque a biblioteca não documenta essa escolha.
-- **Leitura da D6:** "rótulos distintos na saída bruta" não conta trecho de duração zero, porque nele não há fala; e, no turno, rótulo sem par concorre e é erro. Vale igual para A, B e C.
+4. **JER no empate de mapeamentos:** a spec pede o `JaccardErrorRate`. O plano mantém a fórmula dele e só fixa qual mapeamento usar, porque a biblioteca não documenta essa escolha.
+5. **Leitura da D6:** "rótulos distintos na saída bruta" não conta trecho de duração zero, porque nele não há fala; e, no turno, rótulo sem par concorre e é erro. Vale igual para A, B e C.
+
+**Para o G3 da Emenda 3, um ponto pede atenção:** "menos trechos vence" é uma convenção, igual para A, B e C. Ela não muda a DER; pode mudar a JER e os acertos da gravação em que o empate acontecer.
