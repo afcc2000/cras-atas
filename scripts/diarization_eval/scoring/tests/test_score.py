@@ -1,7 +1,7 @@
 """CA-DIAR-02: os dois casos feitos à mão da seção 4.6 do plano."""
 
 import pytest
-from scripts.diarization_eval.scoring.score import score_recording
+from scripts.diarization_eval.scoring.score import optimal_mapping, score_recording
 
 FOUR_PLACES = 5e-5
 
@@ -139,3 +139,34 @@ def test_reads_turns_from_groundtruth_file(tmp_path):
         encoding="utf-8",
     )
     assert read_turns_file(path) == [(0.0, 1.25, "V01")]
+
+
+def test_mapping_tie_has_a_single_winner():
+    cases = [
+        (
+            [(0.0, 5.0, "V01")],
+            [(0.0, 5.0, "s0"), (7.0, 8.0, "s0"), (0.0, 5.0, "s1")],
+            {"s1": "V01"},
+        ),
+        (
+            [(0.0, 5.0, "V01")],
+            [(0.0, 5.0, "s2"), (7.0, 8.2, "s2"), (0.0, 5.0, "s10"), (7.0, 8.1, "s10")],
+            {"s10": "V01"},
+        ),
+        (
+            [(0.0, 5.0, "V01")],
+            [(0.0, 5.0, "s2"), (0.0, 5.0, "s10")],
+            {"s2": "V01"},
+        ),
+    ]
+    for reference, hypothesis, expected in cases:
+        assert optimal_mapping(reference, hypothesis, 8.0) == expected
+
+    first = score_recording(cases[0][0], cases[0][1], 8.0)
+    second = score_recording(cases[1][0], cases[1][1], 8.0)
+    third = score_recording(cases[2][0], cases[2][1], 8.0)
+    assert first["der"] == pytest.approx(122.2222, abs=FOUR_PLACES)
+    assert first["jer"] == pytest.approx(0.0)
+    assert second["jer"] == pytest.approx(18.1818, abs=FOUR_PLACES)
+    assert third["der"] == pytest.approx(100.0)
+    assert third["jer"] == pytest.approx(0.0)

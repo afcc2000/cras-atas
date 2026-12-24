@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Hashable, Iterable, Mapping, Sequence
-from functools import cache
+from functools import cache, cmp_to_key
 from pathlib import Path
 
 from pyannote.core import Annotation, Segment, Timeline
@@ -52,16 +52,28 @@ def _segments(annotation: Annotation, label: Hashable) -> tuple[tuple[int, int],
     )
 
 
-def _mapping_key(annotation: Annotation, label: Hashable | None) -> tuple:
-    if label is None:
-        return (1,)
-    return (0, *_segments(annotation, label), _label_number(label))
+def _compare_labels(annotation: Annotation, left: Hashable, right: Hashable) -> int:
+    """Compara todos os trechos, sem collar e sem cortar no fim do WAV."""
+    left_segments = _segments(annotation, left)
+    right_segments = _segments(annotation, right)
+    for left_segment, right_segment in zip(left_segments, right_segments, strict=False):
+        if left_segment != right_segment:
+            return -1 if left_segment < right_segment else 1
+    if len(left_segments) != len(right_segments):
+        return -1 if len(left_segments) < len(right_segments) else 1
+    left_number, right_number = _label_number(left), _label_number(right)
+    return (left_number > right_number) - (left_number < right_number)
 
 
-def _deterministic_mapping(ref: Annotation, hyp: Annotation) -> dict[Hashable, Hashable]:
+def _deterministic_mapping(
+    ref: Annotation, hyp: Annotation, tie_hyp: Annotation | None = None
+) -> dict[Hashable, Hashable]:
     """Maximum-overlap mapping with the deterministic tie-break from Emenda 2."""
     refs = sorted(ref.labels(), key=_label_number)
     hyps = sorted(hyp.labels(), key=_label_number)
+    tie_hyp = tie_hyp or hyp
+    ordered_hyps = sorted(hyps, key=cmp_to_key(lambda a, b: _compare_labels(tie_hyp, a, b)))
+    label_rank = {label: index for index, label in enumerate(ordered_hyps)}
     overlap = {
         (reference, hypothesis): _us(
             ref.label_timeline(reference).crop(hyp.label_timeline(hypothesis)).duration()
@@ -88,7 +100,8 @@ def _deterministic_mapping(ref: Annotation, hyp: Annotation) -> dict[Hashable, H
         chosen = min(
             tied,
             key=lambda mapping: tuple(
-                _mapping_key(hyp, label) for _, label in mapping
+                len(hyps) + 1 if label is None else label_rank[label]
+                for _, label in mapping
             ),
         )
         return best_score, chosen
@@ -99,7 +112,7 @@ def _deterministic_mapping(ref: Annotation, hyp: Annotation) -> dict[Hashable, H
 
 def _evaluation_annotations(
     reference: Iterable[Turn], hypothesis: Iterable[Turn], duration: float
-) -> tuple[Annotation, Annotation]:
+) -> tuple[Annotation, Annotation, Annotation]:
     metric = DiarizationErrorRate(collar=COLLAR, skip_overlap=False)
     result = metric.uemify(
         to_annotation(reference),
@@ -108,7 +121,7 @@ def _evaluation_annotations(
         collar=COLLAR,
         skip_overlap=False,
     )
-    return result[0], result[1]
+    return result[0], result[1], to_annotation(hypothesis)
 
 
 def _jer_with_mapping(reference: Annotation, hypothesis: Annotation, mapping: Mapping) -> float:
@@ -141,8 +154,8 @@ def score_recording(
         return metric(ref, hyp, uem=uem, detailed=True)
 
     main = der(COLLAR, False)
-    ref_c, hyp_c = _evaluation_annotations(reference, hypothesis, duration)
-    mapping = _deterministic_mapping(ref_c, hyp_c)
+    ref_c, hyp_c, hyp_raw = _evaluation_annotations(reference, hypothesis, duration)
+    mapping = _deterministic_mapping(ref_c, hyp_c, hyp_raw)
     return {
         "der": 100 * main["diarization error rate"],
         "miss": main["missed detection"],
@@ -159,8 +172,8 @@ def optimal_mapping(
     reference: Iterable[Turn], hypothesis: Iterable[Turn], duration: float
 ) -> dict[Hashable, str]:
     """Rótulo da hipótese -> voz do gabarito, usando o desempate da Emenda 2."""
-    ref, hyp = _evaluation_annotations(reference, hypothesis, duration)
-    return dict(_deterministic_mapping(ref, hyp))
+    ref, hyp, hyp_raw = _evaluation_annotations(reference, hypothesis, duration)
+    return dict(_deterministic_mapping(ref, hyp, hyp_raw))
 
 
 def _time_inside(start: float, end: float, timeline: Timeline) -> float:
