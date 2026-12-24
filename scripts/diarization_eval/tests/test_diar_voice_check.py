@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scripts.diarization_eval import contracts, voice_check, voices
+from scripts.diarization_eval import contracts, privacy, voice_check, voices
 from scripts.diarization_eval.__main__ import main
 
 
@@ -152,9 +152,10 @@ def test_voices_requires_prepared_neutral_model(capsys: pytest.CaptureFixture) -
     assert "WeSpeaker falta" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("count", [5, 6])
+@pytest.mark.parametrize("count, refuse_publication", [(5, False), (6, False), (6, True)])
 def test_cli_checks_all_phrases_and_writes_the_matrix(
-    count: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    count: int, refuse_publication: bool, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture,
 ) -> None:
     cache = contracts.open_cache()
     monkeypatch.setattr(contracts, "RESULTS_DIR", tmp_path / "results")
@@ -182,6 +183,23 @@ def test_cli_checks_all_phrases_and_writes_the_matrix(
     monkeypatch.setattr(voices, "synthesize", synthesize)
     monkeypatch.setattr(voice_check, "_offline_models", offline_models)
     monkeypatch.setattr(voice_check, "fundamental_frequency", lambda _audio: 200.0)
+
+    if refuse_publication:
+        rejected = []
+
+        def refuse(paths: list[Path]) -> None:
+            [partial] = paths
+            assert partial.parent == contracts.RESULTS_DIR
+            assert partial.is_file()
+            rejected.append(partial)
+            raise privacy.PrivacyError("recusa fictícia de privacidade")
+
+        monkeypatch.setattr(privacy, "ensure_publishable", refuse)
+        assert main(["voices"]) == 2
+        assert len(rejected) == 1
+        assert not list(contracts.RESULTS_DIR.iterdir())
+        assert "recusa fictícia de privacidade" in capsys.readouterr().err
+        return
 
     assert main(["voices"]) == (0 if count == 6 else 2)
     assert calls == [(voice, phrase) for voice in order for phrase in phrases]

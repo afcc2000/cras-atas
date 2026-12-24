@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scripts.diarization_eval import voices
+from scripts.diarization_eval import contracts, voices
 
 ROOT = Path(__file__).resolve().parents[3]
 STUDY = ROOT / "scripts" / "diarization_eval"
@@ -79,6 +79,25 @@ def test_other_rates_are_resampled_to_16k(tmp_path: Path) -> None:
         "cadu", "olá", cache_dir=tmp_path, engine=FakeEngine(32_000), resample=resample
     )
     assert seen == [32_000] and samples.shape == (80,)
+
+
+@pytest.mark.parametrize("explicit", [False, True], ids=["ambiente", "argumento"])
+@pytest.mark.parametrize("protected", [False, True], ids=["sem-marcador", "cache-app"])
+def test_synthesis_refuses_cache_before_any_write(
+    explicit: bool, protected: bool, app_models: Path, study_cache: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = app_models if protected else study_cache
+    folder.mkdir(parents=True)
+    (folder / "sentinela.txt").write_text("intacto", encoding="utf-8")
+    args = {"cache_dir": folder} if explicit else {}
+    if not explicit:
+        monkeypatch.setenv("DIAR_EVAL_CACHE", str(folder))
+    engine = FakeEngine()
+    with pytest.raises(contracts.UsageError, match="app|marcador"):
+        voices.synthesize("cadu", "texto fictício", engine=engine, **args)
+    assert not engine.calls
+    assert sorted(path.name for path in folder.iterdir()) == ["sentinela.txt"]
 
 
 def test_cache_folder_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
