@@ -19,9 +19,7 @@ def seconds(segments: list[tuple[int, int]]) -> list[tuple[float, float]]:
 
 
 def test_rttm_matches_known_speech() -> None:
-    samples = clip(
-        (0.2, 0), (1.0, 0.5), (0.3, 0), (0.5, 0.5), (0.6, 0), (0.7, 0.5), (0.4, 0)
-    )
+    samples = clip((0.2, 0), (1.0, 0.5), (0.3, 0), (0.5, 0.5), (0.6, 0), (0.7, 0.5), (0.4, 0))
     trimmed, segments = groundtruth.trim(samples)
     # As pontas saem, a pausa de 0,3 s fica dentro da fala e a de 0,6 s vira corte.
     assert len(trimmed) == round(3.1 * RATE)

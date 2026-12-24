@@ -1,0 +1,16 @@
+{
+  "id": "ensaio-2",
+  "set": "ensaio",
+  "seed": 20260116,
+  "coordinator": 2,
+  "turns": [
+    {"slot": 2, "text": "Fico com a lista e com as autorizações.", "gap_ms": 500, "backchannels": []},
+    {"slot": 1, "text": "Para encerrar, vamos repassar as tarefas combinadas. Se não houver retorno, levamos o assunto para a coordenação.", "gap_ms": -350, "backchannels": []},
+    {"slot": 2, "text": "Levo as caixas e as etiquetas que sobraram.", "gap_ms": -650, "backchannels": []},
+    {"slot": 1, "text": "Hoje são quarenta e dois pedidos aguardando atendimento. O formato em roda funcionou melhor do que o anterior. Troco com você sem problema nenhum.", "gap_ms": 1000, "backchannels": []},
+    {"slot": 2, "text": "Temos dezesseis em bom estado e quatro quebradas.", "gap_ms": -1050, "backchannels": []},
+    {"slot": 1, "text": "Podemos incluir essa orientação no convite. Há anotações de duas semanas atrás ainda em papel. Enquanto isso, anotem os dados no formulário impresso.", "gap_ms": 850, "backchannels": []},
+    {"slot": 2, "text": "Podemos incluir essa orientação no convite. Troco com você sem problema nenhum.", "gap_ms": -750, "backchannels": []},
+    {"slot": 1, "text": "Proponho um mutirão rápido na sexta à tarde. Vamos definir critérios claros para não gerar confusão.", "gap_ms": 350, "backchannels": [{"slot": 2, "text": "certo", "at": 0.38}]}
+  ]
+}

@@ -130,7 +130,7 @@ def problems(
     duration: int = 360 * S,
     turns: dict[str, int] | None = None,
 ) -> str:
-    counts = {"A": 3, "B": 3, "C": 3} if turns is None else turns
+    counts = {voice: 3 for voice, _, _ in segments} if turns is None else turns
     return "; ".join(corpus.protocol_problems(recording, duration, segments, counts, "A"))
 
 
