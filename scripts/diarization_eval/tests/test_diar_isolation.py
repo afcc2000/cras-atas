@@ -161,6 +161,7 @@ def test_moved_app_file_is_refused(tmp_path: Path) -> None:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "app")
     _git(repo, "tag", "base-app")
+    (repo / "scripts" / "diarization_eval").mkdir(parents=True)
     _git(repo, "mv", "backend/app.py", "scripts/diarization_eval/cleanup.py")
     _git(repo, "commit", "-q", "-m", "move")
     err = io.StringIO()

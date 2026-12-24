@@ -451,8 +451,7 @@ def test_amended_contract_schemas_and_fields() -> None:
             "turns": [{"voice": "V01", "start": 0.0, "end": 1.0}],
         },
     )
-    run = _run_result(word_labels=[0, None, 1], turns=[]).to_dict()
-    run["word_labels"] = [None, None, None]
+    run = _run_result(word_labels=[None, None, None], turns=[]).to_dict()
     executions = {
         "schema": 1,
         "inputs": {"runs": FAKE_SHA},
