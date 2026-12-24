@@ -36,6 +36,10 @@ Limites da régua, candidatos, corpus, ordem das fatias e spec não mudam. A reg
 | 13 | Desvio de ±3 dB e "pico da fala" | 4.5 | S5 |
 | 14 | SHA-256 de arquivos de texto | 4.10 | S1, S5, S7 |
 | 15 | Frases soltas e falas repetidas | 4.5 | S5, S7 |
+| 16 | Execução sem nenhum turno: rótulo nulo, contado como erro | 4.6 (regra), 4.7, 4.8 e 4.10 | S1, S3, S4, S6 |
+| 17 | CPU ocupada: tentativas, espera e média | 5.2 | S3 |
+| 18 | Unidade de `cpu_idle_before` e formato de `power_plan` | 4.3 | S1, S3 |
+| 19 | Fora da tomada ou estado desconhecido | 5.2 | S3 |
 
 ### Spec × plano: o que mudou ao detalhar
 
@@ -160,7 +164,7 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 
 - `RunSpec`: `stage`, `candidate` (`A`, `B`, `C`), `variant` (`A055`, `Acal`, `Bcal`, `Ccal`, `cal`), `param` (texto com 2 casas), `recording`, `repetition`, `threads`, `expected_speakers`, `wav_sha256`, `model_sha256`, `engine_code_sha256`.
 - **Chave** = SHA-256 do JSON canônico do `RunSpec` (`sort_keys=True`, separadores sem espaço, UTF-8). `engine_code_sha256` = SHA-256 de `engines.py`, `worker.py` e `contracts.py` com fim de linha normalizado para LF.
-- `RunResult`: o `RunSpec`, a chave, `status` (`ok` ou `falhou`) e `reason`; `turns` (`[início, fim, falante]`, segundos com 4 casas); `t_load_s`, `t_proc_s`; memória em bytes (`base_audio`, `after_model`, `peak_working_set`, `peak_pagefile`); `cpu_idle_before`, `ac_power`, `power_plan`, `first_of_session`; versões; `started_at_utc`; `window`; `dry_run`; e os cinco campos abaixo, que alimentam a P2 (S1 define, S3 grava, S7 lê):
+- `RunResult`: o `RunSpec`, a chave, `status` (`ok` ou `falhou`) e `reason`; `turns` (`[início, fim, falante]`, segundos com 4 casas; lista vazia é resultado válido); `t_load_s`, `t_proc_s`; memória em bytes (`base_audio`, `after_model`, `peak_working_set`, `peak_pagefile`); `cpu_idle_before`, `ac_power`, `power_plan`, `first_of_session`; versões; `started_at_utc`; `window`; `dry_run`; e os cinco campos abaixo, que alimentam a P2 (S1 define, S3 grava, S7 lê):
 
   | Campo | Tipo | Valor |
   | --- | --- | --- |
@@ -169,6 +173,14 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
   | `provider` | texto | `cpu` se todas as sessões do motor usam só CPU; senão, os nomes achados |
   | `network_attempts` | inteiro | conexões e consultas de nome feitas pelo Python do worker, contadas com `sys.addaudithook` (`socket.connect`, `socket.getaddrinfo`) |
   | `windows_build` | inteiro | `sys.getwindowsversion().build` |
+
+- Estado do PC, lido antes de cada execução (S1 define, S3 grava; regras na seção 5.2):
+
+  | Campo | Tipo | Valor |
+  | --- | --- | --- |
+  | `cpu_idle_before` | número ou nulo | %, de 0 a 100: média de CPU ociosa na janela de 10 s que liberou a execução; nulo na E4, que não espera |
+  | `ac_power` | booleano | na tomada; sempre verdadeiro num resultado, porque sem tomada nada roda |
+  | `power_plan` | texto | GUID do plano de energia ativo, em minúsculas e sem chaves; o nome não serve, porque muda com o idioma do Windows |
 
 - `windows_block`: `OSError` com `winerror` 1260, 4551 ou 4556 a 4559, ou `ImportError` com o texto de `ctypes.FormatError` de um deles, ao iniciar o worker ou dentro dele.
 - Todas as tentativas são publicadas em `R/execucoes/`; por chave, no máximo uma é `ok`. `S4` e `S6` leem só as `ok`. Parada a pedido e pré-condição (saídas 2 a 5) não são falha e não geram `RunResult`.
@@ -224,6 +236,8 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 - Antes de pontuar: unir os trechos do mesmo falante que se tocam ou se cruzam, na referência e na hipótese. UEM explícito, de 0 até a duração do WAV.
 - DER principal: `DiarizationErrorRate(collar=0.5, skip_overlap=False)`. O `collar` é a largura total (conferido no código da 4.3.0), logo ±0,25 s. JER com os mesmos valores.
 - **Mapeamento usado nos acertos:** `ref_c, hyp_c = metric.uemify(ref, hyp, uem=uem, collar=0.5, skip_overlap=False)` e depois `metric.optimal_mapping(ref_c, hyp_c)`, sem `uem`.
+- **Palavra com rótulo nulo ou sem par no mapeamento:** conta como avaliada e errada. O nulo nunca entra no mapeamento nem em `speakers_with_words`.
+- **Execução `ok` sem nenhum turno:** o mapeamento é vazio; DER 100% (só miss), `speakers_found` e `speakers_with_words` 0, todas as palavras avaliadas e todos os turnos errados. Entra nas médias como qualquer outra.
 - Porcentagens guardadas sem arredondar; arredondar só no texto do relatório (2 casas).
 - `choose_parameter(curve, default)`, a mesma função para A, B e C: menor DER macro das 4 gravações; pontos a menos de 0,1 ponto percentual do menor contam como empate e vence o mais perto do padrão (persistindo, a menor DER, depois o menor valor). Se o escolhido for ponta da grade, pedir 3 pontos a mais daquele lado, **uma vez**, e escolher de novo. Pontos da grade em `Decimal`, para não haver erro de soma.
 - `calibracao.json` traz a curva inteira, a grade, o escolhido e o motivo. **O runner recusa a E5 se ele não estiver commitado.**
@@ -241,15 +255,15 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 - **C:** `OnnxDiarizer(pasta, threads=8, model_filename="model.int8.onnx")`, `diarize(...)` e `extract_speaker_dict(probs, limiar)`, do `diarize.py` conferido. `t_proc_s` inclui a extração. C tem teto de 8 falantes: no estresse de 10 isso é declarado.
 - **Um processo por execução.** O worker mede a **própria** memória (`GetProcessMemoryInfo` do processo atual). No Windows, o `python.exe` do ambiente virtual pode ser só um lançador: o worker recebe o PID do runner por argumento, informa o próprio PID ao iniciar, e o runner encerra os dois.
 - **Palavras (E3):** `create_asr` do app com whisper `small`, offline. Se o modelo não estiver no cache do app, parar e avisar; não baixar.
-- **Falante por palavra (`labels.py`):** `_merge_turns(turnos, 1.2)` e `speaker_for_interval` do app, para ter o rótulo bruto de cada palavra. Um teste prova que os trechos resultantes são os mesmos de `align_transcript_and_diarization`.
+- **Falante por palavra (`labels.py`):** `_merge_turns(turnos, 1.2)` e `speaker_for_interval` do app, para ter o rótulo bruto de cada palavra. Um teste prova que os trechos resultantes são os mesmos de `align_transcript_and_diarization`. **Única diferença:** se não sobrar nenhum turno depois de `_merge_turns`, o rótulo é nulo. O app devolve 0 nesse caso, mas 0 também é um falante real. O app não muda.
 
 ### 4.8. Conferência independente (`crosscheck.py`)
 
 Quem escreve **não lê `scoring/`** e não importa `pyannote`: só Python e `numpy`. Entra com `R/gabaritos`, `R/palavras` e `R/execucoes` e recalcula:
 
 1. DER, componentes e JER por varredura de intervalos e mapeamento ótimo exato, com a regra da D6 da spec.
-2. Falante por palavra pela regra escrita, sem usar o app: ordenar turnos por início, fim e falante; juntar consecutivos do mesmo falante com intervalo de até 1,2 s (folga de 1e-6); vence a maior sobreposição; no empate, o que começa primeiro; sem sobreposição, o turno mais próximo.
-3. Acertos por palavra e turno, erro de número de falantes, médias por faixa e macro, medianas de tempo e escolha do parâmetro.
+2. Falante por palavra pela regra escrita, sem usar o app: ordenar turnos por início, fim e falante; juntar consecutivos do mesmo falante com intervalo de até 1,2 s (folga de 1e-6); vence a maior sobreposição; no empate, o que começa primeiro; sem sobreposição, o turno mais próximo; sem nenhum turno com duração maior que zero, rótulo nulo.
+3. Acertos por palavra e turno (rótulo nulo ou sem par no mapeamento é erro), erro de número de falantes, médias por faixa e macro, medianas de tempo e escolha do parâmetro.
 
 Compara com `pontuacao.json` e `calibracao.json`: até **0,01 ponto percentual** nas porcentagens, igualdade exata em contagens e no parâmetro. Qualquer diferença sai com código 1 e vai para `conferencia.json`; o relatório final não sai com conferência reprovada.
 
@@ -323,7 +337,7 @@ Todos com `schema: 1` e os SHA-256 das entradas. É por estes campos que `S4`, `
 | `declaracoes.json` | `candidates`: `A`, `B` e `C`, cada um com `commercial_license`, `no_account_or_token` e `no_new_telemetry`. Cada fato: `value` (booleano, ou nulo se não confirmado), `evidence` (lista de textos: URL oficial ou arquivo do pacote), `filled_by` (papel, texto), `checked_by` (papel, texto ou nulo), `date` (texto, `AAAA-MM-DD`) |
 | `vozes.json` | `voices[]`, uma por voz de `F/vozes.json`: `id` (texto, o mesmo de lá), `speaker_id` (`V01`…, ou nulo se recusada), `wer` (número, %), `f0_hz` (número, Hz, mediana), `accepted` (booleano), `reason` (`wer`, `auc` ou nulo); `pairs[]`, um por par de vozes, também das recusadas: `a`, `b` (ids da lista), `auc` (número, 0 a 1) |
 | `calibracao.json` | por candidato: `default`, `grid[]`, `curve[]` (parâmetro, DER das 4 gravações, macro), `extended`, `chosen`, `reason` |
-| `execucoes/<etapa>-<candidato>.json` | lista de `RunResult` (4.3), com todas as tentativas; na E5, também `word_labels[]`, na ordem de `palavras/<gravação>.json` |
+| `execucoes/<etapa>-<candidato>.json` | lista de `RunResult` (4.3), com todas as tentativas; na E5, também `word_labels[]` (inteiro ou nulo), um por palavra, na ordem de `palavras/<gravação>.json`; nulo só na execução sem nenhum turno (4.7) |
 | `palavras/<gravação>.json` | `words[]` (início, fim, texto, segmento) |
 | `pontuacao.json` | `runs[]`: rodada, gravação, repetição, `der`, `miss`, `false_alarm`, `confusion`, `total_s`, `der_no_collar`, `der_skip_overlap`, `jer`, `speakers_true`, `speakers_found`, `speakers_with_words`, `word_accuracy`, `words_scored`, `words_excluded`, `turn_accuracy`, `mapping`; `summary` por rodada: `bands` (2, 3, 4, 5-8), `macro`, `micro`, `with_supertonic`, `without_supertonic`, tempo, RTF e RAM |
 | `conferencia.json` | item, valor oficial, valor conferido, diferença, `ok` |
@@ -360,7 +374,13 @@ Tudo fica em `<cache>/rehearsal/`, marcado `dry_run: true`; `publish` e o `repor
 | J2, J3, J4 | E5, uma repetição por janela (36 execuções cada) | 27 a 52 min cada |
 | J5 | E6; E7 se sobrar tempo | 10 a 35 min; E7, 35 a 110 min |
 
-Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não espera CPU ociosa; E5 e E6 esperam (D6 da spec).
+Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não espera CPU ociosa; E5, E6 e E7 esperam (D6 da spec).
+
+**Estado do PC (`pc_state.py`), antes de cada execução:**
+
+- **CPU ociosa:** média de 85% ou mais numa janela de 10 s. São 3 tentativas no total, com 30 s de espera entre elas. Depois da terceira, a etapa para com saída 4 e a mensagem traz as três leituras; quem roda cola a mensagem no PR da etapa.
+- **Tomada:** lida depois da espera da CPU, na hora de rodar, também na E3 e na E4. Fora da tomada, ou com estado desconhecido (`ACLineStatus` diferente de 1), para na hora com saída 4, sem nova tentativa.
+- Parar assim não é falha do candidato: não gera `RunResult` (4.3) e não conta na P2. O mesmo comando retoma depois.
 
 ### 5.3. Interromper e retomar
 
@@ -414,8 +434,8 @@ Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scrip
 | **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
 | **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_report_declares_corpus_limits`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b` |
 | RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; C sem `soundfile`; fatos medidos da P2 gravados |
-| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app |
-| RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando |
+| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas |
+| RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `::test_the_idle_limit_is_inclusive`, `::test_waits_between_attempts_and_accepts_the_third`, `::test_stops_after_three_busy_attempts`, `::test_battery_stops_without_retrying`, `::test_unknown_power_counts_as_unplugged`, `::test_stage_that_does_not_time_runs_skips_the_idle_wait`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando; 85% passa e 84,9% não; `ACLineStatus` 0 ou 255 para na primeira leitura |
 | Limpeza | `T/test_diar_cleanup.py::test_dry_run_is_the_default`, `::test_refuses_app_models_repo_and_home`, `::test_does_not_follow_links` | nada fora da pasta do estudo é apagado |
 
 **Bateria local completa, colada em todo PR:**
