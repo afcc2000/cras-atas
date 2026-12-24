@@ -2,6 +2,14 @@
 // Regra de segurança: todo conteúdo vindo do servidor entra no DOM apenas por
 // createElement + textContent/append; nenhuma string vira marcação.
 
+import {
+  AI_LOCAL_ENGINE_LABEL,
+  MINUTES_CHECK_NOTICE,
+  aiMinutesProvider,
+  isAiWrittenMinutes,
+  minutesOriginText,
+} from "./ai-text.js";
+
 export const EMPTY_SECTION_PLACEHOLDER = "Nenhuma registrada na transcrição";
 export const DEFAULT_OWNER_LABEL = "A definir";
 export const ACTIVE_STATUSES = new Set([
@@ -277,6 +285,51 @@ function asrAvailabilityRows(health) {
   });
 }
 
+// F2 (§4.9): com o Claude ou o ChatGPT ligado, a Privacidade diz para onde vai o texto.
+function processingRuntimeText(health) {
+  const ai = aiMinutesProvider(health.minutes_provider);
+  if (ai) {
+    return `Áudio e transcrição no seu PC; o texto da reunião vai para a ${ai.company} para escrever a ata`;
+  }
+  return health.external_llm_active
+    ? "Ata gerada por um serviço de IA externo configurado no PC (opt-in ativo)"
+    : "100% local no seu PC";
+}
+
+function minutesEngineRuntimeText(health) {
+  const ai = aiMinutesProvider(health.minutes_provider);
+  if (ai) {
+    return `${ai.name}, com a sua conta, ligado na aba Ajustes`;
+  }
+  return health.minutes_provider === "local_extractive"
+    ? "Local extrativo (sem internet)"
+    : "Serviço compatível com OpenAI configurado no PC";
+}
+
+// F2 (§4.9): frase inicial da Privacidade e rodapé. `null` mantém o texto do index.html, que vale
+// com a ata escrita no PC.
+export function privacyIntroText(health) {
+  const ai = health ? aiMinutesProvider(health.minutes_provider) : null;
+  if (ai) {
+    return `O cras.atas processa as reuniões no seu PC. A ata com IA está ligada: o texto de cada reunião vai para a ${ai.company} para escrever a ata. O áudio nunca sai do PC.`;
+  }
+  if (health && health.external_llm_active) {
+    return "O cras.atas processa as reuniões no seu PC. A ata é escrita por um serviço externo configurado no PC: o texto de cada reunião sai do PC para isso. O áudio nunca sai do PC.";
+  }
+  return null;
+}
+
+export function footerText(health) {
+  const ai = health ? aiMinutesProvider(health.minutes_provider) : null;
+  if (ai) {
+    return `Áudio e transcrição no seu PC · Ata escrita pelo ${ai.name} · Exclusão definitiva disponível no Histórico`;
+  }
+  if (health && health.external_llm_active) {
+    return "Áudio e transcrição no seu PC · Ata escrita por um serviço externo · Exclusão definitiva disponível no Histórico";
+  }
+  return null;
+}
+
 export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
   if (!dl) {
     return;
@@ -287,12 +340,8 @@ export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
     return;
   }
   const rows = [
-    ["Processamento", health.external_llm_active
-      ? "Ata gerada por um serviço de IA externo configurado no PC (opt-in ativo)"
-      : "100% local no seu PC"],
-    ["Gerador da ata", health.minutes_provider === "local_extractive"
-      ? "Local extrativo (sem internet)"
-      : "Serviço compatível com OpenAI configurado no PC"],
+    ["Processamento", processingRuntimeText(health)],
+    ["Gerador da ata", minutesEngineRuntimeText(health)],
     ["Transcrição padrão", asrProviderLabel(defaultAsrProvider(health), health)],
     ...asrAvailabilityRows(health),
     ["Separação de vozes", health.diarization_ready ? "Disponível" : "Indisponível neste PC"],
@@ -369,6 +418,12 @@ export function renderHistory(listNode, items, { append = false, onDelete }) {
 // aria-describedby. Fora da impressão.
 function offlineHint(id) {
   return el("p", { className: "offline-action-hint screen-only", attrs: { id } });
+}
+
+// T1 (§4.9) ao lado dos botões que enviam o texto: nasce oculta e vazia. `syncAiNotices`, em
+// app.js, escreve, mostra e liga a linha aos botões do grupo depois de saber o motor.
+function aiSendNoticeLine(id) {
+  return el("p", { className: "field-hint ai-send-notice", attrs: { id, hidden: true }, dataset: { aiSendNotice: "" } });
 }
 
 function stageHintText(status) {
@@ -548,6 +603,9 @@ export function renderProcessingCard(
     }));
   }
   card.append(actions);
+  if (failed) {
+    card.append(aiSendNoticeLine("ai-send-notice-processing"));
+  }
   card.append(offlineHint("processing-offline-hint"));
   // Ação destrutiva discreta, separada das ações principais (RF-05, #44).
   card.append(el("div", { className: "danger-footer" }, [
@@ -672,6 +730,7 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
     hint,
     warning,
     el("div", { className: "btn-row" }, confirm),
+    aiSendNoticeLine("ai-send-notice-reprocess"),
   ]);
 }
 
@@ -828,12 +887,21 @@ export function renderMeetingMain(
     advanced.push(el("section", { attrs: { "aria-labelledby": "regenerate-heading" } }, [
       el("h3", { text: "Gerar a ata de novo", attrs: { id: "regenerate-heading" } }),
       el("p", { text: "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição." }),
-      el("div", { className: "btn-row" }, el("button", {
-        text: "Gerar ata novamente",
-        attrs: { type: "button" },
-        dataset: { requiresServer: "" },
-        on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
-      })),
+      el("div", { className: "btn-row" }, [
+        el("button", {
+          text: "Gerar ata novamente",
+          attrs: { type: "button" },
+          dataset: { requiresServer: "" },
+          on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
+        }),
+        // T6 (§4.9): só com a IA ligada; app.js mostra depois de saber o motor (`/health`).
+        el("button", {
+          text: AI_LOCAL_ENGINE_LABEL,
+          attrs: { type: "button", hidden: true },
+          dataset: { requiresServer: "", aiLocalEngine: "" },
+          on: { click: (event) => handlers.onRegenerate(event.currentTarget, { engine: "local" }) },
+        }),
+      ]),
     ]));
   }
   advanced.push(el("div", { className: "danger-footer" }, [
@@ -910,6 +978,11 @@ function minutesArticle(detail) {
   article.append(el("h2", { className: "print-only", text: meeting.title || "Ata de reunião", attrs: { id: "minutes-heading" } }));
   if (minutes.is_edited) {
     article.append(el("p", { className: "edited-flag print-only", text: "Ata editada manualmente." }));
+  }
+  // T2/T3 e T4 (§4.9): de onde veio a ata e, se veio de IA, o lembrete de conferir.
+  article.append(el("p", { className: "minutes-origin screen-only", text: minutesOriginText(minutes) }));
+  if (isAiWrittenMinutes(minutes)) {
+    article.append(el("p", { className: "field-hint minutes-check screen-only", text: MINUTES_CHECK_NOTICE }));
   }
 
   // Em tela, data/duração já estão no cabeçalho compacto e os participantes no acordeão de
@@ -1174,6 +1247,7 @@ function renderDelivery(container, detail, handlers, { editing = false, includeT
         dataset: { requiresServer: "" },
         on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
       })),
+      aiSendNoticeLine("ai-send-notice-delivery"),
       offlineHint("minutes-offline-hint"),
     );
     return;

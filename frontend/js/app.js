@@ -3,7 +3,16 @@
 
 import * as api from "./api.js";
 import { createAiSettings } from "./ai-settings.js";
-import { AI_SETTINGS_TEXT } from "./ai-text.js";
+import {
+  AI_SETTINGS_TEXT,
+  aiHttpErrorText,
+  aiMinutesProvider,
+  aiSendNotice,
+  completeReplacePrompt,
+  keptMinutesText,
+  regeneratedText,
+  regeneratedWithEditorText,
+} from "./ai-text.js";
 import { createMeetingPlayer } from "./player.js";
 import {
   copyMinutesToClipboard,
@@ -82,6 +91,7 @@ const dom = {
   importAsrHint: $("import-asr-hint"),
   importButton: $("btn-import"),
   importStatus: $("import-status"),
+  importAiNotice: $("import-ai-notice"),
   historyHeading: $("history-heading"),
   historySearch: $("history-search"),
   historyQuery: $("history-q"),
@@ -91,8 +101,11 @@ const dom = {
   meetingView: $("view-reuniao"),
   privacyHeading: $("privacy-heading"),
   privacyRuntime: $("privacy-runtime"),
+  privacyIntro: $("privacy-intro"),
+  footerText: $("site-footer-text"),
   btnLogout: $("btn-logout"),
   consentDialog: $("consent-dialog"),
+  consentAiNotice: $("consent-ai-notice"),
   consentForm: $("consent-form"),
   consentTitle: $("consent-title"),
   consentSpeakers: $("consent-speakers"),
@@ -154,6 +167,13 @@ const CONNECTION_TEST_TIMEOUT_MS = 8000;
 // Erro de mídia com o PC respondendo (CA-46.4): a ata e a transcrição seguem utilizáveis.
 const AUDIO_ERROR_MESSAGE =
   "Não foi possível abrir o áudio desta reunião. A transcrição e a ata continuam disponíveis.";
+// Queda de conexão ao gerar a ata de novo (F2, §4.9): a tela consulta a reunião a cada 5 s, por
+// até 200 s, antes de mostrar o erro. O servidor pode levar até 180 s com a IA.
+const REGENERATE_RECOVERY_INTERVAL_MS = 5000;
+const REGENERATE_RECOVERY_LIMIT_MS = 200000;
+// Textos de fábrica da Privacidade e do rodapé (ata escrita no PC), lidos do index.html.
+const PRIVACY_INTRO_LOCAL = dom.privacyIntro.textContent;
+const FOOTER_TEXT_LOCAL = dom.footerText.textContent;
 
 const state = {
   route: { name: "gravar", id: null },
@@ -392,11 +412,13 @@ function refreshAuthUi() {
 // --- Saúde do servidor e conexão (RF-M02/RF-M07) ---------------------------------------------
 
 async function refreshHealth() {
+  let failure = null;
   try {
     state.health = await api.getHealth();
     setBackendStatus("online");
     views.renderHealth(dom.health, state.health);
   } catch (error) {
+    failure = error;
     state.health = null;
     if (isNetworkError(error)) {
       setBackendStatus("offline");
@@ -407,6 +429,83 @@ async function refreshHealth() {
   }
   refreshAuthUi();
   syncAsrControls();
+  syncAiNotices();
+  return failure;
+}
+
+// --- Avisos da ata com IA (F2, §4.9) -----------------------------------------------------------
+
+// Empresa e nome do motor da ata, de `/health`. Só Claude e ChatGPT contam como IA ligada.
+function aiProvider() {
+  return aiMinutesProvider(state.health && state.health.minutes_provider);
+}
+
+function minutesProviderId() {
+  return state.health ? state.health.minutes_provider : null;
+}
+
+// Antes de montar o diálogo de gerar de novo ou reprocessar: sem `/health`, lê agora. Falhou,
+// não envia e mostra o erro que a tela já usa.
+async function ensureHealth() {
+  if (state.health) {
+    return true;
+  }
+  const failure = await refreshHealth();
+  if (state.health) {
+    return true;
+  }
+  showAlert(errorMessage(failure, "Não foi possível falar com o PC. Tente de novo."));
+  return false;
+}
+
+function setNoticeLine(line, text) {
+  if (!line) {
+    return;
+  }
+  if (line.textContent !== text) {
+    line.textContent = text;
+  }
+  line.hidden = !text;
+}
+
+// A tela pode ser desenhada antes de `/health` (reunião aberta pelo link): as linhas `T1` e o
+// botão `T6` nascem ocultos e esta função os acerta depois de cada desenho da reunião e de cada
+// `refreshHealth()`. Com a IA desligada, tudo fica oculto, vazio e sem `aria-describedby`.
+function syncAiNotices() {
+  const ai = aiProvider();
+  const notice = ai ? aiSendNotice(ai) : "";
+  // Na reunião, a linha só vale sem ata: com ata, o `T1` entra no diálogo de confirmação.
+  const hasMinutes = Boolean(state.detail && state.detail.minutes);
+  for (const line of dom.meetingView.querySelectorAll("[data-ai-send-notice]")) {
+    setNoticeLine(line, hasMinutes ? "" : notice);
+    const group = line.previousElementSibling;
+    const buttons = group ? group.querySelectorAll("button[data-requires-server]") : [];
+    for (const button of buttons) {
+      toggleDescribedBy(button, line.id, !line.hidden);
+    }
+  }
+  for (const button of dom.meetingView.querySelectorAll("[data-ai-local-engine]")) {
+    button.hidden = !ai;
+  }
+  setNoticeLine(dom.importAiNotice, notice);
+  toggleDescribedBy(dom.importButton, "import-ai-notice", !dom.importAiNotice.hidden);
+  setNoticeLine(dom.consentAiNotice, notice);
+  toggleDescribedBy(dom.consentDialog, "consent-ai-notice", !dom.consentAiNotice.hidden);
+  const intro = views.privacyIntroText(state.health) || PRIVACY_INTRO_LOCAL;
+  if (dom.privacyIntro.textContent !== intro) {
+    dom.privacyIntro.textContent = intro;
+  }
+  const footer = views.footerText(state.health) || FOOTER_TEXT_LOCAL;
+  if (dom.footerText.textContent !== footer) {
+    dom.footerText.textContent = footer;
+  }
+}
+
+// Onde a ata vai ser escrita, para o aviso de envio: com a IA ligada, não é no PC.
+function minutesPlaceText() {
+  return state.health && state.health.minutes_provider !== "local_extractive"
+    ? "A ata está sendo gerada."
+    : "A ata está sendo gerada no PC.";
 }
 
 function isOffline() {
@@ -1010,6 +1109,11 @@ function applyRoute() {
 
   const moveFocus = !state.firstRoute;
   state.firstRoute = false;
+  // F2 (§4.9): a IA pode ter sido ligada em Ajustes ou em outro aparelho. Na primeira rota, o
+  // `init` já lê `/health`.
+  if (moveFocus && (route.name === "gravar" || (route.name === "reuniao" && !sameMeeting))) {
+    refreshHealth();
+  }
 
   if (route.name === "historico") {
     loadHistory({ reset: true });
@@ -1430,6 +1534,7 @@ function renderCurrentMeeting() {
   mountPlayer(detail);
   // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
   applyConnectivityLock();
+  syncAiNotices();
   document.title = `${detail.meeting.title || "Reunião"} · Cras Atas`;
 }
 
@@ -1790,11 +1895,20 @@ function replaceMinutesPrompt(action, detail) {
 async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   const provider = views.isAsrProvider(asrProvider) ? asrProvider : null;
   const detail = state.detail && state.detail.meeting.id === meeting.id ? state.detail : null;
+  // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
+  if (!(await ensureHealth())) {
+    return;
+  }
   const modeLabel = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
   // Reprocessar substitui falantes, transcrição e ata: pergunta antes de qualquer efeito.
   // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar;
-  // `opener` cobre o toque que não foca o botão (Safari no iPhone).
-  const prompt = replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail);
+  // `opener` cobre o toque que não foca o botão (Safari no iPhone). Com a IA ligada, a mensagem
+  // ganha o `T1`; título, botão e força são os da Onda 4.
+  const prompt = completeReplacePrompt(replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail), {
+    type: "reprocess",
+    provider: minutesProviderId(),
+    minutes: detail ? detail.minutes : null,
+  });
   if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
       title: prompt.title,
@@ -1913,15 +2027,26 @@ async function handleSaveMinutes(payload, { form, status }) {
   }
 }
 
-async function handleRegenerate(button) {
+async function handleRegenerate(button, { engine = "active" } = {}) {
   const meetingId = state.detail && state.detail.meeting.id;
   if (!meetingId) {
     return;
   }
+  // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
+  if (!(await ensureHealth()) || !state.detail || state.detail.meeting.id !== meetingId) {
+    return;
+  }
+  const completion = () => ({
+    type: "regenerate",
+    engine,
+    provider: minutesProviderId(),
+    minutes: state.detail ? state.detail.minutes : null,
+  });
   // Com ata, pergunta antes; sem ata, segue com 1 toque. Só o diálogo forte (edição salva ou
   // aberta) envia `force: true`. O botão só é desabilitado fora do diálogo, para o foco voltar
-  // a ele ao cancelar; `opener` cobre o toque que não foca o botão.
-  const prompt = replaceMinutesPrompt({ type: "regenerate" }, state.detail);
+  // a ele ao cancelar; `opener` cobre o toque que não foca o botão. Com a IA ligada, só a
+  // mensagem muda (`completeReplacePrompt`).
+  const prompt = completeReplacePrompt(replaceMinutesPrompt({ type: "regenerate" }, state.detail), completion());
   if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
       title: prompt.title,
@@ -1934,10 +2059,11 @@ async function handleRegenerate(button) {
     }
   }
   button.disabled = true;
+  const before = state.detail.minutes;
   try {
     let result;
     try {
-      result = await callApi(() => api.regenerateMinutes(meetingId, { force: Boolean(prompt && prompt.strong) }));
+      result = await callApi(() => api.regenerateMinutes(meetingId, { force: Boolean(prompt && prompt.strong), engine }));
     } catch (error) {
       // Edição feita em outro aparelho: o servidor responde 409 e a PWA pede o diálogo forte.
       if (error.status !== 409 || error.code !== "minutes_edited") {
@@ -1948,7 +2074,7 @@ async function handleRegenerate(button) {
       if (!isCurrentMeeting(meetingId)) {
         return;
       }
-      const elsewhere = replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail);
+      const elsewhere = completeReplacePrompt(replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail), completion());
       const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
         title: elsewhere.title,
         message: elsewhere.message,
@@ -1959,25 +2085,98 @@ async function handleRegenerate(button) {
         return;
       }
       button.disabled = true;
-      result = await callApi(() => api.regenerateMinutes(meetingId, { force: true }));
+      result = await callApi(() => api.regenerateMinutes(meetingId, { force: true, engine }));
     }
     if (!isCurrentMeeting(meetingId) || !state.detail) {
+      return;
+    }
+    // F2 (§4.9): a IA falhou e a ata atual não mudou. Tratado antes de fechar o editor: aberto,
+    // ele continua com o texto digitado.
+    if (result.outcome === "kept") {
+      showAlert(keptMinutesText(aiProvider(), result.ai_error));
+      return;
+    }
+    // IA falhou com o editor aberto e a ata salva foi refeita no PC: o texto digitado fica.
+    if (keepOpenEditor(result.minutes)) {
       return;
     }
     // Aceito pelo servidor: a edição aberta foi substituída pela ata nova.
     state.editing = false;
     state.detail.minutes = result.minutes;
     renderCurrentMeeting();
-    announce("Ata gerada novamente.");
+    announce(regeneratedText(result.minutes));
     focusMeetingTitle();
   } catch (error) {
-    showAlert(error.code === "already_processing"
-      ? "A reunião ainda está em processamento."
-      : errorMessage(error, "Não foi possível gerar a ata."));
+    if (isNetworkError(error)) {
+      // A resposta se perdeu, mas o PC pode ter refeito a ata (§4.9): confere antes do erro.
+      await recoverRegenerate(meetingId, before, error);
+    } else if (error.code === "ai_busy" || error.code === "minutes_changed") {
+      showAlert(aiHttpErrorText(error.code));
+    } else {
+      showAlert(error.code === "already_processing"
+        ? "A reunião ainda está em processamento."
+        : errorMessage(error, "Não foi possível gerar a ata."));
+    }
   } finally {
     if (button.isConnected) {
       button.disabled = false;
     }
+  }
+}
+
+// Ata nova com a IA em plano B e o editor aberto: guarda a ata nova sem redesenhar a tela, para o
+// texto digitado continuar no editor. Devolve `true` quando tratou o caso.
+function keepOpenEditor(minutes) {
+  if (!state.editing || !minutes || !minutes.fallback_reason) {
+    return false;
+  }
+  state.detail.minutes = minutes;
+  showAlert(regeneratedWithEditorText(minutes));
+  return true;
+}
+
+function sameMinutes(a, b) {
+  if (!a || !b) {
+    return a === b;
+  }
+  return a.updated_at === b.updated_at && a.provider === b.provider && a.is_edited === b.is_edited;
+}
+
+// Queda de conexão durante a geração (§4.9): consulta a reunião a cada 5 s, por até 200 s. A
+// ata mudou: reabre a ata nova. Não mudou: mostra o erro de conexão.
+async function recoverRegenerate(meetingId, before, failure) {
+  const deadline = Date.now() + REGENERATE_RECOVERY_LIMIT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, REGENERATE_RECOVERY_INTERVAL_MS));
+    if (!isCurrentMeeting(meetingId) || !state.detail) {
+      return;
+    }
+    let detail;
+    try {
+      detail = await callApi(() => api.getMeeting(meetingId));
+    } catch {
+      continue;
+    }
+    if (!isCurrentMeeting(meetingId) || !state.detail) {
+      return;
+    }
+    if (!sameMinutes(detail.minutes, before)) {
+      if (keepOpenEditor(detail.minutes)) {
+        return;
+      }
+      if (state.editing) {
+        // A IA respondeu ou o plano B entrou com a ata editada: o editor fecha como no envio.
+        state.editing = false;
+      }
+      state.detail.minutes = detail.minutes;
+      renderCurrentMeeting();
+      announce(regeneratedText(detail.minutes));
+      focusMeetingTitle();
+      return;
+    }
+  }
+  if (isCurrentMeeting(meetingId)) {
+    showAlert(errorMessage(failure, "Não foi possível gerar a ata."));
   }
 }
 
@@ -2252,7 +2451,7 @@ async function submitPendingUpload() {
     state.pendingUpload = null;
     state.uploading = false;
     updateRecorderUi();
-    announce("Gravação enviada. A ata está sendo gerada no PC.");
+    announce(`Gravação enviada. ${minutesPlaceText()}`);
     navigate(`#/reuniao/${encodeURIComponent(meeting.id)}`);
   } catch (error) {
     state.uploading = false;
@@ -2466,6 +2665,8 @@ function bindImport() {
     updateFilePicker();
     if (selectedImportFile()) {
       dom.importStatus.textContent = "";
+      // F2 (§4.9): a IA pode ter sido ligada depois que a tela abriu; a linha de envio se acerta.
+      refreshHealth();
       if (!fromCapture) {
         focusElement(dom.btnChangeFile);
       } else if (state.route.name === "gravar") {
@@ -2517,8 +2718,21 @@ function bindImport() {
     });
     dom.importForm.dataset.busy = "1";
     syncImportLock();
-    dom.importStatus.textContent = "Enviando arquivo…";
     try {
+      // F2 (§4.9): com o botão já travado, confere o motor de novo. Empresa nova na linha: não
+      // envia e pede outro toque, com arquivo e campos mantidos. IA desligada: a linha some.
+      const shown = dom.importAiNotice.hidden ? "" : dom.importAiNotice.textContent;
+      const failure = await refreshHealth();
+      if (!state.health) {
+        dom.importStatus.textContent = errorMessage(failure, "Não foi possível enviar o arquivo.");
+        return;
+      }
+      const notice = dom.importAiNotice.hidden ? "" : dom.importAiNotice.textContent;
+      if (notice && notice !== shown) {
+        dom.importStatus.textContent = "Confira o aviso de envio e toque de novo.";
+        return;
+      }
+      dom.importStatus.textContent = "Enviando arquivo…";
       const meeting = await callApi(() => api.createMeeting(form));
       dom.importForm.reset();
       resetSpeakers(dom.importSpeakers);
@@ -2526,7 +2740,7 @@ function bindImport() {
       syncAsrControls({ resetImport: true });
       dom.importStatus.textContent = "";
       dom.importCard.classList.remove("is-highlighted");
-      announce("Arquivo enviado. A ata está sendo gerada no PC.");
+      announce(`Arquivo enviado. ${minutesPlaceText()}`);
       navigate(`#/reuniao/${encodeURIComponent(meeting.id)}`);
     } catch (error) {
       dom.importStatus.textContent = errorMessage(error, "Não foi possível enviar o arquivo.");

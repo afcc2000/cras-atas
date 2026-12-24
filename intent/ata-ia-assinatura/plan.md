@@ -632,6 +632,16 @@ Falhou outro teste já existente? A `F2` para e devolve ao Maestro. Não edita o
 - **Com a IA desligada, nada muda na tela:** parágrafo oculto e vazio, e botão sem o `aria-describedby` da linha.
 - **Limite:** o motor é escolhido quando a ata é escrita (§4.7). Se a IA for ligada depois do envio e antes da ata, o texto vai sem que a linha tenha aparecido. Vale também para gravação. Quem liga já aceitou o aviso completo (`N1` a `N10`).
 
+**Desvios da `F2` na implementação** (nenhum muda escopo, contrato ou backend):
+
+- **Serviço do `.env` (`openai_compatible`):** `T2` não o cobria. A ata dele mostra "Gerada por um serviço externo configurado no PC" e também ganha `T4`. Privacidade e rodapé ganham uma variante para esse serviço, sem citar empresa.
+- **`T2` com a IA desligada:** a ata local mostra "Gerada no PC" em qualquer estado, para a origem não mudar de lugar quando a IA liga. Os diálogos e avisos da Onda 4 continuam literais.
+- **Ata local por falha da IA (`fallback_reason`) com o editor aberto:** a ata nova é guardada e `T3` aparece, mas o editor continua aberto com o texto digitado, como no `kept`. O aviso termina com "O texto que você digitou continua no editor."
+- **Avisos de envio do áudio:** com a IA ou o serviço do `.env` ligados, "A ata está sendo gerada no PC." vira "A ata está sendo gerada.", para não prometer o PC.
+- **`ai_busy` e `minutes_changed` na regeneração:** viram aviso na tela, com o texto que a aba Ajustes já usa (`aiHttpErrorText`), sem fechar o editor.
+- **Diálogo antes do `/health`:** se a reunião abrir pelo link e o toque vier antes do `/health`, a tela lê `/health` primeiro e só então abre o diálogo, já com `T1`. Se a leitura falhar, nada é enviado e aparece o erro de conexão.
+- **Teste de navegador:** o dublê da regeneração com IA (`kept`, motor e queda de conexão) é uma subclasse de `MockApi` dentro de `test_frontend_ai_minutes_browser.py`. `browser_harness.py` não muda.
+
 ### 4.10 Avaliação (`Q1`, `E1`)
 
 **`Q1`, antes de existir qualquer saída de IA:**
