@@ -7,8 +7,8 @@
   devolve o resultado por ``POST /__test__/result``. O Python espera esse envio: nada de tempo
   virtual.
 - Edge headless e, na falta dele, Chrome, nos caminhos padrão do Windows, com perfil novo numa
-  pasta temporária. Limite de 30 s por abertura. Ao fim, encerra só a árvore do processo que o
-  próprio teste abriu e apaga a pasta.
+  pasta temporária. Limite de 30 s por abertura. Ao fim, encerra todos os processos daquela
+  abertura, e só eles (Job Object do Windows), e apaga a pasta.
 - Sem internet e sem banco: todos os dados são fictícios e vivem neste processo. As flags de
   ``BROWSER_FLAGS`` cortam a rede do próprio navegador; medido no Windows, com Edge e com Chrome,
   zero conexão TCP fora de ``127.0.0.1`` durante o teste inteiro. O Edge ainda **tenta** o login
@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import ctypes
 import io
 import json
 import os
@@ -31,6 +32,7 @@ import time
 import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -100,25 +102,164 @@ def find_browser() -> Path | None:
     return next((path for path in browser_candidates() if path.is_file()), None)
 
 
-def _kill_tree(process: subprocess.Popen[bytes]) -> None:
-    """Encerra só a árvore do processo aberto pelo teste, nunca outro navegador."""
-    if process.poll() is None:
-        if sys.platform == "win32":
-            system_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
-            taskkill = system_root / "System32" / "taskkill.exe"
-            subprocess.run(  # noqa: S603 - executavel do sistema, argumentos fixos sem shell
-                [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        else:
-            process.kill()
+# O Edge encerra o processo inicial logo depois de abrir outro, então a árvore por PID se perde
+# (#146). Um Job Object guarda todo processo que sair do inicial, e nenhum outro: nunca o navegador
+# da pessoa nem o de outra rodada. Se o pytest morrer, o Windows fecha o job e encerra todos.
+_CREATE_SUSPENDED = 0x00000004
+_KILL_ON_JOB_CLOSE = 0x00002000
+_BASIC_ACCOUNTING = 1
+_EXTENDED_LIMITS = 9
+_SNAP_THREADS = 0x00000004
+_THREAD_SUSPEND_RESUME = 0x0002
+
+
+class _BasicLimits(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", wintypes.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", wintypes.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", wintypes.DWORD),
+        ("SchedulingClass", wintypes.DWORD),
+    ]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _BasicLimits),
+        ("IoInfo", ctypes.c_uint64 * 6),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+class _Accounting(ctypes.Structure):
+    _fields_ = [
+        ("Times", ctypes.c_int64 * 4),
+        ("TotalPageFaultCount", wintypes.DWORD),
+        ("TotalProcesses", wintypes.DWORD),
+        ("ActiveProcesses", wintypes.DWORD),
+        ("TotalTerminatedProcesses", wintypes.DWORD),
+    ]
+
+
+class _ThreadEntry(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ThreadID", wintypes.DWORD),
+        ("th32OwnerProcessID", wintypes.DWORD),
+        ("tpBasePri", wintypes.LONG),
+        ("tpDeltaPri", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def _kernel32() -> Any:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, dword, boolean = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+    entry = ctypes.POINTER(_ThreadEntry)
+    for name, restype, argtypes in (
+        ("CreateJobObjectW", handle, (ctypes.c_void_p, wintypes.LPCWSTR)),
+        ("SetInformationJobObject", boolean, (handle, ctypes.c_int, ctypes.c_void_p, dword)),
+        ("QueryInformationJobObject", boolean,
+         (handle, ctypes.c_int, ctypes.c_void_p, dword, ctypes.c_void_p)),
+        ("AssignProcessToJobObject", boolean, (handle, handle)),
+        ("TerminateJobObject", boolean, (handle, wintypes.UINT)),
+        ("CreateToolhelp32Snapshot", handle, (dword, dword)),
+        ("Thread32First", boolean, (handle, entry)),
+        ("Thread32Next", boolean, (handle, entry)),
+        ("OpenThread", handle, (dword, boolean, dword)),
+        ("ResumeThread", dword, (handle,)),
+        ("CloseHandle", boolean, (handle,)),
+    ):
+        function = getattr(kernel32, name)
+        function.restype, function.argtypes = restype, argtypes
+    return kernel32
+
+
+def _check(ok: Any) -> None:
+    if not ok:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _resume(kernel32: Any, pid: int) -> None:
+    """Retoma o processo criado suspenso, que só tem a thread principal."""
+    snapshot = kernel32.CreateToolhelp32Snapshot(_SNAP_THREADS, 0)
+    _check(snapshot != wintypes.HANDLE(-1).value)
     try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=5)
+        entry = _ThreadEntry(dwSize=ctypes.sizeof(_ThreadEntry))
+        found = kernel32.Thread32First(snapshot, ctypes.byref(entry))
+        while found and entry.th32OwnerProcessID != pid:
+            found = kernel32.Thread32Next(snapshot, ctypes.byref(entry))
+        _check(found)
+        thread = kernel32.OpenThread(_THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
+        _check(thread)
+        try:
+            _check(kernel32.ResumeThread(thread) != wintypes.DWORD(-1).value)
+        finally:
+            kernel32.CloseHandle(thread)
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def _end_job(kernel32: Any, job: int) -> None:
+    """Encerra os processos do job e espera o último sair."""
+    _check(kernel32.TerminateJobObject(job, 1))
+    accounting = _Accounting()
+    deadline = time.monotonic() + 10
+    while True:
+        _check(kernel32.QueryInformationJobObject(
+            job, _BASIC_ACCOUNTING, ctypes.byref(accounting), ctypes.sizeof(accounting), None))
+        if not accounting.ActiveProcesses:
+            return
+        if time.monotonic() > deadline:
+            raise AssertionError(
+                f"{accounting.ActiveProcesses} processo(s) do navegador não encerraram em 10 s")
+        time.sleep(0.02)
+
+
+@contextmanager
+def _browser_process(args: list[str]) -> Iterator[None]:
+    """Abre o navegador e, na saída, encerra todos os processos dessa abertura."""
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if sys.platform != "win32":
+        process = subprocess.Popen(args, **quiet)  # noqa: S603 - navegador instalado, sem shell
+        try:
+            yield
+        finally:
+            process.kill()
+            process.wait(timeout=10)
+        return
+    kernel32 = _kernel32()
+    job = kernel32.CreateJobObjectW(None, None)
+    _check(job)
+    try:
+        limits = _ExtendedLimits()
+        limits.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+        _check(kernel32.SetInformationJobObject(
+            job, _EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)))
+        # Suspenso até entrar no job: nenhum filho pode nascer fora dele.
+        process = subprocess.Popen(  # noqa: S603 - navegador instalado, flags fixas sem shell
+            args,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | _CREATE_SUSPENDED,
+            **quiet,
+        )
+        try:
+            _check(kernel32.AssignProcessToJobObject(job, int(process._handle)))
+            _resume(kernel32, process.pid)
+            yield
+        finally:
+            process.kill()  # cobre a falha antes de o processo entrar no job
+            _end_job(kernel32, job)
+            process.wait(timeout=10)
+    finally:
+        kernel32.CloseHandle(job)
 
 
 def _remove_profile(path: Path) -> None:
@@ -625,14 +766,10 @@ class BrowserHarness:
         profile = Path(tempfile.mkdtemp(prefix="cras-atas-browser-"))
         args = [str(self.browser), *BROWSER_FLAGS, f"--user-data-dir={profile}",
                 f"{self.origin}/__test__/page"]
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
-        process = subprocess.Popen(  # noqa: S603 - navegador instalado, flags fixas sem shell
-            args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags
-        )
         try:
-            finished = self.done.wait(timeout)
+            with _browser_process(args):
+                finished = self.done.wait(timeout)
         finally:
-            _kill_tree(process)
             _remove_profile(profile)
         if not finished:
             last = " > ".join(self.steps[-6:]) or "nenhum passo (a página não abriu)"
