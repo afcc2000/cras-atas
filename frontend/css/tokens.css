@@ -60,4 +60,29 @@
   --border-width: 1px;
   --radius-control: 0.35rem;
   --radius-surface: 0.5rem;
+
+  /* V1: tokens da camada de vidro e da crítica (seção 2.3). Ninguém usa até a V4. */
+  --glass-light: rgba(242, 245, 247, 0.80);
+  --glass-dark: rgba(7, 8, 10, 0.80);
+  --glass-sheet: rgba(242, 245, 247, 0.92);
+  --glass-blur: blur(14px) saturate(140%);
+  --glass-edge-light: rgba(15, 17, 19, 0.16);
+  --glass-edge-dark: rgba(242, 245, 247, 0.24);
+  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --glass-shine-dark: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow-float: 0 8px 28px rgba(7, 8, 10, 0.18);
+  --shadow-card: 0 1px 2px rgba(7, 8, 10, 0.05);
+  --radius-field: 14px;
+  --radius-sheet: 32px;
+  --radius-pill: 999px;
+  --space-5: 1.25rem;
+  --space-12: 3rem;
+  --motion-fast: 140ms ease-out;
+  --motion-base: 240ms cubic-bezier(.2, .8, .2, 1);
+}
+
+@media (min-width: 769px) {
+  :root {
+    --glass-blur: blur(20px) saturate(140%);
+  }
 }
