@@ -1,0 +1,20 @@
+[project]
+name = "diarization-eval-scoring"
+version = "0.0.0"
+requires-python = "==3.12.*"
+dependencies = ["pyannote.metrics==4.3.0", "numpy==2.5.5"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.uv]
+package = false
+no-build = true
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+exclude-dependencies = ["scikit-learn", "pyannote-database"]
+constraint-dependencies = [
+  "pygments==2.21.0", "packaging==26.4", "pluggy==1.7.0", "iniconfig==2.3.1", "colorama==0.4.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["../../.."]
