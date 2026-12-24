@@ -387,6 +387,94 @@ def _mutants() -> list[tuple[str, str, object]]:
             "PASS",
             append("js/viewport.js", "// Sem linear-gradient( aqui: o vidro é cor lisa."),
         ),
+        # Review do PR #182 (ciclo 1): impressão que não vence o vidro e preferências desfeitas.
+        (
+            "print reset without important",
+            "G6",
+            lambda frontend: _replace(frontend / "css" / "print.css", " !important", ""),
+        ),
+        (
+            "print background translucent",
+            "G6",
+            lambda frontend: _replace(
+                frontend / "css" / "print.css",
+                "background: #FFFFFF !important",
+                "background: var(--glass-light) !important",
+            ),
+        ),
+        (
+            "print reset under media screen",
+            "G6",
+            lambda frontend: _replace(
+                frontend / "css" / "print.css",
+                "@media print { .glass, .glass-dark, .glass-sheet {",
+                "@media screen { .glass, .glass-dark, .glass-sheet {",
+            ),
+        ),
+        (
+            "print reset winning by specificity",
+            "PASS",
+            lambda frontend: (
+                _replace(frontend / "css" / "print.css", " !important", ""),
+                _replace(
+                    frontend / "css" / "print.css",
+                    "@media print { .glass, .glass-dark, .glass-sheet {",
+                    (
+                        '@media print { html:root[data-glass="on"] .glass, '
+                        'html:root[data-glass="on"] .glass-dark, '
+                        'html:root[data-glass="on"] .glass-sheet {'
+                    ),
+                ),
+            ),
+        ),
+        (
+            "print reset with snow background",
+            "PASS",
+            lambda frontend: _replace(
+                frontend / "css" / "print.css",
+                "background: #FFFFFF !important",
+                "background: var(--bg-snow) !important",
+            ),
+        ),
+        (
+            "glass background undone after preferences",
+            "G5",
+            append("css/glass.css", ':root[data-glass="on"] .glass { background: transparent; }'),
+        ),
+        (
+            "preference reset inside nested media",
+            "G5",
+            lambda frontend: _replace(
+                frontend / "css" / "glass.css",
+                (
+                    '  :root[data-glass="on"] .glass {\n'
+                    "    background: var(--bg-snow);\n"
+                    "    -webkit-backdrop-filter: none;\n"
+                    "    backdrop-filter: none;\n"
+                    "    box-shadow: none;\n"
+                    "  }"
+                ),
+                (
+                    "  @media (max-width: 1px) {\n"
+                    '  :root[data-glass="on"] .glass {\n'
+                    "    background: var(--bg-snow);\n"
+                    "    -webkit-backdrop-filter: none;\n"
+                    "    backdrop-filter: none;\n"
+                    "    box-shadow: none;\n"
+                    "  }\n"
+                    "  }"
+                ),
+            ),
+        ),
+        (
+            "filter in unquoted style attribute",
+            "G1",
+            lambda frontend: _replace(
+                frontend / "index.html",
+                "</body>",
+                "<div style=backdrop-filter:blur(2px)></div>\n</body>",
+            ),
+        ),
     ]
     return cases
 
