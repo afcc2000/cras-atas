@@ -556,14 +556,22 @@ def test_no_meeting_data_in_local_storage():
     for name, source in browser_sources.items():
         for api in ("sessionStorage", "indexedDB", "document.cookie"):
             assert api not in source, (name, api)
-        if name != "api.js":
+        if name not in {"api.js", "preferences.js"}:
             assert "localStorage" not in source, name
         if name != "sw.js":
             assert "caches." not in source, name
-    # api.js guarda só o endereço do PC.
-    writes = re.findall(r"localStorage\?\.setItem\(([^,]+),", API_JS)
-    assert writes == ["API_BASE_STORAGE_KEY"]
+    # Só o endereço do PC e uma preferência local de transparência ficam guardados.
+    preferences_js = (JS_DIR / "preferences.js").read_text(encoding="utf-8")
+    writes = {
+        "api.js": re.findall(r"localStorage\?\.setItem\(([^,]+),", API_JS),
+        "preferences.js": re.findall(r"localStorage\.setItem\(([^,]+),", preferences_js),
+    }
+    assert writes == {
+        "api.js": ["API_BASE_STORAGE_KEY"],
+        "preferences.js": ["REDUCE_TRANSPARENCY_KEY"],
+    }
     assert 'const API_BASE_STORAGE_KEY = "cras_api_base";' in API_JS
+    assert 'const REDUCE_TRANSPARENCY_KEY = "cras_reduce_transparency";' in preferences_js
     # Ids acompanhados ficam em Sets da memória da aba.
     assert (
         "watch: { active: new Set(), notified: new Set(), timer: null, controller: null },"
