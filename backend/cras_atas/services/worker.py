@@ -94,11 +94,12 @@ DIARIZATION_FAILED_MESSAGE = (
 )
 PROCESSING_FAILED_MESSAGE = "Falha inesperada no processamento. Tente reprocessar."
 ASR_MODEL_UNAVAILABLE_MESSAGE = (
-    "Modelo de transcricao indisponivel. Baixe os modelos (scripts/download-models.ps1 "
-    "-IncludeCohere) ou reprocesse com o motor padrao."
+    "O modo alternativo de transcrição não está disponível neste PC. "
+    "Processe de novo no modo padrão."
 )
 ASR_FAILED_MESSAGE = (
-    "Falha na transcricao do audio. Tente reprocessar ou escolha outro motor de transcricao."
+    "Não foi possível transcrever este áudio no modo alternativo. "
+    "Processe de novo no modo padrão ou tente o modo alternativo outra vez."
 )
 NO_SPEECH_DETECTED_MESSAGE = (
     "Nenhuma fala detectada neste áudio. Verifique o microfone, o volume da gravação "

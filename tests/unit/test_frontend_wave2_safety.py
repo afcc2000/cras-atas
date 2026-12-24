@@ -3,7 +3,7 @@
 - RF-06 (#29): seletores de modo de transcrição recolhidos e sem jargão no caminho principal.
 - RF-04 (#42): reprocessamento pré-seleciona um modo pronto e avisa antes do download de ~340 MB.
 - RF-05 (#44): ações destrutivas discretas, sem apagar os marcadores de #30.
-- Service Worker com cache novo (`cras-atas-shell-v<n>`).
+- Service Worker com cache versionado (o número exato fica em test_frontend_shell_cache.py).
 """
 
 from __future__ import annotations
@@ -208,7 +208,7 @@ def test_reprocess_preselects_ready_mode_and_warns_before_download():
     assert 'id: "btn-reprocess-confirm"' in source
     assert "btn-primary" not in source
     assert "asrProvider: select.value," in source
-    assert "confirmIfEdited: true," in source
+    assert "confirmIfEdited" not in VIEWS_JS
     assert 'select.addEventListener("change", sync);' in source
     # O aviso é calculado já na montagem, antes de qualquer clique.
     assert source.index("sync();") < source.index('return el("section"')

@@ -153,6 +153,27 @@ $binaryExtensions = @(
     ".zip", ".gz", ".bz2", ".7z", ".exe", ".dll", ".so", ".dylib", ".woff",
     ".woff2", ".ttf", ".otf"
 )
+# The Cinzel Decorative license must keep its copyright notice, which carries
+# the author's published contact. Only that one address, identified by the
+# SHA-256 of its exact UTF-8 text, is accepted, and only in that license file.
+# Any other address in the file, or the same address elsewhere, still fails.
+$emailExceptionRule = "personal email address"
+$emailExceptionPath = "frontend/fonts/OFL-CinzelDecorative.txt"
+$emailExceptionSha256 = "3b6ab71a091f26379cc13688cda85e6025b25504e2c0154ae892b0755dba6b7f"
+
+function Get-Utf8Sha256 {
+    param([string]$Text)
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))
+    }
+    finally {
+        $sha256.Dispose()
+    }
+    return -join ($digest | ForEach-Object { $_.ToString("x2") })
+}
+
 $contentViolations = 0
 foreach ($trackedPath in $trackedPaths) {
     $absolutePath = Join-Path $rootPath ($trackedPath.Replace("/", [System.IO.Path]::DirectorySeparatorChar))
@@ -184,7 +205,12 @@ foreach ($trackedPath in $trackedPaths) {
     }
 
     foreach ($rule in $contentPatterns) {
-        if ([regex]::IsMatch($text, $rule.Pattern)) {
+        $found = @([regex]::Matches($text, $rule.Pattern) | ForEach-Object { $_.Value })
+        if ($rule.Name -ceq $emailExceptionRule -and
+            $trackedPath.Replace("\", "/") -ceq $emailExceptionPath) {
+            $found = @($found | Where-Object { (Get-Utf8Sha256 $_) -cne $emailExceptionSha256 })
+        }
+        if ($found.Count -gt 0) {
             Write-Check ("source has no {0}" -f $rule.Name) $false $trackedPath
             $contentViolations++
         }
