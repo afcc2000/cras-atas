@@ -744,6 +744,389 @@ def test_reprocess_waiting_for_health_stays_with_its_meeting(browser: Path, edit
     assert not failures, "\n".join(failures)
 
 
+# --- Toque sem ata antes do /health (Important 1 do review do PR #159) --------------------------
+
+TAP_AGAIN = "Confira o aviso de envio e toque de novo."
+HEALTH_FAILURE = {"method": "GET", "path": "/health", "status": 503, "code": "http_error",
+                  "message": "Falha simulada do /health."}
+NO_MINUTES_TARGETS = {
+    "Gerar ata": ({"minutes": False}, {"text": "Gerar ata"}, "ai-send-notice-delivery"),
+    "Reprocessar": ({"minutes": False}, REPROCESS_BUTTON, "ai-send-notice-reprocess"),
+    "Processar novamente": ({"status": "failed", "minutes": False},
+                            {"text": "Processar novamente"}, "ai-send-notice-processing"),
+}
+
+NO_MINUTES_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+const visible = (node) => Boolean(node) && !node.hidden && !node.closest("[hidden]");
+const sends = async () => replaceRequests(await apiRequests()).length;
+await step(`${SPEC.name}: configura`);
+await configure(SPEC.config);
+const win = await openApp(`#/reuniao/${SPEC.config.meetings[0].meeting.id}`, VIEWPORT);
+const doc = appDocument();
+win.focus();
+await waitFor(() => meetingScreen(doc), "tela da reunião");
+await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+if (!SPEC.held) await quiet();
+const button = await waitFor(() => {
+  const node = findTarget(doc, SPEC.target);
+  return node && !node.disabled ? node : null;
+}, "botão do caso");
+const details = button.closest("details");
+if (details) details.open = true;
+const line = () => doc.getElementById(SPEC.line);
+const alert = doc.getElementById("app-alert");
+// Toque no celular: o botão não recebe foco pelo toque (Safari no iPhone).
+const touch = () => {
+  if (doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
+  button.click();
+};
+const out = { line_at_tap: visible(line()) ? line().textContent : "" };
+touch();
+await step("1º toque");
+await sleep(300);
+out.sent_while_held = await sends();
+if (SPEC.held) await release("/health");
+await sleep(200);
+await quiet();
+out.first = {
+  sent: await sends(),
+  line: visible(line()) ? line().textContent : "",
+  described: (button.getAttribute("aria-describedby") || "").split(/\s+/).includes(SPEC.line),
+  alert: visible(alert) ? alert.textContent : "",
+  focus_on_button: button.isConnected && doc.activeElement === button,
+};
+if (button.isConnected && !button.disabled) {
+  touch();
+  await step("2º toque");
+  await waitFor(async () => (await sends()) > out.first.sent, "envio", 3000).catch(() => false);
+  await sleep(200);
+  await quiet();
+}
+out.second = { sent: await sends(), alert: visible(alert) ? alert.textContent : "" };
+return out;
+"""
+
+
+def _no_minutes_expected(provider: str | None, mode: str) -> dict[str, Any]:
+    if mode == "falha":
+        failed = {"sent": 0, "line": "", "described": False, "alert": HEALTH_FAILURE["message"]}
+        return {"sent_while_held": 0, "first": failed,
+                "second": {"sent": 0, "alert": HEALTH_FAILURE["message"]}}
+    if provider is None:
+        # IA desligada: 1 toque envia, como na Onda 4; nenhuma linha nem pedido de novo toque.
+        return {"line_at_tap": "", "sent_while_held": 0,
+                "first": {"sent": 1, "line": "", "described": False, "alert": ""},
+                "second": {"sent": 1, "alert": ""}}
+    return {
+        "line_at_tap": "",
+        "sent_while_held": 0,
+        "first": {"sent": 0, "line": send_notice(provider), "described": True,
+                  "alert": TAP_AGAIN, "focus_on_button": True},
+        "second": {"sent": 1, "alert": ""},
+    }
+
+
+@pytest.mark.parametrize("target", list(NO_MINUTES_TARGETS))
+def test_no_minutes_tap_before_health_shows_notice_first(browser: Path, target: str) -> None:
+    """Important 1 do review do PR #159 (RF-13, §4.9): sem ata não há diálogo; o toque feito
+    com o ``/health`` retido e a IA ligada não envia, mostra o ``T1`` ao lado do botão, pede
+    outro toque e deixa o foco no botão. IA desligada: 1 toque, como hoje. ``/health`` com
+    falha: não envia e mostra o erro."""
+    detail, button, line = NO_MINUTES_TARGETS[target]
+    runs: list[tuple[str | None, str, str]] = [
+        (provider, "retido", viewport) for provider in AI_IDS for viewport in VIEWPORTS]
+    first_viewport = next(iter(VIEWPORTS))
+    runs += [(None, "retido", first_viewport), ("claude", "falha", first_viewport)]
+    failures: list[str] = []
+    with browser_harness(browser) as harness:
+        harness.api = AiMockApi()
+        for provider, mode, viewport in runs:
+            config: dict[str, Any] = {
+                "health": ai_health(provider),
+                "meetings": [meeting_detail(MEETING_ID, **detail)],
+            }
+            if mode == "retido":
+                config["hold"] = ["/health"]
+            else:
+                config["failures"] = [HEALTH_FAILURE]
+            HealthResponse.model_validate(config["health"])
+            MeetingDetailResponse.model_validate(config["meetings"][0])
+            spec = {"name": f"{target} {provider} {mode}", "config": config, "target": button,
+                    "line": line, "held": mode == "retido"}
+            width, height = VIEWPORTS[viewport]
+            script = (NO_MINUTES_JS
+                      .replace("__VIEWPORT__", _viewport(width, height))
+                      .replace("__SPEC__", json.dumps(spec)))
+            got = harness.run(script, timeout=45)
+            for key, value in _no_minutes_expected(provider, mode).items():
+                seen = got.get(key)
+                if isinstance(value, dict) and isinstance(seen, dict):
+                    seen = {item: seen.get(item) for item in value}
+                if seen != value:
+                    failures.append(f"[{provider} {mode} {viewport}] {key}={seen!r}, "
+                                    f"esperado {value!r}")
+    assert not failures, "\n".join(failures)
+
+
+# --- Consentimento e envio da gravação (Important 2 do review do PR #159) ----------------------
+
+RECORDING_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+const visible = (node) => Boolean(node) && !node.hidden && !node.closest("[hidden]");
+const creates = async () => (await apiRequests())
+  .filter((item) => item.method === "POST" && item.path === "/meetings").length;
+await step(`${SPEC.name}: configura`);
+await configure(SPEC.config);
+const win = await openApp("#/gravar", VIEWPORT);
+const doc = appDocument();
+win.focus();
+const record = await waitFor(() => {
+  const node = doc.getElementById("btn-record");
+  return node && !node.disabled && visible(node) ? node : null;
+}, "botão de gravar");
+await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+
+// Microfone e gravador simulados: nenhum áudio real; a hora de cada pedido de microfone fica
+// registrada para provar que nada espera a rede entre o toque e o pedido (Safari no iPhone).
+const mic = [];
+class FakeRecorder extends win.EventTarget {
+  constructor() {
+    super();
+    this.mimeType = "audio/webm";
+    this.state = "inactive";
+  }
+  static isTypeSupported(type) { return type.startsWith("audio/webm"); }
+  start() { this.state = "recording"; }
+  pause() { this.state = "paused"; }
+  resume() { this.state = "recording"; }
+  stop() {
+    this.state = "inactive";
+    const chunk = new win.Event("dataavailable");
+    chunk.data = new win.Blob([new Uint8Array(256)], { type: "audio/webm" });
+    this.dispatchEvent(chunk);
+    this.dispatchEvent(new win.Event("stop"));
+  }
+}
+Object.defineProperty(win, "MediaRecorder", { configurable: true, writable: true,
+  value: FakeRecorder });
+Object.defineProperty(win.navigator, "mediaDevices", { configurable: true, value: {
+  getUserMedia: async () => { mic.push(performance.now()); return new win.MediaStream(); },
+} });
+
+const dialog = doc.getElementById("consent-dialog");
+const check = doc.getElementById("consent-check");
+const start = doc.getElementById("consent-start");
+const notice = doc.getElementById("consent-ai-notice");
+const box = doc.getElementById("upload-retry");
+const retry = doc.getElementById("btn-retry-upload");
+const out = {};
+if (doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
+record.click();
+await step("Gravar");
+await sleep(150);
+out.dialog_at_once = dialog.open;
+check.click();
+await sleep(150);
+out.start_disabled_while_waiting = start.disabled;
+if (SPEC.release === "consent") await release("/health");
+out.start_enabled = await waitFor(() => !start.disabled, "confirmar liberado", SPEC.wait_ms)
+  .then(() => true, () => false);
+out.consent_notice = visible(notice) ? notice.textContent : "";
+const before = mic.length;
+start.click();
+await step("confirmou");
+await sleep(0);
+out.mic_before_next_task = mic.length - before;
+await waitFor(() => visible(doc.getElementById("btn-stop")), "gravando", 3000)
+  .catch(() => false);
+if (SPEC.release === "recording") await release("/health");
+if (SPEC.during) await configure(SPEC.during);
+await sleep(400);
+await quiet();
+
+const snapshot = async () => {
+  const message = visible(box) ? doc.getElementById("upload-retry-message").textContent : "";
+  return {
+    creates: await creates(),
+    has_t1: Boolean(SPEC.t1) && message.includes(SPEC.t1),
+    has_failure: message.includes(SPEC.failure),
+    retry_focused: doc.activeElement === retry && visible(retry),
+  };
+};
+const settle = async (count) => {
+  await waitFor(async () => visible(box) || (await creates()) > count, "envio ou aviso", 6000)
+    .catch(() => false);
+  await sleep(300);
+  await quiet();
+};
+doc.getElementById("btn-stop").click();
+await step("encerrou");
+await settle(0);
+out.after_stop = await snapshot();
+out.retries = [];
+for (const item of SPEC.retries) {
+  if (item.configure) await configure(item.configure);
+  const count = await creates();
+  retry.click();
+  await step("tentar de novo");
+  await sleep(100);
+  await settle(count);
+  out.retries.push(await snapshot());
+}
+return out;
+"""
+
+RECORDING_MODES = ("retido", "lento", "falha", "mudou")
+
+
+def _recording_spec(provider: str | None, mode: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Roteiro e resultado esperado de cada modo. ``provider`` é a IA de quando a pessoa encerra
+    a gravação; ``None`` é a IA desligada."""
+    t1 = send_notice(provider) if provider else ""
+    health = ai_health(provider)
+    spec: dict[str, Any] = {"name": f"{provider} {mode}", "t1": t1,
+                            "failure": HEALTH_FAILURE["message"], "release": None,
+                            "wait_ms": 2000, "during": None, "retries": []}
+    asks_tap = {"creates": 0, "has_t1": True, "has_failure": False, "retry_focused": True}
+    sent = {"creates": 1, "has_t1": False}
+    expected: dict[str, Any] = {"dialog_at_once": True, "start_enabled": True,
+                                "mic_before_next_task": 1, "consent_notice": ""}
+    if mode == "retido":
+        # /health responde com o diálogo aberto: o confirmar só libera depois, com o T1 na tela.
+        spec.update(config={"health": health, "meetings": [], "hold": ["/health"]},
+                    release="consent")
+        expected.update(start_disabled_while_waiting=True, consent_notice=t1, after_stop=sent,
+                        retries=[])
+    elif mode == "lento":
+        # /health não responde: o confirmar libera sozinho depois do limite; a gravação segue e
+        # o envio relê o motor. IA ligada sem T1 no consentimento: não envia sozinho.
+        spec.update(config={"health": health, "meetings": [], "hold": ["/health"]},
+                    release="recording", wait_ms=8000)
+        expected.update(start_disabled_while_waiting=True,
+                        after_stop=asks_tap if provider else sent,
+                        retries=[sent] if provider else [])
+        spec["retries"] = [{}] if provider else []
+    elif mode == "falha":
+        # /health com erro: a gravação não trava; o envio relê, falha e guarda o áudio. Com o
+        # PC de volta e a IA ligada, mostra o T1 e pede outro toque; o toque seguinte envia.
+        spec.update(config={"health": health, "meetings": [], "failures": [HEALTH_FAILURE]})
+        expected["after_stop"] = {"creates": 0, "has_t1": False, "has_failure": True,
+                                  "retry_focused": True}
+        healthy = {"health": health, "meetings": []}
+        if provider:
+            spec["retries"] = [{"configure": healthy}, {}]
+            expected["retries"] = [asks_tap, sent]
+        else:
+            spec["retries"] = [{"configure": healthy}]
+            expected["retries"] = [sent]
+    else:
+        # Motor trocado entre o consentimento (IA desligada) e o envio (IA ligada).
+        spec.update(config={"health": ai_health(None), "meetings": []},
+                    during={"health": health, "meetings": []})
+        expected.update(after_stop=asks_tap if provider else sent,
+                        retries=[sent] if provider else [])
+        spec["retries"] = [{}] if provider else []
+    return spec, expected
+
+
+@pytest.mark.parametrize("mode", RECORDING_MODES)
+def test_recording_never_sends_text_to_ai_without_notice(browser: Path, mode: str) -> None:
+    """Important 2 do review do PR #159 (RF-13, §4.9): o consentimento abre na hora, o confirmar
+    só libera depois do ``/health`` (ou do limite, se ele falha ou demora) e nada espera a rede
+    entre o toque e o pedido de microfone. O envio relê o motor: IA ligada sem ``T1`` no
+    consentimento não envia sozinho; mostra o ``T1``, guarda o áudio e o toque seguinte envia."""
+    viewport = next(iter(VIEWPORTS))
+    width, height = VIEWPORTS[viewport]
+    failures: list[str] = []
+    with browser_harness(browser) as harness:
+        harness.api = AiMockApi()
+        for provider in (*AI_IDS, None):
+            spec, expected = _recording_spec(provider, mode)
+            HealthResponse.model_validate(spec["config"]["health"])
+            script = (RECORDING_JS
+                      .replace("__VIEWPORT__", _viewport(width, height))
+                      .replace("__SPEC__", json.dumps(spec)))
+            got = harness.run(script, timeout=60)
+            for key, value in expected.items():
+                seen = got.get(key)
+                if isinstance(value, dict) and isinstance(seen, dict):
+                    seen = {item: seen.get(item) for item in value}
+                if isinstance(value, list) and isinstance(seen, list):
+                    seen = [{item: done.get(item) for item in want}
+                            for want, done in zip(value, seen, strict=False)] + seen[len(value):]
+                if seen != value:
+                    failures.append(f"[{provider} {mode}] {key}={seen!r}, esperado {value!r}")
+    assert not failures, "\n".join(failures)
+
+
+# --- 409 com queda de conexão no segundo envio (Nit 1 do review do PR #159) -------------------
+
+CONFLICT_DROP_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp(`#/reuniao/${SPEC.config.meetings[0].meeting.id}`, VIEWPORT);
+const doc = appDocument();
+win.focus();
+await waitFor(() => meetingScreen(doc), "tela da reunião");
+await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+await quiet();
+// A ata foi editada em outro aparelho: o PC tem a ata editada; esta tela, a anterior.
+await configure(SPEC.server);
+// A conexão cai no segundo envio, antes de chegar ao PC: a ata do PC não muda.
+const originalFetch = win.fetch.bind(win);
+win.fetch = async (input, init) => {
+  const path = new win.URL(String(input.url || input), win.location.href).pathname;
+  if (/\/minutes\/regenerate$/.test(path) && String(init && init.body).includes('"force":true')) {
+    throw new win.TypeError("Failed to fetch");
+  }
+  return originalFetch(input, init);
+};
+const dialog = doc.getElementById("confirm-dialog");
+const announcer = doc.getElementById("announcer");
+await pressButton(doc, { text: "Gerar ata novamente" });
+let dialogs = 0;
+for (let index = 0; index < 2; index += 1) {
+  const opened = await waitFor(() => dialog.open, "diálogo", 3000).then(() => true, () => false);
+  if (!opened) break;
+  dialogs += 1;
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(() => !dialog.open, "diálogo fechado", 2000).catch(() => false);
+}
+await step("esperando a consulta da reunião");
+// A primeira consulta depois da queda sai em 5 s.
+await sleep(7000);
+return {
+  dialogs,
+  replace: replaceRequests(await apiRequests()),
+  announced: announcer.textContent,
+};
+"""
+
+
+def test_conflict_then_drop_compares_with_the_server_minutes(browser: Path) -> None:
+    """Nit 1 do review do PR #159: depois do ``409 minutes_edited``, a ata de referência da
+    queda de conexão é a do PC (relida antes do segundo envio), não a da tela. A ata do PC não
+    mudou: a tela não anuncia "Ata gerada novamente"."""
+    shown = meeting_detail(MEETING_ID)
+    server = meeting_detail(MEETING_ID, edited=True)
+    for item in (shown, server):
+        MeetingDetailResponse.model_validate(item)
+    health = ai_health("claude")
+    spec = {"config": {"health": health, "meetings": [shown]},
+            "server": {"health": health, "meetings": [server]}}
+    width, height = next(iter(VIEWPORTS.values()))
+    with browser_harness(browser) as harness:
+        harness.api = AiMockApi()
+        script = (CONFLICT_DROP_JS
+                  .replace("__VIEWPORT__", _viewport(width, height))
+                  .replace("__SPEC__", json.dumps(spec)))
+        got = harness.run(script, timeout=45)
+    assert got["dialogs"] == 2
+    assert got["replace"] == [False]
+    assert "Ata gerada" not in got["announced"], got
+
+
 IMPORT_JS = r"""
 const VIEWPORT = __VIEWPORT__;
 const SPEC = __SPEC__;
