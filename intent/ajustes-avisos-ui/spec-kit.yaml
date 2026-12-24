@@ -1,0 +1,196 @@
+# spec-kit.yaml: ajustes-avisos-ui (gate G3). Plano reconferido contra a F2 mergeada; PR permanece draft.
+# Contratos: plan.md, secao 4. Textos de tela: spec.md, D1 (N1 a N10). Criterios de aceite = testes que provam.
+schema_version: 1
+spec_version: 1
+status: "pronto para G3; PR #168 permanece draft"
+slug: ajustes-avisos-ui
+title: "Ajustes de avisos e texto da UI"
+issue: "https://github.com/afcc2000/cras-atas/issues/161"
+related_issues: [133, 147, 148]
+out_of_scope_issues: [105, 115, 157]
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/ajustes-avisos-ui"
+base_sha: "9548a40f89f6066b813c4eca0b9fd8de8118662d"
+spec_merge_sha: "9548a40f89f6066b813c4eca0b9fd8de8118662d"
+code_read_at: { branch: "sandbox/ata-ia-assinatura", sha: "b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed", pr: 159 }
+risk: baixo
+effort: 2
+wsjf: 3.50
+locked_at: "2026-12-24T18:13:28-03:00"
+
+artifacts:
+  intent: "intent/ajustes-avisos-ui/intent.md"
+  spec: "intent/ajustes-avisos-ui/spec.md"
+  plan: "intent/ajustes-avisos-ui/plan.md"
+  adrs: []
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    forbidden_packages: ["playwright", "selenium"]
+  forbidden_runtimes: ["node"]
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/demo-e-acabamento-ui"
+    - "sandbox/ata-ia-assinatura"
+    - "sandbox/visual-liquid-glass"
+    - "sandbox/avaliar-diarizacao"
+  autonomous_sandbox_branch: "sandbox/ajustes-avisos-ui"
+  branch_pattern: "integ/ajustes-ata-ia-sync-<data> (A0); feat/ajustes-avisos (A1)"
+  merge_method: "merge commit; squash e rebase proibidos"
+  merge_gate: "job verify verde; depois QA; depois Revisor; merge por @afcc2000"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero gravacoes, transcricoes, atas ou PII reais em fixtures, testes, PRs e capturas"
+    - "Zero segredos, credenciais, caminhos locais, IPs ou e-mails"
+  agents_never:
+    - "tocar em main, dev ou .github/, usar o banco real ou mudar arquivo fora da lista da fatia"
+    - "editar teste que ja existe, exceto tests/unit/test_frontend_shell_cache.py"
+
+decisions_after_spec:
+  - { by: Maestro, date: "2026-12-24", decision: "manifest.webmanifest recebe a frase do CA-148.1 na A1, com teste estatico" }
+  - { by: Maestro, date: "2026-12-24", decision: "textos dos CA-148.3 a 148.5 podem chegar prontos por sandbox/demo-e-acabamento-ui: conferir, nao refazer", current_state: "estao so nessa sandbox (PR #167) e o A0 nao os traz: a A1 escreve as frases exatas; se ja estiverem la quando a A1 abrir, so conferir" }
+  - { by: Andre, date: "2026-12-24", decision: "CI desta sandbox autorizado (PR #170); chega pelo A0" }
+
+service_worker_cache:
+  expected_on_base: "cras-atas-shell-v9"
+  this_feature: "cras-atas-shell-v10"
+  if_base_differs: "usar o seguinte ao que estiver na sandbox e avisar no PR"
+  never: "reusar ou voltar um numero, inclusive no rollback"
+
+contracts:
+  show_meeting_alert: "showMeetingAlert(message): com dialog[open], espera o evento close e tenta de novo; senao showAlert(message)"
+  meeting_failure_text: "meetingFailureText('regenerate' | 'reprocess', title, error): N1 a N4 e N6 a N10; nunca usa error.message do servidor"
+  meeting_kept_text: "meetingKeptText(title, code): N5"
+  ensure_paired: "ensurePaired(): true so quando GET /meetings respondeu com sucesso; senao false"
+  unchanged_functions: [recoverRegenerate, keepOpenEditor, replaceMinutesPrompt, showAlert, clearAlert, errorMessage]
+  pinned_literals: "plan.md, secao 4.5"
+  handle_regenerate_guards: "tres saidas com A fora da tela passam a avisar: a do 409, a de depois da releitura (nova na F2, N1) e a do ultimo catch; mais a de outcome kept (N5)"
+  f2_behaviour_kept: "espera do /health e releitura da ata depois do 409: preservar, nao refazer"
+  verified_after_f2_merge: "b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed; plan.md secoes 4, 5.4 e 8"
+
+slices:
+  - id: A0
+    title: "Sync mecanico da sandbox/ata-ia-assinatura"
+    issues: [161]
+    depends_on: ["F2 da #105 mergeada em sandbox/ata-ia-assinatura"]
+    does_not_wait_for: [Q2, M1]
+    risk: baixo
+    profile: padrao
+    suggested_dev: "Dev-2 ou Dev-3"
+    files: []
+    expected_conflicts: []
+    if_conflict: "Docs/STATE.md ou intent/BACKLOG.md: manter os dois lados; outro arquivo: parar e avisar o Maestro"
+  - id: A1
+    title: "Avisos com a reuniao certa, pareamento confirmado e textos"
+    issues: [133, 147, 148]
+    depends_on: [A0, "G3 final"]
+    risk: baixo
+    profile: padrao
+    suggested_dev: "Dev-2 ou Dev-3"
+    files:
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/manifest.webmanifest", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_frontend_avisos.py", action: novo }
+      - { path: "tests/integration/test_frontend_alerts_browser.py", action: novo }
+
+external_dependencies:
+  - { item: "CI monitorar sandbox/ajustes-avisos-ui", status: "resolvido: PR #170 em sandbox/ata-ia-assinatura; chega pelo A0" }
+  - { item: "Limite de 15 min do job no ci.yml", status: "aberto: decisao do Andre antes da A1, de preferencia antes do A0", evidence: "merge da F2: 14 min 53 s; run de faa50e4a cortado pelo limite", recommendation: "timeout-minutes de 15 para 30, em PR proprio para sandbox/ata-ia-assinatura" }
+
+standard_test_commands:
+  - "uv run ruff check backend tests"
+  - "uv run pytest tests/unit tests/integration -m \"not ml_e2e\" -q"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+acceptance_criteria:
+  - id: AC-133.1
+    rf: [RF-01, RF-04]
+    ca: [CA-133.1]
+    description: "Resultado negativo de A com outra tela aberta: texto exato de N2 a N10, com o nome da A; editor da B intacto; nenhum dialogo."
+    tests: ["tests/integration/test_frontend_alerts_browser.py::test_late_failure_names_its_meeting"]
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py -k late_failure -q"
+    expected: "Exit 0, sem skip, em 390x844 e 1280x800"
+  - id: AC-133.2
+    rf: [RF-02]
+    ca: [CA-133.2]
+    description: "409 minutes_edited de A com a B aberta e no Historico, e saida da A durante a releitura ou com o dialogo forte aberto: N1, um envio, sem force."
+    tests:
+      - "tests/integration/test_frontend_alerts_browser.py::test_late_failure_names_its_meeting"
+      - "tests/integration/test_frontend_alerts_browser.py::test_leaving_during_the_conflict_reread_names_its_meeting"
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py -k \"late_failure or conflict_reread\" -q"
+    expected: "Exit 0, sem skip, em 390x844 e 1280x800"
+  - id: AC-133.3
+    rf: [RF-03]
+    ca: [CA-133.3]
+    description: "409 com o dialogo de excluir aberto: dialogo igual, aviso so depois que ele fecha, nenhum force; confirmar envia um DELETE."
+    tests: ["tests/integration/test_frontend_alerts_browser.py::test_conflict_waits_for_the_open_dialog"]
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py -k open_dialog -q"
+    expected: "Exit 0, sem skip, em 390x844 e 1280x800"
+  - id: AC-133.4
+    rf: [RF-05]
+    ca: [CA-133.4]
+    description: "Sucesso e fallback fora da tela sem aviso; gerar confirmado depois de voltar no navegador nao quebra; dialogo de A nunca abre sobre a B (teste da F2); testes da Onda 4 e da F2 sem edicao."
+    tests:
+      - "tests/integration/test_frontend_alerts_browser.py::test_success_elsewhere_stays_silent"
+      - "tests/integration/test_frontend_alerts_browser.py::test_generate_dialog_survives_going_back"
+      - "tests/integration/test_frontend_wave4_browser.py"
+      - "tests/integration/test_frontend_ai_minutes_browser.py"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py"
+      - "tests/unit/test_frontend_ai_minutes.py"
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py tests/integration/test_frontend_wave4_browser.py tests/integration/test_frontend_ai_minutes_browser.py tests/unit/test_frontend_wave4_replace_minutes.py tests/unit/test_frontend_ai_minutes.py -q"
+    expected: "Exit 0, sem skip"
+  - id: AC-147
+    rf: [RF-06]
+    ca: [CA-147.1, CA-147.2]
+    description: "As quatro linhas da tabela do D3: 'ja esta pareado' so com resposta do servidor; com a rede caida, o aviso de conexao fica."
+    tests:
+      - "tests/integration/test_frontend_alerts_browser.py::test_pairing_link_only_confirms_with_the_server"
+      - "tests/integration/test_fullstack_e2e.py::test_fullstack_pwa_offline_event_and_pairing_review_fixes"
+      - "tests/unit/test_frontend_wave4_finish.py::test_quiet_401_clears_paired"
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py tests/integration/test_fullstack_e2e.py tests/unit/test_frontend_wave4_finish.py -k \"pairing_link or test_fullstack_pwa_offline_event_and_pairing_review_fixes or quiet_401\" -q"
+    expected: "Exit 0, sem skip; o de pairing_link em 390x844 e 1280x800"
+  - id: AC-148.1
+    rf: [RF-07]
+    ca: [CA-148.1, CA-148.2]
+    description: "Frase exata na meta description e no manifest; promessa antiga ausente."
+    tests: ["tests/unit/test_frontend_avisos.py::test_app_description_is_true_in_every_mode"]
+    command: "uv run pytest tests/unit/test_frontend_avisos.py -q"
+    expected: "Exit 0"
+  - id: AC-148.3
+    rf: [RF-07]
+    ca: [CA-148.3, CA-148.4, CA-148.5, CA-148.6]
+    description: "Frases exatas no README e no PRIVACY, links validos e versoes iguais as do uv.lock."
+    tests:
+      - "tests/unit/test_frontend_avisos.py::test_readme_and_privacy_describe_onnx_telemetry"
+      - "tests/unit/test_frontend_avisos.py::test_privacy_versions_match_the_lockfile"
+      - "tests/unit/test_ai_docs.py"
+      - "tests/unit/test_onnx_telemetry.py"
+    command: "uv run pytest tests/unit/test_frontend_avisos.py tests/unit/test_ai_docs.py tests/unit/test_onnx_telemetry.py -q"
+    expected: "Exit 0"
+  - id: AC-CACHE
+    rf: [RF-01, RF-06, RF-07]
+    ca: []
+    description: "Numero novo e unico do cache."
+    tests: ["tests/unit/test_frontend_shell_cache.py"]
+    command: "uv run pytest tests/unit/test_frontend_shell_cache.py -q"
+    expected: "Exit 0"
+
+rollback:
+  command: "git revert -m 1 <merge-da-A1>"
+  cache: "numero novo no mesmo PR, nunca o v9"
+  data: "nada a restaurar"
