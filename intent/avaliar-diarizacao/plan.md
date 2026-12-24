@@ -9,7 +9,8 @@
 | Data e autoria | 24/12/2026, Arquiteto (IA), aprovado no G3 (PR #173) |
 | Emenda 1 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #175, merge `930ead9c`) |
 | Emenda 2 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #178, merge `4fff835e`) |
-| Emenda 3 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de qualquer medição |
+| Emenda 3 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #179, merge `7500f4e5`) |
+| Emenda 4 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de qualquer medição |
 
 **Em uma frase:** sete fatias de código (gerador, runner, pontuação, conferência, régua), um ensaio curto que prova o caminho inteiro e só então as medições, em janelas liberadas pelo Maestro.
 
@@ -61,6 +62,22 @@ Mesma condição: limites, candidatos, corpus, ordem das fatias e spec não muda
 ### Emenda 3: fim do desempate entre mapeamentos
 
 Mesma condição das anteriores. Só muda a regra "Mapeamentos ótimos empatados" da 4.6, para S4 e S6, que agora dá sempre um só vencedor. Diz o que faltava: quem vence quando os trechos de um rótulo são o começo dos do outro; que início e fim menores vencem; que o trecho não é cortado no fim do WAV; e como comparar número de rótulo e id de voz. Casos 8 a 10.
+
+### Emenda 4: resultados da E7 opcional
+
+Mesma condição das anteriores. A E7 continua opcional.
+
+| # | Ponto | Onde está a regra | Fatias |
+| --- | --- | --- | --- |
+| 1 | A X3b publica `E7-*.json` só quando a E7 rodar | 3.2 | S1 (correção), X3b |
+| 2 | A E7 nunca entra nas contas da régua, e `expected_speakers` não diz se o número foi informado ao motor | 4.3 | S3, S4, S6, S7 |
+
+**Correção da S1, em PR próprio do Dev-1** (`fix/diar-s1-e7`), separado da S3:
+
+- **Arquivos:** só `E/isolation.py`, com o padrão `R/execucoes/E7-*.json` a mais em `SLICE_PATTERNS["X3b"]`, e `E/tests/test_diar_isolation.py`.
+- **Teste:** `test_optional_stage_files_belong_to_x3b`, escrito antes e falhando: `E7-A.json` é aceito na X3b e recusado na X3a.
+- **Ordem:** G3 desta emenda, merge da correção, PR da S3. O código da S3 pode ser retomado logo depois do G3, porque nenhum arquivo é comum; só o PR dela espera, e traz antes a sandbox por merge.
+- A chave das execuções não muda: `isolation.py` não entra em `engine_code_sha256`.
 
 ### Spec × plano: o que mudou ao detalhar
 
@@ -149,9 +166,11 @@ Cada fatia é um PR para `sandbox/avaliar-diarizacao` (`feat/diar-<fatia>` para 
 | **X1** Preparo e ensaio | E0, `rehearsal` e declarações | `R/manifesto.json`, `R/declaracoes.json` | S1 a S7 | baixo | sênior (**Dev-1**) |
 | **X2** Vozes e corpus | E1, E2 e checagem do C′ | `R/manifesto.json`, `R/vozes.json`, `R/gabaritos/`; ajuste de `F/roteiros/`, se preciso | X1 com ok do QA | baixo | sênior (**Dev-1**) |
 | **X3a** Palavras e calibração | E3 e E4 | `R/palavras/`, `R/calibracao.json`, `R/execucoes/E4-*.json` | X2, **janela liberada** | médio (tempo de PC) | sênior (**Dev-1**) |
-| **X3b** Medição e RAM | E5 e E6 (E7 opcional) | `R/execucoes/E5-*.json`, `E6-*.json`, `R/pontuacao.json` | X3a **mergeada**, **janelas liberadas** | médio (tempo de PC) | sênior (**Dev-1**) |
+| **X3b** Medição e RAM | E5 e E6 (E7 opcional) | `R/execucoes/E5-*.json`, `E6-*.json`, `R/pontuacao.json`; `R/execucoes/E7-*.json` só se a E7 rodar | X3a **mergeada**, **janelas liberadas** | médio (tempo de PC) | sênior (**Dev-1**) |
 | **X4** Relatório | régua, relatório, STATE e BACKLOG | `R/conferencia.json`, `R/regua.json`, `R/relatorio.md`, docs | X3b com conferência do QA | baixo | padrão (**Dev-3**) |
 | **X5** Limpeza | `clean --apply` | nenhum (resultado na #163) | X4 mergeada e ok do QA | médio (apaga pasta) | sênior (**Dev-1**) |
+
+**E7 na X3b:** sem E7, nenhum `E7-*.json` existe, e isso não é falta. Com E7, os arquivos entram no mesmo PR, com todas as tentativas, e o `score` roda depois deles. O `check-isolation` só olha o caminho; o QA confere que a E7 rodou pela janela (seção 5.4, item 6).
 
 ## 4. Contratos
 
@@ -177,7 +196,7 @@ Cada fatia é um PR para `sandbox/avaliar-diarizacao` (`feat/diar-<fatia>` para 
 | `words`, `calibrate`, `measure --repetition N`, `ram`, `extras` | E3 a E7 | exigem `--window` e `--until`; `calibrate` roda a grade, pontua, escolhe e amplia a grade se preciso |
 | `status`, `publish` | todas | o que falta e previsão; consolida `runs/` em `R/` |
 | `score`, `crosscheck`, `gates`, `report [--check]` | E8 | números, conferência, régua, relatório |
-| `check-isolation --base <ref>`, `clean [--apply]` | | arquivos fora da lista; limpeza |
+| `check-isolation --base <ref> [--slice <fatia>]`, `clean [--apply]` | | arquivos fora da lista do estudo ou, com `--slice`, da fatia; limpeza |
 
 Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 janela ou estado do PC; 5 parado a pedido.
 
@@ -205,6 +224,9 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 
 - `windows_block`: `OSError` com `winerror` 1260, 4551 ou 4556 a 4559, ou `ImportError` com o texto de `ctypes.FormatError` de um deles, ao iniciar o worker ou dentro dele.
 - Todas as tentativas são publicadas em `R/execucoes/`; por chave, no máximo uma é `ok`. `S4` e `S6` leem só as `ok`. Parada a pedido e pré-condição (saídas 2 a 5) não são falha e não geram `RunResult`.
+- **`expected_speakers`** é sempre o número real de vozes da gravação. Ele não diz se o número foi informado ao motor.
+- **Número informado ao motor:** só na E7, em A e B, nas gravações `med-*` com 8 threads. Todo o resto é automático, inclusive `ram-120`, `estresse-10` e a rodada com 1 thread.
+- **A E7 é só informação:** nenhum resultado dela entra em faixa, macro, micro, contagem de repetições, soma de tempo, P2 a P6 nem Q1 a Q5. O filtro é `stage`, nunca `expected_speakers`. `pontuacao.json` não ganha campo novo.
 - Gravações: `cal-2`, `cal-3`, `cal-4`, `cal-6`; `med-2a`, `med-2b`, `med-3a`, `med-3b`, `med-4a`, `med-4b`, `med-5`, `med-6`, `med-8` (ou `med-6b`, se faltarem vozes); `ram-60`; opcionais `ram-120` e `estresse-10`; `ensaio-2`.
 
 ### 4.4. Integridade (`assets.json`, `integrity.py`)
@@ -484,13 +506,13 @@ Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scrip
 | **CA-DIAR-01** (RF-01, RF-02) | `T/test_diar_corpus.py::test_same_seed_same_wav_hash`, `::test_duration_limits`, `::test_overlap_limits`, `::test_coordinator_share_limits`, `::test_rehearsal_only_warns`, `::test_ram_120_uses_the_ram_60_voices`, `::test_turns_file_has_one_entry_per_script_turn`, `T/test_diar_groundtruth.py::test_rttm_matches_known_speech`, `T/test_diar_scripts.py::test_scripts_follow_the_protocol`, `::test_only_long_recordings_repeat_lines`, `T/test_diar_contracts.py::test_text_hash_ignores_line_endings` | falas de brinquedo: dois WAVs com o mesmo SHA-256; RTTM com erro de até 10 ms; pausa de 0,5 s vira corte; roteiros nas faixas da D4; `ram-60` com 59 min 59 s é recusada; o mesmo texto com LF ou CRLF dá o mesmo hash; fala com pausa interna é uma entrada só no arquivo de falas, e resposta curta não entra |
 | **CA-DIAR-02** (RF-06) | `S/test_score.py::test_hand_case_confusion`, `S/test_score.py::test_hand_case_overlap_miss_false_alarm`, `T/test_diar_crosscheck.py::test_hand_cases_match` | os dois casos da seção 4.6, com 4 casas, nas duas contas |
 | **CA-DIAR-03** (RF-07) | `T/test_diar_integrity.py::test_wrong_hash_stops_e0`, `::test_first_hash_is_pinned_for_b`, `::test_archive_stays_inside_destination`, `::test_voice_package_folder`, `::test_installed_size_counts_each_file_once`, `T/test_diar_runner.py::test_nothing_runs_without_verified_assets` | saída 3, `.part` apagado, nenhuma execução iniciada; pacote de brinquedo em `voices/<pacote>/`; só o arquivo usado conta no disco, uma vez |
-| **CA-DIAR-04** | `T/test_diar_isolation.py::test_changed_paths_are_allowed` e `check-isolation --base origin/sandbox/avaliar-diarizacao` | só caminhos da seção 1; qualquer outro sai com 2 e o nome |
+| **CA-DIAR-04** | `T/test_diar_isolation.py::test_changed_paths_are_allowed`, `::test_optional_stage_files_belong_to_x3b` e `check-isolation --base origin/sandbox/avaliar-diarizacao` | só caminhos da seção 1; qualquer outro sai com 2 e o nome; `E7-*.json` aceito na X3b e recusado na X3a |
 | **CA-DIAR-05** | `T/test_diar_privacy.py::test_publish_refuses_local_data`, `T/test_diar_publish.py::test_published_files_are_clean_and_small`; `verify-hygiene.ps1` | recusa caminho absoluto, nome do PC, usuário, IP e e-mail; arquivos abaixo de 2 MB |
 | **CA-DIAR-06** (RF-03) | `T/test_diar_voice_check.py::test_auc_known_values`, `::test_greedy_order_and_threshold`, `::test_wer_filter_comes_first`, `::test_voices_file_has_the_contract_fields`, `::test_reduced_band_is_declared`, `T/test_diar_voices.py::test_allocation_table`, `::test_supertonic_gets_portuguese_and_seed` | AUC 0,95 entra e 0,949 não; voz com WER de 20,1% não barra outra; com 6 vozes, faixa "5–6" declarada e variações das vozes 1 e 2; com 5, para |
 | **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
-| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_report_declares_corpus_limits`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b` |
-| RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; C sem `soundfile`; fatos medidos da P2 gravados |
-| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `::test_word_tie_goes_to_the_first_voice`, `::test_turn_tie_goes_to_the_first_label`, `::test_zero_length_turns_are_not_speakers`, `S/test_score.py::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `::test_labels_use_the_recorded_turns`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `::test_ties_follow_the_written_rule`, `::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_zero_length_turns_are_not_speakers`, `::test_word_label_ties_match_the_app`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas; casos 3 a 10 da 4.6 iguais nas duas (8 a 10 em `test_mapping_tie_has_a_single_winner`); nos empates, o rótulo da S6 é o do app (o teste pode importar o app; o `crosscheck.py`, não) |
+| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_optional_stage_never_counts`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_report_declares_corpus_limits`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b`; a régua sai igual com e sem a E7, com execuções no formato da S1 |
+| RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_speaker_count_is_given_only_in_e7`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; número de falantes informado só nos casos da 4.3; C sem `soundfile`; fatos medidos da P2 gravados |
+| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `::test_word_tie_goes_to_the_first_voice`, `::test_turn_tie_goes_to_the_first_label`, `::test_zero_length_turns_are_not_speakers`, `S/test_score.py::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_optional_stage_stays_out_of_the_summary`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `::test_labels_use_the_recorded_turns`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `::test_ties_follow_the_written_rule`, `::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_zero_length_turns_are_not_speakers`, `::test_word_label_ties_match_the_app`, `::test_optional_stage_stays_out_of_the_time_summary`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; E7 em `med-*` com 8 threads não muda o resumo em nenhuma das duas contas; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas; casos 3 a 10 da 4.6 iguais nas duas (8 a 10 em `test_mapping_tie_has_a_single_winner`); nos empates, o rótulo da S6 é o do app (o teste pode importar o app; o `crosscheck.py`, não) |
 | RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `::test_the_idle_limit_is_inclusive`, `::test_waits_between_attempts_and_accepts_the_third`, `::test_stops_after_three_busy_attempts`, `::test_battery_stops_without_retrying`, `::test_unknown_power_counts_as_unplugged`, `::test_stage_that_does_not_time_runs_skips_the_idle_wait`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando; 85% passa e 84,9% não; `ACLineStatus` 0 ou 255 para na primeira leitura |
 | Limpeza | `T/test_diar_cleanup.py::test_dry_run_is_the_default`, `::test_refuses_app_models_repo_and_home`, `::test_does_not_follow_links` | nada fora da pasta do estudo é apagado |
 
@@ -609,4 +631,8 @@ Na aprovação da Emenda 2 ([PR #178](https://github.com/afcc2000/cras-atas/pull
 4. **JER no empate de mapeamentos:** a spec pede o `JaccardErrorRate`. O plano mantém a fórmula dele e só fixa qual mapeamento usar, porque a biblioteca não documenta essa escolha.
 5. **Leitura da D6:** "rótulos distintos na saída bruta" não conta trecho de duração zero, porque nele não há fala; e, no turno, rótulo sem par concorre e é erro. Vale igual para A, B e C.
 
-**Para o G3 da Emenda 3, um ponto pede atenção:** "menos trechos vence" é uma convenção, igual para A, B e C. Ela não muda a DER; pode mudar a JER e os acertos da gravação em que o empate acontecer.
+Na aprovação da Emenda 3 ([PR #179](https://github.com/afcc2000/cras-atas/pull/179)):
+
+6. **"Menos trechos vence"** é uma convenção, igual para A, B e C. Ela não muda a DER; pode mudar a JER e os acertos da gravação em que o empate acontecer.
+
+**Para o G3 da Emenda 4, um ponto pede atenção:** a spec inclui a rodada com número de falantes informado, mas não diz em quais gravações. O plano a limita às `med-*`, com 8 threads, para dar para reconhecê-la sem campo novo. A DER dessa rodada não sai em `pontuacao.json`; ficam só os resultados brutos.
