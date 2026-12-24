@@ -25,9 +25,9 @@ def test_hand_case_confusion():
     assert score_recording(**CASE_1) == approx(
         {
             "total_s": 19.0,
-            "miss_s": 0.0,
-            "false_alarm_s": 0.0,
-            "confusion_s": 1.75,
+            "miss": 0.0,
+            "false_alarm": 0.0,
+            "confusion": 1.75,
             "der": 9.2105,
             "der_no_collar": 10.0,
             "der_skip_overlap": 9.2105,
@@ -40,9 +40,9 @@ def test_hand_case_overlap_miss_false_alarm():
     assert score_recording(**CASE_2) == approx(
         {
             "total_s": 12.0,
-            "miss_s": 1.5,
-            "false_alarm_s": 1.0,
-            "confusion_s": 0.0,
+            "miss": 1.5,
+            "false_alarm": 1.0,
+            "confusion": 0.0,
             "der": 20.8333,
             "der_no_collar": 21.4286,
             # sem 8-10 s: 9 s de fala avaliada e só o 1 s de alarme falso
@@ -64,3 +64,65 @@ def test_same_speaker_turns_that_touch_or_cross_are_merged():
     }
 
     assert score_recording(**split) == approx(score_recording(**CASE_1))
+
+
+def test_hand_case_three_uses_first_reference_voice_on_word_tie():
+    from scripts.diarization_eval.scoring.score import optimal_mapping, word_accuracy
+
+    reference = [(0.0, 4.0, "V02"), (4.0, 8.0, "V01")]
+    hypothesis = [(0.0, 3.9, "s0"), (3.9, 8.0, "s1")]
+    mapping = optimal_mapping(reference, hypothesis, 8.0)
+    result = word_accuracy(reference, [(1.0, 2.0), (3.75, 4.25)], ["s0", "s1"], mapping)
+    assert result == approx({"word_accuracy": 50.0, "words_scored": 2, "words_excluded": 0})
+
+
+def test_hand_case_four_uses_first_hypothesis_label_on_turn_tie():
+    from scripts.diarization_eval.scoring.score import optimal_mapping, turn_accuracy
+
+    reference = [(0.0, 4.0, "V01"), (4.0, 8.0, "V02")]
+    hypothesis = [(0.0, 2.0, "s1"), (2.0, 4.0, "s0"), (4.0, 8.0, "s1")]
+    mapping = optimal_mapping(reference, hypothesis, 8.0)
+    assert mapping == {"s0": "V01", "s1": "V02"}
+    assert turn_accuracy(reference, hypothesis, mapping) == pytest.approx(50.0)
+
+
+def test_hand_case_five_maps_one_label_to_the_longer_reference_voice():
+    from scripts.diarization_eval.scoring.score import score_recording
+
+    result = score_recording(
+        [(0.0, 10.0, "V01"), (10.0, 14.0, "V02")], [(6.25, 14.0, "s0")], 14.0
+    )
+    assert result["der"] == pytest.approx(73.0769, abs=FOUR_PLACES)
+    assert result["jer"] == pytest.approx(86.5385, abs=FOUR_PLACES)
+
+
+def test_hand_case_six_mapping_tie_uses_label_that_starts_first():
+    from scripts.diarization_eval.scoring.score import optimal_mapping, turn_accuracy, word_accuracy
+
+    reference = [(0.0, 8.0, "V01")]
+    hypothesis = [(0.0, 4.0, "s1"), (4.0, 8.0, "s0")]
+    mapping = optimal_mapping(reference, hypothesis, 8.0)
+    assert mapping == {"s1": "V01"}
+    result = word_accuracy(
+        reference,
+        [(1.0, 2.0), (5.0, 6.0), (7.0, 8.0)],
+        ["s1", "s0", "s1"],
+        mapping,
+    )
+    assert result["word_accuracy"] == pytest.approx(66.6667, abs=FOUR_PLACES)
+    assert turn_accuracy(reference, hypothesis, mapping) == pytest.approx(100.0)
+
+
+def test_hand_case_seven_zero_duration_is_not_a_speaker_or_error():
+    from scripts.diarization_eval.scoring.score import score_recording, speaker_counts
+
+    reference = [(0.0, 4.0, "V01"), (4.0, 8.0, "V02")]
+    hypothesis = [(0.0, 4.0, "s0"), (4.0, 8.0, "s1"), (5.0, 5.0, "s2")]
+    assert speaker_counts(reference, hypothesis, ["s0", "s1", None]) == {
+        "speakers_true": 2,
+        "speakers_found": 2,
+        "speakers_with_words": 2,
+    }
+    result = score_recording(reference, hypothesis, 8.0)
+    assert result["der"] == pytest.approx(0.0)
+    assert result["jer"] == pytest.approx(0.0)

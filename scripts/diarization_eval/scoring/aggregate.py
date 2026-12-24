@@ -38,5 +38,5 @@ def macro_mean(bands: Mapping[str, float]) -> float:
 def micro_der(recordings: Iterable[Mapping[str, float]]) -> float:
     """DER ponderada pelo tempo de fala, só como apoio."""
     rows = list(recordings)
-    errors = sum(r["miss_s"] + r["false_alarm_s"] + r["confusion_s"] for r in rows)
+    errors = sum(r["miss"] + r["false_alarm"] + r["confusion"] for r in rows)
     return 100 * errors / sum(r["total_s"] for r in rows)
