@@ -34,6 +34,7 @@ from cras_atas.schemas import RawASRSegment, WordTimestamp
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError
 from cras_atas.services.audio import TARGET_SAMPLE_RATE, AudioDecodeError
 from cras_atas.services.models import ModelError, ensure_cohere_model
+from cras_atas.services.onnx_telemetry import disable_onnx_telemetry
 
 if TYPE_CHECKING:
     from tokenizers import Tokenizer
@@ -535,7 +536,6 @@ class CohereTranscribeASR:
                 return
             root = self.prepare()
             try:
-                import onnxruntime as ort
                 from tokenizers import Tokenizer
 
                 config = json.loads((root / "config.json").read_text(encoding="utf-8"))
@@ -548,7 +548,7 @@ class CohereTranscribeASR:
                     str(root / "alignment_tokenizer" / "tokenizer.json")
                 )
                 aligner = CohereWordAligner(tokenizer, alignment_tokenizer, processor)
-                ort.disable_telemetry_events()
+                disable_onnx_telemetry()
                 sessions = {
                     graph: _create_session(
                         root / graph,
