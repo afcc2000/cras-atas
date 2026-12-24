@@ -1,5 +1,20 @@
 # Especificação Técnica (G2): Instalador e primeiro uso para não técnicos (`primeiro-uso`)
 
+> **Onda adiada em 24/12/2026.** `@afcc2000` passou todas as atividades do instalador para o fim do backlog ([decisão](https://github.com/afcc2000/cras-atas/issues/154#issuecomment-8031764367)). Esta spec fica como documentação; plano (G3) e código não começam antes da retomada.
+>
+> **Situação das decisões:**
+>
+> - **Pendente:** a ressalva do CA-27.1.1 com o Smart App Control ligado e a assinatura digital ([D9](#d9-smart-app-control-e-assinatura-decisão-de-afcc2000)). `@afcc2000` não aprovou nem recusou. Mergear esta spec não muda isso.
+> - **Autorizado, a criar só na retomada:** o workflow separado de montagem do instalador, sem segredos e sem publicar release.
+> - **Não decidido:** as linhas do `ci.yml` para `sandbox/primeiro-uso`.
+>
+> **Conferir na retomada:**
+>
+> 1. Versões, hashes, licenças e preços citados: são de 24/12/2026.
+> 2. Regras do Smart App Control, do SmartScreen e dos provedores de assinatura.
+> 3. Base do código: sincronizar a sandbox e rever arquivos, linhas e `uv.lock` citados. A spec foi escrita sobre `49e489f4`, antes da `F2`, de `ajustes-avisos-ui` e do novo visual.
+> 4. Decisão D9, com `@afcc2000`, antes do plano.
+
 - **Slug:** `primeiro-uso` · **Issue viva:** [#154](https://github.com/afcc2000/cras-atas/issues/154) · **Refs:** #27, #105, #115
 - **Intent aprovado (G1):** [`intent.md`](intent.md) (PR #155, `sandbox/primeiro-uso` @ `49e489f4`)
 - **ADRs novas:** [ADR-0015](../../Docs/adr/0015-instalador-por-usuario-com-ambiente-pronto.md) (instalador e ambiente pronto), [ADR-0016](../../Docs/adr/0016-app-instalado-sem-janela-com-icone-na-bandeja.md) (app sem janela), [ADR-0017](../../Docs/adr/0017-preparo-com-download-retomavel-e-manifesto.md) (download retomável). O número 0014 já está em uso em `sandbox/visual-liquid-glass`.
@@ -169,7 +184,7 @@ Rotas novas em `/api/v1/setup`, só no app instalado. No modo de desenvolvimento
 
 A [política da versão 1.32.0](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md) diz que ela vem ligada nas versões oficiais. Na busca por texto dentro do binário instalado, só apareceu sinal do registro de eventos do próprio Windows, sem sinal de envio direto pela rede. É indício, não prova.
 
-**Requisito:** definir `ORT_DISABLE_TELEMETRY=1` antes de qualquer carga e chamar `ort.disable_telemetry_events()` antes da primeira sessão, nos dois motores. Teste automatizado para as duas coisas e captura de rede no QA. A correção também serve ao app atual e pode sair antes desta onda, se o Maestro quiser.
+**Requisito:** definir `ORT_DISABLE_TELEMETRY=1` antes de qualquer carga e chamar `ort.disable_telemetry_events()` antes da primeira sessão, nos dois motores. Teste automatizado para as duas coisas e captura de rede no QA. A correção também serve ao app atual e saiu desta onda: está na [#157](https://github.com/afcc2000/cras-atas/issues/157). Na retomada, conferir se ela já cobre este requisito.
 
 ### D8. Origem, licença e hash de cada componente
 
@@ -232,7 +247,7 @@ Em B, D e E é preciso assinar o instalador, o desinstalador e os binários sem 
 
 **Recomendação:** construir a onda sem assinatura, como já decidido, e testar em PCs onde a proteção já esteja desligada ou em avaliação. Antes da distribuição pública, contratar **B**. O build nasce com um passo de assinatura desligado, para B entrar sem redesenho.
 
-**Efeito no aceite:** sem assinatura, CA-27.1.1 só pode ser declarado cumprido "com o Smart App Control desligado ou em avaliação". Aprovar esta spec aprova essa ressalva, não a distribuição pública.
+**Efeito no aceite:** sem assinatura, CA-27.1.1 só pode ser declarado cumprido "com o Smart App Control desligado ou em avaliação". Essa ressalva está **pendente**: `@afcc2000` não a aprovou nem recusou, e ela volta a ele na retomada.
 
 ### D10. Atualização, convivência e remoção
 
@@ -249,7 +264,7 @@ Em B, D e E é preciso assinar o instalador, o desinstalador e os binários sem 
 | **1. Windows Sandbox** | Instalar do zero, DLLs, fluxo completo, remoção | Provar Smart App Control, até verificar o estado lá dentro | Sim: [ligar o recurso](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install) pede administrador e talvez reinício |
 | **2. PC ou VM com Windows 11 recém-instalado** | Tudo, inclusive CA-27.4.4 e a medição oficial | | Sim: indicar um PC, ou aceitar VM com a [avaliação de 90 dias](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise), que pede cadastro |
 | **3. PC de desenvolvimento** | Repetir o bloqueio com o instalador real | Contar como PC limpo | Não |
-| **4. Runner do GitHub** | Montar o instalador e testar instalação silenciosa | SmartScreen e Smart App Control (é Windows Server) | Sim: autorizar o workflow |
+| **4. Runner do GitHub** | Montar o instalador e testar instalação silenciosa | SmartScreen e Smart App Control (é Windows Server) | Não: workflow já autorizado, a criar na retomada |
 
 **Recomendação:** 1 para o dia a dia e 2 para o aceite. O teste registra o estado da proteção com `citool.exe -lp` e os eventos 3076 e 3077, como na [documentação](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/test-your-app-with-smart-app-control), sem mudar configuração de segurança do PC de ninguém.
 
@@ -278,7 +293,7 @@ Duas execuções: normal e com a rede cortada perto da metade do `model.bin`. A 
 
 | CA | Requisito | Como verificar |
 | --- | --- | --- |
-| **CA-27.1.1** | RF-01, RF-02 | Pessoa não técnica, sozinha, em ambiente 2 e com áudio fictício; roteiro sem terminal. **Com a ressalva de D9** |
+| **CA-27.1.1** | RF-01, RF-02 | Pessoa não técnica, sozinha, em ambiente 2 e com áudio fictício; roteiro sem terminal. **Ressalva de D9 pendente** |
 | **CA-27.1.2** | RF-02 | Ambiente 1, sem ferramentas; instalar com a rede desligada |
 | **CA-27.1.3** | RF-05, RF-10 | Teste de API por estado; percurso no navegador até a ata; teclado e Narrador |
 | **CA-27.1.4** | RF-03, RF-04, RF-14 | Teste de integração do launcher; nenhuma janela de console; fechar, abrir e comparar a ata |
@@ -299,9 +314,11 @@ Duas execuções: normal e com a rede cortada perto da metade do `model.bin`. A 
 
 ## Ordem com as outras frentes
 
+**Ordem atual, por decisão de `@afcc2000`:** `F2`, `Q2` e `M1` da #105 → `ajustes-avisos-ui` (#133, #147, #148) → `visual-liquid-glass` (#115) → #48 → `primeiro-uso`. A análise abaixo mostra só as dependências técnicas; com a onda no fim da fila, todas já estarão atendidas na retomada.
+
 1. **Todo código espera a `F2` da #105**, como pede o intent.
 2. **O sync com o `visual-liquid-glass` não é necessário para as partes sem tela.** A spec daquela frente declara backend, API, banco, autenticação e CSP sem mudança; ela só altera `frontend/` e testes de tela. Isto revisa a premissa reversível do intent.
-3. **Podem começar logo depois da `F2`:** download e API de preparo; launcher e ícone; instalador e build; correção da telemetria.
+3. **Podem começar logo depois da `F2`:** download e API de preparo; launcher e ícone; instalador e build; correção da telemetria (hoje na #157).
 4. **Esperam `ajustes-avisos-ui` e o sync com o `visual-liquid-glass`:** `preparo.html`, texto de "recursos limitados" e `sw.js`.
 5. **Por último:** guia, medição e aceite no PC limpo.
 
@@ -320,7 +337,7 @@ Antes da primeira fatia, a sandbox recebe a `F2` por merge de `sandbox/ata-ia-as
 
 O instalador precisa também de um **workflow novo e separado**, por exemplo `.github/workflows/installer.yml`: `windows-latest`, `permissions: contents: read`, sem secrets, ações presas por SHA, saída como artefato com o SHA-256. Não publica release.
 
-As duas mudanças dependem de autorização de `@afcc2000`.
+**Situação em 24/12/2026:** o workflow separado está autorizado por `@afcc2000` e só será criado na retomada. As duas linhas do `ci.yml` não foram decididas.
 
 ## Não verificado e o teste que resolve
 
@@ -340,11 +357,11 @@ As duas mudanças dependem de autorização de `@afcc2000`.
 
 ## Pontos de atenção
 
-1. **CA-27.1.1 contra "sem assinatura agora":** com o Smart App Control ligado, os dois não cabem juntos. Opções em D9. Decisão de `@afcc2000`.
+1. **CA-27.1.1 contra "sem assinatura agora":** com o Smart App Control ligado, os dois não cabem juntos. Opções em D9. **Pendente** com `@afcc2000`.
 2. **Repositório público sem `LICENSE`:** quem baixa o instalador não recebe permissão de uso clara. Também impede a opção D. Decisão de `@afcc2000` antes da distribuição pública.
 3. **Atualizações sem assinatura:** cada versão é um arquivo novo, sem reputação. Um PC que instalou em avaliação pode ficar sem conseguir atualizar.
 4. **DLLs da Microsoft:** a [página de download](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) limita a redistribuição a usuários com licença do Visual Studio. Não sabemos se a licença do runner cobre este uso. Se o teste mostrar que o Windows limpo já as tem, saem do pacote. Se não, `@afcc2000` confirma a licença antes da distribuição pública. Quando forem embutidas, atualizá-las passa a ser nossa tarefa.
-5. **Privacidade documentada e código divergem** na telemetria (D7). Vale para o app atual.
+5. **Privacidade documentada e código divergem** na telemetria (D7). Vale para o app atual; correção na #157.
 6. **ADR-0002 diz que o modelo `small` tem cerca de 244 MB.** O download fixado tem 486 MB. A ADR aceita não foi editada; vale o número desta spec.
 7. **Celular:** o app instalado só atende o próprio PC. O pareamento atual continua pelo caminho de desenvolvimento. O guia precisa dizer isso, para ninguém esperar o celular depois de instalar.
 8. **Outra conta do Windows no mesmo PC** pode alcançar o endereço local enquanto o app estiver aberto. Uso multiusuário está fora do escopo; o guia recomenda encerrar o app em PC compartilhado.
@@ -377,4 +394,4 @@ Do "O que não foi confirmado" do intent: a biblioteca do Hugging Face **já ret
 
 - O número anterior não contava build do ambiente, launcher com ícone, atualização e remoção, nem testes fora do CI comum.
 - São quatro superfícies novas, todas no caminho do aceite: instalador, launcher, downloader com API e página.
-- Valor, urgência e redução de risco não mudaram. A ordem das ondas continua a definida por `@afcc2000`.
+- Valor, urgência e redução de risco não mudaram. A ordem de execução é decisão de `@afcc2000`, não do WSJF: a onda foi para o fim do backlog.

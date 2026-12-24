@@ -1,6 +1,6 @@
 # ADR-0015: Instalador por usuário com ambiente pronto
 
-- **Status:** Proposto (Gate G2 — `primeiro-uso`)
+- **Status:** Proposto, adiado em 24/12/2026 com a onda `primeiro-uso` ([decisão](https://github.com/afcc2000/cras-atas/issues/154#issuecomment-8031764367)); rever na retomada
 - **Data:** 2026-12-24
 - **Contexto:** `intent/primeiro-uso/spec.md` · Issue [#154](https://github.com/afcc2000/cras-atas/issues/154) · Mantém a ADR-0001 e a ADR-0002
 
