@@ -1894,11 +1894,13 @@ function replaceMinutesPrompt(action, detail) {
 
 async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   const provider = views.isAsrProvider(asrProvider) ? asrProvider : null;
-  const detail = state.detail && state.detail.meeting.id === meeting.id ? state.detail : null;
   // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
-  if (!(await ensureHealth())) {
+  // Durante a espera a pessoa pode ter ido para outra reunião: o toque fica como não feito.
+  if (!(await ensureHealth()) || !isCurrentMeeting(meeting.id)) {
     return;
   }
+  // Lido depois da espera: a reunião pode ter sido recarregada ou editada nesse meio-tempo.
+  const detail = state.detail && state.detail.meeting.id === meeting.id ? state.detail : null;
   const modeLabel = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
   // Reprocessar substitui falantes, transcrição e ata: pergunta antes de qualquer efeito.
   // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar;
