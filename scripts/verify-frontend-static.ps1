@@ -1,14 +1,18 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("shell", "all")]
-    [string]$Stage = "shell"
+    [ValidateSet("shell", "glass", "all")]
+    [string]$Stage = "shell",
+    [string]$FrontendRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$frontendRoot = Join-Path $repoRoot "frontend"
+# PowerShell não diferencia maiúsculas: $frontendRoot é o próprio parâmetro -FrontendRoot.
+if ([string]::IsNullOrWhiteSpace($frontendRoot)) {
+    $frontendRoot = Join-Path $repoRoot "frontend"
+}
 $failures = New-Object System.Collections.Generic.List[string]
 $checks = 0
 
@@ -44,6 +48,592 @@ function Read-PngDimensions {
             $image.Dispose()
         }
     }
+}
+
+# --- Regra do vidro (DC-01): G1 a G13. Até a V4, só no estágio glass. ---
+
+$glassPalette = @(
+    "#07080A", "#E4E8EB", "#F2F5F7", "#0F1113", "#2A2F34", "#43494F",
+    "#BFC6CC", "#9E2F1B", "#E86A54", "#FFFFFF", "#000000"
+)
+$glassRedKeys = @("158,47,27", "232,106,84")
+$glassColorProps = '(?i)color|background|border|outline|fill|stroke|shadow|caret|accent|decoration|column-rule|^--'
+$glassSystemColors = '(?i)\b(canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext)\b'
+$glassNamedColors = '(?i)\b(aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|whitesmoke|yellow|yellowgreen)\b'
+
+function Get-FrontendRelativePath {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $base = [System.IO.Path]::GetFullPath($frontendRoot).TrimEnd('\', '/')
+    $full = [System.IO.Path]::GetFullPath($Path)
+    return $full.Substring($base.Length + 1).Replace('\', '/')
+}
+
+function Remove-CssComment {
+    param([AllowEmptyString()][string]$Text)
+
+    $blank = [System.Text.RegularExpressions.MatchEvaluator] { param($match) ' ' * $match.Value.Length }
+    return [regex]::Replace($Text, '/\*[\s\S]*?\*/', $blank)
+}
+
+function ConvertTo-CssLine {
+    param([AllowEmptyString()][string]$Text)
+
+    return (($Text -replace '\s+', ' ').Trim())
+}
+
+function ConvertTo-CssKey {
+    param([AllowEmptyString()][string]$Text)
+
+    return ($Text -replace '\s+', '').ToLowerInvariant()
+}
+
+function Get-SelectorPart {
+    param([AllowEmptyString()][string]$Selector)
+
+    return @($Selector -split ',' | ForEach-Object { ConvertTo-CssLine $_ } | Where-Object { $_ })
+}
+
+# Lê o CSS por chaves: cada declaração guarda arquivo, seletor, pilha de blocos (@supports,
+# @media, @keyframes) e posição. Comentários saem antes; regex solta no arquivo não serve.
+function Read-CssDeclaration {
+    param([AllowEmptyString()][string]$Text, [Parameter(Mandatory = $true)][string]$File)
+
+    $clean = Remove-CssComment $Text
+    $declarations = New-Object System.Collections.Generic.List[object]
+    $blocks = New-Object System.Collections.Generic.List[object]
+    $stack = New-Object System.Collections.Generic.List[object]
+    $buffer = ""
+    $bufferAt = 0
+    foreach ($token in [regex]::Matches($clean, '(?:"[^"]*"|''[^'']*''|[^{};"''])+|[{};]')) {
+        $value = $token.Value
+        if ($value -eq "{") {
+            $prelude = ConvertTo-CssLine $buffer
+            $frame = [pscustomobject]@{
+                File = $File
+                Prelude = $prelude
+                IsAt = $prelude.StartsWith("@")
+                Start = $token.Index
+                End = $clean.Length
+            }
+            $stack.Add($frame)
+            if ($frame.IsAt) {
+                $blocks.Add($frame)
+            }
+            $buffer = ""
+            continue
+        }
+        if ($value -eq ";" -or $value -eq "}") {
+            if ($stack.Count -gt 0 -and $buffer.Contains(":")) {
+                $colon = $buffer.IndexOf(":")
+                $raw = ConvertTo-CssLine $buffer.Substring($colon + 1)
+                $declarations.Add([pscustomobject]@{
+                    File = $File
+                    Prop = (ConvertTo-CssLine $buffer.Substring(0, $colon)).ToLowerInvariant()
+                    Value = ($raw -replace '(?i)\s*!\s*important$', '')
+                    Selector = $stack[$stack.Count - 1].Prelude
+                    At = @($stack | Where-Object { $_.IsAt } | ForEach-Object { $_.Prelude })
+                    Position = $bufferAt
+                })
+            }
+            $buffer = ""
+            if ($value -eq "}" -and $stack.Count -gt 0) {
+                $stack[$stack.Count - 1].End = $token.Index
+                $stack.RemoveAt($stack.Count - 1)
+            }
+            continue
+        }
+        $buffer = $value
+        $bufferAt = $token.Index
+    }
+    return [pscustomobject]@{ Declarations = $declarations; Blocks = $blocks }
+}
+
+function ConvertTo-ColorNumber {
+    param([Parameter(Mandatory = $true)][string]$Text, [double]$Scale = 1)
+
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    if ($Text.EndsWith("%")) {
+        return [double]::Parse($Text.TrimEnd("%"), $invariant) * $Scale / 100
+    }
+    return [double]::Parse($Text, $invariant)
+}
+
+# Devolve as cores literais de um valor: Key "r,g,b" e Alpha. Key vazia = não dá para conferir.
+function Get-CssColor {
+    param([AllowEmptyString()][string]$Value)
+
+    $colors = New-Object System.Collections.Generic.List[object]
+    foreach ($match in [regex]::Matches($Value, '#([0-9a-fA-F]{3,8})(?![\w-])')) {
+        $hex = $match.Groups[1].Value
+        if ($hex.Length -in @(3, 4)) {
+            $hex = -join ($hex.ToCharArray() | ForEach-Object { "$_$_" })
+        }
+        if ($hex.Length -notin @(6, 8)) {
+            $colors.Add([pscustomobject]@{ Text = $match.Value; Key = ""; Alpha = 1.0 })
+            continue
+        }
+        $alpha = 1.0
+        if ($hex.Length -eq 8) {
+            $alpha = [Convert]::ToInt32($hex.Substring(6, 2), 16) / 255
+        }
+        $key = "{0},{1},{2}" -f [Convert]::ToInt32($hex.Substring(0, 2), 16), [Convert]::ToInt32($hex.Substring(2, 2), 16), [Convert]::ToInt32($hex.Substring(4, 2), 16)
+        $colors.Add([pscustomobject]@{ Text = $match.Value; Key = $key; Alpha = $alpha })
+    }
+    foreach ($match in [regex]::Matches($Value, '(?i)\brgba?\(([^)]*)\)')) {
+        $parts = @($match.Groups[1].Value -split '[\s,/]+' | Where-Object { $_ })
+        try {
+            if ($parts.Count -lt 3) {
+                throw "incompleta"
+            }
+            $rgb = @(0..2 | ForEach-Object { [int][math]::Round((ConvertTo-ColorNumber $parts[$_] 255)) })
+            $alpha = 1.0
+            if ($parts.Count -ge 4) {
+                $alpha = ConvertTo-ColorNumber $parts[3] 1
+            }
+            $colors.Add([pscustomobject]@{ Text = $match.Value; Key = ($rgb -join ","); Alpha = $alpha })
+        }
+        catch {
+            $colors.Add([pscustomobject]@{ Text = $match.Value; Key = ""; Alpha = 1.0 })
+        }
+    }
+    return , $colors
+}
+
+function Add-GlassResult {
+    param(
+        [Parameter(Mandatory = $true)][string]$Rule,
+        [AllowEmptyCollection()][string[]]$Problems = @()
+    )
+
+    $unique = @($Problems | Where-Object { $_ } | Select-Object -Unique)
+    if ($unique.Count -eq 0) {
+        Assert-Check $true $Rule
+        return
+    }
+    foreach ($problem in $unique) {
+        Assert-Check $false ("{0}: {1}" -f $Rule, $problem)
+    }
+}
+
+function Invoke-GlassRule {
+    $glassFile = "css/glass.css"
+    $permission = ':root[data-glass="on"] .'
+    $selectorPattern = '^:root\[data-glass="on"\] \.(glass|glass-dark|glass-sheet)$'
+    $opaque = [ordered]@{ "glass" = "var(--bg-snow)"; "glass-dark" = "var(--bg-void)"; "glass-sheet" = "var(--bg-snow)" }
+    $material = @{ "glass" = "var(--glass-light)"; "glass-dark" = "var(--glass-dark)"; "glass-sheet" = "var(--glass-sheet)" }
+    $supportsKey = ConvertTo-CssKey '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))'
+    $backdropProps = @("backdrop-filter", "-webkit-backdrop-filter")
+    $paletteKeys = @($glassPalette | ForEach-Object { (Get-CssColor $_)[0].Key })
+
+    $texts = @{}
+    $decls = New-Object System.Collections.Generic.List[object]
+    $attributeColors = New-Object System.Collections.Generic.List[object]
+    $glassBlocks = @()
+    $glassDecls = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $frontendRoot -Recurse -File)) {
+        $extension = $file.Extension.ToLowerInvariant()
+        if ($extension -notin @(".css", ".html", ".js", ".svg")) {
+            continue
+        }
+        $relative = Get-FrontendRelativePath $file.FullName
+        $text = Read-Utf8Text $file.FullName
+        $texts[$relative] = $text
+        $parsedList = @()
+        if ($extension -eq ".css") {
+            $parsed = Read-CssDeclaration $text $relative
+            $parsedList += $parsed
+            if ($relative -eq $glassFile) {
+                $glassBlocks = $parsed.Blocks.ToArray()
+                $glassDecls = $parsed.Declarations.ToArray()
+            }
+        }
+        elseif ($extension -in @(".html", ".svg")) {
+            foreach ($match in [regex]::Matches($text, '(?is)<style\b[^>]*>(.*?)</style>')) {
+                $parsedList += Read-CssDeclaration $match.Groups[1].Value "$relative <style>"
+            }
+            foreach ($match in [regex]::Matches($text, '(?i)\sstyle\s*=\s*(?:"([^"]*)"|''([^'']*)'')')) {
+                $parsedList += Read-CssDeclaration ("[style]{" + $match.Groups[1].Value + $match.Groups[2].Value + "}") "$relative [style]"
+            }
+            foreach ($match in [regex]::Matches($text, '(?i)\s(fill|stroke|stop-color|flood-color|lighting-color|color)\s*=\s*"([^"]*)"')) {
+                $attributeColors.Add([pscustomobject]@{ File = $relative; Prop = $match.Groups[1].Value.ToLowerInvariant(); Value = $match.Groups[2].Value })
+            }
+            foreach ($match in [regex]::Matches($text, '(?i)<meta\b[^>]*name="theme-color"[^>]*content="([^"]*)"')) {
+                $attributeColors.Add([pscustomobject]@{ File = $relative; Prop = "theme-color"; Value = $match.Groups[1].Value })
+            }
+        }
+        foreach ($parsed in $parsedList) {
+            foreach ($declaration in $parsed.Declarations) {
+                $decls.Add($declaration)
+            }
+        }
+    }
+    $hasGlass = $texts.ContainsKey($glassFile)
+    $missingGlass = "${glassFile}: arquivo ausente"
+
+    # G1 Lugar
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($d in $decls) {
+        if ($d.Prop -notin $backdropProps -or $d.File -eq $glassFile) {
+            continue
+        }
+        if ($d.File -eq "css/print.css" -and $d.Value -eq "none") {
+            continue
+        }
+        $problems.Add("$($d.File): $($d.Prop) fora de $glassFile")
+    }
+    foreach ($relative in $texts.Keys) {
+        if ($relative -like "*.js" -and $texts[$relative] -match '(?i)backdrop-?filter') {
+            $problems.Add("${relative}: desfoque de fundo escrito em JavaScript")
+        }
+    }
+    Add-GlassResult "G1" @($problems)
+
+    # G2 Condição
+    $problems = New-Object System.Collections.Generic.List[string]
+    $supports = @($glassBlocks | Where-Object { $_.Prelude -like "@supports*" -and (ConvertTo-CssKey $_.Prelude) -eq $supportsKey })
+    if (-not $hasGlass) {
+        $problems.Add($missingGlass)
+    }
+    elseif ($supports.Count -ne 1) {
+        $problems.Add("${glassFile}: precisa de um unico @supports com a condicao exigida")
+    }
+    foreach ($d in $glassDecls) {
+        if ($d.Prop -notin $backdropProps -or $d.Value -eq "none") {
+            continue
+        }
+        $at = @($d.At)
+        if ($at.Count -ne 1 -or (ConvertTo-CssKey $at[0]) -ne $supportsKey) {
+            $problems.Add("${glassFile}: $($d.Prop) em '$($d.Selector)' fora do @supports exigido")
+        }
+    }
+    Add-GlassResult "G2" @($problems)
+    $supportsStart = [int]::MaxValue
+    $supportsEnd = -1
+    if ($supports.Count -ge 1) {
+        $supportsStart = $supports[0].Start
+        $supportsEnd = $supports[0].End
+    }
+
+    # G3 Seletor
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not $hasGlass) {
+        $problems.Add($missingGlass)
+    }
+    foreach ($d in $glassDecls) {
+        $inSupports = @($d.At | Where-Object { $_ -like "@supports*" }).Count -gt 0
+        $isGlass = $d.Prop -in $backdropProps -and $d.Value -ne "none"
+        if (-not ($inSupports -or $isGlass)) {
+            continue
+        }
+        foreach ($part in (Get-SelectorPart $d.Selector)) {
+            if ($part -cnotmatch $selectorPattern) {
+                $problems.Add("${glassFile}: seletor '$part' sem a permissao ou fora de .glass, .glass-dark e .glass-sheet")
+            }
+        }
+    }
+    Add-GlassResult "G3" @($problems)
+
+    # G4 Base opaca
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not $hasGlass) {
+        $problems.Add($missingGlass)
+    }
+    foreach ($name in $opaque.Keys) {
+        if (-not $hasGlass) {
+            break
+        }
+        $base = @($glassDecls | Where-Object {
+            @($_.At).Count -eq 0 -and $_.Prop -in @("background", "background-color") -and (Get-SelectorPart $_.Selector) -ccontains ".$name"
+        })
+        if ($base.Count -eq 0) {
+            $problems.Add("${glassFile}: .$name sem base opaca fora de bloco")
+            continue
+        }
+        foreach ($d in $base) {
+            if ((ConvertTo-CssKey $d.Value) -ne $opaque[$name]) {
+                $problems.Add("${glassFile}: base de .$name deve ser $($opaque[$name])")
+            }
+            if ($d.Position -gt $supportsStart) {
+                $problems.Add("${glassFile}: base de .$name declarada depois do @supports")
+            }
+        }
+    }
+    Add-GlassResult "G4" @($problems)
+
+    # G5 Preferências
+    $problems = New-Object System.Collections.Generic.List[string]
+    $preferences = @($glassBlocks | Where-Object {
+        $key = ConvertTo-CssKey $_.Prelude
+        $key.StartsWith("@media") -and $key.Contains("prefers-reduced-transparency:reduce") -and $key.Contains("prefers-contrast:more") -and $key.Contains("forced-colors:active")
+    })
+    if (-not $hasGlass) {
+        $problems.Add($missingGlass)
+    }
+    elseif ($preferences.Count -eq 0) {
+        $problems.Add("${glassFile}: falta o @media com prefers-reduced-transparency, prefers-contrast e forced-colors")
+    }
+    else {
+        $media = $preferences[0]
+        if ($media.Start -lt $supportsEnd) {
+            $problems.Add("${glassFile}: bloco de preferencias antes do @supports")
+        }
+        foreach ($name in $opaque.Keys) {
+            $selector = $permission + $name
+            $inside = @($glassDecls | Where-Object {
+                $_.Position -gt $media.Start -and $_.Position -lt $media.End -and (Get-SelectorPart $_.Selector) -ccontains $selector
+            })
+            $needed = [ordered]@{
+                "background" = $opaque[$name]
+                "-webkit-backdrop-filter" = "none"
+                "backdrop-filter" = "none"
+                "box-shadow" = "none"
+            }
+            foreach ($prop in $needed.Keys) {
+                $ok = @($inside | Where-Object { $_.Prop -eq $prop -and (ConvertTo-CssKey $_.Value) -eq $needed[$prop] }).Count -gt 0
+                if (-not $ok) {
+                    $problems.Add("${glassFile}: preferencias nao devolvem $prop de .$name ao opaco")
+                }
+            }
+        }
+    }
+    Add-GlassResult "G5" @($problems)
+
+    # G6 Impressão
+    $problems = New-Object System.Collections.Generic.List[string]
+    $printDecls = @($decls | Where-Object { $_.File -eq "css/print.css" })
+    foreach ($name in $opaque.Keys) {
+        $classPattern = '(^|[\s>+~])\.' + [regex]::Escape($name) + '$'
+        $mine = @($printDecls | Where-Object { @(Get-SelectorPart $_.Selector | Where-Object { $_ -cmatch $classPattern }).Count -gt 0 })
+        if (@($mine | Where-Object { $_.Prop -in @("background", "background-color") }).Count -eq 0) {
+            $problems.Add("css/print.css: .$name sem fundo anulado")
+        }
+        foreach ($prop in @("-webkit-backdrop-filter", "backdrop-filter", "box-shadow")) {
+            if (@($mine | Where-Object { $_.Prop -eq $prop -and $_.Value -eq "none" }).Count -eq 0) {
+                $problems.Add("css/print.css: .$name sem $prop none")
+            }
+        }
+    }
+    Add-GlassResult "G6" @($problems)
+
+    # G7 Limites
+    $problems = New-Object System.Collections.Generic.List[string]
+    $limited = @("--glass-light", "--glass-dark", "--glass-sheet", "--glass-blur")
+    foreach ($d in $decls) {
+        if ($d.Prop -in $limited -and $d.File -ne "css/tokens.css") {
+            $problems.Add("$($d.File): $($d.Prop) redefinido fora de css/tokens.css")
+        }
+    }
+    $tokenDecls = @($decls | Where-Object { $_.File -eq "css/tokens.css" })
+    foreach ($limit in @(@("--glass-light", 0.80), @("--glass-dark", 0.80), @("--glass-sheet", 0.92))) {
+        $found = @($tokenDecls | Where-Object { $_.Prop -eq $limit[0] })
+        if ($found.Count -eq 0) {
+            $problems.Add("css/tokens.css: $($limit[0]) ausente")
+        }
+        foreach ($d in $found) {
+            $colors = @(Get-CssColor $d.Value)
+            if ($colors.Count -eq 0 -or @($colors | Where-Object { $_.Alpha -lt ($limit[1] - 0.0001) }).Count -gt 0) {
+                $problems.Add("css/tokens.css: $($limit[0]) com alfa abaixo de $($limit[1])")
+            }
+        }
+    }
+    $blurs = @($tokenDecls | Where-Object { $_.Prop -eq "--glass-blur" })
+    if (@($blurs | Where-Object { @($_.At).Count -eq 0 }).Count -eq 0) {
+        $problems.Add("css/tokens.css: --glass-blur sem valor padrao")
+    }
+    foreach ($d in $blurs) {
+        $match = [regex]::Match($d.Value, '(?i)blur\(\s*([\d.]+)px\s*\)')
+        if (-not $match.Success) {
+            $problems.Add("css/tokens.css: --glass-blur sem desfoque em px")
+            continue
+        }
+        $pixels = [double]::Parse($match.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        $maximum = 14
+        foreach ($at in @($d.At)) {
+            $width = [regex]::Match($at, '(?i)min-width\s*:\s*(\d+)px')
+            if ($width.Success -and [int]$width.Groups[1].Value -ge 769) {
+                $maximum = 20
+            }
+        }
+        if ($pixels -gt $maximum) {
+            $problems.Add("css/tokens.css: --glass-blur de ${pixels}px passa de ${maximum}px nessa largura")
+        }
+    }
+    foreach ($d in $glassDecls) {
+        if (@($d.At | Where-Object { (ConvertTo-CssKey $_) -eq $supportsKey }).Count -eq 0) {
+            continue
+        }
+        foreach ($part in (Get-SelectorPart $d.Selector)) {
+            if ($part -cnotmatch $selectorPattern) {
+                continue
+            }
+            $name = $Matches[1]
+            if ($d.Prop -in @("background", "background-color") -and (ConvertTo-CssKey $d.Value) -ne $material[$name]) {
+                $problems.Add("${glassFile}: fundo de .$name escrito direto em vez de $($material[$name])")
+            }
+            if ($d.Prop -in $backdropProps -and (ConvertTo-CssKey $d.Value) -ne "var(--glass-blur)") {
+                $problems.Add("${glassFile}: desfoque de .$name escrito direto em vez de var(--glass-blur)")
+            }
+        }
+    }
+    Add-GlassResult "G7" @($problems)
+
+    # G8 Quem usa a classe
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($relative in @($texts.Keys | Where-Object { $_ -like "*.html" })) {
+        $markup = [regex]::Replace($texts[$relative], '(?is)<(style|script)\b[^>]*>.*?</\1>', '')
+        foreach ($tag in [regex]::Matches($markup, '<([a-zA-Z][\w-]*)\b([^>]*)>')) {
+            $element = $tag.Groups[1].Value.ToLowerInvariant()
+            $attributes = $tag.Groups[2].Value
+            $classes = @(foreach ($class in [regex]::Matches($attributes, '(?i)\sclass\s*=\s*"([^"]*)"')) {
+                $class.Groups[1].Value -split '\s+' | Where-Object { $_ }
+            })
+            $id = [regex]::Match($attributes, '(?i)\sid\s*=\s*"([^"]*)"').Groups[1].Value
+            $label = "<$element" + $(if ($id) { "#$id" } else { "" }) + ">"
+            $isTabBar = $element -eq "nav" -and $classes -ccontains "tab-bar"
+            if ($element -eq "dialog" -and $classes -cnotcontains "glass-sheet") {
+                $problems.Add("${relative}: $label sem glass-sheet")
+            }
+            if ($element -ne "dialog" -and $classes -ccontains "glass-sheet") {
+                $problems.Add("${relative}: glass-sheet fora de <dialog> em $label")
+            }
+            if ($classes -ccontains "glass-dark" -and -not $isTabBar) {
+                $problems.Add("${relative}: glass-dark fora de nav.tab-bar em $label")
+            }
+            if ($isTabBar -and $classes -cnotcontains "glass-dark") {
+                $problems.Add("${relative}: nav.tab-bar sem glass-dark")
+            }
+            if ($classes -ccontains "glass" -and $classes -cnotcontains "editor-sticky-bar" -and $classes -cnotcontains "audio-player") {
+                $problems.Add("${relative}: glass fora da barra do editor e do player em $label")
+            }
+        }
+    }
+    foreach ($relative in @($texts.Keys | Where-Object { $_ -like "*.js" })) {
+        foreach ($literal in [regex]::Matches($texts[$relative], '"(?:[^"\\\r\n]|\\.)*"|''(?:[^''\\\r\n]|\\.)*''|`(?:[^`\\]|\\.)*`')) {
+            $body = $literal.Value.Substring(1, $literal.Value.Length - 2)
+            $tokens = @($body -split '\s+' | Where-Object { $_ })
+            if ($tokens -ccontains "glass" -and $tokens -cnotcontains "editor-sticky-bar" -and $tokens -cnotcontains "audio-player") {
+                $problems.Add("${relative}: classe glass solta em $($literal.Value)")
+            }
+            if ($tokens -ccontains "glass-dark" -and $tokens -cnotcontains "tab-bar") {
+                $problems.Add("${relative}: glass-dark fora de nav.tab-bar em $($literal.Value)")
+            }
+            if ($tokens -ccontains "glass-sheet") {
+                $problems.Add("${relative}: glass-sheet posta por JavaScript em $($literal.Value)")
+            }
+        }
+    }
+    Add-GlassResult "G8" @($problems)
+
+    # G9 Movimento
+    $problems = New-Object System.Collections.Generic.List[string]
+    $filterProps = @("filter") + $backdropProps
+    foreach ($d in $decls) {
+        if ($d.Prop -in @("transition", "transition-property", "-webkit-transition") -and $d.Value -match '(?i)(^|[\s,])(all|(-webkit-)?backdrop-filter|filter)(?=$|[\s,])') {
+            $problems.Add("$($d.File): transition com all ou filtro em '$($d.Selector)'")
+        }
+        $inKeyframes = @($d.At | Where-Object { $_ -match '(?i)^@(-webkit-)?keyframes\b' }).Count -gt 0
+        if ($inKeyframes -and ($d.Prop -in $filterProps -or $d.Value -match '(?i)blur\(')) {
+            $problems.Add("$($d.File): desfoque animado em @keyframes")
+        }
+    }
+    Add-GlassResult "G9" @($problems)
+
+    # G10 Gradiente
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($relative in $texts.Keys) {
+        $subject = $texts[$relative]
+        if ($relative -like "*.css") {
+            $subject = Remove-CssComment $subject
+        }
+        if ($subject -match '(?i)(?:-(?:webkit|moz|ms|o)-)?(?:repeating-)?(?:linear|radial|conic)-gradient\s*\(') {
+            $problems.Add("${relative}: gradiente")
+        }
+        if ($relative -notlike "*.css" -and $subject -match '(?i)\b(?:linear|radial)Gradient\b') {
+            $problems.Add("${relative}: elemento de gradiente")
+        }
+    }
+    Add-GlassResult "G10" @($problems)
+
+    # G11 Paleta e G12 Vermelho
+    $paletteProblems = New-Object System.Collections.Generic.List[string]
+    $redProblems = New-Object System.Collections.Generic.List[string]
+    $sources = $decls.ToArray() + $attributeColors.ToArray()
+    foreach ($source in $sources) {
+        $value = [regex]::Replace($source.Value, '(?i)url\([^)]*\)', ' ')
+        $atList = @()
+        if ($source.PSObject.Properties.Match("At").Count -gt 0) {
+            $atList = @($source.At)
+        }
+        if ($value -match '(?i)\b(?:hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(') {
+            $paletteProblems.Add("$($source.File): funcao de cor proibida em $($source.Prop)")
+        }
+        foreach ($color in (Get-CssColor $value)) {
+            if (-not $color.Key -or $color.Key -notin $paletteKeys) {
+                $paletteProblems.Add("$($source.File): cor fora da paleta $($color.Text)")
+            }
+            elseif ($color.Key -in $glassRedKeys -and $source.File -ne "css/tokens.css") {
+                $redProblems.Add("$($source.File): vermelho literal $($color.Text) fora de css/tokens.css")
+            }
+        }
+        if ($source.Prop -match $glassColorProps) {
+            $words = [regex]::Replace($value, '--[\w-]+|"[^"]*"|''[^'']*''', ' ')
+            if ($words -match $glassNamedColors) {
+                $paletteProblems.Add("$($source.File): cor por nome fora da paleta em $($source.Prop)")
+            }
+            $inForced = @($atList | Where-Object { $_ -match '(?i)forced-colors\s*:\s*active' }).Count -gt 0
+            if ($words -match $glassSystemColors -and -not $inForced) {
+                $paletteProblems.Add("$($source.File): cor de sistema fora de forced-colors em $($source.Prop)")
+            }
+        }
+        if ($source.File -eq $glassFile -and $source.Value -match '(?i)--state-recording') {
+            $redProblems.Add("${glassFile}: vermelho em regra de vidro")
+        }
+    }
+    Add-GlassResult "G11" @($paletteProblems)
+    Add-GlassResult "G12" @($redProblems)
+
+    # G13 Sombra
+    $problems = New-Object System.Collections.Generic.List[string]
+    $glassLayers = @("var(--shadow-float)", "var(--glass-shine)", "var(--glass-shine-dark)")
+    foreach ($d in $decls) {
+        if ($d.Prop -notin @("box-shadow", "-webkit-box-shadow") -or $d.Value -eq "none") {
+            continue
+        }
+        $parts = Get-SelectorPart $d.Selector
+        if ($d.File -eq $glassFile) {
+            $layers = @($d.Value -split ',' | ForEach-Object { ConvertTo-CssKey $_ })
+            if (@($layers | Where-Object { $_ -notin $glassLayers }).Count -eq 0) {
+                continue
+            }
+        }
+        elseif ($d.File -eq "css/app.css" -and @($parts | Where-Object { $_ -cnotmatch '\.capture-tile$' }).Count -eq 0) {
+            continue
+        }
+        elseif (@($parts | Where-Object { $_ -cnotmatch '\.card$' }).Count -eq 0 -and (ConvertTo-CssKey $d.Value) -eq "var(--shadow-card)") {
+            continue
+        }
+        $problems.Add("$($d.File): box-shadow fora do permitido em '$($d.Selector)'")
+    }
+    Add-GlassResult "G13" @($problems)
+}
+
+if ($Stage -eq "glass") {
+    try {
+        Invoke-GlassRule
+    }
+    catch {
+        Assert-Check $false ("G0: falha ao ler o frontend (linha {0}): {1}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
+    }
+    if ($failures.Count -gt 0) {
+        foreach ($failure in $failures) {
+            Write-Output $failure
+        }
+        Write-Error ("Falha: {0} de {1} verificações. {2}" -f $failures.Count, $checks, ($failures -join " | "))
+        exit 1
+    }
+    Write-Output ("PASS: {0} checks completed (Stage: glass). Regras G1 a G13 ok." -f $checks)
+    exit 0
 }
 
 Add-Type -AssemblyName System.Drawing
