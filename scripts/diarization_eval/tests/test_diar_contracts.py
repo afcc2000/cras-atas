@@ -301,6 +301,19 @@ def test_word_labels_belong_to_each_run() -> None:
             contracts.validate_result("execucoes", broken)
 
 
+def test_run_without_labels_serializes_to_valid_executions() -> None:
+    """Plano 4.10: execução fora da E5 sai de `to_dict()` e valida sem ajuste à mão."""
+    head = {"schema": 1, "inputs": {"runs": FAKE_SHA}, "stage": "E4", "candidate": "A"}
+    result = _run_result()
+    plain = result.to_dict()
+    assert "word_labels" not in plain
+    contracts.validate_result("execucoes", {**head, "runs": [plain]})
+    assert contracts.RunResult.from_dict(plain) == result
+    explicit = {**plain, "word_labels": None}
+    contracts.validate_result("execucoes", {**head, "runs": [explicit]})
+    assert contracts.RunResult.from_dict(explicit) == result
+
+
 def test_ground_truth_needs_turns() -> None:
     document = _valid_documents()["gabaritos"]
     del document["turns"]
