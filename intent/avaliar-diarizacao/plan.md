@@ -30,6 +30,12 @@ Limites da régua, candidatos, corpus, ordem das fatias e spec não mudam. A reg
 | 7 | Vozes de `med-6b` e `ram-60` com 6 ou 7 aceitas, e as 2 variações de tom | 4.5 | S2, S5 |
 | 8 | Similaridade de cosseno | 4.5 | S2 |
 | 9 | Pasta dos pacotes de voz | 4.1 | S1, S2 |
+| 10 | Base da sobreposição e da fatia de cada voz | 4.5 | S5, S7 |
+| 11 | Duração aceita de `ram-60`, `ram-120` e `ensaio-2` | 4.5 | S5, X2 |
+| 12 | Valores de `set` | 4.5 | S1, S5 |
+| 13 | Desvio de ±3 dB e "pico da fala" | 4.5 | S5 |
+| 14 | SHA-256 de arquivos de texto | 4.10 | S1, S5, S7 |
+| 15 | Frases soltas e falas repetidas | 4.5 | S5, S7 |
 
 ### Spec × plano: o que mudou ao detalhar
 
@@ -196,9 +202,22 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
   - `ram-60`: vozes 1 a 6 mais as variações de tom das vozes 1 e 2, com os ids `V01T` e `V02T`. O filtro é o do fixture atual do app: `asetrate=16000*0.76,aresample=16000,atempo=1.315`. `allocation()` (S2) devolve `pitch_variants: {"ram-60": [1, 2]}`, com as posições; a S5 aplica o filtro.
 
   `ram-120`, se rodar, usa as mesmas vozes de `ram-60`. **Com menos de 6 aceitas, parar e avisar o Maestro.**
-- Roteiro: `{"id", "set", "seed", "coordinator", "turns": [{"slot", "text", "gap_ms", "backchannels": [{"slot", "text", "at"}]}]}`. `gap_ms` de 200 a 1000 é pausa; de −300 a −1200 é começo antecipado; `at` (0 a 1) é a posição da resposta curta dentro do turno. Números por extenso, nomes fictícios.
-- `groundtruth.py` faz o gabarito pela D4 da spec. `corpus` só aceita a gravação se ela cumprir o protocolo: 6 min ± 30 s (calibração 4 min ± 20 s), sobreposição de 6% a 10%, no máximo 2 vozes juntas, coordenação de 25% a 35%, demais vozes com 6% ou mais e 3 turnos ou mais. Fora disso, sai com 2 e o número; o roteiro pode ser ajustado **até a E2 terminar, nunca depois**.
-- WAV gravado com o módulo `wave`, PCM 16 bits; ruído e desvios com `numpy.random.default_rng(seed)`. Se alguma voz não repetir bit a bit, as falas em cache viram a referência, com SHA-256 no manifesto, e o relatório declara.
+- Roteiro: `{"id", "set", "seed", "coordinator", "turns": [{"slot", "text", "gap_ms", "backchannels": [{"slot", "text", "at"}]}]}`. `gap_ms` de 200 a 1000 é pausa; de −300 a −1200 é começo antecipado; `at` (0 a 1) é a posição da resposta curta dentro do turno. Números por extenso, nomes fictícios. `set` é um destes, também no manifesto: `calibracao`, `medicao`, `ram`, `ensaio`, `estresse`.
+- `groundtruth.py` faz o gabarito pela D4 da spec; o "pico da fala" é o quadro de 10 ms com maior RMS daquela fala. `corpus` só aceita a gravação se ela cumprir o protocolo: a duração abaixo, sobreposição de 6% a 10%, no máximo 2 vozes juntas, coordenação de 25% a 35%, demais vozes com 6% ou mais e 3 turnos ou mais. Fora disso, sai com 2 e o número; o roteiro pode ser ajustado **até a E2 terminar, nunca depois**.
+
+  | Gravação | Duração aceita |
+  | --- | --- |
+  | `cal-*` | 4 min ± 20 s |
+  | `med-*`, `estresse-10` | 6 min ± 30 s |
+  | `ram-60` | 60 a 65 min |
+  | `ram-120` | 120 a 130 min |
+  | `ensaio-2` | cerca de 45 s; o que foge do protocolo vira aviso, sem recusar |
+
+  `ram-60` nunca fica abaixo de 60 min: a spec mede a RAM em 60 min, e um áudio mais curto deixaria a P4 mais fácil. `ensaio-2` não recusa porque nenhum número dele sai do ensaio.
+- **Bases das porcentagens**, sobre a fala ativa do gabarito: sobreposição = tempo com 2 vozes ÷ tempo com alguma voz; fatia de cada voz, da coordenação e do Supertonic (`supertonic_share`) = fala dela ÷ soma da fala de todas as vozes.
+- **Falas repetidas:** fora de `ram-60` e `ram-120`, a mesma voz não repete o texto inteiro de um turno na mesma gravação, porque o áudio sairia idêntico e a spec só permite reaproveitar fala na gravação longa. Respostas curtas podem repetir.
+- **Limitações dos roteiros, fixas no relatório (S7):** são frases soltas, sem diálogo coerente; a mesma voz repete frases dentro de turnos diferentes; `ram-60` e `ram-120` reaproveitam um banco curto de falas. Nenhuma porta muda: A, B e C recebem o mesmo áudio, as palavras são transcritas uma vez só para todos, `ram-60` mede custo e a DER dela fica fora das médias. O que muda é a leitura: o áudio é mais fácil que uma reunião real, então DER e acertos não preveem o uso real, e a diferença entre candidatos pode sair menor.
+- WAV gravado com o módulo `wave`, PCM 16 bits; ruído e desvios com `numpy.random.default_rng(seed)`. Desvio de volume: um sorteio uniforme entre −3 e +3 dB por voz em cada gravação, igual do começo ao fim dela. Se alguma voz não repetir bit a bit, as falas em cache viram a referência, com SHA-256 no manifesto, e o relatório declara.
 
 ### 4.6. Pontuação e calibração (`scoring/`)
 
@@ -296,6 +315,8 @@ O relatório sempre termina com "adoção é decisão do André".
 
 Todos com `schema: 1` e os SHA-256 das entradas. É por estes campos que `S4`, `S6` e `S7` trabalham em paralelo.
 
+**SHA-256 de texto versionado** (roteiro, RTTM, JSON): sempre com fim de linha normalizado para LF, pela função única `text_sha256` de `contracts.py`, porque o Git troca o fim de linha no Windows. O `.gitattributes` não muda. WAV, modelos e tudo o que foi baixado: bytes como estão. `report --check` compara com a mesma normalização.
+
 | Arquivo | Campos |
 | --- | --- |
 | `manifesto.json` | `assets[]`: `id`, `candidate` (texto ou lista: `A`, `B`, `C`, `voz`, `checagem`), `url`, `bytes`, `installed_bytes`, `installed_files`, `sha256`, `author_hash`, `license`; `voices[]`: `id` (`V01`…), `source`, `license`, `position`; `recordings[]`: `id`, `set`, `voices`, `duration` (s), `overlap` e `supertonic_share` (%), `wav_sha256`, `rttm_sha256`, `script_sha256` |
@@ -384,14 +405,14 @@ Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scrip
 
 | Critério | Teste | Esperado |
 | --- | --- | --- |
-| **CA-DIAR-01** (RF-01, RF-02) | `T/test_diar_corpus.py::test_same_seed_same_wav_hash`, `T/test_diar_groundtruth.py::test_rttm_matches_known_speech`, `T/test_diar_scripts.py::test_scripts_follow_the_protocol` | falas de brinquedo: dois WAVs com o mesmo SHA-256; RTTM com erro de até 10 ms; pausa de 0,5 s vira corte; roteiros nas faixas da D4 |
+| **CA-DIAR-01** (RF-01, RF-02) | `T/test_diar_corpus.py::test_same_seed_same_wav_hash`, `::test_duration_limits`, `::test_overlap_limits`, `::test_coordinator_share_limits`, `::test_rehearsal_only_warns`, `T/test_diar_groundtruth.py::test_rttm_matches_known_speech`, `T/test_diar_scripts.py::test_scripts_follow_the_protocol`, `::test_only_long_recordings_repeat_lines`, `T/test_diar_contracts.py::test_text_hash_ignores_line_endings` | falas de brinquedo: dois WAVs com o mesmo SHA-256; RTTM com erro de até 10 ms; pausa de 0,5 s vira corte; roteiros nas faixas da D4; `ram-60` com 59 min 59 s é recusada; o mesmo texto com LF ou CRLF dá o mesmo hash |
 | **CA-DIAR-02** (RF-06) | `S/test_score.py::test_hand_case_confusion`, `S/test_score.py::test_hand_case_overlap_miss_false_alarm`, `T/test_diar_crosscheck.py::test_hand_cases_match` | os dois casos da seção 4.6, com 4 casas, nas duas contas |
 | **CA-DIAR-03** (RF-07) | `T/test_diar_integrity.py::test_wrong_hash_stops_e0`, `::test_first_hash_is_pinned_for_b`, `::test_archive_stays_inside_destination`, `::test_voice_package_folder`, `::test_installed_size_counts_each_file_once`, `T/test_diar_runner.py::test_nothing_runs_without_verified_assets` | saída 3, `.part` apagado, nenhuma execução iniciada; pacote de brinquedo em `voices/<pacote>/`; só o arquivo usado conta no disco, uma vez |
 | **CA-DIAR-04** | `T/test_diar_isolation.py::test_changed_paths_are_allowed` e `check-isolation --base origin/sandbox/avaliar-diarizacao` | só caminhos da seção 1; qualquer outro sai com 2 e o nome |
 | **CA-DIAR-05** | `T/test_diar_privacy.py::test_publish_refuses_local_data`, `T/test_diar_publish.py::test_published_files_are_clean_and_small`; `verify-hygiene.ps1` | recusa caminho absoluto, nome do PC, usuário, IP e e-mail; arquivos abaixo de 2 MB |
 | **CA-DIAR-06** (RF-03) | `T/test_diar_voice_check.py::test_auc_known_values`, `::test_greedy_order_and_threshold`, `::test_wer_filter_comes_first`, `::test_voices_file_has_the_contract_fields`, `::test_reduced_band_is_declared`, `T/test_diar_voices.py::test_allocation_table`, `::test_supertonic_gets_portuguese_and_seed` | AUC 0,95 entra e 0,949 não; voz com WER de 20,1% não barra outra; com 6 vozes, faixa "5–6" declarada e variações das vozes 1 e 2; com 5, para |
 | **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
-| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b` |
+| **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_report_declares_corpus_limits`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b` |
 | RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; C sem `soundfile`; fatos medidos da P2 gravados |
 | RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; rótulos iguais aos do app |
 | RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando |

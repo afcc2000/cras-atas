@@ -15,9 +15,9 @@ code_read_at: { branch: "sandbox/avaliar-diarizacao", sha: "1e53c54d760d8d881b65
 risk: baixo
 effort: 3
 wsjf: 2.67
-locked_at: "2026-12-24T13:35:16-03:00"
+locked_at: "2026-12-24T13:39:08-03:00"
 amendments:
-  - { id: 1, date: "2026-12-24", status: "para novo G3", summary: "fecha 9 lacunas da regua, dos contratos e da checagem de vozes antes da S1; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 1" }
+  - { id: 1, date: "2026-12-24", status: "para novo G3", summary: "fecha 15 lacunas da regua, dos contratos, da checagem de vozes e do corpus antes da S1; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 1" }
 
 artifacts:
   intent: "intent/avaliar-diarizacao/intent.md"
@@ -149,12 +149,14 @@ contracts_added_by_amendment_1:
   voices_file:
     voices: { id: texto, speaker_id: "texto ou nulo", wer: "numero, %", f0_hz: "numero, Hz", accepted: booleano, reason: "wer, auc ou nulo" }
     pairs: { a: texto, b: texto, auc: "numero, 0 a 1" }
+  recordings_set: [calibracao, medicao, ram, ensaio, estresse]
+  text_sha256: "roteiro, RTTM e JSON versionados: SHA-256 com fim de linha normalizado para LF; WAV, modelos e arquivos baixados: bytes como estao"
   owners:
-    S1: [esquemas, installed_bytes, installed_files, "voices/<pacote>/"]
+    S1: [esquemas, installed_bytes, installed_files, "voices/<pacote>/", text_sha256]
     S2: [vozes.json, "filtro de WER", allocation]
     S3: [campos do run_result]
-    S5: [variacao de tom]
-    S7: [regra das falhas, P6, fatos, disco, matriz de vozes]
+    S5: [variacao de tom, corpus_rules]
+    S7: [regra das falhas, P6, fatos, disco, matriz de vozes, limitacoes dos roteiros]
     X1: [manifesto.json, declaracoes.json]
     X2: [vozes.json]
 
@@ -166,6 +168,21 @@ voice_check:
   package_folder: "<cache>/voices/<pacote>/"
   reduced_band: { when: "6 ou 7 vozes aceitas", med-6b: [1, 2, 3, 4, 5, 6], ram-60: [1, 2, 3, 4, 5, 6, V01T, V02T], pitch_filter: "asetrate=16000*0.76,aresample=16000,atempo=1.315" }
   supertonic: "GenerationConfig.extra atribuido inteiro; item a item e ignorado no sherpa-onnx 2.0.4"
+
+corpus_rules:
+  duration:
+    cal: "4 min +- 20 s"
+    med: "6 min +- 30 s"
+    estresse-10: "6 min +- 30 s"
+    ram-60: "60 a 65 min"
+    ram-120: "120 a 130 min"
+    ensaio-2: "cerca de 45 s; fora do protocolo vira aviso, sem recusar"
+  overlap_base: "tempo com 2 vozes / tempo com alguma voz"
+  share_base: "fala da voz / soma da fala de todas as vozes; vale para coordenacao e supertonic_share"
+  voice_level_offset: "sorteio uniforme entre -3 e +3 dB, um por voz em cada gravacao, com a semente do roteiro"
+  speech_peak: "quadro de 10 ms com maior RMS da fala"
+  repeated_lines: "so ram-60 e ram-120 repetem o texto inteiro de um turno com a mesma voz; respostas curtas podem repetir"
+  report_limits: [frases soltas sem dialogo coerente, frases repetidas pela mesma voz, banco curto de falas em ram-60 e ram-120]
 
 slices:
   - { id: S1, title: "Contratos, integridade, privacidade e limpeza", kind: codigo, depends_on: ["G3"], wave: 1, risk: medio, profile: senior, suggested_dev: "Dev-1" }
@@ -200,13 +217,19 @@ acceptance_criteria:
   - id: AC-DIAR-01
     rf: [RF-01, RF-02]
     ca: [CA-DIAR-01]
-    slices: [S5]
-    description: "Mesmo roteiro, semente e falas geram o mesmo WAV; o RTTM bate com as falas; roteiros nas faixas da D4."
+    slices: [S1, S5]
+    description: "Mesmo roteiro, semente e falas geram o mesmo WAV; o RTTM bate com as falas; roteiros nas faixas da D4 e de corpus_rules; hash de texto igual com LF ou CRLF."
     tests:
       - "scripts/diarization_eval/tests/test_diar_corpus.py::test_same_seed_same_wav_hash"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_duration_limits"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_overlap_limits"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_coordinator_share_limits"
+      - "scripts/diarization_eval/tests/test_diar_corpus.py::test_rehearsal_only_warns"
       - "scripts/diarization_eval/tests/test_diar_groundtruth.py::test_rttm_matches_known_speech"
       - "scripts/diarization_eval/tests/test_diar_scripts.py::test_scripts_follow_the_protocol"
-    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"corpus or groundtruth or scripts\" -q"
+      - "scripts/diarization_eval/tests/test_diar_scripts.py::test_only_long_recordings_repeat_lines"
+      - "scripts/diarization_eval/tests/test_diar_contracts.py::test_text_hash_ignores_line_endings"
+    command: "uv run --locked pytest scripts/diarization_eval/tests -k \"corpus or groundtruth or scripts or contracts\" -q"
     expected: "Exit 0, sem skip"
   - id: AC-DIAR-02
     rf: [RF-06]
@@ -292,6 +315,7 @@ acceptance_criteria:
       - "scripts/diarization_eval/tests/test_diar_contracts.py::test_declarations_need_value_and_source"
       - "scripts/diarization_eval/tests/test_diar_report.py::test_report_has_every_gate_with_its_number"
       - "scripts/diarization_eval/tests/test_diar_report.py::test_report_lists_failures_and_disk"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_report_declares_corpus_limits"
       - "scripts/diarization_eval/tests/test_diar_report.py::test_final_report_refuses_dry_run_or_failed_check"
     command: "uv run --locked pytest scripts/diarization_eval/tests -k \"gates or report or contracts\" -q"
     expected: "Exit 0, sem skip"
