@@ -8,7 +8,7 @@
 
 ## Em resumo
 
-Cras Atas foi projetado para processar reuniões no computador do usuário. No modo padrão, o aplicativo não envia áudio, transcrições ou atas para servidores da Cras, não usa telemetria e não integra serviços de terceiros para análise, publicidade ou rastreamento. O usuário controla a máquina, a rede, os dados locais e qualquer configuração opcional de provedor externo.
+Cras Atas foi projetado para processar reuniões no computador do usuário. No modo padrão, o aplicativo não envia áudio, transcrições ou atas para servidores da Cras, não tem telemetria própria e não integra serviços de terceiros para análise, publicidade ou rastreamento. A biblioteca ONNX Runtime, da Microsoft, tem telemetria própria, que o aplicativo desativa só em parte: veja [o que é garantido e o que não é](#telemetria-do-onnx-runtime). O usuário controla a máquina, a rede, os dados locais e qualquer configuração opcional de provedor externo.
 
 Esta documentação descreve o comportamento pretendido e implementado no repositório. A pessoa que opera uma instalação deve verificar sua configuração antes de inserir dados reais; alterações locais, integrações futuras ou a escolha de um provedor externo podem mudar o fluxo de dados.
 
@@ -35,11 +35,29 @@ O backend roda no computador do usuário. Banco SQLite, gravações, logs e outr
 
 O Cohere Transcribe 2 Nano é uma opção local de reconhecimento de fala, não uma chamada à API Cohere. O bundle ONNX Apache 2.0 (aproximadamente 340 MB para baixar e cerca de 546 MB restaurado) é obtido sob demanda do repositório comunitário `whisperian/cohere-transcribe-2.0-nano-onnx`, fixado no commit imutável `0f160e8363f4febc59b4d8524a12239995f25b5f`. O provisionador valida SHA-256 dos ativos baixados e dos arquivos restaurados e grava o modelo no cache compartilhado fora do repositório. A licença e os avisos de atribuição acompanham os arquivos locais do modelo.
 
-O download inicial requer conexão HTTPS para obter pesos e arquivos públicos do modelo; essa requisição não inclui áudio, transcrição, ata, token privado ou `HF_TOKEN`. Como em qualquer acesso HTTPS, o serviço de hospedagem pode observar metadados comuns da conexão, como o endereço de rede de origem. Depois que o cache estiver completo, o motor executa em CPU e não precisa fazer requisições de rede. A telemetria do ONNX Runtime é desativada explicitamente (`ort.disable_telemetry_events()`).
+O download inicial requer conexão HTTPS para obter pesos e arquivos públicos do modelo; essa requisição não inclui áudio, transcrição, ata, token privado ou `HF_TOKEN`. Como em qualquer acesso HTTPS, o serviço de hospedagem pode observar metadados comuns da conexão, como o endereço de rede de origem. Depois que o cache estiver completo, o motor executa em CPU e não precisa fazer requisições de rede.
 
 Usar somente `faster-whisper` não baixa o bundle Cohere. O operador pode deixar o download automático desabilitado e preparar os pesos manualmente. A inferência dos dois motores é local; nenhum áudio ou texto de reunião é enviado à Cohere ou ao Hugging Face pelo fluxo ASR.
 
 O servidor escuta em `127.0.0.1` por padrão. Para acesso pelo celular, o caminho recomendado é Tailscale Serve: HTTPS e acesso limitado aos aparelhos conectados à tailnet, com pareamento. A alternativa `-ExposeLan` usa HTTP na rede local, sem criptografia de transporte, e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis. Em HTTP, o navegador móvel não libera o microfone; a alternativa é gravar no celular e importar o arquivo.
+
+### Telemetria do ONNX Runtime
+
+O ONNX Runtime é a biblioteca da Microsoft que executa parte dos modelos de fala: o filtro de silêncio do motor padrão (`faster-whisper`), o motor Cohere e a separação de vozes. As versões oficiais vêm com a telemetria [ligada por padrão](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md).
+
+**O que o aplicativo faz**, nos dois motores de fala:
+
+- define `ORT_DISABLE_TELEMETRY=1` antes de carregar a biblioteca;
+- chama `disable_telemetry_events()` antes da primeira sessão, o que suprime os eventos não essenciais do pacote `onnxruntime` (1.32.0).
+
+**O que o aplicativo não garante:**
+
+- **Windows:** o pacote instalado usa o registro de eventos do próprio Windows (ETW). Nele a variável não tem efeito; só a chamada age. Se o Windows envia esses eventos à Microsoft depende das opções de diagnóstico do Windows.
+- **Carga da biblioteca:** um evento de inicialização pode ser registrado antes que a chamada seja possível.
+- **Coleta ativa no Windows:** uma ferramenta de rastreamento ETW ligada no PC pode religar os eventos.
+- **Separação de vozes:** o `sherpa-onnx` (2.0.4) traz uma cópia própria do ONNX Runtime (1.28.2). A chamada não a alcança e a variável não aparece nela; a telemetria dessa cópia fica como veio de fábrica.
+
+Essas conclusões vêm da documentação, do código-fonte e de busca por texto nos binários. Não há captura de rede que prove ausência de envio.
 
 ### Pareamento, CORS e dados guardados no navegador
 
@@ -107,7 +125,7 @@ Este quadro é uma **base de avaliação**, não uma declaração submetida ao G
 | Pergunta de avaliação | Comportamento pretendido no modo local padrão |
 | --- | --- |
 | O app coleta ou compartilha dados com o desenvolvedor ou um servidor operado pelo projeto? | Não, por desenho do modo local. Áudio e reuniões são processados no computador do usuário. |
-| O app transmite dados para analytics, publicidade ou rastreamento? | Não há telemetria nem integração de analytics ou publicidade prevista por padrão. |
+| O app transmite dados para analytics, publicidade ou rastreamento? | Não há analytics, publicidade nem telemetria própria por padrão. A biblioteca ONNX Runtime tem telemetria da Microsoft, [desativada só em parte](#telemetria-do-onnx-runtime). |
 | O download opcional do modelo Cohere envia dados da reunião? | Não. Ele baixa apenas pesos e arquivos públicos fixados e verificados por SHA-256; o servidor de hospedagem pode receber metadados normais da conexão HTTPS. A inferência usa os arquivos em cache e não envia áudio ou texto ao Cohere ou Hugging Face. |
 | O microfone é usado? | Sim, quando o usuário inicia uma gravação após o aviso e confirmação explícitos de `RF-01`; a transcrição é processada depois da confirmação. O áudio é enviado ao computador que hospeda a instalação local para processamento. A importação de arquivo é uma alternativa iniciada pelo usuário. |
 | Que tipos de dados podem ser tratados localmente? | Áudio e voz, conteúdo de reunião, transcrição, rótulos de falantes, título, data/duração, ata e metadados de processamento. |
