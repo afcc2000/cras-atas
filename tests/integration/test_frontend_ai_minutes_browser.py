@@ -1127,6 +1127,71 @@ def test_conflict_then_drop_compares_with_the_server_minutes(browser: Path) -> N
     assert "Ata gerada" not in got["announced"], got
 
 
+CONFLICT_SWITCH_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp(`#/reuniao/${SPEC.a.meeting.id}`, VIEWPORT);
+const doc = appDocument();
+win.focus();
+await waitFor(() => meetingScreen(doc), "tela da A");
+await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+await quiet();
+let releaseRead;
+let readStarted;
+const reading = new Promise((resolve) => { readStarted = resolve; });
+const held = new Promise((resolve) => { releaseRead = resolve; });
+const originalFetch = win.fetch.bind(win);
+win.fetch = async (input, init) => {
+  const url = new win.URL(String(input.url || input), win.location.href);
+  const isRead = !init || !init.method || init.method === "GET";
+  const pathA = `/api/v1/meetings/${SPEC.a.meeting.id}`;
+  if (url.pathname === pathA && isRead && !win.__heldConflictRead) {
+    win.__heldConflictRead = true;
+    readStarted();
+    await held;
+  }
+  return originalFetch(input, init);
+};
+await pressButton(doc, { text: "Gerar ata novamente" });
+const dialog = doc.getElementById("confirm-dialog");
+await waitFor(() => dialog.open, "confirmação simples");
+dialog.querySelector("[data-confirm-ok]").click();
+await waitFor(() => dialog.open, "confirmação forte");
+dialog.querySelector("[data-confirm-ok]").click();
+await reading;
+win.location.hash = `#/reuniao/${SPEC.b.meeting.id}`;
+await waitFor(() => meetingScreen(doc)
+  && doc.querySelector("[data-meeting-title]")?.textContent.trim() === SPEC.b.meeting.title,
+"tela da B");
+releaseRead();
+await sleep(250);
+await quiet();
+return {
+  title: doc.querySelector("[data-meeting-title]")?.textContent.trim(),
+  posts: (await apiRequests()).filter((item) =>
+    item.method === "POST" && item.path.endsWith("/minutes/regenerate")),
+};
+"""
+
+
+def test_conflict_re_read_stops_if_meeting_changed(browser: Path) -> None:
+    """A troca de reunião durante a releitura pós-409 impede o segundo POST."""
+    a = meeting_detail(MEETING_ID, title="Reunião fictícia A")
+    b = meeting_detail("reuniao-ficticia-ia-b", title="Reunião fictícia B")
+    health = ai_health("claude")
+    spec = {"a": a, "b": b, "config": {"health": health, "meetings": [a, b],
+                                        "regenerate_conflicts": {MEETING_ID: 1}}}
+    with browser_harness(browser) as harness:
+        harness.api = AiMockApi()
+        width, height = next(iter(VIEWPORTS.values()))
+        script = (CONFLICT_SWITCH_JS.replace("__VIEWPORT__", _viewport(width, height))
+                  .replace("__SPEC__", json.dumps(spec)))
+        got = harness.run(script, timeout=45)
+    assert got["title"] == b["meeting"]["title"]
+    assert len(got["posts"]) == 1, got
+    assert got["posts"][0]["body"].get("force") is False, got
+
+
 IMPORT_JS = r"""
 const VIEWPORT = __VIEWPORT__;
 const SPEC = __SPEC__;

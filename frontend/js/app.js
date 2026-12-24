@@ -2129,6 +2129,9 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
       } catch {
         // A comparação usa a ata da tela, como antes.
       }
+      if (!isCurrentMeeting(meetingId)) {
+        return;
+      }
       result = await callApi(() => api.regenerateMinutes(meetingId, { force: true, engine }));
     }
     if (!isCurrentMeeting(meetingId) || !state.detail) {
