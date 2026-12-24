@@ -10,7 +10,7 @@
 
 Cras Atas foi projetado para processar reuniões no computador do usuário. No modo padrão, o aplicativo não envia áudio, transcrições ou atas para servidores da Cras, não usa telemetria e não integra serviços de terceiros para análise, publicidade ou rastreamento. O usuário controla a máquina, a rede, os dados locais e qualquer configuração opcional de provedor externo.
 
-Há um envio opcional, desligado por padrão: a [ata com IA](#ata-com-ia-opcional-claude-ou-chatgpt), escrita pelo Claude ou pelo ChatGPT com a conta do próprio dono do PC. Ligada, o texto da reunião sai do computador. O áudio nunca sai do PC.
+Há dois envios opcionais e separados, os dois desligados por padrão: a [ata com IA](#ata-com-ia-opcional-claude-ou-chatgpt), escrita pelo Claude ou pelo ChatGPT com a conta do próprio dono do PC, e o [provedor de LLM externo](#provedor-de-llm-opcional), configurado no `.env`. Com um deles ligado, o texto da reunião sai do computador. O áudio nunca sai do PC.
 
 Esta documentação descreve o comportamento pretendido e implementado no repositório. A pessoa que opera uma instalação deve verificar sua configuração antes de inserir dados reais; alterações locais, integrações futuras ou a escolha de um provedor externo podem mudar o fluxo de dados.
 
@@ -61,7 +61,11 @@ O envio é **opcional** e vem desligado. Ligar só funciona no próprio PC, na a
 - O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a Anthropic.
 - O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a OpenAI.
 
-O áudio nunca sai do PC. Também não saem caminhos de arquivos, identificadores internos, datas e tempos registrados pelo app, histórico nem outras reuniões.
+O áudio nunca sai do PC. Também não saem caminhos de arquivos, identificadores internos, histórico nem outras reuniões.
+
+Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
+
+Com a IA ligada, o texto de um arquivo de áudio importado também é enviado.
 
 **Condições:**
 
@@ -140,10 +144,10 @@ Este quadro é uma **base de avaliação**, não uma declaração submetida ao G
 | O download opcional do modelo Cohere envia dados da reunião? | Não. Ele baixa apenas pesos e arquivos públicos fixados e verificados por SHA-256; o servidor de hospedagem pode receber metadados normais da conexão HTTPS. A inferência usa os arquivos em cache e não envia áudio ou texto ao Cohere ou Hugging Face. |
 | O microfone é usado? | Sim, quando o usuário inicia uma gravação após o aviso e confirmação explícitos de `RF-01`; a transcrição é processada depois da confirmação. O áudio é enviado ao computador que hospeda a instalação local para processamento. A importação de arquivo é uma alternativa iniciada pelo usuário. |
 | Que tipos de dados podem ser tratados localmente? | Áudio e voz, conteúdo de reunião, transcrição, rótulos de falantes, título, data/duração, ata e metadados de processamento. |
-| Os dados são criptografados em trânsito? | No acesso remoto recomendado, Tailscale Serve fornece HTTPS entre celular e computador. O modo HTTP em LAN não cifra o transporte. O acesso local por loopback permanece no próprio computador. |
+| Os dados são criptografados em trânsito? | No acesso remoto recomendado, Tailscale Serve fornece HTTPS entre celular e computador. O modo HTTP em LAN não cifra o transporte. O acesso local por loopback permanece no próprio computador. Na ata com IA, o texto vai à Anthropic ou à OpenAI pelo programa oficial do provedor, e a proteção desse trecho é desse programa, não deste app. A [documentação do Claude Code](https://code.claude.com/docs/en/data-usage) informa criptografia em trânsito (TLS 1.2 ou mais novo). A [página de segurança da OpenAI](https://openai.com/security-and-privacy/) informa, de forma geral, que o conteúdo é criptografado em trânsito entre a pessoa e a OpenAI, sem citar o Codex. |
 | Os dados são criptografados em repouso? | Esta implementação não declara criptografia de disco ou do banco fornecida pelo aplicativo. Proteções do dispositivo e do sistema operacional devem ser avaliadas separadamente. |
 | Há exclusão de dados pelo usuário? | Sim. `RF-10` exclui uma reunião no aplicativo, seus arquivos de áudio gerenciados e registros relacionados do SQLite, configurado com `secure_delete=ON`. Cópias externas e backups precisam ser removidos separadamente. |
-| Um terceiro pode receber dados? | Não no modo padrão. Há dois envios opcionais: a ata com IA (título, nomes ou rótulos e texto da transcrição, para a Anthropic ou a OpenAI, pela conta do dono do PC) e, se o usuário habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true`, o envio de conteúdo textual ao provedor LLM configurado. Os dois exigem avaliação e divulgação ao usuário. |
+| Um terceiro pode receber dados? | Não no modo padrão. Há dois envios opcionais e separados: a ata com IA (título, nomes ou rótulos e texto da transcrição, para a Anthropic ou a OpenAI, pela conta do dono do PC) e, se o usuário habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true`, o envio de conteúdo textual ao provedor LLM configurado. Os dois exigem avaliação e divulgação ao usuário. |
 
 ### Antes de preencher ou publicar no Play Console
 

@@ -43,6 +43,11 @@ NOTICE = (
     "A sua conta é pessoal. Se a opção de treino estiver ligada, o texto da reunião pode treinar "
     "modelos. Confira antes de ligar.",
 )
+# Exceção ao que não é enviado: o título padrão leva data e hora (review da D1).
+TITLE_EXCEPTION = (
+    "Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, "
+    "e o título é enviado."
+)
 # N9, N10, T2, T4 e T6: textos da tela, iguais nos dois provedores.
 SCREEN = (
     "Conferi a opção de treino da minha conta",
@@ -77,8 +82,8 @@ def _provider_statements(path: str, provider: dict[str, str]) -> list[str]:
 
 def _required() -> dict[str, list[str]]:
     required: dict[str, list[str]] = {
-        GUIDE: [*EVERYWHERE, *NOTICE, *SCREEN, CHATGPT_TRAINING_PATH],
-        PRIVACY: [*EVERYWHERE, *NOTICE, CHATGPT_TRAINING_PATH],
+        GUIDE: [*EVERYWHERE, *NOTICE, *SCREEN, CHATGPT_TRAINING_PATH, TITLE_EXCEPTION],
+        PRIVACY: [*EVERYWHERE, *NOTICE, CHATGPT_TRAINING_PATH, TITLE_EXCEPTION],
         README: [*EVERYWHERE],
     }
     for provider in PROVIDERS.values():

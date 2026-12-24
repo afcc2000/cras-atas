@@ -16,10 +16,12 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 | --- | --- |
 | Título da reunião | O áudio |
 | Nomes ou rótulos dos participantes | Caminhos de arquivos e identificadores internos |
-| Texto das falas da transcrição | Datas e horários registrados pelo app, e tempos das falas |
+| Texto das falas da transcrição | Campos de data, horários e tempos das falas (veja abaixo o título padrão) |
 | | Histórico e outras reuniões |
 
 - O áudio nunca sai do PC.
+- Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
+- Com a IA ligada, o texto de um arquivo de áudio importado também é enviado.
 - O que foi dito vai junto: se alguém falou uma data, um valor ou um nome, isso está no texto enviado.
 - O botão "Testar conexão" envia só uma frase fictícia, sem dado de reunião.
 - O botão "Verificar" não envia nada ao modelo: ele confere o programa instalado e se você entrou na conta.
@@ -230,7 +232,7 @@ Rode o app **nessa branch** (veja [Iniciar e acessar](../README.md#iniciar-e-ace
 2. "Testar conexão".
 3. Gerar uma ata.
 4. Desligar no meio de outra geração.
-5. Gerar pelo celular pareado.
+5. Ligar de novo no PC (o passo 4 deixou a IA desligada) e gerar pelo celular pareado.
 6. Usar com leitor de tela.
 7. Abrir em `127.0.0.1` sem parear.
 
