@@ -1,8 +1,8 @@
-# spec-kit.yaml: ajustes-avisos-ui (gate G3). Nao aprovar ainda: falta o merge da F2.
+# spec-kit.yaml: ajustes-avisos-ui (gate G3). Plano reconferido contra a F2 mergeada; PR permanece draft.
 # Contratos: plan.md, secao 4. Textos de tela: spec.md, D1 (N1 a N10). Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: "aguarda o merge da F2 (#105, PR #159): SHA, trechos de app.js e troca de status; plan.md, secao 8"
+status: "pronto para G3; PR #168 permanece draft"
 slug: ajustes-avisos-ui
 title: "Ajustes de avisos e texto da UI"
 issue: "https://github.com/afcc2000/cras-atas/issues/161"
@@ -13,11 +13,11 @@ repository_visibility: "public"
 base_branch: "sandbox/ajustes-avisos-ui"
 base_sha: "9548a40f89f6066b813c4eca0b9fd8de8118662d"
 spec_merge_sha: "9548a40f89f6066b813c4eca0b9fd8de8118662d"
-code_read_at: { branch: "feat/ata-ia-assinatura-f2", sha: "e9eb1a076cfbe1b4765ab579e044ead28f9a264b", pr: 159 }
+code_read_at: { branch: "sandbox/ata-ia-assinatura", sha: "b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed", pr: 159 }
 risk: baixo
 effort: 2
 wsjf: 3.50
-locked_at: "2026-12-24T13:25:01-03:00"
+locked_at: "2026-12-24T18:13:28-03:00"
 
 artifacts:
   intent: "intent/ajustes-avisos-ui/intent.md"
@@ -73,7 +73,9 @@ contracts:
   ensure_paired: "ensurePaired(): true so quando GET /meetings respondeu com sucesso; senao false"
   unchanged_functions: [recoverRegenerate, keepOpenEditor, replaceMinutesPrompt, showAlert, clearAlert, errorMessage]
   pinned_literals: "plan.md, secao 4.5"
-  open_until_f2_merge: ["handleReprocess (plan.md, 4.2)", "handleRegenerate (plan.md, 4.3)", "literais de gerar e reprocessar (plan.md, 4.5)"]
+  handle_regenerate_guards: "tres saidas com A fora da tela passam a avisar: a do 409, a de depois da releitura (nova na F2, N1) e a do ultimo catch; mais a de outcome kept (N5)"
+  f2_behaviour_kept: "espera do /health e releitura da ata depois do 409: preservar, nao refazer"
+  verified_after_f2_merge: "b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed; plan.md secoes 4, 5.4 e 8"
 
 slices:
   - id: A0
@@ -107,6 +109,7 @@ slices:
 
 external_dependencies:
   - { item: "CI monitorar sandbox/ajustes-avisos-ui", status: "resolvido: PR #170 em sandbox/ata-ia-assinatura; chega pelo A0" }
+  - { item: "Limite de 15 min do job no ci.yml", status: "aberto: decisao do Andre antes da A1, de preferencia antes do A0", evidence: "merge da F2: 14 min 53 s; run de faa50e4a cortado pelo limite", recommendation: "timeout-minutes de 15 para 30, em PR proprio para sandbox/ata-ia-assinatura" }
 
 standard_test_commands:
   - "uv run ruff check backend tests"
@@ -125,9 +128,11 @@ acceptance_criteria:
   - id: AC-133.2
     rf: [RF-02]
     ca: [CA-133.2]
-    description: "409 minutes_edited de A com a B aberta e no Historico: N1, um envio, sem force."
-    tests: ["tests/integration/test_frontend_alerts_browser.py::test_late_failure_names_its_meeting"]
-    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py -k late_failure -q"
+    description: "409 minutes_edited de A com a B aberta e no Historico, e saida da A durante a releitura ou com o dialogo forte aberto: N1, um envio, sem force."
+    tests:
+      - "tests/integration/test_frontend_alerts_browser.py::test_late_failure_names_its_meeting"
+      - "tests/integration/test_frontend_alerts_browser.py::test_leaving_during_the_conflict_reread_names_its_meeting"
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py -k \"late_failure or conflict_reread\" -q"
     expected: "Exit 0, sem skip, em 390x844 e 1280x800"
   - id: AC-133.3
     rf: [RF-03]
@@ -153,9 +158,12 @@ acceptance_criteria:
     rf: [RF-06]
     ca: [CA-147.1, CA-147.2]
     description: "As quatro linhas da tabela do D3: 'ja esta pareado' so com resposta do servidor; com a rede caida, o aviso de conexao fica."
-    tests: ["tests/integration/test_frontend_alerts_browser.py::test_pairing_link_only_confirms_with_the_server"]
-    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py -k pairing_link -q"
-    expected: "Exit 0, sem skip, em 390x844 e 1280x800"
+    tests:
+      - "tests/integration/test_frontend_alerts_browser.py::test_pairing_link_only_confirms_with_the_server"
+      - "tests/integration/test_fullstack_e2e.py::test_fullstack_pwa_offline_event_and_pairing_review_fixes"
+      - "tests/unit/test_frontend_wave4_finish.py::test_quiet_401_clears_paired"
+    command: "uv run pytest tests/integration/test_frontend_alerts_browser.py tests/integration/test_fullstack_e2e.py tests/unit/test_frontend_wave4_finish.py -k \"pairing_link or test_fullstack_pwa_offline_event_and_pairing_review_fixes or quiet_401\" -q"
+    expected: "Exit 0, sem skip; o de pairing_link em 390x844 e 1280x800"
   - id: AC-148.1
     rf: [RF-07]
     ca: [CA-148.1, CA-148.2]
