@@ -1,0 +1,6 @@
+# Ruff do estudo de diarização: as mesmas regras do pyproject.toml da raiz.
+# Só muda uma coisa: `assert` (S101) liberado nos testes do estudo, como em `tests/`.
+extend = "../../pyproject.toml"
+
+[lint.extend-per-file-ignores]
+"tests/**/*.py" = ["S101"]
