@@ -248,6 +248,73 @@ def test_recordings_bands_and_voice_ids() -> None:
         contracts.voice_id(0)
 
 
+def _run_result(**changes: Any) -> contracts.RunResult:
+    spec = make_spec()
+    values: dict[str, Any] = {
+        "spec": spec,
+        "key": spec.key(),
+        "status": "ok",
+        "reason": "",
+        "turns": [[0.0, 1.0, "0"], [1.0, 2.0, "1"]],
+        "t_load_s": None,
+        "t_proc_s": None,
+        "memory": contracts.Memory(),
+        "cpu_idle_before": None,
+        "ac_power": None,
+        "power_plan": None,
+        "first_of_session": True,
+        "versions": {},
+        "started_at_utc": "2026-12-24T10:00:00Z",
+        "window": None,
+        "dry_run": True,
+    }
+    values.update(changes)
+    return contracts.RunResult(**values)
+
+
+def test_word_labels_belong_to_each_run() -> None:
+    """Plano 4.10: na E5, um rótulo por palavra em cada execução, não no documento."""
+    result = _run_result(word_labels=[0, 1, 1])
+    data = result.to_dict()
+    assert data["word_labels"] == [0, 1, 1]
+    assert contracts.RunResult.from_dict(data) == result
+    assert _run_result().word_labels is None
+    assert "word_labels" not in contracts.RUN_RESULT_FIELDS  # opcional fora da E5
+    assert _run_result(turns=[], word_labels=[None, None]).word_labels == [None, None]
+    with pytest.raises(ValueError, match="inteiros ou nulo"):
+        _run_result(word_labels=["V01"])
+    with pytest.raises(ValueError, match="inteiros ou nulo"):
+        _run_result(word_labels=[True])
+    with pytest.raises(ValueError, match="nulo"):
+        _run_result(word_labels=[0, None])  # há turnos: nenhum rótulo nulo
+    with pytest.raises(ValueError, match="nulo"):
+        _run_result(turns=[], word_labels=[0])  # sem turno: todos nulos
+
+    head = {"schema": 1, "inputs": {"runs": FAKE_SHA}, "stage": "E5", "candidate": "A"}
+    plain = _run_result().to_dict()
+    del plain["word_labels"]
+    contracts.validate_result("execucoes", {**head, "runs": [plain]})
+    contracts.validate_result("execucoes", {**head, "runs": [data]})
+    for labels in (["V01"], [0, None]):
+        broken = {**head, "runs": [{**data, "word_labels": labels}]}
+        with pytest.raises(ValueError, match=r"runs\[0\]\.word_labels"):
+            contracts.validate_result("execucoes", broken)
+
+
+def test_ground_truth_needs_turns() -> None:
+    document = _valid_documents()["gabaritos"]
+    del document["turns"]
+    with pytest.raises(ValueError, match="turns"):
+        contracts.validate_result("gabaritos", document)
+
+
+def test_messages_have_no_broken_accents() -> None:
+    folder = Path(contracts.__file__).parent
+    for path in sorted(folder.glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        assert "\u00c3" not in text, path.name
+
+
 def _valid_documents() -> dict[str, dict[str, Any]]:
     head = {"schema": 1, "inputs": {"assets.json": FAKE_SHA}}
     return {
@@ -384,17 +451,19 @@ def test_amended_contract_schemas_and_fields() -> None:
             "turns": [{"voice": "V01", "start": 0.0, "end": 1.0}],
         },
     )
+    run = _run_result(word_labels=[0, None, 1], turns=[]).to_dict()
+    run["word_labels"] = [None, None, None]
     executions = {
         "schema": 1,
         "inputs": {"runs": FAKE_SHA},
         "stage": "E5",
         "candidate": "A",
-        "runs": [],
-        "word_labels": [0, None, 1],
+        "runs": [run],
     }
     contracts.validate_result("execucoes", executions)
     with pytest.raises(ValueError, match="inteiros ou nulo"):
-        contracts.validate_result("execucoes", {**executions, "word_labels": ["V01"]})
+        broken = {**executions, "runs": [{**run, "word_labels": ["V01"]}]}
+        contracts.validate_result("execucoes", broken)
     manifest = _valid_documents()["manifesto"]
     manifest["recordings"][0]["set"] = "desconhecido"
     with pytest.raises(ValueError, match="set desconhecido"):

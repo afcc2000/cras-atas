@@ -152,3 +152,27 @@ def test_bad_base_is_a_usage_error(tmp_path: Path) -> None:
     err = io.StringIO()
     assert isolation.check("nao-existe", repo_root=repo, out=io.StringIO(), err=err) == 2
     assert "nao-existe" in err.getvalue()
+
+
+def test_moved_app_file_is_refused(tmp_path: Path) -> None:
+    """Com detecção de renomeação, o Git listaria só o destino."""
+    repo = _repo_with_change(tmp_path, ["backend/app.py"])
+    (repo / "backend" / "app.py").write_text("conteudo do app\n" * 20, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "app")
+    _git(repo, "tag", "base-app")
+    _git(repo, "mv", "backend/app.py", "scripts/diarization_eval/cleanup.py")
+    _git(repo, "commit", "-q", "-m", "move")
+    err = io.StringIO()
+    code = isolation.check("base-app", slice_id="S1", repo_root=repo, out=io.StringIO(), err=err)
+    assert code == contracts.ExitCode.USAGE
+    assert "backend/app.py" in err.getvalue()
+
+
+def test_untracked_file_outside_the_list_is_refused(tmp_path: Path) -> None:
+    repo = _repo_with_change(tmp_path, ["scripts/diarization_eval/contracts.py"])
+    (repo / "frontend").mkdir()
+    (repo / "frontend" / "novo.js").write_text("x\n", encoding="utf-8")
+    err = io.StringIO()
+    assert isolation.check("base", repo_root=repo, out=io.StringIO(), err=err) == 2
+    assert "frontend/novo.js" in err.getvalue()

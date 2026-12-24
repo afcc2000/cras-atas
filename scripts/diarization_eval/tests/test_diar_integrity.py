@@ -473,3 +473,113 @@ def test_assets_json_repeats_d7() -> None:
     assert "model.onnx" not in {asset.filename for asset in assets.values()}  # fp32 fica fora
     total_c = sum(a.bytes for a in assets.values() if a.candidate == "C" and a.area == "models")
     assert total_c < 150_000_000
+
+
+def _two_file_voice(tmp_path: Path) -> tuple[integrity.Asset, bytes, bytes, bytes]:
+    one, two = b"primeiro", b"segundo"
+    source = tmp_path / "pacote.tar.bz2"
+    data = make_archive(source, [regular("pacote/a.bin", one), regular("pacote/b.bin", two)])
+    asset = file_asset(
+        "voice-cadu", RELEASES + "tts-models/" + source.name, data, kind="archive", area="voices"
+    )
+    return asset, data, one, two
+
+
+def test_interrupted_extraction_is_redone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Ctrl+C no meio da extração não deixa pasta que pareça completa."""
+    asset, data, one, two = _two_file_voice(tmp_path)
+    cache = contracts.open_cache()
+    real_extract = integrity.safe_extract
+
+    def interrupted(archive: Path, destination: Path) -> None:
+        (destination / "pacote").mkdir(parents=True)
+        (destination / "pacote" / "a.bin").write_bytes(one)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(integrity, "safe_extract", interrupted)
+    server = FakeServer({asset.url: data})
+    with pytest.raises(KeyboardInterrupt):
+        integrity.prepare(cache, [asset], manifest_path=tmp_path / "m.json", opener=server)
+    assert not integrity.asset_path(cache, asset).exists()
+
+    monkeypatch.setattr(integrity, "safe_extract", real_extract)
+    records = integrity.prepare(cache, [asset], manifest_path=tmp_path / "m.json", opener=server)
+    installed = integrity.asset_path(cache, asset)
+    assert (installed / "a.bin").read_bytes() == one
+    assert (installed / "b.bin").read_bytes() == two
+    assert records[0]["installed_files"] == 2
+    assert leftovers(cache.root) == []
+
+
+def test_prepare_again_keeps_voices_and_recordings(tmp_path: Path) -> None:
+    """Depois da X2, rodar `prepare` de novo só atualiza `assets`."""
+    data = b"pesos de brinquedo"
+    asset = file_asset("A-embedding", RELEASES + "speaker-recongition-models/x.onnx", data)
+    manifest = tmp_path / "manifesto.json"
+    voices = [{"id": "V01", "source": "piper", "license": "CC0", "position": 1}]
+    recordings = [{"id": "med-2a", "set": "medicao", "voices": ["V01"], "duration": 360.0}]
+    old_entry = {"id": "voice-cadu", "candidate": "voz", "sha256": sha256(b"voz")}
+    stale = {"id": "A-embedding", "candidate": "A", "sha256": sha256(data), "installed_files": 9}
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "inputs": {"assets.json": "0" * 64, "vozes.json": "1" * 64},
+                "assets": [old_entry, stale],
+                "voices": voices,
+                "recordings": recordings,
+                "note": "campo de outra etapa",
+            }
+        ),
+        encoding="utf-8",
+    )
+    server = FakeServer({asset.url: data})
+    integrity.prepare(contracts.open_cache(), [asset], manifest_path=manifest, opener=server)
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    assert document["voices"] == voices
+    assert document["recordings"] == recordings
+    assert document["note"] == "campo de outra etapa"
+    assert document["inputs"]["vozes.json"] == "1" * 64
+    assert document["inputs"]["assets.json"] != "0" * 64
+    assert [entry["id"] for entry in document["assets"]] == ["voice-cadu", "A-embedding"]
+    assert document["assets"][0] == old_entry
+    assert document["assets"][1]["installed_files"] == 1
+
+
+def test_interrupted_copy_from_app_cache_is_redone(
+    monkeypatch: pytest.MonkeyPatch, app_models: Path, tmp_path: Path
+) -> None:
+    import shutil
+
+    weights = b"titanet small do app"
+    app_file = app_models / "nemo_en_titanet_small.onnx"
+    app_file.parent.mkdir(parents=True)
+    app_file.write_bytes(weights)
+    asset = file_asset(
+        "A-embedding",
+        RELEASES + "speaker-recongition-models/nemo_en_titanet_small.onnx",
+        weights,
+        app_cache_path="nemo_en_titanet_small.onnx",
+    )
+    cache = contracts.open_cache()
+    real_copy = shutil.copyfile
+
+    def interrupted(source: Path, target: Path) -> None:
+        Path(target).write_bytes(weights[:5])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(shutil, "copyfile", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        integrity.prepare(
+            cache, [asset], manifest_path=tmp_path / "m.json", opener=FakeServer({}),
+            app_models=app_models,
+        )
+    monkeypatch.setattr(shutil, "copyfile", real_copy)
+    integrity.prepare(
+        cache, [asset], manifest_path=tmp_path / "m.json", opener=FakeServer({}),
+        app_models=app_models,
+    )
+    assert integrity.asset_path(cache, asset).read_bytes() == weights
+    assert leftovers(cache.root) == []
