@@ -65,6 +65,23 @@ def test_cras_tokens_and_print_stylesheet_are_present():
     }
     for token, value in expected_tokens.items():
         assert re.search(rf"{re.escape(token)}\s*:\s*{re.escape(value)}\s*;", tokens)
+    for token in (
+        "--glass-light",
+        "--glass-dark",
+        "--glass-sheet",
+        "--glass-blur",
+        "--glass-edge-light",
+        "--glass-edge-dark",
+        "--glass-shine",
+        "--shadow-float",
+        "--shadow-card",
+        "--radius-field",
+        "--radius-sheet",
+        "--radius-pill",
+        "--motion-fast",
+        "--motion-base",
+    ):
+        assert token in tokens
     assert "@media print" in print_css
     assert "prefers-reduced-motion" in (FRONTEND / "css" / "app.css").read_text(
         encoding="utf-8"

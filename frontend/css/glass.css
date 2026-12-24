@@ -1,0 +1,101 @@
+/*
+ * Camada de vidro (DC-01). Única folha do app que pode ter desfoque de fundo.
+ * A V1 só cria as superfícies: nenhuma página carrega este arquivo até a V4.
+ * A ordem dos quatro blocos é conferida por scripts/verify-frontend-static.ps1 -Stage glass.
+ */
+
+/* 1. Base opaca: vale para todos, sempre. */
+.glass {
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+  border: var(--border-width) solid var(--border-light);
+}
+
+.glass-dark {
+  background: var(--bg-void);
+  color: var(--ink-on-dark);
+  border: var(--border-width) solid var(--border-dark);
+}
+
+.glass-sheet {
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+  border: var(--border-width) solid var(--border-light);
+}
+
+/* 2. Vidro: só com suporte do navegador e com a permissão posta por preferences.js. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-glass="on"] .glass {
+    background: var(--glass-light);
+    border-color: var(--glass-edge-light);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shine), var(--shadow-float);
+  }
+
+  :root[data-glass="on"] .glass-dark {
+    background: var(--glass-dark);
+    border-color: var(--glass-edge-dark);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shine-dark), var(--shadow-float);
+  }
+
+  :root[data-glass="on"] .glass-sheet {
+    background: var(--glass-sheet);
+    border-color: var(--glass-edge-light);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shine), var(--shadow-float);
+  }
+}
+
+/* 3. Preferências do sistema: voltam ao opaco, com a mesma especificidade do bloco 2. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-glass="on"] .glass {
+    background: var(--bg-snow);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  :root[data-glass="on"] .glass-dark {
+    background: var(--bg-void);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  :root[data-glass="on"] .glass-sheet {
+    background: var(--bg-snow);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+
+/* 4. Contraste alto: borda sólida de 1 px. */
+@media (prefers-contrast: more) {
+  .glass,
+  .glass-sheet,
+  :root[data-glass="on"] .glass,
+  :root[data-glass="on"] .glass-sheet {
+    border: 1px solid var(--ink-dark);
+  }
+
+  .glass-dark,
+  :root[data-glass="on"] .glass-dark {
+    border: 1px solid var(--ink-on-dark);
+  }
+}
+
+@media (forced-colors: active) {
+  .glass,
+  .glass-dark,
+  .glass-sheet,
+  :root[data-glass="on"] .glass,
+  :root[data-glass="on"] .glass-dark,
+  :root[data-glass="on"] .glass-sheet {
+    border: 1px solid CanvasText;
+  }
+}
