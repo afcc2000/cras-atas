@@ -36,6 +36,7 @@ from cras_atas.services.audio import (
     decode_to_pcm16k_mono,
     decode_to_pcm_stereo,
 )
+from cras_atas.services.onnx_telemetry import disable_onnx_telemetry
 
 if TYPE_CHECKING:
     from cras_atas.config import Settings
@@ -223,6 +224,7 @@ class FasterWhisperASR:
         )
 
     def _create_model(self, *, local_files_only: bool) -> Any:
+        disable_onnx_telemetry()  # o VAD (`vad_filter`) abre uma sessao ORT
         install_faster_whisper_audio_adapter()
         from faster_whisper import WhisperModel
 
