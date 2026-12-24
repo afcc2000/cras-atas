@@ -405,6 +405,13 @@ export function finishNotificationText(meeting) {
   return `${prefix}: reunião de ${day} às ${notifyTimeFormatter.format(created)}`;
 }
 
+// Erros de transcrição escolhidos pelo código (RF-08): mesmos textos do worker, também para
+// reunião que falhou quando a mensagem gravada no banco era outra.
+const TRANSCRIPTION_ERROR_TEXTS = {
+  asr_model_unavailable: "O modo alternativo de transcrição não está disponível neste PC. Processe de novo no modo padrão.",
+  asr_failed: "Não foi possível transcrever este áudio no modo alternativo. Processe de novo no modo padrão ou tente o modo alternativo outra vez.",
+};
+
 export function renderProcessingCard(
   meeting,
   { onReprocess, onDelete, canRequestNotification = null, onRequestNotification = null },
@@ -434,12 +441,15 @@ export function renderProcessingCard(
         }),
       );
     } else {
+      const codedText = TRANSCRIPTION_ERROR_TEXTS[meeting.error_code];
       card.append(
-        el("p", { className: "notice is-error", attrs: { role: "alert" }, text: meeting.error_message || "Não foi possível processar este áudio." }),
+        el("p", { className: "notice is-error", attrs: { role: "alert" }, text: codedText || meeting.error_message || "Não foi possível processar este áudio." }),
         el("p", {
-          text: cohereFailed
-            ? "O áudio original continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
-            : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
+          text: codedText
+            ? "O áudio original continua guardado no PC."
+            : cohereFailed
+              ? "O áudio original continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
+              : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
         }),
       );
     }
