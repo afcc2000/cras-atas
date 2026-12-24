@@ -97,6 +97,7 @@ SLICE_PATTERNS = {
     "X3b": (
         "Docs/avaliacoes/diarizacao/execucoes/E5-*.json",
         "Docs/avaliacoes/diarizacao/execucoes/E6-*.json",
+        "Docs/avaliacoes/diarizacao/execucoes/E7-*.json",
         "Docs/avaliacoes/diarizacao/pontuacao.json",
     ),
     "X5": (),
