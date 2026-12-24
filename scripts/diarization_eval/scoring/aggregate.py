@@ -1,4 +1,4 @@
-"""Médias por faixa de vozes, macro e micro (spec, D6)."""
+"""Erro de número de falantes, médias por faixa de vozes, macro e micro (spec, D6)."""
 
 from collections.abc import Iterable, Mapping
 from statistics import fmean
@@ -13,6 +13,10 @@ def band_of(speakers: int) -> str | None:
     if speakers > 8:
         return None
     return str(speakers) if speakers < 5 else "5-8"
+
+
+def speaker_count_error(speakers_true: int, speakers_found: int) -> int:
+    return abs(speakers_found - speakers_true)
 
 
 def band_means(values: Iterable[tuple[int, float]]) -> dict[str, float]:
