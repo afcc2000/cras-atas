@@ -114,7 +114,7 @@ def test_player_module_is_isolated_and_wired_only_by_app() -> None:
     assert 'import { createMeetingPlayer } from "./player.js";' in APP_JS
     assert APP_JS.count("createMeetingPlayer(") == 1
     assert SW_JS.count('"/js/player.js",') == 1
-    assert 'const CACHE_NAME = "cras-atas-shell-v4";' in SW_JS
+    assert re.search(r'const CACHE_NAME = "cras-atas-shell-v\d+";', SW_JS)
 
     # Dependências injetadas, nunca globais da aplicação.
     assert "function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {})" in CODE

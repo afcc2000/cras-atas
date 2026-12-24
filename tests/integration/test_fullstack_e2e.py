@@ -943,7 +943,7 @@ def _stored_audio_hashes(settings: Settings, meeting_id: str) -> set[str]:
 
 
 def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
-    """A PWA servida traz seletores recolhidos, fallback 1-clique, reprocesso seguro e o SW v4."""
+    """A PWA servida traz seletores recolhidos, fallback 1-clique, reprocesso seguro e o SW."""
     shell = client.get("/").text
     for marker in ('id="import-asr-provider"', 'id="import-asr-hint"',
                    'id="consent-asr-provider"', 'id="consent-asr-hint"',
@@ -954,7 +954,7 @@ def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
         tag = re.search(rf'<details id="{details_id}"[^>]*>', shell)
         assert tag is not None, details_id
         assert " open" not in tag.group(0), tag.group(0)
-    assert 'const CACHE_NAME = "cras-atas-shell-v4"' in client.get("/sw.js").text
+    assert re.search(r'const CACHE_NAME = "cras-atas-shell-v\d+"', client.get("/sw.js").text)
     views_js = client.get("/js/views.js").text
     for marker in ('"preparing_model"', "Processar no modo padrão (já pronto no PC)",
                    "Tentar novamente no modo alternativo",

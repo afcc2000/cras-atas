@@ -783,7 +783,12 @@ return runAll(async (spec) => {
     }, "tela da outra reunião");
     await release(spec.hold);
   }
-  await sleep(500);
+  if (spec.kind === "erro" || spec.kind === "401") {
+    await waitFor(() => !app.box.hidden, "erro na tela");
+  } else {
+    // Aqui o esperado é nada aparecer: não há condição para aguardar.
+    await sleep(500);
+  }
   return {
     asked,
     screen: app.read(),

@@ -29,6 +29,8 @@ const FINISH_WATCH_PAGE_SIZE = 100;
 const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HISTORY_PAGE_SIZE = 20;
 const ALLOWED_EXTENSIONS = [".m4a", ".mp3", ".wav", ".webm", ".ogg"];
+// Igual ao <title> do index.html; as outras telas terminam em "· Cras Atas" (RF-05).
+const HOME_TITLE = "Cras Atas — transforme a gravação da reunião em ata";
 const ROUTE_TITLES = {
   gravar: "Gravar",
   historico: "Histórico",
@@ -883,6 +885,10 @@ async function ensurePaired({ quiet = false } = {}) {
   } catch (error) {
     if (quiet) {
       if (!isAbort(error)) {
+        // Sessão recusada: a tela para de afirmar que o aparelho está pareado (RF-09).
+        if (error.status === 401) {
+          state.paired = false;
+        }
         noteBackendResult(error);
       }
     } else if (error.status === 401) {
@@ -961,7 +967,9 @@ function applyRoute() {
   if (route.name !== "privacidade") {
     hideQr();
   }
-  document.title = `${ROUTE_TITLES[route.name]} · cras.atas`;
+  document.title = route.name === "gravar"
+    ? HOME_TITLE
+    : `${ROUTE_TITLES[route.name]} · Cras Atas`;
   updateCaptureVisibility();
 
   const moveFocus = !state.firstRoute;
@@ -1381,7 +1389,7 @@ function renderCurrentMeeting() {
   mountPlayer(detail);
   // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
   applyConnectivityLock();
-  document.title = `${detail.meeting.title || "Reunião"} · cras.atas`;
+  document.title = `${detail.meeting.title || "Reunião"} · Cras Atas`;
 }
 
 // --- Player da ata (RF-10, CA-46.1 a CA-46.4) -------------------------------------------------
