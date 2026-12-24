@@ -31,6 +31,7 @@ Nada abaixo contradiz a spec. São detalhes que ela não fixou. **Aprovar o G3 a
 | 4 | Exceção só para um endereço literal | Escrever o endereço no `verify-hygiene.ps1` faria o script reprovar a si mesmo | O script guarda o SHA-256 do endereço (§4.3) |
 | 5 | Licenças "copiadas sem alteração" e `git diff --check` com exit 0 | Os três `OFL.txt` oficiais têm espaço no fim da linha 21, e o da Roboto Flex usa CRLF. O Git barraria um e converteria o outro | `frontend/fonts/.gitattributes` com `OFL-*.txt -text -whitespace` (§4.3). Testado em repositório temporário: bytes intactos e a checagem ignora só esses arquivos |
 | 6 | Cache sobe uma vez na onda | `W1` a `W5` mudam arquivos do shell antes disso | O `v5` entra só na `W6`. Até lá, quem abre a sandbox no navegador limpa o Service Worker antes (§5.3). Os testes automáticos usam perfil novo |
+| 7 | D4 alinha a fala pelo topo e só rola de novo se o player a cobrir; `CA-100.1` pede a fala inteira | Fala comprida que caberia passa do fim da janela (medido na `W5`: 45 px em `390x844`) | O §4.7 mantém os passos de D4 e acrescenta um ajuste pelo fim da janela. Fala maior que o espaço livre não tem como ficar inteira: aparece desde o começo |
 
 ---
 
@@ -258,8 +259,23 @@ async function handlePlayerMediaError(meetingId, source)
 1. `stillShowing()` ganha `&& player.isCurrentSource(source)`. Nada mais muda na ordem: `noteBackendResult` continua antes, também para fonte antiga.
 2. Imediatamente antes do único `player.showError(AUDIO_ERROR_MESSAGE)`: `const speech = focusedVisibleSpeech();`. Imediatamente depois: `keepSpeechVisible(speech);`.
 3. `focusedVisibleSpeech()` devolve `document.activeElement` se ele casa com `.segment, .time-link`, está dentro de `#apoio-transcricao` e aparece ao menos em parte entre a base do player e o fim da janela. Senão, `null`.
-4. `keepSpeechVisible(speech)` não faz nada se `speech` é `null`, perdeu o foco ou já cabe inteiro nesse espaço. Senão: `speech.scrollIntoView({ block: "start" })`, mede de novo e, se o player ainda cobre, `window.scrollBy(0, -(diferença + 8))`.
+4. `keepSpeechVisible(speech)` não faz nada se `speech` é `null`, perdeu o foco ou já cabe inteiro nesse espaço. Senão, nesta ordem, medindo de novo antes de cada passo:
+   1. `speech.scrollIntoView({ block: "start" })`.
+   2. **Descobrir:** `coberto = base do player - topo da fala`. Se `coberto >= 1`, `window.scrollBy(0, -(coberto + 8))`.
+   3. **Subir:** `sobra = fim da fala - window.innerHeight`. Se `sobra > 0`, `window.scrollBy(0, sobra)` e repetir o passo 2 **uma vez**. Senão, acabou.
 5. Sem `focus()`, sem animação, sem mudar `scroll-margin-top`.
+
+**Onde a fala para**, com o erro aberto. Espaço livre = altura da janela menos a base do player **preso no topo**:
+
+| Fala | Resultado |
+| --- | --- |
+| Já cabia inteira depois do erro | A tela não rola |
+| Cabe no espaço livre | Inteira entre a base do player e o fim da janela |
+| Maior que o espaço livre | Começo 8 px abaixo do player; o fim passa da janela e a pessoa rola para ler o resto |
+
+- **Player ainda solto (não preso no topo):** a regra é a mesma. Enquanto ele está solto, sobe junto com a fala. Por isso o passo 3 rola a sobra **inteira** e só depois mede o player.
+- **Não usar** "rolar a menor entre a sobra e a folga até o player": com o player solto, a folga medida é menor que a real e a fala continua cortada. Aconteceu em `1280x800`, com a primeira fala.
+- A tolerância de 1 px do passo 2 é o arredondamento da rolagem no navegador.
 
 ### 4.8 Título, 401 e cache (`W6`)
 
@@ -330,6 +346,7 @@ Resultado esperado: zero falha e nenhum skip novo. Os testes de `test_frontend_w
 | CA-99.1, CA-99.3 | `W5` | `B::test_late_error_from_old_source_is_ignored` ✱; `test_frontend_wave4_player.py::test_error_belongs_to_a_source` | `/status` retido, novo toque, liberar: sem erro na tela e botão `"Pausar"` |
 | CA-99.2 | `W5` | `B::test_current_source_errors_still_reach_the_user` | Erro atual aparece; 401 abre o pareamento; rede cai no banner; outra reunião não recebe erro |
 | CA-100.1, CA-100.3 | `W5` | `B::test_focused_speech_stays_visible_after_error` ✱ | Em `640x400`, `195x422`, `390x844` e `1280x800`: fala inteira abaixo do player e acima do fim da janela. Falha no código antigo nas duas primeiras. Fala longe da janela: a tela não rola |
+| CA-100.1 (fala comprida) | `W5` | `B::test_long_focused_speech_fits_or_shows_its_start` ✱ | Tabela abaixo |
 | CA-100.2 | `W5` | `B::test_error_announcement_and_focus_are_preserved` | `role="alert"` com o texto, `activeElement` igual, nenhum `focus()` após o erro |
 | CA-ERR.1 | `W4`, `W6` | `test_wave4_backend_messages.py::test_transcription_messages_are_plain`; `test_frontend_wave4_finish.py::test_worker_and_screen_texts_match` | Textos de D5, idênticos nos dois lados |
 | CA-ERR.2 | `W6` | `test_frontend_wave4_finish.py::test_error_text_comes_from_code`; N4 | Mensagem antiga no banco aparece com o texto novo |
@@ -341,6 +358,19 @@ Resultado esperado: zero falha e nenhum skip novo. Os testes de `test_frontend_w
 | CA-DC17.4 | `W1` | `B::test_existing_minutes_are_never_replaced_without_confirmation` | Sem ata: um toque, zero diálogo. Falha com ata guardada: confirma |
 | CA-DC17.5 | `W1` | mesmo teste; N6 | `"Cancelar"` e `Esc`: zero pedido, áudio tocando, foco no botão tocado mesmo com o foco retirado antes |
 | CA-DC17.6 | `W1` | mesmo teste; `test_frontend_wave4_replace_minutes.py::test_force_only_after_strong_prompt` | Simples envia `force: false`; `409` abre o forte; cancelar ali não repete o pedido |
+
+**Fala comprida (`CA-100.1`), `test_long_focused_speech_fits_or_shows_its_start`.** Nas quatro janelas (`640x400`, `195x422`, `390x844`, `1280x800`), com a primeira e com a segunda fala:
+
+1. Com o áudio tocando, mostrar a caixa de erro com o texto real só para medir e escondê-la de novo. `livre = innerHeight - (base do player - topo de #audio-player-slot)`. Isso dá o espaço com o player preso, sem precisar rolar.
+2. Fixar a altura da fala (`box-sizing: border-box` e `height`, só na página do teste), alinhá-la com `scrollIntoView({ block: "start" })`, dar o foco com `preventScroll` e disparar o erro.
+3. Medir depois do erro, com tolerância de 1 px. Nos dois casos, a fala continua com o foco.
+
+| Caso | Altura da fala | Critério | No código de `004c00c6` |
+| --- | --- | --- | --- |
+| Cabe ✱ | `livre - 4` px | `topo >= base do player` e `fim <= innerHeight` | **Falha nas quatro janelas** |
+| Não cabe | `livre + 100` px | `topo` entre a base do player e 8 px abaixo dela | Não precisa falhar |
+
+Referência medida em `390x844`: `livre` = 585 px. Fala de 581 px: hoje vai de 320 a 901 px; com a regra, de 263 a 844 px. Antes de corrigir, rodar o teste sobre `004c00c6` e registrar a falha no PR da `W5`.
 
 ### 5.2 Por requisito
 
