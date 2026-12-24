@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 import time
 import unicodedata
+from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
 
@@ -1471,12 +1472,33 @@ def _said_at_the_end(filler: str, labels: list[str]) -> str:
     )
 
 
-def _owner_items(labels: list[str]) -> dict[str, object]:
+def _owner_items(labels: list[str], ids: Sequence[str] = ("s1",)) -> dict[str, object]:
     return {
         "summary": "O grupo dividiu as tarefas.",
         "topics_and_decisions": [],
-        "action_items": [_owner_answer(label)["action_items"][0] for label in labels],  # type: ignore[index]
+        "action_items": [
+            _owner_answer(label, ids=ids)["action_items"][0]  # type: ignore[index]
+            for label in labels
+        ],
     }
+
+
+# A2c (review Important da A2c): 200 rotulos de ate 39 palavras, cada um citando as mesmas
+# 500 falas. Toda fala traz todas as palavras de todos os rotulos (a recusa rapida, por
+# palavra ausente, nao ajuda), e o comeco de cada rotulo em sequencia; so a ultima traz os
+# rotulos inteiros. Numa entrada as palavras do comeco sao iguais, na outra distintas.
+_TAGS = [f"Q{chr(ord('a') + index)}" for index in range(15)]
+_TAG_PAIRS = [f"{first} {second}" for first in _TAGS for second in _TAGS][:200]
+_SAME_START = " ".join(["B"] * 37)
+_DISTINCT_START = "Ba " + " ".join(map(chr, range(ord("A"), ord("Z") + 1))) + " Be Bi Bo Bu Ca Ce"
+
+
+def _cited_500_times(start: str) -> tuple[dict[str, object], dict[str, str]]:
+    labels = [f"{start} {pair}" for pair in _TAG_PAIRS]
+    filler = f"{start}. {' '.join(_TAGS)}."
+    speeches = {f"s{number}": filler for number in range(1, 500)}
+    speeches["s500"] = filler + " " + " ".join(f"{label}." for label in labels)
+    return _owner_items(labels, ids=list(speeches)), speeches
 
 
 @pytest.mark.parametrize(
@@ -1529,6 +1551,8 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
             _owner_items(_repeated_to_200(_SHOUT_2_TO_40)),
             "B\ufe70b " + _said_at_the_end("b ", _SHOUT_2_TO_40),
         ),
+        _cited_500_times(_SAME_START),
+        _cited_500_times(_DISTINCT_START),
     ],
     ids=[
         "mesmo-apelido-500x-em-200-itens",
@@ -1541,10 +1565,16 @@ def _owner_items(labels: list[str]) -> dict[str, object]:
         "responsavel-11-a-40-B-sobre-dez-B-e-um-b",
         "200-responsaveis-B-e-E-sobre-b-e",
         "responsavel-2-a-40-B-sobre-b-com-letra-que-vira-espaco",
+        "200-responsaveis-de-39-palavras-iguais-em-500-falas",
+        "200-responsaveis-de-35-palavras-distintas-em-500-falas",
     ],
 )
-def test_validation_worst_cases_stay_under_limit(answer: dict[str, object], speech: str) -> None:
-    assert _validate_timed(answer, {"s1": ("seg-1", speech)}) < _COST_CEILING_SEC
+def test_validation_worst_cases_stay_under_limit(
+    answer: dict[str, object], speech: str | dict[str, str]
+) -> None:
+    texts = {"s1": speech} if isinstance(speech, str) else speech
+    segments = {alias: (f"seg-{alias[1:]}", text) for alias, text in texts.items()}
+    assert _validate_timed(answer, segments) < _COST_CEILING_SEC
 
 
 # --- Sem vazamento -------------------------------------------------------------------------

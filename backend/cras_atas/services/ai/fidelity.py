@@ -863,6 +863,25 @@ def _bit_mask(positions: Iterable[int], size: int) -> int:
 
 
 @dataclass(frozen=True, slots=True, repr=False)
+class _OwnerLabel:
+    """O rotulo como a busca usa: por palavra, (sem caixa e acento, maiuscula, ligada a
+    anterior); montado uma vez por item, nao uma vez por fala citada (review da A2c)."""
+
+    steps: tuple[tuple[str, bool, bool], ...]
+    needed: frozenset[str]
+
+    @classmethod
+    def of(cls, label: Sequence[_Word]) -> _OwnerLabel:
+        steps = tuple(
+            (word.folded, word.capitalized, offset > 0) for offset, word in enumerate(label)
+        )
+        return cls(steps=steps, needed=frozenset(folded for folded, _, _ in steps))
+
+    def __repr__(self) -> str:  # nunca expor o texto do rotulo
+        return f"_OwnerLabel(size={len(self.steps)})"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class _SpeechBits:
     capitalized: int  # palavras com maiuscula
     joined: int  # palavras ligadas a anterior
@@ -895,7 +914,7 @@ class _SpeechCache:
         self._words: dict[str, tuple[list[_Word], dict[str, list[int]]]] = {}
         self._contacts: frozenset[str] | None = None
         self._cases: dict[str, tuple[bool, bool]] | None = None
-        self._owners: dict[tuple[tuple[tuple[str, bool], ...], str], tuple[bool, bool]] = {}
+        self._owners: dict[tuple[tuple[tuple[str, bool, bool], ...], str], tuple[bool, bool]] = {}
 
     def __repr__(self) -> str:
         return f"_SpeechCache(folded={len(self._folded)}, numbers={len(self._numbers)})"
@@ -947,27 +966,29 @@ class _SpeechCache:
             )
         return self._bits[alias]
 
-    def owner_in_speech(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
+    def owner_in_speech(self, label: _OwnerLabel, alias: str) -> tuple[bool, bool]:
         """(achado, so no comeco da frase) do rotulo nesta fala. Cada par (rotulo, fala)
         e resolvido uma vez so (custo, A2b)."""
-        key = (tuple((word.folded, word.capitalized) for word in label), alias)
+        key = (label.steps, alias)
         if key not in self._owners:
             self._owners[key] = self._find_owner(label, alias)
         return self._owners[key]
 
-    def _find_owner(self, label: Sequence[_Word], alias: str) -> tuple[bool, bool]:
+    def _find_owner(self, label: _OwnerLabel, alias: str) -> tuple[bool, bool]:
         words, where = self.words(alias)
-        if len(label) == 1:
+        if len(label.steps) == 1:
             # Uma palavra: para na primeira ocorrencia que nao abre frase.
-            wanted = label[0]
+            folded, capitalized, _joined = label.steps[0]
             found = False
-            for position in where.get(wanted.folded, ()):
-                if wanted.capitalized and not words[position].capitalized:
+            for position in where.get(folded, ()):
+                if capitalized and not words[position].capitalized:
                     continue
                 found = True
                 if not words[position].starts:
                     return True, False
             return found, True
+        if not label.needed <= where.keys():
+            return False, True  # palavra que a fala nao tem: recusa antes de montar inteiro
         bits = self.bits(alias)
         # Duas ou mais (A2c): a palavra `k` do rotulo vale nas posicoes dela, so com
         # maiuscula se o rotulo tem maiuscula, so ligada se `k > 0`; deslocada `k` bits, todas
@@ -975,15 +996,24 @@ class _SpeechCache:
         # tamanho da fala, nao de quantas vezes o trecho se repete com a caixa errada.
         # Palavra com letra que vira espaco ao tirar o acento (17 letras, plan.md 4.5)
         # continua uma palavra so, uma posicao so.
+        # Cada inteiro e montado no maximo uma vez por chamada, mesmo com a palavra repetida
+        # no rotulo (review da A2c); nada fica guardado depois dela.
+        positions = dict(bits.frequent)  # quase sempre vazio
+        filtered: dict[tuple[str, bool, bool], int] = {}
+        size = len(words)
         found_at = -1  # todos os bits ligados
-        for offset, wanted in enumerate(label):
-            mask = bits.frequent.get(wanted.folded)
+        for offset, step in enumerate(label.steps):
+            mask = filtered.get(step)
             if mask is None:
-                mask = _bit_mask(where.get(wanted.folded, ()), len(words))
-            if wanted.capitalized:
-                mask &= bits.capitalized
-            if offset:
-                mask &= bits.joined
+                folded, capitalized, joined = step
+                mask = positions.get(folded)
+                if mask is None:
+                    mask = positions[folded] = _bit_mask(where[folded], size)
+                if capitalized:
+                    mask &= bits.capitalized
+                if joined:
+                    mask &= bits.joined
+                filtered[step] = mask
             found_at &= mask >> offset
             if not found_at:
                 return False, True
@@ -1060,8 +1090,9 @@ def _owner_named_in_speech(item: ActionItem, speeches: _SpeechCache) -> bool:
 
     starts_only = True
     found = False
+    wanted = _OwnerLabel.of(label)
     for alias in _unique(item.evidence_segment_ids):
-        found_here, starts_here = speeches.owner_in_speech(label, alias)
+        found_here, starts_here = speeches.owner_in_speech(wanted, alias)
         if not found_here:
             continue
         found = True
