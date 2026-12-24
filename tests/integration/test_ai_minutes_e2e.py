@@ -282,7 +282,14 @@ def _is_loopback(host: object) -> bool:
 
 
 def _block_network(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """Bloqueia rede externa; deixa passar só loopback (o portal do TestClient)."""
+    """Bloqueia rede externa; deixa passar só loopback (o portal do TestClient).
+
+    Cobre ``socket.connect``/``connect_ex``/``create_connection`` e ``getaddrinfo``.
+    Limite conhecido no Windows: o ``ProactorEventLoop`` conecta por ``ConnectEx`` sem
+    passar por ``connect``/``connect_ex``, e UDP por ``sendto`` também fica fora desta
+    trava. Os caminhos exercitados aqui são síncronos ou via CLI (subprocesso), então
+    não abrem essas rotas.
+    """
     attempts: list[object] = []
     original_connect = socket.socket.connect
     original_connect_ex = socket.socket.connect_ex
@@ -614,9 +621,6 @@ def test_edited_minutes_survive_ai_failure(tmp_path: Path) -> None:
         before_detail = client.get(f"{API}/{meeting_id}").json()["minutes"]
         before_bytes = json.dumps(before_detail, ensure_ascii=False, sort_keys=True).encode("utf-8")
         before_row = _raw_minutes(settings, meeting_id)
-        assert before_bytes == json.dumps(
-            before_detail, ensure_ascii=False, sort_keys=True
-        ).encode("utf-8")
         assert before_row is not None
         connector.error = ConnectorError(AIStatus.TIMEOUT)
         calls_before = connector.calls
@@ -824,6 +828,9 @@ def test_canaries_are_absent_from_api_log_db_and_page(
         assert len(_call_records(fake)) == 1
 
         # Ações de conta fora do PC: matriz toda 403 ai_pc_only, sem chamar CLI nem gravar.
+        records_before = {"claude": fake.records(), "chatgpt": chatgpt_fake.records()}
+        settings_before = app.state.db.get_ai_settings()
+        minutes_before = _raw_minutes(settings, meeting_id)
         matrix = [
             (BASE_URL, LOOPBACK, {}),
             (BASE_URL, LOOPBACK, {"X-Cras-Local": "0"}),
@@ -845,6 +852,10 @@ def test_canaries_are_absent_from_api_log_db_and_page(
                 assert response.status_code == 403, (path, headers, response.text)
                 assert response.json()["error"]["code"] == "ai_pc_only"
                 responses.append(response.text)
+        assert fake.records() == records_before["claude"]
+        assert chatgpt_fake.records() == records_before["chatgpt"]
+        assert app.state.db.get_ai_settings() == settings_before
+        assert _raw_minutes(settings, meeting_id) == minutes_before
 
     captured = capsys.readouterr()
     log_text = (settings.logs_dir / "app.log").read_text(encoding="utf-8")
@@ -889,7 +900,8 @@ def test_real_process_leaves_no_orphan(tmp_path: Path) -> None:
             assert ready_file.exists(), "o CLI falso não chegou a iniciar a chamada"
             pids = fake.pids()
             assert pids is not None
-            watch = ProcessWatch(pids, fake.created(), missing_ok=True)
+            watch = ProcessWatch(pids, fake.created())
+            assert watch.alive() == ["child", "grandchild"]
 
             turned_off = client.delete(f"{AI}/active", headers=PC_HEADERS)
             assert turned_off.status_code == 200, turned_off.text
