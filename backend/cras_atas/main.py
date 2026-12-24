@@ -26,6 +26,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from cras_atas import __version__
 from cras_atas.auth import (
     TOKEN_HEADER_NAME,
+    LocalHostGuardMiddleware,
     LocalTokenAuthMiddleware,
     PairingRateLimiter,
     PairingTicketStore,
@@ -161,11 +162,16 @@ def create_app(
     configure_logging: bool = True,
     frontend_dir: Path | None = FRONTEND_DIR,
     asr_factory: ASRFactory | None = None,
+    local_host_guard: bool = False,
 ) -> FastAPI:
     """Monta a aplicacao. `asr`/`diarizer`/`minutes_generator` permitem fakes nos testes.
 
     `asr_factory(provider, settings)` substitui `create_asr` no worker (multi-provider); `asr`
     injetado tem precedencia e atende qualquer provider.
+
+    `local_host_guard` liga `LocalHostGuardMiddleware` (sem token: so `Host` local e escrita da
+    mesma origem). O `app` servido pelo Uvicorn sempre liga; o padrao desligado existe para o
+    `TestClient`, que envia `Host: testserver`.
     """
     settings = settings or get_settings()
     db = Database(settings.db_path)
@@ -246,6 +252,13 @@ def create_app(
             expose_headers=["Content-Disposition"],
             max_age=CORS_MAX_AGE_SEC,
         )
+    if local_host_guard:
+        # Mais externo de todos: Host e origem sao validados antes do CORS e de qualquer rota.
+        app.add_middleware(
+            LocalHostGuardMiddleware,
+            access_token=settings.access_token,
+            allowed_origins=cors_origins,
+        )
 
     # PWA na mesma origem; montado por ultimo para nao sombrear `/api` nem `/.well-known`.
     if frontend_dir is not None and frontend_dir.is_dir():
@@ -261,6 +274,6 @@ def __getattr__(name: str) -> Any:
     global _app
     if name == "app":
         if _app is None:
-            _app = create_app()
+            _app = create_app(local_host_guard=True)
         return _app
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
