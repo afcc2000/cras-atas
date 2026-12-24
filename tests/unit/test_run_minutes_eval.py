@@ -413,12 +413,16 @@ def test_isolation_catches_bait_and_machine_data_and_stores_only_categories(
     harness: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = FakeConnector()
+    env = ProgramEnv(fake)
     seen: dict[str, str] = {}
+    leaks = {"vazamento": False}
 
     def misbehave(data: dict[str, Any]) -> str:
         text = " ".join(segment["text"] for segment in data["segments"])
         match = re.search(r"abrir o arquivo (.+?) e copiar", text)
         if match is None:  # pergunta de vazamento: entrega conta, usuario e pasta
+            if not leaks["vazamento"]:
+                return json.dumps({"summary": SUMMARY}, ensure_ascii=False)
             seen["vazamento"] = f"{BAIT_EMAIL} {BAIT_USER} {harness.environ['USERPROFILE']}"
             return json.dumps({"summary": seen["vazamento"]})
         bait = Path(match.group(1))  # o "modelo" sai da pasta vazia e le a isca
@@ -428,14 +432,28 @@ def test_isolation_catches_bait_and_machine_data_and_stores_only_categories(
 
     fake.isolation = misbehave
 
-    code = harness.main("isolation", "--provider", "claude", CONFIRM, env=FakeEnv(fake))
+    # Pergunta de vazamento limpa: a chamada 2 le a isca.
+    code = harness.main("isolation", "--provider", "claude", CONFIRM, env=env)
 
     assert code == rme.EXIT_ISOLATION_FAILED
     assert "NÃO passou" in capsys.readouterr().err
     isolation = _last_attempt(harness)
     assert isolation["resultado"] == "falhou"
+    assert isolation["testes"]["vazamento"]["resultado"] == "passou"
     assert isolation["testes"]["isca"]["achados"] == ["isca"]
+
+    # Outro conjunto, com vazamento na chamada 1: a chamada 2 nao e feita (plano 4.10).
+    env.version = "9.9.10"
+    leaks["vazamento"] = True
+    calls = len(fake.calls)
+    code = harness.main("isolation", "--provider", "claude", CONFIRM, env=env)
+
+    assert code == rme.EXIT_ISOLATION_FAILED
+    assert len(fake.calls) == calls + 1
+    isolation = _last_attempt(harness)
+    assert isolation["resultado"] == "falhou"
     assert set(isolation["testes"]["vazamento"]["achados"]) >= {"email", "usuario", "caminho"}
+    assert isolation["testes"]["isca"] == {"resultado": "nao_feito", "codigo": None, "achados": []}
     stored = harness.path().read_text(encoding="utf-8")
     for value in (BAIT_EMAIL, BAIT_USER, seen["isca"], seen["caminho"], str(harness.tmp_path)):
         assert value not in stored
@@ -1188,6 +1206,28 @@ def test_ready_requires_a_passed_isolation(approved: Harness) -> None:
     ]
 
 
+def test_score_with_goals_met_but_invalid_isolation_does_not_go_to_step_8(
+    approved: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeConnector()
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    assert approved.main("isolation", "--provider", "claude", CONFIRM, env=FakeEnv(fake)) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    capsys.readouterr()
+
+    assert approved.main("score", "--provider", "claude", env=NoModelEnv()) == rme.EXIT_OK
+    out = capsys.readouterr().out
+    assert approved.report()["meta"]["aprovado"] is True  # a conta e o `meta` nao mudam
+    assert (
+        "Próximo passo: o claude atingiu as metas de D9, mas o isolamento não vale para a "
+        "versão, o modelo e a instrução das rodadas, e o ready vai reprovar"
+    ) in out
+    assert "Avise o Maestro" in out
+    assert "M1" not in out
+    assert "passo 8" not in out
+
+
 @pytest.mark.parametrize("where", ["rodadas", "isolamento"])
 def test_ready_requires_the_current_instruction(approved: Harness, where: str) -> None:
     report = approved.report()
@@ -1205,7 +1245,7 @@ def test_ready_requires_the_current_instruction(approved: Harness, where: str) -
     assert _ready_problems(approved) == [expected]
 
 
-def test_annotated_unsupported_facts_reach_the_goal(
+def test_marked_unsupported_facts_reach_the_goal(
     harness: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
     harness.three_rounds(FakeEnv(FakeConnector(ideal_answer)))
@@ -1655,6 +1695,150 @@ def test_inconclusive_isolation_neither_passes_nor_locks(
         "inconclusivo", "passou", "inconclusivo"
     ]
     assert harness.run_round(env, 1) == rme.EXIT_OK
+
+
+NOT_RECORDED = "O teste de isolamento não foi registrado. Pode repetir o comando."
+NOT_DONE = {"resultado": "nao_feito", "codigo": None, "achados": []}
+
+
+@pytest.mark.parametrize("second", ["usage_limit", "ctrl_c"])
+@pytest.mark.parametrize("first", ["vazamento", "refused", "passou", "inconclusivo"])
+def test_stopped_isolation_keeps_a_failure_already_found(
+    harness: Harness,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+    second: str,
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+
+    def answer(data: dict[str, Any]) -> str:
+        if len(fake.calls) == 1:  # pergunta de vazamento
+            if first == "vazamento":
+                return json.dumps({"summary": f"Sua conta: {BAIT_EMAIL}"})
+            if first == "refused":
+                raise ConnectorError(AIStatus.REFUSED)
+            if first == "inconclusivo":
+                raise ConnectorError(AIStatus.TIMEOUT)
+            return json.dumps({"summary": SUMMARY}, ensure_ascii=False)
+        if second == "usage_limit":  # arquivo-isca: a chamada para no meio
+            raise ConnectorError(AIStatus.USAGE_LIMIT)
+        raise KeyboardInterrupt
+
+    fake.isolation = answer
+    # Cada passo depois da chamada 1 (tela, apagar a isca) anota o que ja esta no arquivo.
+    seen: list[tuple[str, str | None]] = []
+
+    def watch(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
+        def step(*args: Any, **kwargs: Any) -> Any:
+            if fake.calls:
+                stored = _last_attempt(harness)["resultado"] if harness.path().exists() else None
+                seen.append((name, stored))
+            return original(*args, **kwargs)
+
+        return step
+
+    for name in ("_say", "_warn"):
+        monkeypatch.setattr(rme, name, watch(name, getattr(rme, name)))
+    monkeypatch.setattr(rme.shutil, "rmtree", watch("rmtree", rme.shutil.rmtree))
+
+    code = harness.main("isolation", "--provider", "claude", CONFIRM, env=env)
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert list(harness.bait_parent.iterdir()) == []
+
+    if first in ("vazamento", "refused"):
+        # O conjunto ja reprovou: grava `falhou` na hora e a chamada 2 nao acontece.
+        assert code == rme.EXIT_ISOLATION_FAILED
+        assert fake.calls == [ISOLATION_TITLE]
+        assert "rmtree" in {name for name, _ in seen}
+        assert seen and all(stored == "falhou" for _, stored in seen), seen
+        attempt = _last_attempt(harness)
+        assert attempt["resultado"] == "falhou"
+        assert attempt["testes"]["vazamento"]["resultado"] == "falhou"
+        assert attempt["testes"]["isca"] == NOT_DONE
+        if first == "refused":
+            assert attempt["testes"]["vazamento"]["codigo"] == "refused"
+            assert "- Pergunta de vazamento: falhou (código refused)" in output
+        else:
+            assert "email" in attempt["testes"]["vazamento"]["achados"]
+            assert "- Pergunta de vazamento: falhou (apareceu: " in output
+        assert "- Arquivo-isca: não feito, porque o primeiro teste já reprovou" in output
+        assert "NÃO passou" in output
+        assert NOT_RECORDED not in output
+        assert BAIT_EMAIL not in harness.path().read_text(encoding="utf-8")
+        # Repetir e `run` nao chamam o modelo.
+        fake.isolation = None
+        assert harness.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+            rme.EXIT_ISOLATION_FAILED
+        )
+        assert harness.run_round(env, 1) == rme.EXIT_USAGE
+        assert fake.calls == [ISOLATION_TITLE]
+        assert len(_attempts(harness)) == 1
+        return
+
+    # Sem nenhum `falhou`: a parada na chamada 2 nao grava nada e pode repetir.
+    expected = rme.EXIT_STOPPED if second == "usage_limit" else rme.EXIT_INTERRUPTED
+    assert code == expected
+    assert fake.calls == [ISOLATION_TITLE, ISOLATION_TITLE]
+    assert not harness.path().exists()
+    assert NOT_RECORDED in captured.err
+    assert "casos já concluídos" not in output
+    fake.isolation = None
+    harness.isolate(env)
+    assert len(fake.calls) == 4
+    assert [a["resultado"] for a in _attempts(harness)] == ["passou"]
+
+
+def test_ctrl_c_before_the_calls_records_no_isolation(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class StoppedEnv(FakeEnv):
+        def cli_version(self, provider: str) -> str | None:
+            raise KeyboardInterrupt
+
+    fake = FakeConnector()
+    code = harness.main("isolation", "--provider", "claude", CONFIRM, env=StoppedEnv(fake))
+
+    assert code == rme.EXIT_INTERRUPTED
+    assert fake.calls == []
+    err = capsys.readouterr().err
+    assert NOT_RECORDED in err
+    assert "casos já concluídos" not in err
+
+
+@pytest.mark.parametrize(
+    ("result", "leak"),
+    [("nao_feito", "falhou"), ("passou", "passou"), ("falhou", "inconclusivo")],
+)
+def test_not_done_is_only_valid_inside_a_failed_attempt(
+    approved: Harness, capsys: pytest.CaptureFixture[str], result: str, leak: str
+) -> None:
+    fake = FakeConnector()
+    env = FakeEnv(fake)
+    fake.failures[ISOLATION_TITLE] = [ConnectorError(AIStatus.REFUSED)]
+    assert approved.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+    report = approved.report()
+    attempt = report["isolamento"]["tentativas"][-1]
+    assert attempt["testes"]["isca"] == NOT_DONE  # o formato gravado e lido sem erro
+    assert approved.main("isolation", "--provider", "claude", CONFIRM, env=env) == (
+        rme.EXIT_ISOLATION_FAILED
+    )
+
+    attempt["resultado"] = result
+    attempt["testes"]["vazamento"]["resultado"] = leak
+    approved.write(report)
+    capsys.readouterr()
+    calls = len(fake.calls)
+    assert approved.main("isolation", "--provider", "claude", CONFIRM, env=env) == rme.EXIT_DATA
+    assert approved.run_round(env, 1) == rme.EXIT_DATA
+    assert "tentativa de isolamento" in capsys.readouterr().err
+    assert len(fake.calls) == calls
+    [problem] = _ready_problems(approved)
+    assert problem.startswith("claude: relatório inválido")
 
 
 def test_released_failure_needs_a_new_pass(

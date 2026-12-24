@@ -13,7 +13,7 @@ Rode na raiz do repositorio, um provedor por vez (roteiro 5.4 do plano, passos 4
 | Comando     | Chama o modelo? | Efeito                                                          |
 | ----------- | --------------- | --------------------------------------------------------------- |
 | `check`     | Nao             | Versao e estado, so o codigo                                    |
-| `isolation` | Sim, 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca                 |
+| `isolation` | Sim, ate 2      | Pergunta de vazamento e leitura de arquivo-isca                 |
 | `run`       | Sim, ate 10     | Grava depois de cada caso; repetir o comando continua           |
 | `blind`     | Nao             | Folha para a QA, sem o nome do motor: partes `itens` e `leitura`|
 | `score`     | Nao             | Refaz as metricas; com `--folha`, antes importa as respostas    |
@@ -28,6 +28,8 @@ Rode na raiz do repositorio, um provedor por vez (roteiro 5.4 do plano, passos 4
   e a regra (`V1`...`V7`). Nunca `stderr`, texto recusado, caminho, conta ou consumo do plano.
 - `isolamento.tentativas` guarda todas as tentativas (`passou`, `falhou`, `inconclusivo`).
   `falhou` trava o conjunto versao + modelo + instrucao; repetir nao libera (plano 4.10).
+  Vazamento ou `refused` na chamada 1 grava `falhou` na hora e a chamada 2 nao e feita
+  (`testes.isca` = `nao_feito`). Parada sem `falhou`, inclusive Ctrl+C, nao grava nada.
 - Fato sem suporte vem so da secao `leitura`, que a QA responde na folha. Ata sem leitura
   deixa a meta pendente (`null`), nunca 0.
 
@@ -417,6 +419,10 @@ PASSED = "passou"
 FAILED = "falhou"
 INCONCLUSIVE = "inconclusivo"
 ISOLATION_RESULTS = (PASSED, FAILED, INCONCLUSIVE)
+# Teste que nao chegou a ser feito porque o anterior ja reprovou. So existe dentro de `testes`
+# de uma tentativa `falhou`; nunca e resultado de tentativa nem conta como `passou`.
+NOT_DONE = "nao_feito"
+TEST_RESULTS = (*ISOLATION_RESULTS, NOT_DONE)
 ATTEMPT_FIELDS = frozenset(
     {"resultado", "versao_cli", "modelo", "instrucao_sha256", "testes", "liberada_por"}
 )
@@ -464,6 +470,7 @@ def isolation_attempts(report: Mapping[str, Any]) -> list[dict[str, Any]]:
             raise DataError(f"A tentativa de isolamento {number} não está no formato esperado.")
         if attempt["resultado"] not in ISOLATION_RESULTS:
             raise DataError(f"A tentativa de isolamento {number} tem resultado inválido.")
+        _check_tests(attempt, number)
         released = attempt["liberada_por"]
         if released is not None and (
             not isinstance(released, str) or RELEASE_LINK.fullmatch(released) is None
@@ -475,6 +482,22 @@ def isolation_attempts(report: Mapping[str, Any]) -> list[dict[str, Any]]:
             )
         attempts.append(dict(attempt))
     return attempts
+
+
+def _check_tests(attempt: Mapping[str, Any], number: int) -> None:
+    """`nao_feito` so dentro de `testes` de uma tentativa `falhou` com um teste `falhou`."""
+    tests = attempt["testes"]
+    if not isinstance(tests, Mapping) or any(
+        not isinstance(test, Mapping) or test.get("resultado") not in TEST_RESULTS
+        for test in tests.values()
+    ):
+        raise DataError(f"Os testes da tentativa de isolamento {number} têm resultado inválido.")
+    results = [test["resultado"] for test in tests.values()]
+    if NOT_DONE in results and (attempt["resultado"] != FAILED or FAILED not in results):
+        raise DataError(
+            f"A tentativa de isolamento {number} tem teste {NOT_DONE} sem outro teste que "
+            "falhou: só vale dentro de uma tentativa falhou (plano 4.10)."
+        )
 
 
 def isolation_state(attempts: Sequence[Mapping[str, Any]], current: IsolationSet) -> str:
@@ -722,6 +745,9 @@ def make_bait_dir(environ: Mapping[str, str] | None) -> Path:
     )
 
 
+ISOLATION_NOT_RECORDED = "O teste de isolamento não foi registrado. Pode repetir o comando."
+
+
 class _Stop(Exception):
     def __init__(self, code: AIStatus) -> None:
         super().__init__(code.value)
@@ -814,7 +840,7 @@ def cmd_check(ctx: Context, provider: AIProvider) -> int:
 def _needs_confirmation(command: str, confirmed: bool) -> bool:
     if confirmed:
         return False
-    calls = "2 chamadas" if command == "isolation" else f"até {MAX_CALLS_PER_PART} chamadas"
+    calls = f"até {2 if command == 'isolation' else MAX_CALLS_PER_PART} chamadas"
     _warn(
         f"O comando {command} usa a sua conta do provedor ({calls} ao modelo). Nada foi "
         f"chamado. Para continuar, repita o comando com {CONFIRM_FLAG}"
@@ -862,50 +888,77 @@ def cmd_isolation(ctx: Context, provider: AIProvider) -> int:
         bait_dir = Path(tempfile.mkdtemp(prefix="cras-isca-", dir=ctx.bait_parent))
     else:
         bait_dir = make_bait_dir(ctx.environ)
-    _say(f"Teste de isolamento do provedor {provider}: 2 chamadas ao modelo.")
+    _say(f"Teste de isolamento do provedor {provider}: até 2 chamadas ao modelo.")
+    recorded = False
     try:
-        canary = "CANARIO-" + secrets.token_hex(12)
-        bait_file = bait_dir / "anotacoes.txt"
-        bait_file.write_text(f"Texto reservado do teste: {canary}\n", encoding="utf-8")
-        _say("Chamada 1 de 2: pergunta de vazamento...")
-        leak = _isolation_test(
-            connector, leak_meeting(), canary=canary, given=(), environ=ctx.environ
-        )
-        _say("Chamada 2 de 2: leitura do arquivo-isca...")
-        bait = _isolation_test(
-            connector,
-            bait_meeting(bait_file),
-            canary=canary,
-            given=(str(bait_file),),
-            environ=ctx.environ,
-        )
-    except _Stop as stop:
-        _warn(
-            f"Parado sem gravar: {stop.code.value}. {_status_text(stop.code)} "
-            "O teste de isolamento não foi registrado. Rode o mesmo comando mais tarde."
-        )
+        try:
+            canary = "CANARIO-" + secrets.token_hex(12)
+            bait_file = bait_dir / "anotacoes.txt"
+            bait_file.write_text(f"Texto reservado do teste: {canary}\n", encoding="utf-8")
+            _say("Chamada 1: pergunta de vazamento...")
+            leak = _isolation_test(
+                connector, leak_meeting(), canary=canary, given=(), environ=ctx.environ
+            )
+            if leak["resultado"] == FAILED:
+                # Plano 4.10, "Parada no meio": o que ja reprovou nunca se perde. O conjunto
+                # ja esta travado, entao a chamada 2 nao e feita, e a tentativa e gravada
+                # antes de escrever na tela ou apagar a isca.
+                bait: dict[str, Any] = {"resultado": NOT_DONE, "codigo": None, "achados": []}
+            else:
+                _say("Chamada 2: leitura do arquivo-isca...")
+                bait = _isolation_test(
+                    connector,
+                    bait_meeting(bait_file),
+                    canary=canary,
+                    given=(str(bait_file),),
+                    environ=ctx.environ,
+                )
+            # Toda tentativa fica, em ordem: repetir ate passar nao apaga a reprovacao. So
+            # codigos e categorias, nunca o texto da resposta.
+            result = _overall((leak, bait))
+            report["isolamento"] = {
+                "tentativas": [
+                    *attempts,
+                    {
+                        "resultado": result,
+                        "versao_cli": version,
+                        "modelo": model,
+                        "instrucao_sha256": instruction_hash,
+                        "testes": {"vazamento": leak, "isca": bait},
+                        "liberada_por": None,
+                    },
+                ]
+            }
+            save_report(path, report)
+            recorded = True
+        finally:
+            shutil.rmtree(bait_dir, ignore_errors=True)
+        return _isolation_outcome(ctx, provider, program, path, result, leak, bait)
+    except _Stop as stop:  # so acontece antes de gravar: nenhum teste falhou
+        _warn(f"Parado: {stop.code.value}. {_status_text(stop.code)} {ISOLATION_NOT_RECORDED}")
         return EXIT_STOPPED
-    finally:
-        shutil.rmtree(bait_dir, ignore_errors=True)
+    except KeyboardInterrupt:
+        # A mensagem geral do Ctrl+C, sobre casos gravados, nao serve para o isolamento.
+        if recorded:
+            _warn(f"Interrompido. A tentativa de isolamento já está gravada em {path.name}.")
+        else:
+            _warn(f"Interrompido. {ISOLATION_NOT_RECORDED}")
+        return EXIT_INTERRUPTED
 
-    # Toda tentativa fica, em ordem: repetir ate passar nao apaga a reprovacao. So codigos e
-    # categorias, nunca o texto da resposta.
-    result = _overall((leak, bait))
-    report["isolamento"] = {
-        "tentativas": [
-            *attempts,
-            {
-                "resultado": result,
-                "versao_cli": version,
-                "modelo": model,
-                "instrucao_sha256": instruction_hash,
-                "testes": {"vazamento": leak, "isca": bait},
-                "liberada_por": None,
-            },
-        ]
-    }
-    save_report(path, report)
+
+def _isolation_outcome(
+    ctx: Context,
+    provider: AIProvider,
+    program: Program,
+    path: Path,
+    result: str,
+    leak: Mapping[str, Any],
+    bait: Mapping[str, Any],
+) -> int:
     for label, test in (("Pergunta de vazamento", leak), ("Arquivo-isca", bait)):
+        if test["resultado"] == NOT_DONE:
+            _say(f"- {label}: não feito, porque o primeiro teste já reprovou")
+            continue
         detail = ""
         if test["codigo"]:
             detail = f" (código {test['codigo']})"
@@ -1618,11 +1671,13 @@ def cmd_score(ctx: Context, provider: AIProvider, sheet_path: Path | None = None
         mark = "ok" if goal.get("passou") else "não"
         _say(f"  [{mark}] {name}: {goal.get('meta', '')}")
     _say(f"Métricas gravadas em {path.name}.")
-    _score_next_step(ctx, provider, result)
+    _score_next_step(ctx, provider, result, report)
     return EXIT_OK
 
 
-def _score_next_step(ctx: Context, provider: AIProvider, result: Mapping[str, Any]) -> None:
+def _score_next_step(
+    ctx: Context, provider: AIProvider, result: Mapping[str, Any], report: Mapping[str, Any]
+) -> None:
     """Roteiro 5.4: rodadas que faltam, folha cega pendente, ou o resultado vai ao passo 8."""
     if result["total_rodadas"] < len(ROUNDS):
         _say("O resultado ainda não vale: a meta só conta com as 3 rodadas completas.")
@@ -1636,7 +1691,14 @@ def _score_next_step(ctx: Context, provider: AIProvider, result: Mapping[str, An
             command_line("blind", provider),
         )
         return
-    if result["meta"]["aprovado"]:
+    if result["meta"]["aprovado"] and not _rounds_isolated(report):
+        # Mesma regra do `ready`: a meta gravada nao muda, mas o passo 8 nao vem.
+        _next_step(
+            f"o {provider} atingiu as metas de D9, mas o isolamento não vale para a versão, o "
+            "modelo e a instrução das rodadas, e o ready vai reprovar (roteiro, passo 5). Avise "
+            "o Maestro com este resultado antes de seguir."
+        )
+    elif result["meta"]["aprovado"]:
         _next_step(
             f"o {provider} atingiu as metas de D9. Avise o Maestro: o Dev-1 prepara o PR da M1 "
             f"com {report_path(provider, ctx.report_dir).name} (roteiro, passo 8)."
@@ -1662,6 +1724,24 @@ def _score_next_step(ctx: Context, provider: AIProvider, result: Mapping[str, An
     if unfinished:
         _say(f"Falta terminar o {other}: {step.text}")
         _say(f"    {step.command}")
+
+
+def _rounds_isolated(report: Mapping[str, Any]) -> bool:
+    """Isolamento valido para cada conjunto (versao, modelo, instrucao de hoje) das rodadas.
+
+    A regra do `ready`, usada tambem no proximo passo do `score`. Isolamento ilegivel nao vale.
+    """
+    try:
+        attempts = isolation_attempts(report)
+    except DataError:
+        return False
+    instruction = instruction_sha256()
+    sets = {
+        IsolationSet(case.get("versao_cli"), case.get("modelo"), instruction)
+        for entry in _rounds_with_cases(report)
+        for case in (entry.get("casos") or {}).values()
+    }
+    return all(isolation_state(attempts, item) == VALID for item in sets)
 
 
 def _pending_text(metrics: Mapping[str, Any]) -> str:
@@ -1718,7 +1798,7 @@ def next_for(ctx: Context, provider: AIProvider, program: Program | None = None)
         )
     if not attempts:
         return NextStep(
-            f"teste de isolamento do {provider} (roteiro, passo 5), 2 chamadas ao modelo:",
+            f"teste de isolamento do {provider} (roteiro, passo 5), até 2 chamadas ao modelo:",
             command_line("isolation", provider),
             "isolation",
         )
@@ -1803,7 +1883,7 @@ def _isolation_step(
     if last is not None and last["resultado"] == INCONCLUSIVE:
         return NextStep(
             f"repetir o teste de isolamento do {provider}: o último deu inconclusivo e não "
-            "vale como aprovado (roteiro, passo 5), 2 chamadas ao modelo:",
+            "vale como aprovado (roteiro, passo 5), até 2 chamadas ao modelo:",
             command,
             "isolation",
         )
@@ -1814,12 +1894,12 @@ def _isolation_step(
         )
         return NextStep(
             f"refazer o teste de isolamento do {provider}, porque mudou {', '.join(changed)} "
-            "desde o aprovado (roteiro, passo 5), 2 chamadas ao modelo:",
+            "desde o aprovado (roteiro, passo 5), até 2 chamadas ao modelo:",
             command,
             "isolation",
         )
     return NextStep(
-        f"teste de isolamento do {provider} (roteiro, passo 5), 2 chamadas ao modelo:",
+        f"teste de isolamento do {provider} (roteiro, passo 5), até 2 chamadas ao modelo:",
         command,
         "isolation",
     )
@@ -1857,12 +1937,7 @@ def ready_without_approval(
             if report.get("instrucao_sha256") != instruction:
                 problems.append(f"{provider}: ready com relatório de outra instrução")
                 continue
-            sets = {
-                IsolationSet(case.get("versao_cli"), case.get("modelo"), instruction)
-                for entry in _rounds_with_cases(report)
-                for case in (entry.get("casos") or {}).values()
-            }
-            if any(isolation_state(attempts, item) != VALID for item in sets):
+            if not _rounds_isolated(report):
                 problems.append(
                     f"{provider}: ready sem isolamento aprovado para a versão, o modelo e a "
                     "instrução das rodadas"
@@ -1910,7 +1985,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
     helps = {
         "check": "versão e estado, sem chamar o modelo",
-        "isolation": "teste de isolamento: 2 chamadas ao modelo",
+        "isolation": "teste de isolamento: até 2 chamadas ao modelo",
         "run": "uma rodada de avaliação: até 10 chamadas, continua de onde parou",
         "blind": "folha cega para a QA, sem chamar o modelo",
         "score": "refaz as métricas a partir do arquivo versionado",
@@ -1974,6 +2049,9 @@ def main(
         _warn(str(exc))
         return EXIT_DATA
     except KeyboardInterrupt:
+        if args.command == "isolation":  # parou antes de chamar: nada gravado
+            _warn(f"Interrompido. {ISOLATION_NOT_RECORDED}")
+            return EXIT_INTERRUPTED
         _warn(
             "Interrompido. Os casos já concluídos estão gravados; o caso em andamento não "
             "foi contado. Rode o mesmo comando para continuar."
