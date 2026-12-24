@@ -943,7 +943,7 @@ def _stored_audio_hashes(settings: Settings, meeting_id: str) -> set[str]:
 
 
 def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
-    """A PWA servida traz seletores recolhidos, fallback 1-clique, reprocesso seguro e o SW v4."""
+    """A PWA servida traz seletores recolhidos, fallback 1-clique, reprocesso seguro e o SW."""
     shell = client.get("/").text
     for marker in ('id="import-asr-provider"', 'id="import-asr-hint"',
                    'id="consent-asr-provider"', 'id="consent-asr-hint"',
@@ -965,7 +965,7 @@ def _assert_pwa_ships_engine_ui(client: httpx.Client) -> None:
     app_js = client.get("/js/app.js").text
     for marker in ("asrProvider: readAsrProvider(dom.importAsr)",
                    "asrProvider: readAsrProvider(dom.consentAsr)",
-                   "confirmIfEdited && hasManualChanges(meeting.id)"):
+                   "replaceMinutesPrompt("):
         assert marker in app_js, marker
 
 

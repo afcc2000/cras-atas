@@ -8,7 +8,9 @@
 
 ## Em resumo
 
-Cras Atas foi projetado para processar reuniões no computador do usuário. No modo padrão, o aplicativo não envia áudio, transcrições ou atas para servidores da Cras, não usa telemetria e não integra serviços de terceiros para análise, publicidade ou rastreamento. O usuário controla a máquina, a rede, os dados locais e qualquer configuração opcional de provedor externo.
+Cras Atas foi projetado para processar reuniões no computador do usuário. No modo padrão, o aplicativo não envia áudio, transcrições ou atas para servidores da Cras, não tem telemetria própria e não integra serviços de terceiros para análise, publicidade ou rastreamento. A biblioteca ONNX Runtime, da Microsoft, tem telemetria própria, que o aplicativo desativa só em parte: veja [o que é garantido e o que não é](#telemetria-do-onnx-runtime). O usuário controla a máquina, a rede, os dados locais e qualquer configuração opcional de provedor externo.
+
+Há dois envios opcionais e separados, os dois desligados por padrão: a [ata com IA](#ata-com-ia-opcional-claude-ou-chatgpt), escrita pelo Claude ou pelo ChatGPT com a conta do próprio dono do PC, e o [provedor de LLM externo](#provedor-de-llm-opcional), configurado no `.env`. Com um deles ligado, o texto da reunião sai do computador. O áudio nunca sai do PC.
 
 Esta documentação descreve o comportamento pretendido e implementado no repositório. A pessoa que opera uma instalação deve verificar sua configuração antes de inserir dados reais; alterações locais, integrações futuras ou a escolha de um provedor externo podem mudar o fluxo de dados.
 
@@ -35,11 +37,29 @@ O backend roda no computador do usuário. Banco SQLite, gravações, logs e outr
 
 O Cohere Transcribe 2 Nano é uma opção local de reconhecimento de fala, não uma chamada à API Cohere. O bundle ONNX Apache 2.0 (aproximadamente 340 MB para baixar e cerca de 546 MB restaurado) é obtido sob demanda do repositório comunitário `whisperian/cohere-transcribe-2.0-nano-onnx`, fixado no commit imutável `0f160e8363f4febc59b4d8524a12239995f25b5f`. O provisionador valida SHA-256 dos ativos baixados e dos arquivos restaurados e grava o modelo no cache compartilhado fora do repositório. A licença e os avisos de atribuição acompanham os arquivos locais do modelo.
 
-O download inicial requer conexão HTTPS para obter pesos e arquivos públicos do modelo; essa requisição não inclui áudio, transcrição, ata, token privado ou `HF_TOKEN`. Como em qualquer acesso HTTPS, o serviço de hospedagem pode observar metadados comuns da conexão, como o endereço de rede de origem. Depois que o cache estiver completo, o motor executa em CPU e não precisa fazer requisições de rede. A telemetria do ONNX Runtime é desativada explicitamente (`ort.disable_telemetry_events()`).
+O download inicial requer conexão HTTPS para obter pesos e arquivos públicos do modelo; essa requisição não inclui áudio, transcrição, ata, token privado ou `HF_TOKEN`. Como em qualquer acesso HTTPS, o serviço de hospedagem pode observar metadados comuns da conexão, como o endereço de rede de origem. Depois que o cache estiver completo, o motor executa em CPU e não precisa fazer requisições de rede.
 
 Usar somente `faster-whisper` não baixa o bundle Cohere. O operador pode deixar o download automático desabilitado e preparar os pesos manualmente. A inferência dos dois motores é local; nenhum áudio ou texto de reunião é enviado à Cohere ou ao Hugging Face pelo fluxo ASR.
 
 O servidor escuta em `127.0.0.1` por padrão. Para acesso pelo celular, o caminho recomendado é Tailscale Serve: HTTPS e acesso limitado aos aparelhos conectados à tailnet, com pareamento. A alternativa `-ExposeLan` usa HTTP na rede local, sem criptografia de transporte, e não deve ser usada para enviar conteúdo confidencial em redes não confiáveis. Em HTTP, o navegador móvel não libera o microfone; a alternativa é gravar no celular e importar o arquivo.
+
+### Telemetria do ONNX Runtime
+
+O ONNX Runtime é a biblioteca da Microsoft que executa parte dos modelos de fala: o filtro de silêncio do motor padrão (`faster-whisper`), o motor Cohere e a separação de vozes. As versões oficiais vêm com a telemetria [ligada por padrão](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md).
+
+**O que o aplicativo faz**, nos dois motores de fala:
+
+- define `ORT_DISABLE_TELEMETRY=1` antes de carregar a biblioteca;
+- chama `disable_telemetry_events()` antes da primeira sessão, o que suprime os eventos não essenciais do pacote `onnxruntime` (1.32.0).
+
+**O que o aplicativo não garante:**
+
+- **Windows:** o pacote instalado usa o registro de eventos do próprio Windows (ETW). Nele a variável não tem efeito; só a chamada age. Se o Windows envia esses eventos à Microsoft depende das opções de diagnóstico do Windows.
+- **Carga da biblioteca:** um evento de inicialização pode ser registrado antes que a chamada seja possível.
+- **Coleta ativa no Windows:** uma ferramenta de rastreamento ETW ligada no PC pode religar os eventos.
+- **Separação de vozes:** o `sherpa-onnx` (2.0.4) traz uma cópia própria do ONNX Runtime (1.28.2). A chamada não a alcança e a variável não aparece nela; a telemetria dessa cópia fica como veio de fábrica.
+
+Essas conclusões vêm da documentação, do código-fonte e de busca por texto nos binários. Não há captura de rede que prove ausência de envio.
 
 ### Pareamento, CORS e dados guardados no navegador
 
@@ -48,11 +68,41 @@ O servidor escuta em `127.0.0.1` por padrão. Para acesso pelo celular, o caminh
 - **Origens diferentes (CORS):** `CRAS_CORS_ORIGINS` vem vazio, o que mantém CORS desligado. Se necessário, o operador pode autorizar origens HTTP ou HTTPS exatas, sem curinga. Isso permite que o navegador faça chamadas entre origens autorizadas, mas não autentica usuários nem cifra HTTP. Prefira a mesma origem HTTPS do Tailscale. No Safari do iPhone, cookies podem ser bloqueados em uma configuração cross-origin; o app pode voltar a pedir o código. Essa configuração não foi validada em aparelho físico.
 - **Endereço da API:** quando configurado pelo usuário, `localStorage["cras_api_base"]` guarda somente a URL-base escolhida para a API. Não guarda o código de pareamento, o ticket, áudio, transcrição, ata ou dados de participantes. A opção **Usar mesma origem (padrão)** remove a URL customizada.
 
-No modo local padrão, a equipe mantenedora não recebe os dados tratados. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria. O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
+No modo local padrão, a equipe mantenedora não recebe os dados tratados. Com a ata com IA ligada também não: o texto vai do PC para o provedor escolhido, pela conta de quem ligou. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria. O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
+
+### Ata com IA (opcional): Claude ou ChatGPT
+
+O envio é **opcional** e vem desligado. Ligar só funciona no próprio PC, na aba "Ajustes", depois de ler o aviso e conferir a opção de treino da conta. O app usa o programa oficial do provedor, já conectado à conta da pessoa: não faz login e não guarda token. Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados e não podem ser ligados. O [guia de uso](ATA-COM-IA.md) traz o passo a passo.
+
+**O que é enviado**, para a empresa do provedor ligado:
+
+- O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a Anthropic.
+- O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a OpenAI.
+
+O áudio nunca sai do PC. Também não saem caminhos de arquivos, identificadores internos, histórico nem outras reuniões.
+
+Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, não as da reunião. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
+
+Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de envio aparece também no formulário de importar, antes de enviar o arquivo.
+
+**Condições:**
+
+- Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar este uso.
+- Celulares pareados também usam a sua conta. Pareie só aparelhos seus.
+- A sua conta é pessoal. Se a opção de treino estiver ligada, o texto da reunião pode treinar modelos. Confira antes de ligar.
+- A guarda e o uso do texto enviado seguem a política do provedor e as opções da conta, não as deste app.
+- Quem participa da reunião não escolheu o provedor: quem organiza deve avisar antes.
+
+| Provedor | Política de privacidade | Onde conferir a opção de treino |
+| --- | --- | --- |
+| Claude | [Política de privacidade da Anthropic](https://www.anthropic.com/legal/privacy) | [Configurações do Claude](https://claude.ai/settings/data-privacy-controls) |
+| ChatGPT | [Política de privacidade da OpenAI](https://openai.com/policies/privacy-policy/) | [Ajuda da OpenAI](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance), no caminho "Settings > Data controls > Improve the model for everyone" |
+
+**Como desligar:** toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado. As atas novas voltam a ser escritas no PC e uma geração em andamento é encerrada. Desligar não recolhe o que já foi enviado. Para apagar o login do PC, rode no terminal `claude auth logout` ou `codex logout`.
 
 ### Provedor de LLM opcional
 
-O gerador padrão de atas é local. Se o operador configurar um serviço LLM externo, deve habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true` e configurar o provedor. Nesse modo, texto da transcrição e contexto necessário à geração da ata podem ser enviados ao serviço escolhido. A política de privacidade, retenção, localização e segurança desse provedor é separada e deve ser avaliada pelo operador antes de habilitar a integração. Não habilite o modo externo para dados confidenciais sem autorização e avaliação adequadas.
+O gerador padrão de atas é local. Se o operador configurar um serviço LLM externo, deve habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true` e configurar o provedor. Nesse modo, texto da transcrição e contexto necessário à geração da ata podem ser enviados ao serviço escolhido. A política de privacidade, retenção, localização e segurança desse provedor é separada e deve ser avaliada pelo operador antes de habilitar a integração. Não habilite o modo externo para dados confidenciais sem autorização e avaliação adequadas. Este modo é separado da ata com IA: com `CRAS_MINUTES_PROVIDER=openai_compatible` no `.env`, é ele que vale, e a aba "Ajustes" não liga o Claude nem o ChatGPT.
 
 `CRAS_LLM_API_KEY` e `CRAS_ACCESS_TOKEN` são segredos de configuração local. Não os inclua em código, issues, commits, capturas de tela ou mensagens.
 
@@ -90,15 +140,16 @@ Quando uma reunião termina ou falha, ela fica marcada como "não vista" no banc
 ## Consentimento, retenção e exclusão
 
 - **Gravação e transcrição (`RF-01`):** antes de iniciar uma gravação, o operador deve avisar os participantes e confirmar o aviso explicitamente na interface. O horário de confirmação é registrado localmente; o processamento da gravação ocorre após essa confirmação. A importação de um arquivo é iniciada pelo usuário, que deve confirmar que tem autorização para tratar aquele conteúdo.
+- **Ata com IA:** com a IA ligada, o app avisa que o texto da reunião será enviado à empresa do provedor ao gravar, ao importar um áudio (no formulário de importar, antes de enviar o arquivo), ao gerar a ata de novo e ao reprocessar.
 - **Retenção:** os dados permanecem na máquina até que o usuário os exclua ou remova a pasta de dados. O usuário é responsável por proteger o computador, suas contas, backups e arquivos exportados.
 - **Exclusão (`RF-10`):** a exclusão de uma reunião remove o áudio mantido pela aplicação, os registros relacionados do banco e cancela o job ativo quando aplicável. SQLite usa `secure_delete=ON` e o banco em modo WAL.
-- **Limite da exclusão:** isso remove os artefatos controlados pela aplicação, mas não garante sobrescrita forense de todos os meios de armazenamento. SSDs, snapshots, sincronização em nuvem, backups do sistema, arquivos exportados e cópias criadas fora do aplicativo podem conservar dados e devem ser tratados separadamente.
+- **Limite da exclusão:** isso remove os artefatos controlados pela aplicação, mas não garante sobrescrita forense de todos os meios de armazenamento. SSDs, snapshots, sincronização em nuvem, backups do sistema, arquivos exportados e cópias criadas fora do aplicativo podem conservar dados e devem ser tratados separadamente. Excluir a reunião também não apaga o texto que já foi enviado à IA.
 
 ## Segurança e direitos
 
 O projeto aplica controles como armazenamento local, acesso em loopback por padrão, token de pareamento quando configurado, cookie de sessão `cras_session` `HttpOnly` com `SameSite=Strict` por padrão (ou `SameSite=None; Secure` em conexão entre origens autorizada por HTTPS), HTTPS no modo Tailscale, logs sem conteúdo de reunião e exclusão de registros relacionados. Nenhum controle elimina todos os riscos: mantenha o computador atualizado, limite o acesso a ele e não compartilhe tokens ou exportações indevidamente.
 
-Solicitações de acesso, correção, informação ou exclusão devem ser encaminhadas à pessoa ou organização que controla a instalação e decide a finalidade do tratamento. Como o modo padrão não envia os dados à equipe mantenedora, ela não tem cópia central da qual possa recuperar ou excluir uma reunião local.
+Solicitações de acesso, correção, informação ou exclusão devem ser encaminhadas à pessoa ou organização que controla a instalação e decide a finalidade do tratamento. Como o modo padrão não envia os dados à equipe mantenedora, ela não tem cópia central da qual possa recuperar ou excluir uma reunião local. O texto enviado pela ata com IA fica sob a política do provedor, na conta de quem ligou: pedidos sobre essa cópia são feitos ao provedor por essa pessoa.
 
 ## Resumo de avaliação para Google Play Data Safety
 
@@ -106,21 +157,21 @@ Este quadro é uma **base de avaliação**, não uma declaração submetida ao G
 
 | Pergunta de avaliação | Comportamento pretendido no modo local padrão |
 | --- | --- |
-| O app coleta ou compartilha dados com o desenvolvedor ou um servidor operado pelo projeto? | Não, por desenho do modo local. Áudio e reuniões são processados no computador do usuário. |
-| O app transmite dados para analytics, publicidade ou rastreamento? | Não há telemetria nem integração de analytics ou publicidade prevista por padrão. |
+| O app coleta ou compartilha dados com o desenvolvedor ou um servidor operado pelo projeto? | Não, por desenho do modo local. Áudio e reuniões são processados no computador do usuário. A ata com IA, opcional, envia texto da reunião à Anthropic ou à OpenAI, não ao projeto. |
+| O app transmite dados para analytics, publicidade ou rastreamento? | Não há analytics, publicidade nem telemetria própria por padrão. A biblioteca ONNX Runtime tem telemetria da Microsoft, [desativada só em parte](#telemetria-do-onnx-runtime). |
 | O download opcional do modelo Cohere envia dados da reunião? | Não. Ele baixa apenas pesos e arquivos públicos fixados e verificados por SHA-256; o servidor de hospedagem pode receber metadados normais da conexão HTTPS. A inferência usa os arquivos em cache e não envia áudio ou texto ao Cohere ou Hugging Face. |
 | O microfone é usado? | Sim, quando o usuário inicia uma gravação após o aviso e confirmação explícitos de `RF-01`; a transcrição é processada depois da confirmação. O áudio é enviado ao computador que hospeda a instalação local para processamento. A importação de arquivo é uma alternativa iniciada pelo usuário. |
 | Que tipos de dados podem ser tratados localmente? | Áudio e voz, conteúdo de reunião, transcrição, rótulos de falantes, título, data/duração, ata e metadados de processamento. |
-| Os dados são criptografados em trânsito? | No acesso remoto recomendado, Tailscale Serve fornece HTTPS entre celular e computador. O modo HTTP em LAN não cifra o transporte. O acesso local por loopback permanece no próprio computador. |
+| Os dados são criptografados em trânsito? | No acesso remoto recomendado, Tailscale Serve fornece HTTPS entre celular e computador. O modo HTTP em LAN não cifra o transporte. O acesso local por loopback permanece no próprio computador. Na ata com IA, o texto vai à Anthropic ou à OpenAI pelo programa oficial do provedor, e a proteção desse trecho é desse programa, não deste app. A [documentação do Claude Code](https://code.claude.com/docs/en/data-usage) informa criptografia em trânsito (TLS 1.2 ou mais novo). A [página de segurança da OpenAI](https://openai.com/security-and-privacy/) informa, de forma geral, que o conteúdo é criptografado em trânsito entre a pessoa e a OpenAI, sem citar o Codex. |
 | Os dados são criptografados em repouso? | Esta implementação não declara criptografia de disco ou do banco fornecida pelo aplicativo. Proteções do dispositivo e do sistema operacional devem ser avaliadas separadamente. |
 | Há exclusão de dados pelo usuário? | Sim. `RF-10` exclui uma reunião no aplicativo, seus arquivos de áudio gerenciados e registros relacionados do SQLite, configurado com `secure_delete=ON`. Cópias externas e backups precisam ser removidos separadamente. |
-| Um terceiro pode receber dados? | Não no modo padrão. Se o usuário habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true`, conteúdo textual necessário à geração da ata pode ser enviado ao provedor LLM configurado. Esse caso exige nova avaliação e divulgação ao usuário. |
+| Um terceiro pode receber dados? | Não no modo padrão. Há dois envios opcionais e separados: a ata com IA (título, nomes ou rótulos e texto da transcrição, para a Anthropic ou a OpenAI, pela conta do dono do PC) e, se o usuário habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true`, o envio de conteúdo textual ao provedor LLM configurado. Os dois exigem avaliação e divulgação ao usuário. |
 
 ### Antes de preencher ou publicar no Play Console
 
 1. Teste a versão empacotada e confirme quais dados deixam o dispositivo em todas as configurações suportadas.
 2. Revise SDKs, permissões, endpoints, logs, TWA/Bubblewrap e qualquer integração adicionada depois desta revisão.
-3. Desative ou explique claramente a configuração de LLM externo; avalie o provedor, seus termos, retenção e subprocessadores.
+3. Desative ou explique claramente a ata com IA e a configuração de LLM externo; avalie cada provedor, seus termos, retenção e subprocessadores. Antes de divulgar o app, reavalie se as regras do Claude e do ChatGPT permitem o uso com a conta da própria pessoa.
 4. Confirme se as respostas do formulário Data Safety e a política de privacidade correspondem ao app distribuído, não apenas ao código-fonte deste MVP.
 5. Publique uma política acessível ao usuário e atualize-a quando o comportamento ou os fornecedores mudarem.
 

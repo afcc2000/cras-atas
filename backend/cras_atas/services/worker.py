@@ -24,6 +24,11 @@ Garantias (plan.md R4 / SEC-05):
 - ETA (RF-06, ADR-0011): relogio por reuniao ativa so em memoria. O tempo de processamento
   (`processing_ms`, gravado em `processing_jobs.duration_ms`) exclui `preparing_model`; os logs
   mantem tambem o total em `duration_ms`. `self._lock` nunca fica preso durante consulta ao banco.
+- Ata com IA (plano 4.7, fatia B2): o motor e lido em `generating_minutes` a cada job, pelo
+  `AiRuntime` passado em `submit`. Gerador injetado (testes) tem precedencia e a IA nao e usada.
+  A espera e a chamada da IA ficam fora do relogio do job, como `preparing_model`. Qualquer
+  falha da IA vira a ata local com `requested_provider` e `fallback_reason`: a reuniao nunca
+  falha por causa da IA.
 """
 
 from __future__ import annotations
@@ -44,9 +49,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from cras_atas.config import DIARIZATION_MODEL_NAME
+from cras_atas.db import AiEpochChangedError
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.schemas import (
     STAGE_PROGRESS,
+    AIStatus,
     AlignedSegmentData,
     AlignedSpeakerData,
     ASRProvider,
@@ -54,9 +61,13 @@ from cras_atas.schemas import (
     JobStatus,
     MeetingEtaOut,
     MeetingStatus,
+    MeetingSummaryOut,
+    MinutesOut,
+    MinutesProvider,
     SegmentOut,
     SpeakerOut,
 )
+from cras_atas.services.ai.contracts import AI_PROVIDERS, AiCancelledError, ConnectorError
 from cras_atas.services.alignment import align_transcript_and_diarization
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError, ASRProtocol, create_asr
 from cras_atas.services.audio import TARGET_SAMPLE_RATE, AudioDecodeError, decode_to_pcm16k_mono
@@ -66,6 +77,7 @@ from cras_atas.services.eta import MAX_SAMPLES, MIN_SAMPLE_DURATION_SEC, MIN_SAM
 if TYPE_CHECKING:
     from cras_atas.config import Settings
     from cras_atas.db import Database
+    from cras_atas.services.ai.runtime import AiRuntime
     from cras_atas.services.diarization import DiarizerProtocol
     from cras_atas.services.minutes import MinutesGeneratorProtocol
 
@@ -82,11 +94,12 @@ DIARIZATION_FAILED_MESSAGE = (
 )
 PROCESSING_FAILED_MESSAGE = "Falha inesperada no processamento. Tente reprocessar."
 ASR_MODEL_UNAVAILABLE_MESSAGE = (
-    "Modelo de transcricao indisponivel. Baixe os modelos (scripts/download-models.ps1 "
-    "-IncludeCohere) ou reprocesse com o motor padrao."
+    "O modo alternativo de transcrição não está disponível neste PC. "
+    "Processe de novo no modo padrão."
 )
 ASR_FAILED_MESSAGE = (
-    "Falha na transcricao do audio. Tente reprocessar ou escolha outro motor de transcricao."
+    "Não foi possível transcrever este áudio no modo alternativo. "
+    "Processe de novo no modo padrão ou tente o modo alternativo outra vez."
 )
 NO_SPEECH_DETECTED_MESSAGE = (
     "Nenhuma fala detectada neste áudio. Verifique o microfone, o volume da gravação "
@@ -107,16 +120,16 @@ class _JobClock:
     started: float
     ratios: tuple[float, ...]
     duration_sec: float | None
-    preparing_sec: float = 0.0
-    preparing_since: float | None = None
+    paused_sec: float = 0.0
+    paused_since: float | None = None
 
-    def preparing_total(self, now: float) -> float:
-        open_interval = now - self.preparing_since if self.preparing_since is not None else 0.0
-        return self.preparing_sec + max(0.0, open_interval)
+    def paused_total(self, now: float) -> float:
+        open_interval = now - self.paused_since if self.paused_since is not None else 0.0
+        return self.paused_sec + max(0.0, open_interval)
 
     def processing_sec(self, now: float) -> float:
-        """Tempo desde o inicio do job sem o tempo gasto em `preparing_model`."""
-        return max(0.0, now - self.started - self.preparing_total(now))
+        """Tempo desde o inicio do job sem as pausas (`preparing_model` e a IA)."""
+        return max(0.0, now - self.started - self.paused_total(now))
 
 
 def _is_uuid(value: str) -> bool:
@@ -187,6 +200,9 @@ class MeetingWorker:
         self._active_asr: ASRProtocol | None = None
         self._diarizer = diarizer
         self._minutes_generator = minutes_generator
+        # Gerador injetado (testes) tem precedencia: a IA nunca e chamada (plano 4.7).
+        self._injected_minutes_generator = minutes_generator
+        self._local_minutes_generator: MinutesGeneratorProtocol | None = None
         self._decoder: AudioDecoder = decoder or decode_to_pcm16k_mono
         # RLock: `Future.cancel()` dispara o done-callback (`_forget`) na mesma thread que
         # ja segura o lock em `cancel()`.
@@ -275,18 +291,19 @@ class MeetingWorker:
         with self._lock:
             self._job_clocks[meeting_id] = job_clock
 
-    def _set_preparing(self, meeting_id: str, active: bool) -> None:
-        """Abre/fecha o intervalo de `preparing_model`, que nao conta no tempo do job."""
+    def _set_paused(self, meeting_id: str, active: bool) -> None:
+        """Abre/fecha uma pausa do relogio: `preparing_model` e a IA nao contam no tempo do job
+        nem nas amostras do ETA."""
         with self._lock:
             job_clock = self._job_clocks.get(meeting_id)
             if job_clock is None:
                 return
             now = self._now()
-            if active and job_clock.preparing_since is None:
-                job_clock.preparing_since = now
-            elif not active and job_clock.preparing_since is not None:
-                job_clock.preparing_sec += max(0.0, now - job_clock.preparing_since)
-                job_clock.preparing_since = None
+            if active and job_clock.paused_since is None:
+                job_clock.paused_since = now
+            elif not active and job_clock.paused_since is not None:
+                job_clock.paused_sec += max(0.0, now - job_clock.paused_since)
+                job_clock.paused_since = None
 
     def _set_clock_duration(self, meeting_id: str, duration_sec: float) -> None:
         with self._lock:
@@ -295,13 +312,13 @@ class MeetingWorker:
                 job_clock.duration_sec = duration_sec
 
     def _elapsed_ms(self, meeting_id: str, started: float) -> tuple[int, int]:
-        """`(total_ms, processing_ms)`: processamento = total sem `preparing_model`."""
+        """`(total_ms, processing_ms)`: processamento = total sem as pausas do relogio."""
         with self._lock:
             now = self._now()
             job_clock = self._job_clocks.get(meeting_id)
-            preparing = job_clock.preparing_total(now) if job_clock is not None else 0.0
+            paused = job_clock.paused_total(now) if job_clock is not None else 0.0
         total = max(0.0, now - started)
-        return int(total * 1000), int(max(0.0, total - preparing) * 1000)
+        return int(total * 1000), int(max(0.0, total - paused) * 1000)
 
     def wait_idle(self, timeout: float = 30.0) -> bool:
         """Espera a fila esvaziar (uso em testes e no desligamento)."""
@@ -314,8 +331,11 @@ class MeetingWorker:
 
     # --- Fila --------------------------------------------------------------------------------
 
-    def submit(self, meeting_id: str) -> bool:
-        """Enfileira a reuniao. Retorna `False` se ela ja esta na fila/em execucao."""
+    def submit(self, meeting_id: str, *, ai_runtime: AiRuntime | None = None) -> bool:
+        """Enfileira a reuniao. Retorna `False` se ela ja esta na fila/em execucao.
+
+        `ai_runtime` (o do app) deixa o job consultar a IA em `generating_minutes`. Sem ele, a
+        ata e a de hoje e nenhum conector e chamado."""
         with self._lock:
             if self._executor is None:
                 raise RuntimeError("MeetingWorker nao iniciado.")
@@ -323,7 +343,7 @@ class MeetingWorker:
             if current is not None and not current.done():
                 return False
             self._cancelled.discard(meeting_id)
-            future = self._executor.submit(self._process, meeting_id)
+            future = self._executor.submit(self._process, meeting_id, ai_runtime)
             self._futures[meeting_id] = future
             depth = sum(1 for f in self._futures.values() if not f.done())
         future.add_done_callback(lambda _f, mid=meeting_id: self._forget(mid, _f))
@@ -408,6 +428,33 @@ class MeetingWorker:
                 self._minutes_generator = create_minutes_generator(self.settings)
             return self._minutes_generator
 
+    @property
+    def local_minutes_generator(self) -> MinutesGeneratorProtocol:
+        """Ata feita neste PC: plano B da IA e `engine: "local"`. Gerador injetado vence."""
+        if self._injected_minutes_generator is not None:
+            return self._injected_minutes_generator
+        if self._local_minutes_generator is None:
+            from cras_atas.services.minutes import LocalExtractiveMinutesGenerator
+
+            self._local_minutes_generator = LocalExtractiveMinutesGenerator()
+        return self._local_minutes_generator
+
+    def ai_engine(self, ai_runtime: AiRuntime | None) -> tuple[MinutesProvider, int] | None:
+        """`(provedor, epoch)` quando a ata deve ir para a IA; `None` = gerador de hoje.
+
+        Gerador injetado vence. Erro ao ler o motor: `None` (qualquer duvida, local)."""
+        if ai_runtime is None or self._injected_minutes_generator is not None:
+            return None
+        try:
+            provider, epoch = ai_runtime.active()
+        except Exception:
+            log_event(logger, "minutes_engine_unreadable", logging.WARNING,
+                      error_code="engine_read_failed")
+            return None
+        if provider.value not in AI_PROVIDERS:
+            return None
+        return provider, epoch
+
     # --- Pipeline ----------------------------------------------------------------------------
 
     def _should_stop(self, meeting_id: str) -> bool:
@@ -438,7 +485,7 @@ class MeetingWorker:
             progress_pct=progress,
         )
 
-    def _process(self, meeting_id: str) -> None:
+    def _process(self, meeting_id: str, ai_runtime: AiRuntime | None = None) -> None:
         started = self._now()
         job_id: str | None = None
         asr_fields: dict[str, str | None] = {"asr_provider": None, "asr_model": None}
@@ -468,7 +515,7 @@ class MeetingWorker:
             if len(ratios) < MIN_SAMPLES:
                 log_event(logger, "processing_eta_learning", meeting_id=meeting_id,
                           job_id=job_id, asr_model=asr_model)
-            self._run_pipeline(meeting_id, record, job_id, started, provider)
+            self._run_pipeline(meeting_id, record, job_id, started, provider, ai_runtime)
         except _StopProcessing:
             self._handle_stop(meeting_id, job_id, started)
         except AudioDecodeError:
@@ -511,6 +558,7 @@ class MeetingWorker:
         job_id: str,
         started: float,
         provider: ASRProvider,
+        ai_runtime: AiRuntime | None = None,
     ) -> None:
         self._advance(meeting_id, MeetingStatus.DECODING)
         samples, duration_sec = self._decoder(Path(record["audio_path"]))
@@ -521,14 +569,14 @@ class MeetingWorker:
                 meeting_id, MeetingStatus.PREPARING_MODEL, duration_sec=round(duration_sec, 3)
             )
             # O download do modelo nao entra no tempo do job nem nas amostras do ETA.
-            self._set_preparing(meeting_id, True)
+            self._set_paused(meeting_id, True)
             try:
                 engine = self._get_asr(provider)
                 prepare = getattr(engine, "prepare", None)
                 if callable(prepare):
                     prepare()
             finally:
-                self._set_preparing(meeting_id, False)
+                self._set_paused(meeting_id, False)
 
         self._advance(meeting_id, MeetingStatus.TRANSCRIBING, duration_sec=round(duration_sec, 3))
         asr_segments = self._get_asr(provider).transcribe(samples, TARGET_SAMPLE_RATE)
@@ -558,14 +606,26 @@ class MeetingWorker:
         detail = self.db.get_meeting_detail(meeting_id)
         if detail is None:
             raise _StopProcessing
-        minutes = self.minutes_generator.generate(
-            detail.meeting,
-            speakers_for_generation(speakers),
-            segments_for_generation(segments, speakers),
+        gen_speakers = speakers_for_generation(speakers)
+        gen_segments = segments_for_generation(segments, speakers)
+        minutes, ai_epoch = self._generate_minutes(
+            meeting_id, detail.meeting, gen_speakers, gen_segments, ai_runtime
         )
 
         self._checkpoint(meeting_id)
-        if not self.db.save_pipeline_result(meeting_id, speakers, segments, minutes):
+        try:
+            saved = self.db.save_pipeline_result(
+                meeting_id, speakers, segments, minutes, expected_ai_epoch=ai_epoch
+            )
+        except AiEpochChangedError:
+            # IA desligada ou trocada entre a resposta e a gravacao: vale a ata local.
+            minutes = self._fallback_minutes(
+                meeting_id, detail.meeting, gen_speakers, gen_segments,
+                MinutesProvider(minutes.provider), AIStatus.TURNED_OFF,
+            )
+            self._checkpoint(meeting_id)
+            saved = self.db.save_pipeline_result(meeting_id, speakers, segments, minutes)
+        if not saved:
             raise _StopProcessing
         self._release(meeting_id)
         self._advance(meeting_id, MeetingStatus.COMPLETED)
@@ -585,6 +645,68 @@ class MeetingWorker:
             provider=str(minutes.provider),
             asr_provider=str(provider),
             asr_model=asr_model,
+        )
+
+    def _generate_minutes(
+        self,
+        meeting_id: str,
+        meeting: MeetingSummaryOut,
+        speakers: list[SpeakerOut],
+        segments: list[SegmentOut],
+        ai_runtime: AiRuntime | None,
+    ) -> tuple[MinutesOut, int | None]:
+        """Ata do job e o `epoch` a conferir na gravacao (`None` = ata sem IA).
+
+        Plano 4.7: o motor e lido aqui, no inicio de `generating_minutes`. Com IA, o relogio
+        pausa e `generate(wait=True)` e chamado uma vez. `AiCancelledError` passa pelo
+        `_checkpoint`: reuniao cancelada ou excluida, ou worker parando, nao grava nada. Fora
+        isso, qualquer falha da IA vira a ata local com o motivo."""
+        engine = self.ai_engine(ai_runtime)
+        if engine is None or ai_runtime is None:
+            return self.minutes_generator.generate(meeting, speakers, segments), None
+        provider, epoch = engine
+        reason: AIStatus
+        self._set_paused(meeting_id, True)
+        try:
+            minutes = ai_runtime.generate(
+                provider=provider,
+                epoch=epoch,
+                meeting=meeting,
+                speakers=speakers,
+                segments=segments,
+                cancelled=lambda: self._should_stop(meeting_id),
+                wait=True,
+            )
+            return minutes, epoch
+        except ConnectorError as exc:
+            reason = exc.code
+        except AiCancelledError:
+            self._checkpoint(meeting_id)
+            # Parada pedida pelo runtime (app encerrando), nao pela reuniao: segue local.
+            reason = AIStatus.UNKNOWN
+        except Exception:
+            # Erro inesperado nunca derruba a reuniao. Sem `exc_info`: so codigos no log.
+            reason = AIStatus.UNAVAILABLE
+        finally:
+            self._set_paused(meeting_id, False)
+        minutes = self._fallback_minutes(meeting_id, meeting, speakers, segments, provider, reason)
+        return minutes, None
+
+    def _fallback_minutes(
+        self,
+        meeting_id: str,
+        meeting: MeetingSummaryOut,
+        speakers: list[SpeakerOut],
+        segments: list[SegmentOut],
+        requested: MinutesProvider,
+        reason: AIStatus,
+    ) -> MinutesOut:
+        """Ata local com `requested_provider` e `fallback_reason` (a IA foi tentada)."""
+        log_event(logger, "minutes_ai_fallback", logging.WARNING, meeting_id=meeting_id,
+                  provider=str(requested), error_code=str(reason))
+        local = self.local_minutes_generator.generate(meeting, speakers, segments)
+        return local.model_copy(
+            update={"requested_provider": requested, "fallback_reason": reason}
         )
 
     def _handle_stop(self, meeting_id: str, job_id: str | None, started: float) -> None:
