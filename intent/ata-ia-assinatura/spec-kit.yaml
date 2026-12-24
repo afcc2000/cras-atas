@@ -8,7 +8,7 @@ out_of_scope_issues: [101]
 scope_cut_notes:
   - "Os dois provedores ficam not_evaluated ate a fatia M1; nenhum merge anterior pode enviar texto para fora do PC."
   - "Fora: login dentro do app, API key propria, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica."
-  - "Onda 4 (issue #101) nao e dependencia; quem chegar depois faz o sync (onda4_sync). Recomendado: sync antes de abrir a F2."
+  - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
 repository: "afcc2000/cras-atas"
 repository_visibility: "public"
@@ -18,7 +18,7 @@ spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-23T23:07:19-03:00"
+locked_at: "2026-12-24T08:03:03-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -67,7 +67,7 @@ waves:
   - { wave: 3, slices: [B1, F1, E1], merge_condition: "leva 2 mergeada" }
   - { wave: "3b", slices: [A2b], merge_condition: "A2 mergeada; comeca quando uma fatia em andamento terminar; nao segura a leva 4" }
   - { wave: "3c", slices: [A2c], merge_condition: "A2b mergeada; pode andar junto com a leva 4, dentro do maximo de 3 em paralelo" }
-  - { wave: 4, slices: [B2, F2, D1], merge_condition: "leva 3 mergeada" }
+  - { wave: 4, slices: [B2, F2, D1], merge_condition: "leva 3 mergeada; F2 tambem depende do sync com a Onda 4 (PR #152)" }
   - { wave: 5, slices: [Q2], merge_condition: "leva 4 e A2c mergeadas" }
   - { wave: 6, slices: [M1], merge_condition: "Q2 verde e passo 9 do roteiro concluido por @afcc2000" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
@@ -476,11 +476,12 @@ service_worker_cache:
   current: "cras-atas-shell-v4"
   S1: "cras-atas-shell-v6"
   F1: "cras-atas-shell-v7"
-  F2: "cras-atas-shell-v8"
+  sync_onda4: "cras-atas-shell-v8"
+  F2: "cras-atas-shell-v9"
   reserved_onda4: "cras-atas-shell-v5"
   app_shell_added_by_F1: ["frontend/js/ai-settings.js", "frontend/js/ai-text.js"]
   exact_number_only_in: "tests/unit/test_frontend_shell_cache.py"
-  rule: "numero nunca reutilizado, nem em revert; no sync com a Onda 4, maior das duas frentes + 1; depois dele, F1 e F2 usam o proximo livre"
+  rule: "numero nunca reutilizado, nem em revert; em sync, maior das duas frentes + 1; se outro sync entrar antes da F2, ela usa o proximo livre"
 
 required_notice_texts:
   file: "frontend/js/ai-text.js"
@@ -521,8 +522,15 @@ import_ai_notice:
 
 replace_minutes_dialog:
   slice: F2
-  decided_by: "replaceMinutesPrompt(action, detail), da Onda 4; a F2 so completa a mensagem"
-  action_fields_added: ["company", "engine"]
+  decided_by: "replaceMinutesPrompt(action, detail), da Onda 4; a F2 nao altera essa funcao"
+  completed_by: "completeReplacePrompt(prompt, { type, engine, provider, minutes }), pura, em frontend/js/ai-text.js"
+  completion_changes_only: ["message"]
+  action_fields_added: []
+  engine_sent_in: ["primeiro envio", "envio depois do 409"]
+  provider_source: "state.health.minutes_provider: claude ou chatgpt; outro valor = IA desligada"
+  health_can_arrive_after_render: "linhas T1 e botao T6 nascem ocultos e sao sincronizados a cada desenho da reuniao e a cada refreshHealth(); sem /health no toque, le antes; falhou, nao envia"
+  kept_with_open_editor: "editor continua aberto; mostra o motivo e 'A ata atual ficou como está.'"
+  onda4_test_changes: "lista fechada em slices F2, allowed_test_changes"
   max_dialogs_per_tap: 1
   cases:
     - { action: regenerate, minutes: "local sem edicao", dialog: simples, adds: [T1] }
@@ -531,7 +539,7 @@ replace_minutes_dialog:
     - { action: "regenerate com engine local", minutes: "existe", dialog: "conforme a Onda 4", adds: ["A ata será refeita neste PC."], never: [T1] }
     - { action: reprocess, minutes: "existe", dialog: "conforme a Onda 4", adds: [T1], never: [T5] }
     - { action: "regenerate ou reprocess", minutes: "sem ata", dialog: nenhum, adds: ["T1 ao lado do botao"] }
-  ai_off: "textos da Onda 4 sem mudanca"
+  ai_off: "textos da Onda 4 sem mudanca; test_frontend_wave4_browser.py passa sem edicao"
 
 evaluation_contract:
   corpus_slice: Q1
@@ -635,12 +643,12 @@ manual_step:
   isolation_failure: "nao rodar as 30 chamadas desse provedor nem repetir o teste com a mesma versao, modelo e instrucao"
 
 onda4_sync:
+  status: "feito em 2026-12-24: PR #152, merge 4696773e, Onda 4 em 44a26bee, cache v8"
   waits_for_onda4: false
   branch: "integ/ata-ia-onda4-sync-<data>"
   owner: "quem for mergeado depois"
-  forbidden_while_open: [S1, F1, F2]
-  recommended_order: ["G4 da Onda 4", "sync", F2]
-  if_f2_first: "T1 e T5 na confirmacao atual; o sync leva a decisao para replaceMinutesPrompt e soma o teste do dialogo unico"
+  forbidden_while_open: [F2]
+  order: ["G4 da Onda 4", "sync", F2]
   must_pass: ["bateria completa", "CA-DC17.* executados, sem skip"]
   conflicts:
     - { path: "frontend/sw.js", resolution: "uniao do APP_SHELL; cache = maior + 1" }
@@ -983,26 +991,43 @@ slices:
   - id: F2
     name: "Tela da ata e avisos"
     wave: 4
-    dev_profile: padrao
-    suggested_dev: Dev-2
+    dev_profile: senior
+    suggested_dev: Dev-1
     risk: medio
     depends_on: [F1]
+    depends_on_sync: "PR #152, merge 4696773e"
     branch: "feat/ata-ia-f2"
     files:
       - { path: "frontend/js/views.js", action: alterado }
       - { path: "frontend/js/app.js", action: alterado }
       - { path: "frontend/index.html", action: alterado }
       - { path: "frontend/css/app.css", action: alterado }
-      - { path: "frontend/js/ai-text.js", action: alterado, only: "T1 a T6, fora dos marcadores do aviso" }
+      - { path: "frontend/js/ai-text.js", action: alterado, only: "T1 a T6, completeReplacePrompt, notFound e loadFailed; fora dos marcadores do aviso" }
+      - { path: "frontend/js/ai-settings.js", action: alterado, only: "esconder a introducao com managedByEnv" }
       - { path: "frontend/sw.js", action: alterado }
       - { path: ".env.example", action: alterado, only: "comentario que cita a aba: Configuracoes vira Ajustes" }
       - { path: "tests/unit/test_frontend_ai_minutes.py", action: novo }
       - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave4_replace_minutes.py", action: alterado, only: "allowed_test_changes" }
+      - { path: "tests/integration/test_frontend_ai_minutes_browser.py", action: novo }
     allowed_test_changes:
       - path: "tests/unit/test_frontend_shell_cache.py"
         exhaustive: true
         changes:
-          - { test: "numero do cache", action: trocar_literal, from: "cras-atas-shell-v7", to: "cras-atas-shell-v8; depois do sync com a Onda 4, o proximo livre" }
+          - { test: "numero do cache", action: trocar_literal, from: "cras-atas-shell-v8", to: "cras-atas-shell-v9" }
+      - path: "tests/unit/test_frontend_wave4_replace_minutes.py"
+        exhaustive: true
+        changes:
+          - { test: "test_force_only_after_strong_prompt", action: trocar_literal, from: "[\"Boolean(prompt && prompt.strong)\", \"true\"]", to: "[\"Boolean(prompt && prompt.strong), engine\", \"true, engine\"]" }
+          - { test: "test_force_only_after_strong_prompt", action: trocar_literal, from: "api.regenerateMinutes(meetingId, { force: true })", to: "api.regenerateMinutes(meetingId, { force: true, engine })" }
+    tests_that_must_pass_unedited:
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_replace_prompt_texts_and_single_decision_point"
+      - "tests/integration/test_frontend_wave4_browser.py"
+      - "tests/unit/test_frontend_wave2_layout.py"
+    other_existing_test_fails: "parar e devolver ao Maestro; nao editar o teste"
+    review_followups:
+      - "review da F1b (PR #131): introducao some com managedByEnv; notFound e loadFailed sem promessa de ata no PC"
+      - "review da D1 (PR #143): .env.example cita Ajustes"
     covers_rfs: [RF-06, RF-07, RF-10, RF-13]
     covers_cas: [CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14]
     test_commands: *std
@@ -1167,8 +1192,15 @@ acceptance_criteria:
       - "tests/unit/test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed"
       - "tests/unit/test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation"
       - "tests/unit/test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice"
+      - "tests/unit/test_frontend_ai_minutes.py::test_completion_only_changes_the_message"
+      - "tests/unit/test_frontend_ai_minutes.py::test_replaced_ending_exists_in_onda4_text"
+      - "tests/integration/test_frontend_ai_minutes_browser.py::test_six_cases_open_one_dialog_with_the_right_text"
+      - "tests/integration/test_frontend_ai_minutes_browser.py::test_kept_minutes_leave_the_open_editor_alone"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_replace_prompt_texts_and_single_decision_point"
+      - "tests/unit/test_frontend_wave4_replace_minutes.py::test_force_only_after_strong_prompt"
+      - "tests/integration/test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation"
       - "tests/integration/test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure"
-    command: "uv run pytest tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    command: "uv run pytest tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_frontend_wave4_replace_minutes.py tests/integration/test_frontend_ai_minutes_browser.py tests/integration/test_frontend_wave4_browser.py tests/integration/test_ai_minutes_e2e.py -v"
     expected: "Exit 0; texto identico byte a byte."
 
   - id: AC-ATA-08
@@ -1282,11 +1314,13 @@ acceptance_criteria:
       - "tests/unit/test_frontend_ai_minutes.py::test_import_form_names_company_before_upload"
       - "tests/unit/test_frontend_ai_minutes.py::test_import_form_is_unchanged_when_ai_is_off"
       - "tests/unit/test_frontend_ai_minutes.py::test_env_example_names_the_ajustes_tab"
+      - "tests/unit/test_frontend_ai_minutes.py::test_settings_never_promise_local_minutes"
+      - "tests/integration/test_frontend_ai_minutes_browser.py::test_notice_appears_when_health_arrives_after_the_screen"
       - "tests/unit/test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice"
       - "tests/unit/test_ai_docs.py::test_docs_have_required_statements"
       - "tests/unit/test_ai_docs.py::test_docs_state_matches_provider_profiles"
     manual: "plan.md 5.3, item 3 (QA), e manual_step 8"
-    command: "uv run pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_ai_docs.py -v"
+    command: "uv run pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_frontend_ai_minutes_browser.py tests/unit/test_ai_docs.py -v"
     expected: "Exit 0; todos os itens de required_notice_texts presentes."
 
   - id: AC-ATA-14
