@@ -190,6 +190,12 @@ def _mutants() -> list[tuple[str, str, object]]:
         )
         path.write_text(text, encoding="utf-8")
 
+    def remove_desktop_blur(frontend: Path) -> None:
+        path = frontend / "css" / "tokens.css"
+        source = path.read_text(encoding="utf-8")
+        start, end = _block(source, "@media (min-width: 769px)")
+        path.write_text(source[:start] + source[end:], encoding="utf-8")
+
     def add_untagged_dialog(frontend: Path) -> None:
         path = frontend / "index.html"
         text = path.read_text(encoding="utf-8")
@@ -289,6 +295,98 @@ def _mutants() -> list[tuple[str, str, object]]:
         ("red in glass", "G12", append("css/glass.css", ".glass { color: #E86A54; }")),
         ("missing print reset", "G6", remove_print_reset),
         ("dialog without glass", "G8", add_untagged_dialog),
+        # Laudo do QA no PR #182: brechas que passavam com saída 0.
+        ("desktop blur block removed", "G7", remove_desktop_blur),
+        (
+            "desktop blur below 20px",
+            "G7",
+            lambda frontend: _replace(
+                frontend / "css" / "tokens.css",
+                "--glass-blur: blur(20px)",
+                "--glass-blur: blur(16px)",
+            ),
+        ),
+        (
+            "mobile blur below 14px",
+            "G7",
+            lambda frontend: _replace(
+                frontend / "css" / "tokens.css",
+                "--glass-blur: blur(14px)",
+                "--glass-blur: blur(10px)",
+            ),
+        ),
+        (
+            "bar alpha above the token",
+            "G7",
+            lambda frontend: _replace(
+                frontend / "css" / "tokens.css",
+                "--glass-light: rgba(242, 245, 247, 0.80)",
+                "--glass-light: rgba(242, 245, 247, 0.99)",
+            ),
+        ),
+        (
+            "dark bar alpha above the token",
+            "G7",
+            lambda frontend: _replace(
+                frontend / "css" / "tokens.css",
+                "--glass-dark: rgba(7, 8, 10, 0.80)",
+                "--glass-dark: rgba(7, 8, 10, 0.99)",
+            ),
+        ),
+        (
+            "sheet alpha above the token",
+            "G7",
+            lambda frontend: _replace(
+                frontend / "css" / "tokens.css",
+                "--glass-sheet: rgba(242, 245, 247, 0.92)",
+                "--glass-sheet: rgba(242, 245, 247, 0.99)",
+            ),
+        ),
+        (
+            "negated forced colors",
+            "G5",
+            mutate_css(
+                "@media",
+                lambda source, _: source.replace(
+                    "(forced-colors: active) {", "(not (forced-colors: active)) {", 1
+                ),
+            ),
+        ),
+        (
+            "glass token outside supports",
+            "G3",
+            append("css/glass.css", ".card { background: var(--glass-light); }"),
+        ),
+        (
+            "tab bar with single quotes and no glass",
+            "G8",
+            lambda frontend: _replace(
+                frontend / "index.html", '<nav class="tab-bar glass-dark"', "<nav class='tab-bar'"
+            ),
+        ),
+        (
+            "tab bar with single quotes and glass",
+            "PASS",
+            lambda frontend: _replace(
+                frontend / "index.html",
+                '<nav class="tab-bar glass-dark"',
+                "<nav class='tab-bar glass-dark'",
+            ),
+        ),
+        (
+            "capture tile shadow changed",
+            "G13",
+            lambda frontend: _replace(
+                frontend / "css" / "app.css",
+                "box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24);",
+                "box-shadow: 0 0 1px #2A2F34;",
+            ),
+        ),
+        (
+            "gradient only in a JavaScript comment",
+            "PASS",
+            append("js/viewport.js", "// Sem linear-gradient( aqui: o vidro é cor lisa."),
+        ),
     ]
     return cases
 
@@ -348,24 +446,44 @@ def test_critique_tokens_and_twelve_colors() -> None:
     }
     for token, value in expected_colors.items():
         assert re.search(rf"{re.escape(token)}\s*:\s*{re.escape(value)}\s*;", tokens)
-    expected_tokens = (
-        "--glass-light",
-        "--glass-dark",
-        "--glass-sheet",
-        "--glass-blur",
-        "--glass-edge-light",
-        "--glass-edge-dark",
-        "--glass-shine",
-        "--shadow-float",
-        "--shadow-card",
-        "--radius-field",
-        "--radius-sheet",
-        "--radius-pill",
-        "--motion-fast",
-        "--motion-base",
+    # Seção 2.3 da crítica: mesmos nomes e valores, em :root fora de bloco (plano V1).
+    root_block = tokens[: tokens.index("@media (min-width: 769px)")]
+    expected_tokens = {
+        "--glass-light": "rgba(242, 245, 247, 0.80)",
+        "--glass-dark": "rgba(7, 8, 10, 0.80)",
+        "--glass-sheet": "rgba(242, 245, 247, 0.92)",
+        "--glass-blur": "blur(14px) saturate(140%)",
+        "--glass-edge-light": "rgba(15, 17, 19, 0.16)",
+        "--glass-edge-dark": "rgba(242, 245, 247, 0.24)",
+        "--glass-shine": "inset 0 1px 0 rgba(255, 255, 255, 0.55)",
+        "--glass-shine-dark": "inset 0 1px 0 rgba(255, 255, 255, 0.16)",
+        "--shadow-float": "0 8px 28px rgba(7, 8, 10, 0.18)",
+        "--shadow-card": "0 1px 2px rgba(7, 8, 10, 0.05)",
+        "--radius-field": "14px",
+        "--radius-sheet": "32px",
+        "--radius-pill": "999px",
+        "--space-5": "1.25rem",
+        "--space-12": "3rem",
+        "--motion-fast": "140ms ease-out",
+        "--motion-base": "240ms cubic-bezier(.2, .8, .2, 1)",
+    }
+    for token, value in expected_tokens.items():
+        found = re.findall(rf"(?m)^\s*{re.escape(token)}\s*:\s*([^;]+);", tokens)
+        assert found, f"{token} ausente"
+        assert re.search(rf"(?m)^\s*{re.escape(token)}\s*:", root_block), f"{token} fora de :root"
+        if token == "--glass-blur":
+            continue
+        assert found == [value], f"{token}: {found} em vez de {value}"
+    # Desfoque: 14 px até 768 px e 20 px só em @media (min-width: 769px).
+    desktop = re.findall(
+        r"@media\s*\(min-width:\s*769px\)\s*\{\s*:root\s*\{([^}]*)\}\s*\}", tokens
     )
-    for token in expected_tokens:
-        assert token in tokens
+    assert len(desktop) == 1, "falta um @media (min-width: 769px) com o desfoque do desktop"
+    assert re.findall(r"--glass-blur\s*:\s*([^;]+);", desktop[0]) == ["blur(20px) saturate(140%)"]
+    assert re.findall(r"--glass-blur\s*:\s*([^;]+);", tokens) == [
+        "blur(14px) saturate(140%)",
+        "blur(20px) saturate(140%)",
+    ]
     assert "--radius-control: 0.35rem;" in tokens
     assert "--radius-surface: 0.5rem;" in tokens
 
