@@ -57,11 +57,8 @@ MIN_SEGMENT_SEC = 0.01
 SENTENCE_END = (".", "!", "?", "…")
 SEGMENT_PAUSE_SEC = 0.8
 
-_UNAVAILABLE_MESSAGE = (
-    "Modelo Cohere Transcribe indisponivel. Baixe os pesos (download-models.ps1 -IncludeCohere) "
-    "ou use o faster-whisper."
-)
-_FAILED_MESSAGE = "Falha ao transcrever o audio com o Cohere Transcribe."
+_UNAVAILABLE_MESSAGE = "Modo alternativo de transcrição indisponível."
+_FAILED_MESSAGE = "Falha no modo alternativo de transcrição."
 
 
 # --- Front-end log-Mel (porte NumPy de `torch.stft` + normalizacao por canal) ---------------------

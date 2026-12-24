@@ -31,6 +31,8 @@ const FINISH_WATCH_PAGE_SIZE = 100;
 const MEETING_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HISTORY_PAGE_SIZE = 20;
 const ALLOWED_EXTENSIONS = [".m4a", ".mp3", ".wav", ".webm", ".ogg"];
+// Igual ao <title> do index.html; as outras telas terminam em "· Cras Atas" (RF-05).
+const HOME_TITLE = "Cras Atas — transforme a gravação da reunião em ata";
 const ROUTE_TITLES = {
   gravar: "Gravar",
   historico: "Histórico",
@@ -53,6 +55,9 @@ const dom = {
   recTimer: $("rec-timer"),
   recLive: $("rec-live"),
   btnImportAudio: $("btn-import-audio"),
+  btnExample: $("btn-example"),
+  exampleDialog: $("example-dialog"),
+  btnExampleClose: $("btn-example-close"),
   btnRecord: $("btn-record"),
   btnPause: $("btn-pause"),
   btnStop: $("btn-stop"),
@@ -185,7 +190,7 @@ const recorder = new MeetingRecorder();
 const player = createMeetingPlayer({
   audioUrl: (meetingId) => api.meetingAudioUrl(meetingId),
   crossOrigin: () => api.isCrossOrigin(),
-  onMediaError: (meetingId) => handlePlayerMediaError(meetingId),
+  onMediaError: (meetingId, source) => handlePlayerMediaError(meetingId, source),
 });
 // Reunião carregada no player e contador de paradas: um erro de mídia que chega depois de
 // sair, excluir, reprocessar ou desconectar não aparece em outra tela.
@@ -912,6 +917,10 @@ async function ensurePaired({ quiet = false } = {}) {
   } catch (error) {
     if (quiet) {
       if (!isAbort(error)) {
+        // Sessão recusada: a tela para de afirmar que o aparelho está pareado (RF-09).
+        if (error.status === 401) {
+          state.paired = false;
+        }
         noteBackendResult(error);
       }
     } else if (error.status === 401) {
@@ -950,6 +959,8 @@ function updateCaptureVisibility() {
   // ata em edição sem aviso (Nit 2 do review do PR #92).
   const capturing = ["recording", "paused", "stopping"].includes(recorder.state);
   dom.btnImportAudio.hidden = capturing || !onCapture;
+  // "Ver exemplo de ata" (#29) segue a mesma regra e não depende do PC (fica livre offline).
+  dom.btnExample.hidden = dom.btnImportAudio.hidden;
 }
 
 function leaveMeeting() {
@@ -992,7 +1003,9 @@ function applyRoute() {
   if (previous.name === "configuracoes" && route.name !== "configuracoes") {
     aiSettings.leave();
   }
-  document.title = `${ROUTE_TITLES[route.name]} · cras.atas`;
+  document.title = route.name === "gravar"
+    ? HOME_TITLE
+    : `${ROUTE_TITLES[route.name]} · Cras Atas`;
   updateCaptureVisibility();
 
   const moveFocus = !state.firstRoute;
@@ -1417,7 +1430,7 @@ function renderCurrentMeeting() {
   mountPlayer(detail);
   // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
   applyConnectivityLock();
-  document.title = `${detail.meeting.title || "Reunião"} · cras.atas`;
+  document.title = `${detail.meeting.title || "Reunião"} · Cras Atas`;
 }
 
 // --- Player da ata (RF-10, CA-46.1 a CA-46.4) -------------------------------------------------
@@ -1441,16 +1454,63 @@ function mountPlayer(detail) {
   slot.prepend(player.element);
 }
 
+// O player fica no topo da transcrição: a fala aparece entre a base dele e o fim da janela.
+function speechSpace() {
+  const playerBase = player.element.getBoundingClientRect().bottom;
+  return { top: Math.max(0, playerBase), bottom: window.innerHeight };
+}
+
+// Fala ou tempo da transcrição com o foco e ao menos em parte à vista; senão, null.
+function focusedVisibleSpeech() {
+  const node = document.activeElement;
+  if (!node || !node.matches(".segment, .time-link") || !node.closest("#apoio-transcricao")) {
+    return null;
+  }
+  const box = node.getBoundingClientRect();
+  const space = speechSpace();
+  return box.bottom > space.top && box.top < space.bottom ? node : null;
+}
+
+// Rola até o começo da fala aparecer 8 px abaixo do player; 1 px de diferença não conta.
+function uncoverSpeech(speech) {
+  const covered = speechSpace().top - speech.getBoundingClientRect().top;
+  if (covered >= 1) {
+    window.scrollBy(0, -(covered + 8));
+  }
+}
+
+// A caixa de erro aumenta o player e empurra a fala para baixo (CA-100.1). Rola só quando ela
+// deixa de caber, sem animação e sem mexer no foco, para o role="alert" ser anunciado.
+// Com o player ainda solto, subir a sobra move também o player: por isso mede de novo.
+function keepSpeechVisible(speech) {
+  if (!speech || document.activeElement !== speech) {
+    return;
+  }
+  const box = speech.getBoundingClientRect();
+  const space = speechSpace();
+  if (box.top >= space.top && box.bottom <= space.bottom) {
+    return;
+  }
+  speech.scrollIntoView({ block: "start" });
+  uncoverSpeech(speech);
+  const overflow = speech.getBoundingClientRect().bottom - window.innerHeight;
+  if (overflow > 0) {
+    window.scrollBy(0, overflow);
+    uncoverSpeech(speech);
+  }
+}
+
 // O elemento de mídia não diz o motivo do erro: o status da reunião diz. 401 abre o
 // pareamento; falha de rede fica com o banner offline; o resto mostra a mensagem e
-// "Tentar de novo". Reunião e sessão são conferidas de novo depois de cada espera.
-async function handlePlayerMediaError(meetingId) {
+// "Tentar de novo". Reunião, sessão e fonte são conferidas de novo depois de cada espera.
+async function handlePlayerMediaError(meetingId, source) {
   const epoch = playerState.epoch;
   const stillShowing = () => epoch === playerState.epoch
     && playerState.meetingId === meetingId
     && isCurrentMeeting(meetingId)
     && Boolean(state.detail)
-    && state.detail.meeting.id === meetingId;
+    && state.detail.meeting.id === meetingId
+    && player.isCurrentSource(source);
   let failure = null;
   try {
     await api.getMeetingStatus(meetingId);
@@ -1471,7 +1531,9 @@ async function handlePlayerMediaError(meetingId) {
       return;
     }
   }
+  const speech = focusedVisibleSpeech();
   player.showError(AUDIO_ERROR_MESSAGE);
+  keepSpeechVisible(speech);
 }
 
 // Um só ouvinte para todos os tempos da tela (CA-46.2). Toca no mesmo gesto do clique e não
@@ -1674,28 +1736,71 @@ async function handleRename(updates, { form, status }) {
   }
 }
 
-function hasManualChanges(meetingId) {
-  const detail = state.detail;
-  if (!detail || detail.meeting.id !== meetingId) {
-    return false;
+// Decisão única antes de substituir a ata (DC-17, RF-11): toda tela que reprocessa ou gera a
+// ata de novo pergunta aqui. Devolve o diálogo `{ title, message, confirmLabel, strong }` ou
+// `null` (sem ata nem edição: segue com 1 toque). O forte vem antes do simples; só ele leva o
+// regenerate a enviar `force: true`.
+function replaceMinutesPrompt(action, detail) {
+  const minutes = detail ? detail.minutes : null;
+  const edited = Boolean(minutes && minutes.is_edited);
+  // Editor aberto conta como edição: o texto ainda não salvo seria perdido.
+  const editing = Boolean(detail) && state.editing;
+  if (action.type === "reprocess") {
+    const renamed = Boolean(detail) && (detail.speakers || []).some(
+      (speaker) => speaker.display_name && speaker.display_name !== speaker.default_label,
+    );
+    const { modeLabel } = action;
+    if (edited || renamed || editing) {
+      return {
+        title: "Descartar as edições e reprocessar?",
+        message: `Reprocessar com ${modeLabel} refaz a transcrição a partir do áudio guardado no PC e cria uma nova ata. As edições manuais da ata e os nomes dados aos participantes serão descartados.`,
+        confirmLabel: "Reprocessar e descartar edições",
+        strong: true,
+      };
+    }
+    if (minutes) {
+      return {
+        title: "Reprocessar e substituir a ata?",
+        message: `Reprocessar com ${modeLabel} refaz tudo a partir do áudio guardado no PC: transcrição, participantes e ata. O resultado atual será substituído e não dá para recuperá-lo.`,
+        confirmLabel: "Reprocessar e substituir",
+        strong: false,
+      };
+    }
+    return null;
   }
-  const edited = Boolean(detail.minutes && detail.minutes.is_edited);
-  const renamed = (detail.speakers || []).some(
-    (speaker) => speaker.display_name && speaker.display_name !== speaker.default_label,
-  );
-  return edited || renamed;
+  if (action.editedElsewhere || edited || editing) {
+    return {
+      title: "Substituir a ata editada?",
+      message: "Esta ata tem edições manuais. Gerar novamente descarta essas edições e cria uma nova ata a partir da transcrição.",
+      confirmLabel: "Substituir edições",
+      strong: true,
+    };
+  }
+  if (minutes) {
+    return {
+      title: "Substituir a ata atual?",
+      message: "Só a ata será refeita, a partir da transcrição. A transcrição e os nomes dos participantes não mudam. A ata atual será substituída e não dá para recuperá-la.",
+      confirmLabel: "Substituir ata",
+      strong: false,
+    };
+  }
+  return null;
 }
 
-async function handleReprocess(meeting, button, { asrProvider = null, confirmIfEdited = false } = {}) {
+async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   const provider = views.isAsrProvider(asrProvider) ? asrProvider : null;
-  // Reprocessar substitui falantes, transcrição e ata: confirma antes de descartar edições.
-  // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar.
-  if (confirmIfEdited && hasManualChanges(meeting.id)) {
-    const engine = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
+  const detail = state.detail && state.detail.meeting.id === meeting.id ? state.detail : null;
+  const modeLabel = views.asrProviderLabel(provider || meeting.asr_provider, state.health);
+  // Reprocessar substitui falantes, transcrição e ata: pergunta antes de qualquer efeito.
+  // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar;
+  // `opener` cobre o toque que não foca o botão (Safari no iPhone).
+  const prompt = replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail);
+  if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
-      title: "Descartar as edições e reprocessar?",
-      message: `Reprocessar com ${engine} refaz a transcrição a partir do áudio guardado no PC e cria uma nova ata. As edições manuais da ata e os nomes dados aos participantes serão descartados.`,
-      confirmLabel: "Reprocessar e descartar edições",
+      title: prompt.title,
+      message: prompt.message,
+      confirmLabel: prompt.confirmLabel,
+      opener: button,
     });
     if (!confirmed) {
       return;
@@ -1712,6 +1817,12 @@ async function handleReprocess(meeting, button, { asrProvider = null, confirmIfE
     announce(provider
       ? `Processamento reiniciado com ${views.asrProviderLabel(provider, state.health)}.`
       : "Processamento reiniciado.");
+    // A pessoa já foi para outra reunião: a tela e a edição abertas são dela, não desta resposta.
+    if (!isCurrentMeeting(meeting.id)) {
+      return;
+    }
+    // Aceito pelo servidor: a edição aberta foi descartada junto com a ata antiga.
+    state.editing = false;
     state.detail = null;
     await loadMeeting(meeting.id, { focus: true });
   } catch (error) {
@@ -1807,29 +1918,44 @@ async function handleRegenerate(button) {
   if (!meetingId) {
     return;
   }
-  const confirmReplaceEdits = () => views.confirmWithDialog(dom.confirmDialog, {
-    title: "Substituir a ata editada?",
-    message: "Esta ata tem edições manuais. Gerar novamente descarta essas edições e cria uma nova ata a partir da transcrição.",
-    confirmLabel: "Substituir edições",
-  });
-  // Ata já sabidamente editada: confirma antes, sem provocar um 409 evitável.
-  // O botão só é desabilitado fora do diálogo, para o foco voltar a ele ao cancelar.
-  const knownEdited = Boolean(state.detail.minutes && state.detail.minutes.is_edited);
-  if (knownEdited && !(await confirmReplaceEdits())) {
-    return;
+  // Com ata, pergunta antes; sem ata, segue com 1 toque. Só o diálogo forte (edição salva ou
+  // aberta) envia `force: true`. O botão só é desabilitado fora do diálogo, para o foco voltar
+  // a ele ao cancelar; `opener` cobre o toque que não foca o botão.
+  const prompt = replaceMinutesPrompt({ type: "regenerate" }, state.detail);
+  if (prompt) {
+    const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
+      title: prompt.title,
+      message: prompt.message,
+      confirmLabel: prompt.confirmLabel,
+      opener: button,
+    });
+    if (!confirmed) {
+      return;
+    }
   }
   button.disabled = true;
   try {
     let result;
     try {
-      result = await callApi(() => api.regenerateMinutes(meetingId, { force: knownEdited }));
+      result = await callApi(() => api.regenerateMinutes(meetingId, { force: Boolean(prompt && prompt.strong) }));
     } catch (error) {
-      // Edição feita em outro aparelho: o servidor responde 409 e a PWA pede confirmação.
+      // Edição feita em outro aparelho: o servidor responde 409 e a PWA pede o diálogo forte.
       if (error.status !== 409 || error.code !== "minutes_edited") {
         throw error;
       }
       button.disabled = false;
-      if (!(await confirmReplaceEdits())) {
+      // Outra reunião na tela: nada de diálogo forte sobre ela; o pedido fica como não feito.
+      if (!isCurrentMeeting(meetingId)) {
+        return;
+      }
+      const elsewhere = replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail);
+      const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
+        title: elsewhere.title,
+        message: elsewhere.message,
+        confirmLabel: elsewhere.confirmLabel,
+        opener: button,
+      });
+      if (!confirmed) {
         return;
       }
       button.disabled = true;
@@ -1838,6 +1964,8 @@ async function handleRegenerate(button) {
     if (!isCurrentMeeting(meetingId) || !state.detail) {
       return;
     }
+    // Aceito pelo servidor: a edição aberta foi substituída pela ata nova.
+    state.editing = false;
     state.detail.minutes = result.minutes;
     renderCurrentMeeting();
     announce("Ata gerada novamente.");
@@ -1944,9 +2072,44 @@ async function handleExport(action, { status, button }) {
 
 // --- Gravação (RF-01/RF-02) ------------------------------------------------------------------
 
-function readSpeakers(input) {
-  const value = Number.parseInt(input.value, 10);
-  return Number.isInteger(value) && value >= 1 && value <= 20 ? value : null;
+// Participantes (#37, RF-02/RF-03): "1", "2" e "3" enviam o número; "4+" sem número exato e
+// "Não sei" devolvem null, e buildMeetingFormData omite expected_speakers (contagem automática).
+const SPEAKERS_HINT = "Ajuda a separar as vozes. Se não souber, o app conta sozinho.";
+const SPEAKERS_HINT_MANY =
+  "Sem o número exato, o app conta as vozes sozinho. Informe o número só se tiver certeza.";
+
+function speakerChoice(fieldset) {
+  const checked = fieldset.querySelector('input[type="radio"]:checked');
+  return checked ? checked.value : "";
+}
+
+function readSpeakers(fieldset) {
+  const choice = speakerChoice(fieldset);
+  if (choice === "4+") {
+    const exact = Number.parseInt($(`${fieldset.id}-exact`).value, 10);
+    return Number.isInteger(exact) && exact >= 4 && exact <= 20 ? exact : null;
+  }
+  const value = Number.parseInt(choice, 10);
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
+// Em cada `change`: a lista do número exato só aparece com "4+" e volta ao vazio ao sair dele.
+// Não move o foco.
+function syncSpeakers(fieldset) {
+  const many = speakerChoice(fieldset) === "4+";
+  const exact = $(`${fieldset.id}-exact`);
+  if (!many) {
+    exact.value = "";
+  }
+  $(`${fieldset.id}-exact-row`).hidden = !many;
+  $(`${fieldset.id}-hint`).textContent = many ? SPEAKERS_HINT_MANY : SPEAKERS_HINT;
+}
+
+function resetSpeakers(fieldset) {
+  for (const radio of fieldset.querySelectorAll('input[type="radio"]')) {
+    radio.checked = radio.value === "";
+  }
+  syncSpeakers(fieldset);
 }
 
 function askConsent() {
@@ -1954,7 +2117,7 @@ function askConsent() {
   dom.consentCheck.checked = false;
   dom.consentStart.disabled = true;
   dom.consentTitle.value = "";
-  dom.consentSpeakers.value = "";
+  resetSpeakers(dom.consentSpeakers);
   syncAsrControls({ resetConsent: true });
   return new Promise((resolve) => {
     const finish = (value) => {
@@ -2275,6 +2438,15 @@ function bindRecorder() {
 function bindImport() {
   bindAsrSelect(dom.importAsr, dom.importAsrHint);
   bindAsrSelect(dom.consentAsr, dom.consentAsrHint);
+  for (const fieldset of [dom.importSpeakers, dom.consentSpeakers]) {
+    fieldset.addEventListener("change", () => syncSpeakers(fieldset));
+    syncSpeakers(fieldset);
+  }
+  // O navegador pode devolver os valores do formulário depois do `init` (Voltar, aba restaurada)
+  // sem disparar `change`: no `pageshow` a lista e a dica voltam a refletir a escolha.
+  window.addEventListener("pageshow", () => {
+    [dom.importSpeakers, dom.consentSpeakers].forEach(syncSpeakers);
+  });
   // Seletor de arquivo próprio (#40): botão em português no lugar do "Choose File" nativo.
   const openPicker = () => {
     state.importFromCapture = false;
@@ -2349,6 +2521,7 @@ function bindImport() {
     try {
       const meeting = await callApi(() => api.createMeeting(form));
       dom.importForm.reset();
+      resetSpeakers(dom.importSpeakers);
       updateFilePicker();
       syncAsrControls({ resetImport: true });
       dom.importStatus.textContent = "";
@@ -2379,6 +2552,30 @@ function updateFilePicker() {
   dom.btnChooseFile.hidden = Boolean(file);
   dom.filePickerActions.hidden = !file;
   syncImportLock();
+}
+
+// --- Exemplo de ata (#29, RF-01) -------------------------------------------------------------
+// Diálogo fixo do index.html: não chama a api, não grava e não muda o hash, então funciona com
+// o PC desligado e não entra no Histórico do navegador nem no do app.
+
+function openExample() {
+  views.openDialog(dom.exampleDialog, { focus: $("example-heading") });
+}
+
+// Atende "Fechar exemplo" e o `cancel` (Esc). Uma troca de rota com o exemplo aberto (toque no
+// aviso do sistema) pode esconder o botão: aí o foco vai para o conteúdo, não para o <body>.
+function closeExample() {
+  views.closeDialog(dom.exampleDialog);
+  focusElement(dom.btnExample.hidden ? dom.main : dom.btnExample);
+}
+
+function bindExample() {
+  dom.btnExample.addEventListener("click", openExample);
+  dom.btnExampleClose.addEventListener("click", closeExample);
+  dom.exampleDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeExample();
+  });
 }
 
 // --- Histórico, privacidade e navegação ------------------------------------------------------
@@ -2530,6 +2727,7 @@ async function init() {
   bindQr();
   bindRecorder();
   bindImport();
+  bindExample();
   bindHistory();
   bindPrivacy();
   bindMeetingPlayer();

@@ -5,10 +5,12 @@ on:
     branches:
       - sandbox/mvp-cras-atas
       - sandbox/ata-ia-assinatura
+      - sandbox/demo-e-acabamento-ui
   push:
     branches:
       - sandbox/mvp-cras-atas
       - sandbox/ata-ia-assinatura
+      - sandbox/demo-e-acabamento-ui
 
 permissions:
   contents: read
