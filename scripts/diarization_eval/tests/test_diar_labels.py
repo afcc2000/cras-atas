@@ -3,13 +3,14 @@
 import random
 
 import pytest
+from scripts.diarization_eval import labels
+
 from cras_atas.schemas import RawASRSegment, RawDiarizationTurn, WordTimestamp
 from cras_atas.services import alignment
-from scripts.diarization_eval import labels
 
 
 def random_case(seed: int) -> tuple[list[RawASRSegment], list[tuple[float, float, int]]]:
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311  (caso de teste repetível, não é segredo)
     segments, clock, number = [], 0.0, 0
     for _ in range(rng.randint(1, 8)):
         words = []
