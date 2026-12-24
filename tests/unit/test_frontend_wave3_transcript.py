@@ -312,8 +312,9 @@ def test_print_keeps_times_as_text() -> None:
 
 def test_media_error_checks_status_before_message() -> None:
     assert f'const AUDIO_ERROR_MESSAGE =\n  "{AUDIO_ERROR}";' in APP_JS
-    assert "onMediaError: (meetingId) => handlePlayerMediaError(meetingId)," in APP_JS
-    handler = _function_source(APP_JS, "async function handlePlayerMediaError(meetingId)")
+    assert ("onMediaError: (meetingId, source) => handlePlayerMediaError(meetingId, source),"
+            in APP_JS)
+    handler = _function_source(APP_JS, "async function handlePlayerMediaError(meetingId, source)")
     _assert_in_order(handler, (
         "const epoch = playerState.epoch;",
         "await api.getMeetingStatus(meetingId);",
@@ -330,7 +331,8 @@ def test_media_error_checks_status_before_message() -> None:
     ))
     showing = handler[handler.index("const stillShowing"):handler.index("let failure")]
     for check in ("epoch === playerState.epoch", "playerState.meetingId === meetingId",
-                  "isCurrentMeeting(meetingId)", "state.detail.meeting.id === meetingId"):
+                  "isCurrentMeeting(meetingId)", "state.detail.meeting.id === meetingId",
+                  "player.isCurrentSource(source)"):
         assert check in showing, check
     # Sem callApi: ele repetiria a chamada sozinho e esconderia o 401 do fluxo do player.
     assert "callApi" not in handler

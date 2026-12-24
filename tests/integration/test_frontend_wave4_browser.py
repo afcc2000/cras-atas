@@ -3,6 +3,9 @@
 W1 (DC-17, RF-11): a ata existente nunca é substituída sem confirmação. O app real roda num
 Edge/Chrome headless contra a API simulada de ``browser_harness``; cada caso conta os diálogos
 abertos e os pedidos que substituem a ata (``/reprocess`` e ``/minutes/regenerate``).
+
+W5 (RF-06, RF-07): o erro de mídia vale só para a fonte que falhou e a fala focada continua
+visível quando ele aparece. O erro é disparado no ``<audio>`` real do player.
 """
 
 from __future__ import annotations
@@ -548,11 +551,12 @@ return results;
 """
 
 
-def _run_each_viewport(browser: Path, script: str, specs: list[dict[str, Any]]
+def _run_each_viewport(browser: Path, script: str, specs: list[dict[str, Any]],
+                       viewports: dict[str, tuple[int, int]] = VIEWPORTS
                        ) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
     runs = []
     with browser_harness(browser) as harness:
-        for viewport, (width, height) in VIEWPORTS.items():
+        for viewport, (width, height) in viewports.items():
             page = (script
                     .replace("__VIEWPORT__", json.dumps({"width": width, "height": height}))
                     .replace("__SPECS__", json.dumps(specs)))
@@ -647,4 +651,404 @@ def test_late_response_leaves_the_other_meeting_alone(browser: Path) -> None:
         if spec["hold"] == REGENERATE_PATH and got["regenerate"] != [False]:
             failures.append(f"{where}: pedidos de gerar a ata {got['regenerate']}, esperado "
                             "[False]")
+    assert not failures, "\n".join(failures)
+
+
+# --- Player: erro da fonte certa e fala visível (W5) -------------------------------------------
+
+# As duas primeiras são 1280x800 e 390x844 com zoom de 200%.
+PLAYER_VIEWPORTS = {
+    "200% do desktop 640x400": (640, 400),
+    "200% do celular 195x422": (195, 422),
+    "celular 390x844": (390, 844),
+    "desktop 1280x800": (1280, 800),
+}
+STATUS_PATH = f"/meetings/{MEETING_ID}/status"
+AUDIO_ERROR = (
+    "Não foi possível abrir o áudio desta reunião. A transcrição e a ata continuam disponíveis."
+)
+EXPIRED = {"method": "GET", "path": STATUS_PATH, "status": 401, "code": "unauthorized"}
+PLAYING = {"error_hidden": True, "text": "", "label": "Pausar", "paused": False, "pairing": False}
+FAILED = {"error_hidden": False, "text": AUDIO_ERROR, "label": "Tocar", "paused": True,
+          "pairing": False}
+
+PLAYER_COMMON_JS = COMMON_JS + r"""
+const SPECS = __SPECS__;
+
+// Abre a reunião com a transcrição aberta. O <audio> do player nunca entra no DOM: o roteiro o
+// alcança pela primeira chamada a play().
+async function openPlayer(spec) {
+  await step(`${spec.name}: configura`);
+  await configure(spec.config);
+  const win = await openApp(`#/reuniao/${spec.meeting}`, VIEWPORT);
+  const doc = appDocument();
+  win.focus();
+  await waitFor(
+    () => meetingScreen(doc) && doc.querySelector(".audio-player-toggle"), "tela da reunião");
+  await quiet();
+  const used = [];
+  const proto = win.HTMLMediaElement.prototype;
+  const originalPlay = proto.play;
+  proto.play = function play() {
+    if (!used.includes(this)) used.push(this);
+    return originalPlay.call(this);
+  };
+  doc.getElementById("apoio-transcricao").open = true;
+  const toggle = doc.querySelector(".audio-player-toggle");
+  const box = doc.querySelector(".audio-player-error");
+  return {
+    win,
+    doc,
+    toggle,
+    box,
+    async play() {
+      toggle.click();
+      await waitFor(() => toggle.textContent.trim() === "Pausar", "áudio tocando");
+      await sleep(100);
+    },
+    fail() {
+      used[0].dispatchEvent(new win.Event("error"));
+    },
+    async statusRequests() {
+      return (await apiRequests()).filter((item) => item.path.endsWith("/status")).length;
+    },
+    read() {
+      return {
+        error_hidden: box.hidden,
+        text: box.querySelector(".audio-player-error-text").textContent,
+        label: toggle.textContent.trim(),
+        paused: used[0].paused,
+        pairing: doc.getElementById("pair-dialog").open,
+      };
+    },
+  };
+}
+
+async function runAll(run) {
+  const results = [];
+  for (const spec of SPECS) {
+    try {
+      results.push({ name: spec.name, ...(await run(spec)) });
+    } catch (error) {
+      results.push({ name: spec.name, error: String((error && error.message) || error) });
+    }
+  }
+  return results;
+}
+"""
+
+# /status retido, novo toque (fonte nova), resposta antiga liberada.
+LATE_ERROR_JS = PLAYER_COMMON_JS + r"""
+return runAll(async (spec) => {
+  const app = await openPlayer(spec);
+  await app.play();
+  app.fail();
+  await waitFor(async () => (await app.statusRequests()) === 1, "status retido");
+  await app.play();
+  await release(spec.hold);
+  await sleep(500);
+  const late = app.read();
+  if (!spec.fail_again) return { late };
+  app.fail();
+  await waitFor(() => !app.box.hidden, "erro da fonte nova", 3000).catch(() => false);
+  await sleep(100);
+  return { late, next: app.read() };
+});
+"""
+
+CURRENT_ERROR_JS = PLAYER_COMMON_JS + r"""
+return runAll(async (spec) => {
+  const app = await openPlayer(spec);
+  const { win, doc } = app;
+  if (spec.kind === "rede") {
+    const originalFetch = win.fetch.bind(win);
+    win.fetch = (input, init) => (String(input.url || input).includes("/status")
+      ? Promise.reject(new win.TypeError("Failed to fetch"))
+      : originalFetch(input, init));
+  }
+  await app.play();
+  app.fail();
+  let asked = null;
+  if (spec.kind === "401") {
+    await waitFor(() => doc.getElementById("pair-dialog").open, "pareamento");
+    asked = app.read();
+    doc.getElementById("pair-cancel").click();
+  }
+  if (spec.kind === "outra reunião") {
+    await waitFor(async () => (await app.statusRequests()) === 1, "status retido");
+    win.location.hash = `#/reuniao/${spec.other}`;
+    await waitFor(() => {
+      const node = doc.querySelector("[data-meeting-title]");
+      return node && node.textContent.trim() === spec.other_title;
+    }, "tela da outra reunião");
+    await release(spec.hold);
+  }
+  await sleep(500);
+  return {
+    asked,
+    screen: app.read(),
+    banner: !doc.getElementById("offline-banner").hidden,
+    alert_role: app.box.getAttribute("role"),
+  };
+});
+"""
+
+# Fala focada, erro da fonte atual: onde a fala fica e se o app rolou a tela.
+SPEECH_JS = PLAYER_COMMON_JS + r"""
+return runAll(async (spec) => {
+  const app = await openPlayer(spec);
+  const { win, doc } = app;
+  await app.play();
+  const segment = doc.getElementById("trecho-1");
+  const speech = spec.focus === "tempo" ? segment.querySelector(".time-link") : segment;
+  const focused = spec.focus === "outro" ? app.toggle : speech;
+  if (spec.away) {
+    win.scrollTo(0, 0);
+  } else {
+    speech.scrollIntoView({ block: "start" });
+  }
+  focused.focus({ preventScroll: true });
+  await sleep(100);
+  const measure = () => {
+    const rect = speech.getBoundingClientRect();
+    return {
+      top: rect.top,
+      bottom: rect.bottom,
+      player_base: app.box.closest(".audio-player").getBoundingClientRect().bottom,
+      window: win.innerHeight,
+      scroll: win.scrollY,
+      focused: doc.activeElement === focused,
+    };
+  };
+  const before = measure();
+  let app_scrolls = 0;
+  const count = (owner, name) => {
+    const original = owner[name];
+    owner[name] = function counted(...args) {
+      app_scrolls += 1;
+      return original.apply(this, args);
+    };
+  };
+  count(win.Element.prototype, "scrollIntoView");
+  count(win, "scrollBy");
+  count(win, "scrollTo");
+  app.fail();
+  await waitFor(() => !app.box.hidden, "erro na tela");
+  await sleep(250);
+  return { before, after: measure(), app_scrolls };
+});
+"""
+
+# Fala comprida: a altura é fixada na página do teste a partir do espaço livre com o erro aberto
+# (plan.md §5.1, "Fala comprida").
+LONG_SPEECH_JS = PLAYER_COMMON_JS + r"""
+return runAll(async (spec) => {
+  const app = await openPlayer(spec);
+  const { win, doc, box } = app;
+  await app.play();
+  const player = box.closest(".audio-player");
+  const slot = doc.getElementById("audio-player-slot");
+  const message = box.querySelector(".audio-player-error-text");
+  // Mostra o erro só para medir o player com ele, e esconde de novo.
+  box.hidden = false;
+  message.textContent = spec.message;
+  const free = win.innerHeight
+    - (player.getBoundingClientRect().bottom - slot.getBoundingClientRect().top);
+  box.hidden = true;
+  message.textContent = "";
+  const speech = doc.getElementById(spec.segment);
+  const height = free + spec.extra;
+  speech.style.boxSizing = "border-box";
+  speech.style.height = `${height}px`;
+  speech.scrollIntoView({ block: "start" });
+  speech.focus({ preventScroll: true });
+  await sleep(100);
+  app.fail();
+  await waitFor(() => !box.hidden, "erro na tela");
+  await sleep(250);
+  const rect = speech.getBoundingClientRect();
+  return {
+    height,
+    top: rect.top,
+    bottom: rect.bottom,
+    player_base: player.getBoundingClientRect().bottom,
+    window: win.innerHeight,
+    focused: doc.activeElement === speech,
+  };
+});
+"""
+
+ANNOUNCE_JS = PLAYER_COMMON_JS + r"""
+return runAll(async (spec) => {
+  const app = await openPlayer(spec);
+  const { win, doc } = app;
+  await app.play();
+  const segment = doc.getElementById("trecho-1");
+  segment.scrollIntoView({ block: "start" });
+  segment.focus({ preventScroll: true });
+  let focus_calls = 0;
+  const originalFocus = win.HTMLElement.prototype.focus;
+  win.HTMLElement.prototype.focus = function focus(...args) {
+    focus_calls += 1;
+    return originalFocus.apply(this, args);
+  };
+  app.fail();
+  await waitFor(() => !app.box.hidden, "erro na tela");
+  await sleep(250);
+  return {
+    role: app.box.getAttribute("role"),
+    text: app.box.querySelector(".audio-player-error-text").textContent,
+    focused: doc.activeElement === segment,
+    focus_calls,
+  };
+});
+"""
+
+
+def _player_spec(name: str, **extra: Any) -> dict[str, Any]:
+    config = extra.pop("config", None) or {"meetings": [meeting_detail(MEETING_ID)]}
+    for item in config["meetings"]:
+        MeetingDetailResponse.model_validate(item)
+    return {"name": name, "meeting": MEETING_ID, "config": config, **extra}
+
+
+def _problems(where: str, got: dict[str, Any], expected: dict[str, Any]) -> list[str]:
+    return [f"{where}: {key}={got[key]!r}, esperado {value!r}"
+            for key, value in expected.items() if got[key] != value]
+
+
+def test_late_error_from_old_source_is_ignored(browser: Path) -> None:
+    """CA-99.1 e CA-99.3: a resposta atrasada de uma fonte substituída não muda a tela."""
+    meetings = [meeting_detail(MEETING_ID)]
+    specs = [
+        _player_spec("status atrasado", hold=STATUS_PATH, fail_again=True,
+                     config={"meetings": meetings, "hold": [STATUS_PATH]}),
+        _player_spec("401 atrasado", hold=STATUS_PATH, fail_again=False,
+                     config={"meetings": meetings, "hold": [STATUS_PATH],
+                             "failures": [EXPIRED]}),
+    ]
+    failures: list[str] = []
+    for viewport, spec, got in _run_each_viewport(browser, LATE_ERROR_JS, specs,
+                                                  PLAYER_VIEWPORTS):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        failures.extend(_problems(where, got["late"], PLAYING))
+        # A fonte nova que também falha gera o próprio erro.
+        if spec["fail_again"]:
+            failures.extend(_problems(f"{where}, fonte nova", got["next"], FAILED))
+    assert not failures, "\n".join(failures)
+
+
+def test_current_source_errors_still_reach_the_user(browser: Path) -> None:
+    """CA-99.2: erro atual aparece, 401 pede pareamento, rede vai ao banner, outra reunião não."""
+    other = meeting_detail(OTHER_ID, title=OTHER_TITLE)
+    specs = [
+        _player_spec("erro da fonte atual", kind="erro"),
+        _player_spec("401 da fonte atual", kind="401",
+                     config={"meetings": [meeting_detail(MEETING_ID)], "failures": [EXPIRED]}),
+        _player_spec("queda de rede", kind="rede"),
+        _player_spec("outra reunião", kind="outra reunião", hold=STATUS_PATH, other=OTHER_ID,
+                     other_title=OTHER_TITLE,
+                     config={"meetings": [meeting_detail(MEETING_ID), other],
+                             "hold": [STATUS_PATH]}),
+    ]
+    quiet_screen = {"error_hidden": True, "text": "", "label": "Tocar", "pairing": False}
+    failures: list[str] = []
+    for viewport, spec, got in _run_each_viewport(browser, CURRENT_ERROR_JS, specs,
+                                                  PLAYER_VIEWPORTS):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        kind = spec["kind"]
+        expected = FAILED if kind in {"erro", "401"} else quiet_screen
+        failures.extend(_problems(where, got["screen"], expected))
+        if got["banner"] != (kind == "rede"):
+            failures.append(f"{where}: banner offline visível={got['banner']}")
+        if got["alert_role"] != "alert":
+            failures.append(f"{where}: erro sem role=alert")
+        # O pareamento abre antes de qualquer mensagem de erro.
+        if kind == "401" and (not got["asked"]["pairing"] or not got["asked"]["error_hidden"]):
+            failures.append(f"{where}: 401 sem pareamento antes do erro: {got['asked']}")
+    assert not failures, "\n".join(failures)
+
+
+def test_focused_speech_stays_visible_after_error(browser: Path) -> None:
+    """CA-100.1 e CA-100.3: a fala focada fica entre o player e o fim da janela."""
+    specs = [
+        _player_spec("fala focada", focus="fala", away=False),
+        _player_spec("tempo da fala focado", focus="tempo", away=False),
+        _player_spec("fala longe da janela", focus="fala", away=True),
+        _player_spec("foco em outra coisa", focus="outro", away=False),
+    ]
+    failures: list[str] = []
+    for viewport, spec, got in _run_each_viewport(browser, SPEECH_JS, specs, PLAYER_VIEWPORTS):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        before, after = got["before"], got["after"]
+        seen = (f"fala {after['top']:.0f} a {after['bottom']:.0f} px, base do player "
+                f"{after['player_base']:.0f}, janela {after['window']}")
+        if not after["focused"]:
+            failures.append(f"{where}: o foco mudou")
+        if spec["away"]:
+            # Só vale se a fala começou mesmo fora do espaço visível.
+            if not (before["top"] >= before["window"]
+                    or before["bottom"] <= max(before["player_base"], 0)):
+                failures.append(f"{where}: cenário inválido, a fala começou visível")
+            if after["scroll"] != before["scroll"] or got["app_scrolls"]:
+                failures.append(f"{where}: a tela rolou de {before['scroll']} para "
+                                f"{after['scroll']} ({got['app_scrolls']} chamada(s))")
+        elif spec["focus"] == "outro":
+            if got["app_scrolls"]:
+                failures.append(f"{where}: o app rolou a tela {got['app_scrolls']} vez(es)")
+        elif (after["top"] < after["player_base"] - 0.5
+              or after["bottom"] > after["window"] + 0.5):
+            failures.append(f"{where}: fala fora do espaço visível: {seen}")
+    assert not failures, "\n".join(failures)
+
+
+def test_long_focused_speech_fits_or_shows_its_start(browser: Path) -> None:
+    """CA-100.1 (fala comprida): inteira quando cabe; quando não cabe, aparece desde o começo."""
+    specs = [
+        _player_spec(f"{label}, {case}", segment=segment, extra=extra, message=AUDIO_ERROR)
+        for segment, label in (("trecho-1", "primeira fala"), ("trecho-2", "segunda fala"))
+        for case, extra in (("cabe", -4), ("não cabe", 100))
+    ]
+    failures: list[str] = []
+    for viewport, spec, got in _run_each_viewport(browser, LONG_SPEECH_JS, specs,
+                                                  PLAYER_VIEWPORTS):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        top, bottom, base = got["top"], got["bottom"], got["player_base"]
+        seen = (f"fala {top:.0f} a {bottom:.0f} px, base do player {base:.0f}, "
+                f"janela {got['window']}")
+        if not got["focused"]:
+            failures.append(f"{where}: o foco mudou")
+        if abs((bottom - top) - got["height"]) > 1:
+            failures.append(f"{where}: cenário inválido, altura {got['height']:.0f} px: {seen}")
+        if spec["extra"] < 0:
+            if top < base - 1 or bottom > got["window"] + 1:
+                failures.append(f"{where}: fala fora do espaço visível: {seen}")
+        elif not base - 1 <= top <= base + 8 + 1:
+            failures.append(f"{where}: começo da fala fora do lugar: {seen}")
+    assert not failures, "\n".join(failures)
+
+
+def test_error_announcement_and_focus_are_preserved(browser: Path) -> None:
+    """CA-100.2: o erro é anunciado por ``role="alert"`` sem o app mexer no foco."""
+    specs = [_player_spec("erro com a fala focada")]
+    expected = {"role": "alert", "text": AUDIO_ERROR, "focused": True, "focus_calls": 0}
+    failures: list[str] = []
+    for viewport, spec, got in _run_each_viewport(browser, ANNOUNCE_JS, specs, PLAYER_VIEWPORTS):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        failures.extend(_problems(where, got, expected))
     assert not failures, "\n".join(failures)
