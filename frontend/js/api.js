@@ -351,12 +351,72 @@ export function updateMinutes(meetingId, updates, { signal } = {}) {
   });
 }
 
-export function regenerateMinutes(meetingId, { force = false, signal } = {}) {
+// `engine` é opcional (spec D5): sem ele o servidor usa o motor ativo, como num cliente antigo.
+export function regenerateMinutes(meetingId, { force = false, engine = null, signal } = {}) {
+  const body = { force };
+  if (engine === "active" || engine === "local") {
+    body.engine = engine;
+  }
   return request(meetingPath(meetingId, "/minutes/regenerate"), {
     method: "POST",
-    body: { force },
+    body,
     signal,
   });
+}
+
+// --- Ata com IA (spec D5, plan.md §4.6) -------------------------------------------------------
+
+const AI_PROVIDER_IDS = new Set(["claude", "chatgpt"]);
+// Ligar, verificar e testar: só no PC. O servidor exige o acesso direto pelo PC **e** este
+// cabeçalho; sozinho ele não libera nada.
+const PC_ONLY_HEADERS = Object.freeze({ "X-Cras-Local": "1" });
+
+function aiProviderPath(provider, suffix) {
+  if (!AI_PROVIDER_IDS.has(provider)) {
+    throw new TypeError("Provedor de IA desconhecido.");
+  }
+  return `/ai/${provider}${suffix}`;
+}
+
+export function getAiSettings({ signal } = {}) {
+  return request("/ai", { signal });
+}
+
+export function checkAiProvider(provider, { signal } = {}) {
+  return request(aiProviderPath(provider, "/check"), {
+    method: "POST",
+    headers: PC_ONLY_HEADERS,
+    signal,
+  });
+}
+
+export function testAiProvider(provider, { signal } = {}) {
+  return request(aiProviderPath(provider, "/test"), {
+    method: "POST",
+    headers: PC_ONLY_HEADERS,
+    signal,
+  });
+}
+
+// Só depois do aviso lido e da caixa da opção de treino marcada (RF-03).
+export function turnOnAi(provider, consentVersion, { signal } = {}) {
+  aiProviderPath(provider, "");
+  return request("/ai/active", {
+    method: "PUT",
+    headers: PC_ONLY_HEADERS,
+    body: {
+      provider,
+      consent_version: consentVersion,
+      consent_accepted: true,
+      training_setting_checked: true,
+    },
+    signal,
+  });
+}
+
+// Desligar vale também no celular pareado e pode ser repetido (RF-04, RF-11).
+export function turnOffAi({ signal } = {}) {
+  return request("/ai/active", { method: "DELETE", signal });
 }
 
 export function exportMeetingMarkdown(meetingId, { includeTranscript = false, signal } = {}) {

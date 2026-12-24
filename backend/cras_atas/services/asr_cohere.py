@@ -34,6 +34,7 @@ from cras_atas.schemas import RawASRSegment, WordTimestamp
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError
 from cras_atas.services.audio import TARGET_SAMPLE_RATE, AudioDecodeError
 from cras_atas.services.models import ModelError, ensure_cohere_model
+from cras_atas.services.onnx_telemetry import disable_onnx_telemetry
 
 if TYPE_CHECKING:
     from tokenizers import Tokenizer
@@ -57,11 +58,8 @@ MIN_SEGMENT_SEC = 0.01
 SENTENCE_END = (".", "!", "?", "…")
 SEGMENT_PAUSE_SEC = 0.8
 
-_UNAVAILABLE_MESSAGE = (
-    "Modelo Cohere Transcribe indisponivel. Baixe os pesos (download-models.ps1 -IncludeCohere) "
-    "ou use o faster-whisper."
-)
-_FAILED_MESSAGE = "Falha ao transcrever o audio com o Cohere Transcribe."
+_UNAVAILABLE_MESSAGE = "Modo alternativo de transcrição indisponível."
+_FAILED_MESSAGE = "Falha no modo alternativo de transcrição."
 
 
 # --- Front-end log-Mel (porte NumPy de `torch.stft` + normalizacao por canal) ---------------------
@@ -538,7 +536,6 @@ class CohereTranscribeASR:
                 return
             root = self.prepare()
             try:
-                import onnxruntime as ort
                 from tokenizers import Tokenizer
 
                 config = json.loads((root / "config.json").read_text(encoding="utf-8"))
@@ -551,7 +548,7 @@ class CohereTranscribeASR:
                     str(root / "alignment_tokenizer" / "tokenizer.json")
                 )
                 aligner = CohereWordAligner(tokenizer, alignment_tokenizer, processor)
-                ort.disable_telemetry_events()
+                disable_onnx_telemetry()
                 sessions = {
                     graph: _create_session(
                         root / graph,

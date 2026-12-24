@@ -26,14 +26,14 @@
 | **RF-10** | Ata editada só é substituída com confirmação, e uma falha da IA na regeneração não apaga a edição (D7). | RF-ATA-11, CA-ATA-07 |
 | **RF-11** | Ligar, verificar e testar: só no PC. Celular pareado: vê o estado, desliga e gera com a IA já ligada. | RF-SEG-06, RF-SEG-08, premissa 4 |
 | **RF-12** | Avaliação comparativa com corpus fictício; provedor sem aprovação aparece como "Ainda não disponível" e não pode ser ligado. | RF-ATA-09, CA-ATA-09, CA-ATA-10 |
-| **RF-13** | Aviso de gravação, Privacidade, `Docs/PRIVACY.md`, `README.md` e `.env.example` passam a descrever o envio opcional. | RF-PRIV-01 a 03, CA-ATA-13 |
+| **RF-13** | Aviso de gravação e de importação, Privacidade, `Docs/PRIVACY.md`, `README.md` e `.env.example` passam a descrever o envio opcional. | RF-PRIV-01 a 03, CA-ATA-13 |
 
 ## Requisitos não funcionais
 
 - **Desempenho:** limite total de **180 s** por chamada (`CRAS_AI_TIMEOUT_SEC`, 30 a 600), incluindo início do processo. Uma chamada por vez no app inteiro. Verificar o estado: até 10 s. Teste de conexão: até 60 s. O valor atual de 45 s continua só para `openai_compatible`.
 - **Tamanho:** entrada máxima de 400.000 caracteres e saída máxima de 1 MB. Acima disso, a ata é local, com motivo. Não há divisão em partes nesta entrega.
 - **Segurança:** seções [D3](#d3-segurança-seções-8-e-9-do-guia) e [D4](#d4-transcrição-como-texto-não-confiável).
-- **LGPD:** só saem título, rótulos de participantes e segmentos (`apelido`, falante, texto). Não saem áudio, caminhos, ids internos, datas de sistema, histórico nem outras reuniões. O adaptador atual envia mais campos da reunião do que precisa; o caminho novo não reutiliza essa montagem.
+- **LGPD:** só saem título, rótulos de participantes e segmentos (`apelido`, falante, texto). Não saem áudio, caminhos, ids internos, campos de data do sistema, histórico nem outras reuniões. O título vai como está. Sem título digitado, o app usa "Reunião de dd/mm/aaaa hh:mm", e essa data e hora vão dentro dele; em arquivo importado, são as do envio. O adaptador atual envia mais campos da reunião do que precisa; o caminho novo não reutiliza essa montagem.
 - **Observabilidade:** eventos `ai_call_finished`, `ai_fallback`, `ai_enabled`, `ai_disabled` e `ai_check_finished`, só com campos já permitidos em `SAFE_FIELDS` (`provider`, `status`, `error_code`, `duration_ms`, `meeting_id`, `job_id`). Nenhum texto do provedor vai para o log.
 - **Dependências:** zero dependência Python nova e zero Node.
 - **Compatibilidade:** bancos existentes abrem sem perda. O formato exportado (Markdown e JSON) não muda.
@@ -314,7 +314,7 @@ Quem liga assume a conta e o envio de dados, então isso exige estar no PC. Desl
 
 **Opção de treino, item obrigatório nos dois provedores:** o aviso explica que a conta é pessoal, que o texto da reunião pode treinar modelos se a opção estiver ligada e traz o link oficial de onde conferir. Uma caixa própria, desmarcada, diz "Conferi a opção de treino da minha conta". Sem ela, **Ligar** fica indisponível e o servidor responde `409 ai_consent_required`. O app não consegue ler essa opção: registra só que o dono declarou ter conferido, sem perguntar o valor.
 
-**Outros avisos:** com a IA ligada, o consentimento de gravação ganha a linha "O texto desta reunião será enviado a <empresa> para escrever a ata". A regeneração mostra a mesma linha, porque reuniões antigas foram gravadas sem esse aviso.
+**Outros avisos:** com a IA ligada, o consentimento de gravação ganha a linha "O texto desta reunião será enviado a <empresa> para escrever a ata". A regeneração mostra a mesma linha, porque reuniões antigas foram gravadas sem esse aviso. O formulário de importar áudio também mostra, antes de enviar o arquivo, porque ali não há consentimento de gravação ([review da `D1`](https://github.com/afcc2000/cras-atas/pull/143#pullrequestreview-6489735116)). Com a IA desligada, nada muda nessas telas.
 
 **Tela da ata:** "Gerada no PC", "Gerada por Claude" ou "Gerada por ChatGPT". No fallback: "Gerada no PC. O Claude não respondeu: <motivo>." A aba Configurações segue o Design System, com alvos de 44 px, foco visível, `role="status"` para resultados e `role="alert"` para erro.
 

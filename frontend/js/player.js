@@ -207,9 +207,16 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
       return;
     }
     errorReported = true;
+    // Número da fonte que falhou: quem trata o erro confere se ela ainda é a carregada.
+    const source = generation;
     audio.pause();
     setPlayingLabel(false);
-    reportMediaError(meetingId);
+    reportMediaError(meetingId, source);
+  }
+
+  // Falso depois de outro tocar, "Tentar de novo", troca de reunião ou stop().
+  function isCurrentSource(source) {
+    return sourceSet && source === generation;
   }
 
   function startPlayback() {
@@ -460,5 +467,6 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     stop,
     setDisabled,
     showError,
+    isCurrentSource,
   };
 }

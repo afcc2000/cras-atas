@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "cras-atas-shell-v6";
+const CACHE_NAME = "cras-atas-shell-v8";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -14,9 +14,14 @@ const APP_SHELL = [
   "/js/views.js",
   "/js/export.js",
   "/js/player.js",
+  "/js/ai-settings.js",
+  "/js/ai-text.js",
   "/icons/favicon.svg",
   "/icons/icon-192.png",
-  "/icons/icon-512.png"
+  "/icons/icon-512.png",
+  "/fonts/CinzelDecorative-Regular.ttf",
+  "/fonts/CormorantGaramond-MediumItalic-latin.woff2",
+  "/fonts/RobotoFlex-wght300-700-latin.woff2"
 ];
 const SHELL_PATHS = new Set(APP_SHELL);
 // Ids de reunião são UUID v4 em minúsculas (como o backend gera). Nada fora disso vira URL.

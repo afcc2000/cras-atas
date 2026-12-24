@@ -3,7 +3,7 @@
     Sobe o backend Cras Atas (Uvicorn) em 127.0.0.1:8420 e, opcionalmente, expoe via Tailscale Serve.
 
 .DESCRIPTION
-    - Padrao: loopback puro (http://127.0.0.1:8420), sem token (uso local no proprio PC).
+    - Padrao: loopback puro (http://127.0.0.1:8420). Usa o CRAS_ACCESS_TOKEN do .env quando ele existe; sem token configurado, nao pede pareamento.
     - -ExposeTailscale: garante CRAS_ACCESS_TOKEN (32 bytes hex) no `.env` local ignorado pelo Git,
       exibe o codigo de pareamento SOMENTE neste terminal e executa `tailscale serve --bg <porta>`
       (HTTPS valido do MagicDNS, so dentro da sua tailnet). O Uvicorn continua ouvindo apenas em loopback.
@@ -237,7 +237,8 @@ else {
 
 Push-Location $RepoRoot
 try {
-    & $uv run --locked uvicorn cras_atas.main:app --host $BindHost --port $Port --no-access-log
+    # Ate 5 s para encerrar a chamada da IA e o worker ao parar (plano 4.6, regra 7).
+    & $uv run --locked uvicorn cras_atas.main:app --host $BindHost --port $Port --no-access-log --timeout-graceful-shutdown 5
     exit $LASTEXITCODE
 }
 finally {

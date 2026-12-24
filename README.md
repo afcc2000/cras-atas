@@ -1,6 +1,6 @@
 # Cras Atas
 
-Aplicativo local para transcrever reuniões presenciais em português brasileiro, separar falantes e preparar atas editáveis. O padrão é processar os dados no próprio computador, sem GPU NVIDIA, CUDA, conta de nuvem ou telemetria.
+Aplicativo local para transcrever reuniões presenciais em português brasileiro, separar falantes e preparar atas editáveis. O padrão é processar os dados no próprio computador, sem GPU NVIDIA, CUDA, conta de nuvem ou telemetria. A [ata com IA](#ata-com-ia-opcional), pelo Claude ou pelo ChatGPT, é opcional e vem desligada; ligada, ela envia o texto da reunião para fora do PC.
 
 > **Estado do projeto:** MVP em desenvolvimento. Alguns fluxos de interface e publicação como aplicativo ainda dependem de etapas posteriores. Não use gravações reais até revisar a tela de consentimento, os controles de acesso e a política de privacidade da versão que pretende executar.
 
@@ -52,7 +52,7 @@ CRAS_COHERE_TRANSCRIPT_MODE=verbatim
 CRAS_COHERE_AUTO_DOWNLOAD=true
 ```
 
-`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; o restante do processamento permanece local. Na PWA, **Opções avançadas de transcrição** > **Modo de transcrição** começa no padrão do servidor e permite escolher outro motor só para aquela reunião, ao importar ou gravar.
+`CRAS_COHERE_TRANSCRIPT_MODE` aceita `verbatim` (preserva a fala de forma literal, padrão recomendado para atas) ou `clean` (saída mais normalizada). `CRAS_COHERE_AUTO_DOWNLOAD=true` permite baixar os pesos na primeira solicitação desse motor. Com `false`, prepare o cache antes; a transcrição continua local. Na PWA, **Opções avançadas de transcrição** > **Modo de transcrição** começa no padrão do servidor e permite escolher outro motor só para aquela reunião, ao importar ou gravar.
 
 ### Baixar o modelo antecipadamente
 
@@ -142,6 +142,20 @@ CRAS_CORS_ORIGINS=https://app.example
 
 Veja a [Política de privacidade](Docs/PRIVACY.md) para detalhes sobre o ticket de pareamento, CORS e dados guardados no navegador.
 
+## Ata com IA (opcional)
+
+Se você quiser, a ata pode ser escrita pelo Claude ou pelo ChatGPT, com a sua própria conta. O envio é opcional e vem desligado. O app não faz login e não guarda token: você entra na conta pelo programa oficial, no terminal do PC.
+
+Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados. Na aba "Ajustes" eles aparecem como "Ainda não disponível" e não há promessa de que serão liberados.
+
+- **O que é enviado:** o texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a Anthropic (Claude) ou para a OpenAI (ChatGPT).
+- **Áudio:** O áudio nunca sai do PC.
+- **Conta:** Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar este uso.
+- **Como desligar:** toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado.
+- **Depois de desligar:** Desligar não recolhe o que já foi enviado.
+
+Passo a passo, limites e roteiro de avaliação: [Ata com IA](Docs/ATA-COM-IA.md).
+
 ## Testes e verificações
 
 Execute os comandos na raiz do repositório. O bootstrap deve ter sido concluído primeiro.
@@ -167,9 +181,9 @@ O teste `ml_e2e` pode demorar e consome CPU. As verificações não devem ser ex
 
 Áudios, banco SQLite, transcrições, atas e logs de execução pertencem à instância local e ficam em `.\data\`, ignorada pelo Git. Não adicione esses arquivos a commits. O Service Worker deve armazenar somente os arquivos estáticos do app, nunca respostas da API ou reuniões.
 
-Antes de iniciar uma gravação, informe os participantes e obtenha confirmação explícita conforme `RF-01`. O padrão do gerador de atas é local (`local_extractive`). Um provedor LLM externo só pode ser habilitado por configuração explícita, incluindo `CRAS_ALLOW_EXTERNAL_LLM=true`; nesse caso, conteúdo textual necessário à geração da ata pode sair do computador para o provedor configurado. Consulte [`Docs/PRIVACY.md`](Docs/PRIVACY.md) antes de usar dados pessoais.
+Antes de iniciar uma gravação, informe os participantes e obtenha confirmação explícita conforme `RF-01`. O padrão do gerador de atas é local (`local_extractive`). O texto da reunião só sai do computador se alguém ligar a [ata com IA](#ata-com-ia-opcional) ou configurar um provedor LLM externo. Esse provedor só pode ser habilitado por configuração explícita, incluindo `CRAS_ALLOW_EXTERNAL_LLM=true`; nesse caso, conteúdo textual necessário à geração da ata pode sair do computador para o provedor configurado. Consulte [`Docs/PRIVACY.md`](Docs/PRIVACY.md) antes de usar dados pessoais.
 
-Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10`). Ela remove o áudio gerenciado e registros relacionados do SQLite, que é configurado com `secure_delete=ON`. Isso não substitui a exclusão de cópias que o usuário tenha exportado, backups do Windows ou arquivos fora da pasta de dados do aplicativo.
+Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10`). Ela remove o áudio gerenciado e registros relacionados do SQLite, que é configurado com `secure_delete=ON`. Isso não substitui a exclusão de cópias que o usuário tenha exportado, backups do Windows ou arquivos fora da pasta de dados do aplicativo, e não apaga o texto que já foi enviado à IA.
 
 ## Rollback e remoção local
 
@@ -201,4 +215,5 @@ O passo 4 afeta outras cópias locais do Cras Atas que compartilham esse cache. 
 - [Plano da feature](intent/mvp-cras-atas/plan.md)
 - [Especificação](intent/mvp-cras-atas/spec.md)
 - [Política de privacidade e resumo Data Safety](Docs/PRIVACY.md)
+- [Ata com IA: guia de uso e roteiro de avaliação](Docs/ATA-COM-IA.md)
 - [Decisões de arquitetura](Docs/adr/)

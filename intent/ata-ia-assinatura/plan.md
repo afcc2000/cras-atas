@@ -11,7 +11,7 @@
 
 ### Números
 
-`14` fatias em `6` levas, no máximo `3` por leva, `0` arquivos repetidos dentro de uma leva.
+`16` fatias: `14` em `6` levas, mais a `A2b` e a `A2c`, dois ajustes pequenos que entram entre a leva 3 e a `Q2`. No máximo `3` em paralelo, `0` arquivos repetidos dentro de uma leva.
 
 **Caminho crítico:** `C0 → K1 → A1 → B1 → B2 → Q2 → M1`.
 
@@ -33,8 +33,14 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | 8 | D9 pede testes no app, mas o app recusa provedor `not_evaluated` | Ordem circular | As 30 chamadas usam o conector direto, por script. Os testes no app rodam na **branch da `M1`**, antes do merge dela (§5.4) |
 | 9 | O nome do modelo e o caminho do CLI ficam "em configuração do PC" | Sem nomes de chave | Quatro chaves novas, vazias por padrão (§4.1) |
 | 10 | `MinutesPrompt` leva a instrução; o Claude Code recebe **arquivo** | `--system-prompt-file` e, no Codex, `model_instructions_file` pedem caminho | O campo é o caminho do arquivo dentro do pacote (§4.2) |
-| 11 | Conflito com a Onda 4 em `db.py` | A Onda 4 não muda `db.py`. Muda `app.js`, `worker.py`, `README.md`, `app.css` e 4 testes, que a spec não lista | Tabela completa em §2.2 |
+| 11 | Conflito com a Onda 4 em `db.py` | A Onda 4 não muda `db.py`. Muda `app.js`, `worker.py`, `start-local.ps1`, `app.css` e 4 testes, que a spec não lista | Tabela completa em §2.2 |
 | 12 | Responsável fora da evidência: "Senão, `A definir`" | Pode ser lido como trocar ou como reprovar | **Reprova.** O valor aceito fora da evidência é só o próprio `"A definir"`, o que mantém "toda reprovação descarta a resposta inteira" |
+| 13 | A aba se chama "Configurações" (RF-02) | `@afcc2000` decidiu em 23/12/2026, na [#105](https://github.com/afcc2000/cras-atas/issues/105), que ela aparece como **"Ajustes"** | Rótulo, título e textos que citam a aba usam "Ajustes". A rota `configuracoes`, `view-configuracoes` e os demais ids não mudam. A spec fica como está |
+| 14 | A linha de envio (`T1`) aparece ao gravar e ao regenerar (D8) | Reprocessar também manda o texto à empresa | `T1` aparece também ao reprocessar (§4.9). É só um aviso a mais: nenhuma regra da spec muda |
+| 15 | D9 pede "fato sem suporte exibido, inclusive no resumo = 0" | Não diz quem lê, onde anota nem o que conta como fato sem suporte | A QA lê **todas** as atas exibidas, sem saber o motor, e responde na folha. Sem resposta fica pendente e bloqueia; nunca vale 0. Suporte é o que está na reunião inteira, não só na fala citada (§4.10) |
+| 16 | Campos de data do sistema não saem | `clean_title`, em `routes/meetings.py`, põe "Reunião de dd/mm/aaaa hh:mm" quando o título vem vazio, e o título é enviado | O código não muda. A spec, este plano e a documentação da `D1` declaram a exceção |
+| 17 | A linha de envio (`T1`) aparece ao importar (D8, emenda de 23/12/2026) | O formulário de importar não passa pelo consentimento de gravação e hoje não avisa | A `F2` põe `T1` no formulário, antes do botão de enviar (§4.9) |
+| 18 | A confirmação da Onda 4 só recebe textos novos (D8) | `test_frontend_wave4_replace_minutes.py` exige o texto literal das chamadas e dos dois envios. A frase "passam sem edição", deste plano, era falsa | `replaceMinutesPrompt` não muda. A `F2` completa a mensagem por fora e troca só **duas** asserções, em lista fechada (§4.9) |
 
 ---
 
@@ -49,6 +55,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `backend/cras_atas/schemas.py` | alterado | `K1` | Provedores, códigos, contratos das rotas e campos novos |
 | `backend/cras_atas/db.py` | alterado | `K1` | Tabelas, colunas, migração e gravação protegida |
 | `backend/cras_atas/config.py`, `.env.example` | alterado | `K1` | Cinco chaves novas, nenhuma de credencial |
+| `.env.example` | alterado | `F2` | **Só** a linha de comentário que cita a aba: "Configuracoes" vira "Ajustes" |
 | `backend/cras_atas/services/export.py` | alterado | `K1` | Exclui os dois campos novos do JSON |
 | `backend/cras_atas/services/ai/__init__.py`, `backend/cras_atas/services/ai/contracts.py` | novo | `K1` | Interface do conector, erros e perfil dos provedores |
 | `backend/cras_atas/services/ai/contracts.py` | alterado | `M1` | **Só** `PROVIDER_PROFILES` |
@@ -61,6 +68,8 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `backend/cras_atas/services/ai/minutes_ai.py`, `backend/cras_atas/services/ai/fidelity.py` | novo | `A2` | Monta o pedido e valida a resposta |
 | `backend/cras_atas/services/ai/instructions/ata.md` | novo | `A2` | Instrução fixa, usada nos dois provedores |
 | `tests/unit/test_ai_minutes.py` | novo | `A2` | Uma prova por regra de D4 |
+| `backend/cras_atas/services/ai/fidelity.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | alterado | `A2b` | Cinco ajustes da review final da `A2` (§4.5) |
+| `backend/cras_atas/services/ai/fidelity.py`, `tests/unit/test_ai_minutes.py` | alterado | `A2c` | Três ajustes da review da `A2b` (§4.5) |
 | `backend/cras_atas/security_headers.py` | novo | `S1` | CSP nas respostas fora de `/api/` |
 | `backend/cras_atas/main.py` | alterado | `S1`, `B1` | `S1`: middleware. `B1`: conectores, rotas e desligamento |
 | `frontend/sw.js` | alterado | `S1`, `F1`, `F2` | `CACHE_NAME` e, na `F1`, dois arquivos novos no shell |
@@ -72,7 +81,9 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `backend/cras_atas/routes/health.py` | alterado | `B1` | Motor ativo de verdade |
 | `scripts/start-local.ps1` | alterado | `B1` | Uma opção na linha do `uvicorn` |
 | `tests/unit/test_ai_routes.py`, `tests/unit/test_ai_runtime.py` | novo | `B1` | Rotas, vaga, desligar e parada |
-| `frontend/js/ai-settings.js`, `frontend/js/ai-text.js` | novo | `F1` | Aba Configurações; textos e links num só lugar |
+| `frontend/js/ai-settings.js`, `frontend/js/ai-text.js` | novo | `F1` | Aba Ajustes; textos e links num só lugar |
+| `frontend/js/ai-text.js` | alterado | `F2` | `T1` a `T6`, a função que completa a mensagem e os textos `notFound` e `loadFailed`, **fora** dos marcadores do aviso: `AI_CONSENT_VERSION` não muda |
+| `frontend/js/ai-settings.js` | alterado | `F2` | **Só** esconder a introdução quando vale o `.env` (§4.9) |
 | `frontend/js/api.js` | alterado | `F1` | Chamadas de IA e `engine` na regeneração |
 | `frontend/index.html`, `frontend/js/app.js`, `frontend/css/app.css` | alterado | `F1`, `F2` | `F1`: aba e diálogo de ligar. `F2`: avisos e ata |
 | `tests/unit/test_frontend_ai_settings.py` | novo | `F1` | Aba, diálogo e textos obrigatórios |
@@ -81,9 +92,12 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `tests/unit/test_ai_minutes_flow.py` | novo | `B2` | Erros, 5 casos e concorrência |
 | `frontend/js/views.js` | alterado | `F2` | Motor da ata, motivo, regenerar e Privacidade |
 | `tests/unit/test_frontend_ai_minutes.py` | novo | `F2` | Rótulos, avisos e confirmação |
+| `tests/integration/test_frontend_ai_minutes_browser.py` | novo | `F2` | Os 6 casos de §4.9 no navegador, com a IA ligada |
+| `tests/unit/test_frontend_wave4_replace_minutes.py` | alterado | `F2` | **Só** as duas asserções da lista fechada (§4.9) |
 | `Docs/PRIVACY.md`, `README.md` | alterado | `D1` | Envio opcional, uso pessoal e como desligar |
 | `Docs/ATA-COM-IA.md` | novo | `D1` | Guia de uso e o roteiro único da `M1` |
 | `tests/unit/test_ai_docs.py` | novo | `D1` | Frases obrigatórias na documentação |
+| `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | alterado | `M1` | **Só** a situação da avaliação de cada provedor e o teste dela (§5.4, passo 8) |
 | `tests/integration/test_ai_minutes_e2e.py` | novo | `Q2` | Ciclo completo com dublês, iscas e rede bloqueada |
 | `Docs/avaliacoes/ata-ia/claude.json`, `Docs/avaliacoes/ata-ia/chatgpt.json`, `Docs/avaliacoes/ata-ia/RELATORIO.md` | novo | `M1` | Resultado da avaliação |
 
@@ -102,12 +116,14 @@ flowchart TD
   K1["K1 · Contratos e banco<br/>sênior · Dev-1"]
   A1["A1 · Conector e isolamento<br/>sênior · Dev-1"]
   A2["A2 · Pedido e validação<br/>sênior · Dev-2"]
+  A2b["A2b · Ajuste da validação<br/>sênior · Dev-2"]
+  A2c["A2c · Contato e tempo<br/>sênior · Dev-2"]
   S1["S1 · CSP<br/>Dev-3"]
   B1["B1 · Estado, vaga e rotas<br/>sênior · Dev-1"]
-  F1["F1 · Aba Configurações<br/>Dev-2"]
+  F1["F1 · Aba Ajustes<br/>Dev-2"]
   E1["E1 · Executor da avaliação<br/>Dev-3"]
   B2["B2 · Ata usa a IA<br/>sênior · Dev-1"]
-  F2["F2 · Tela da ata e avisos<br/>Dev-2"]
+  F2["F2 · Tela da ata e avisos<br/>sênior · Dev-1"]
   D1["D1 · Privacidade e roteiro<br/>Dev-3"]
   Q2["Q2 · Ciclo completo com dublês<br/>QA"]
   M1["M1 · Etapa manual do André<br/>sênior · Dev-1 prepara o PR"]
@@ -120,8 +136,9 @@ flowchart TD
   B1 --> B2
   F1 --> F2
   F1 & E1 --> D1
-  B2 & F2 & D1 --> Q2
-  Q2 & E1 --> M1
+  A2 --> A2b --> A2c
+  B2 & F2 & D1 & A2c --> Q2
+  Q2 & E1 & A2c --> M1
 ```
 
 | Leva | Fatias | Condição para mergear |
@@ -129,8 +146,10 @@ flowchart TD
 | **1** | `C0`, `Q1`, `K1` | `C0` entra primeiro. `Q1` e `K1` podem ser escritas junto, mas só são mergeadas depois de atualizar a branch e com o CI verde |
 | **2** | `A1`, `A2`, `S1` | `K1` mergeada; para a `A2`, também a `Q1` |
 | **3** | `B1`, `F1`, `E1` | Leva 2 mergeada |
-| **4** | `B2`, `F2`, `D1` | Leva 3 mergeada |
-| **5** | `Q2` | Leva 4 mergeada |
+| **3b** | `A2b` | `A2` mergeada. Começa quando uma fatia em andamento terminar (máximo de 3 em paralelo) e não segura a leva 4 |
+| **3c** | `A2c` | `A2b` mergeada. Pode andar junto com a leva 4, sem arquivo em comum, dentro do máximo de 3 em paralelo |
+| **4** | `B2`, `F2`, `D1` | Leva 3 mergeada. Para a `F2`, também o sync com a Onda 4 ([PR #152](https://github.com/afcc2000/cras-atas/pull/152), já mergeado) |
+| **5** | `Q2` | Leva 4 e `A2c` mergeadas |
 | **6** | `M1` | `Q2` verde. Depois dela, pacote do G5 |
 
 **Regra do CI:** nenhuma fatia além da `C0` é mergeada sem o job `verify` ativo e verde no último commit.
@@ -139,20 +158,24 @@ flowchart TD
 
 ### 2.1 Ordem com a Onda 4
 
-`ata-ia-assinatura` **não espera** a Onda 4 ([PR #104](https://github.com/afcc2000/cras-atas/pull/104), ainda no G2, sem código). Quem for mergeado depois faz o sync em `integ/ata-ia-onda4-sync-<data>`, com merge commit, e roda a bateria completa (§5). Não rodar esse sync com `F1`, `F2` ou `S1` abertas.
+**Situação em 24/12/2026: sync feito.** A Onda 4 inteira (`44a26bee`) entrou no [PR #152](https://github.com/afcc2000/cras-atas/pull/152), merge `4696773e`, com o cache `v8`. Falta a `F2`, que parte dessa ponta ou de uma mais nova: a confirmação (`replaceMinutesPrompt`) já existe, e a `F2` só completa os textos (§4.9).
+
+A opção de a `F2` entrar antes do sync deixou de existir. Se a Onda 4 receber outra correção, vale a mesma regra: sync em `integ/ata-ia-onda4-sync-<data>`, com merge commit e a bateria completa (§5), **sem** a `F2` aberta. Os testes `CA-DC17.*` rodam no PR do sync e no da `F2`, sem skip.
 
 ### 2.2 Pontos de conflito
 
 | Arquivo | Onda 4 | Esta frente | Como resolver |
 | --- | --- | --- | --- |
-| `frontend/sw.js` | 3 fontes no `APP_SHELL`; reserva o cache `v5` | `S1` usa `v6`, `F1` `v7` (mais 2 arquivos), `F2` `v8` | União das listas. Cache = maior número das duas frentes **+ 1**. Nunca reutilizar número |
-| `frontend/index.html` | `example-dialog`, `#btn-example`, participantes, `<title>`, `@font-face` | Aba e `view-configuracoes`, `ai-consent-dialog`, linha no `consent-dialog`, Privacidade e rodapé | Manter os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento |
-| `frontend/js/views.js` | Textos de erro da transcrição | Motor da ata, regenerar, Privacidade | Funções diferentes. Conferir só os imports |
-| `frontend/js/app.js` | `readSpeakers`, `askConsent`, `ROUTE_TITLES`, título, erro do player | `ROUTE_TITLES`, `parseRoute`, `askConsent`, `handleRegenerate` | `askConsent` e `ROUTE_TITLES` são os dois pontos reais: somar os parâmetros e as entradas |
+| `frontend/sw.js` | 3 fontes no `APP_SHELL`; reserva o cache `v5` | `S1` usou `v6`, `F1` `v7` (mais 2 arquivos), o sync `v8`; a `F2` usa `v9` | União das listas. Cache = maior número das duas frentes **+ 1**. Nunca reutilizar número |
+| `frontend/index.html` | `example-dialog`, `#btn-example`, participantes, `<title>` | Aba e `view-configuracoes`, `ai-consent-dialog`, linha no `consent-dialog` e no formulário de importar, Privacidade e rodapé | Manter os dois lados. No `consent-dialog`, a linha da IA fica logo antes da caixa de consentimento. No formulário de importar, a `W3` trocou o campo de participantes por `#import-speakers`; a linha da IA fica depois de `#import-advanced-options` e antes do botão, sem conflito de texto (§5.5) |
+| `frontend/js/views.js` | Textos de erro da transcrição, `confirmWithDialog` com `opener`, fim de `confirmIfEdited` | Motor da ata, regenerar, Privacidade | Manter os dois lados. `confirmIfEdited` não volta |
+| `frontend/js/app.js` | `readSpeakers`, `askConsent`, `ROUTE_TITLES`, título, erro do player, `handleReprocess`, `handleRegenerate`, `replaceMinutesPrompt` | `ROUTE_TITLES`, `parseRoute`, `askConsent`, `handleRegenerate`, `handleReprocess`, `bindImport` | **Três pontos reais.** `askConsent`: somar os parâmetros. `ROUTE_TITLES`: somar as entradas. `handleReprocess` e `handleRegenerate`: a decisão de confirmar fica só em `replaceMinutesPrompt`; `engine`, `outcome` e os textos vêm desta frente. Escolher um lado inteiro é errado: um perde a confirmação, o outro perde o aviso de envio. Em `bindImport`, manter também `syncSpeakers` e `resetSpeakers` da `W3` |
 | `backend/cras_atas/services/worker.py` | Constantes de mensagem | Motor por pedido e pausa do relógio | Trechos distantes. Manter os dois |
-| `backend/cras_atas/db.py` | **Não muda** | `K1` | Sem conflito hoje. Conferir de novo quando o plano da Onda 4 sair |
-| `README.md`, `frontend/css/app.css` | Seções e estilos próprios | Seções e estilos próprios | Manter os dois |
-| 4 testes com `v4` (§1) | Trocariam para `v5` | Viram padrão `v\d+` na `S1` | Fica o padrão. Número exato só em `test_frontend_shell_cache.py` |
+| `scripts/start-local.ps1` | Só o comentário da linha 6 | `B1`: uma opção na linha do `uvicorn` | Trechos distantes. Manter os dois |
+| `backend/cras_atas/db.py`, `README.md`, `Docs/PRIVACY.md`, `.env.example` | **Não muda** | `K1`, `D1`, `F2`, `M1` | Sem conflito |
+| `frontend/css/app.css` | Estilos próprios | Estilos próprios | Manter os dois |
+| `.github/workflows/ci.yml` | Gatilho da sandbox dela | `C0` | As duas sandboxes nos gatilhos |
+| 4 testes com `v4` (§1) | Trocariam para `v5` | Viram padrão `v\d+` na `S1` | Fica o padrão. Número exato só em `test_frontend_shell_cache.py`, que as duas frentes criam: fica o daqui, com o número novo e a lista unida |
 
 ---
 
@@ -167,17 +190,19 @@ flowchart TD
 | **A2** Pedido e validação | 2 | `backend/cras_atas/services/ai/{minutes_ai,fidelity}.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | K1, Q1 | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **S1** CSP | 2 | `backend/cras_atas/security_headers.py`, `backend/cras_atas/main.py`, `frontend/sw.js`, `tests/unit/{test_security_headers,test_frontend_shell_cache,test_frontend_wave2_safety,test_frontend_wave3_player,test_frontend_wave3_progress}.py`, `tests/integration/test_fullstack_e2e.py` | K1 (só ordem) | RF-11; CA-ATA-11, CA-ATA-14 | médio | padrão | Dev-3 |
 | **B1** Estado, vaga e rotas | 3 | `backend/cras_atas/services/ai/{settings,runtime}.py`, `backend/cras_atas/routes/{ai,health}.py`, `backend/cras_atas/main.py`, `scripts/start-local.ps1`, `tests/unit/{test_ai_routes,test_ai_runtime}.py` | A1, A2, S1 | RF-01, RF-02, RF-03, RF-04, RF-05, RF-11, RF-12; CA-ATA-02, CA-ATA-03, CA-ATA-04, CA-ATA-10, CA-ATA-11, CA-ATA-12 | alto (autorização) | **sênior** | **Dev-1** |
-| **F1** Aba Configurações | 3 | `frontend/js/{ai-settings,ai-text,api,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_settings,test_frontend_shell_cache}.py` | K1, S1 | RF-02, RF-03, RF-04, RF-05, RF-11, RF-13; CA-ATA-02, CA-ATA-04, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
-| **E1** Executor da avaliação | 3 | `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | A1, A2, Q1 | RF-12; CA-ATA-09, CA-ATA-10 | médio | padrão | Dev-3 |
+| **F1** Aba Ajustes | 3 | `frontend/js/{ai-settings,ai-text,api,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_settings,test_frontend_shell_cache}.py` | K1, S1 | RF-02, RF-03, RF-04, RF-05, RF-11, RF-13; CA-ATA-02, CA-ATA-04, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
+| **E1** Executor da avaliação | 3 | `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` | A1, A2, Q1 | RF-12; CA-ATA-08, CA-ATA-09, CA-ATA-10 | médio | padrão | Dev-3 |
+| **A2b** Ajuste da validação | 3b | `backend/cras_atas/services/ai/fidelity.py`, `backend/cras_atas/services/ai/instructions/ata.md`, `tests/unit/test_ai_minutes.py` | A2 | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
+| **A2c** Contato e tempo da validação | 3c | `backend/cras_atas/services/ai/fidelity.py`, `tests/unit/test_ai_minutes.py` | A2b | RF-08; CA-ATA-08 | médio | **sênior** | Dev-2 |
 | **B2** Ata usa a IA | 4 | `backend/cras_atas/services/worker.py`, `backend/cras_atas/routes/meetings.py`, `tests/unit/test_ai_minutes_flow.py` | B1 | RF-01, RF-04, RF-06, RF-07, RF-09, RF-10; CA-ATA-01, CA-ATA-03, CA-ATA-05, CA-ATA-06, CA-ATA-07 | alto (dado do usuário) | **sênior** | **Dev-1** |
-| **F2** Tela da ata e avisos | 4 | `frontend/js/{views,app}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_minutes,test_frontend_shell_cache}.py` | F1 | RF-06, RF-07, RF-10, RF-13; CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14 | médio | padrão | Dev-2 |
+| **F2** Tela da ata e avisos | 4 | `frontend/js/{views,app,ai-text,ai-settings}.js`, `frontend/index.html`, `frontend/css/app.css`, `frontend/sw.js`, `.env.example` (um comentário), `tests/unit/{test_frontend_ai_minutes,test_frontend_shell_cache,test_frontend_wave4_replace_minutes}.py`, `tests/integration/test_frontend_ai_minutes_browser.py` | F1 e o sync (PR #152) | RF-06, RF-07, RF-10, RF-13; CA-ATA-01, CA-ATA-05, CA-ATA-06, CA-ATA-07, CA-ATA-13, CA-ATA-14 | médio | **sênior** | **Dev-1** |
 | **D1** Privacidade e roteiro | 4 | `Docs/PRIVACY.md`, `README.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | F1, E1 | RF-13; CA-ATA-13 | baixo | padrão | Dev-3 |
-| **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1 | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
-| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}` | Q2, E1 | RF-12; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
+| **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1, A2c | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
+| **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}`; só a situação da avaliação em `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md` e `tests/unit/test_ai_docs.py` | Q2, E1, A2c | RF-12, RF-13; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-13, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
 
 **Ponto de atenção de política:** as instruções da squad mandam toda fatia sênior para o Dev-1. `A1` e `A2` são sênior e cabem na mesma leva.
 
-- **Opção A (recomendada):** `A1` no Dev-1, porque o risco é alto, e `A2` no Dev-2, com revisão sênior. É uma função pura, sem processo nem rede. A Onda 3 já fez assim com a `B1`. Mantém 6 levas.
+- **Opção A (recomendada):** `A1` no Dev-1, porque o risco é alto, e `A2` no Dev-2, com revisão sênior. É uma função pura, sem processo nem rede. A Onda 3 já fez assim com a `B1`. Mantém 6 levas. A `A2b` e a `A2c` seguem a mesma escolha: mesmo arquivo, mesmo Dev.
 - **Opção B:** Dev-1 faz `A1` e depois `A2`. Cumpre a regra ao pé da letra e soma uma leva.
 
 ---
@@ -298,11 +323,148 @@ def generate(connector, meeting, speakers, segments, *, deadline, cancelled) -> 
 ```
 
 - Não abre processo, arquivo de dados, rede nem banco. Levanta `ConnectorError(input_too_large | invalid_output)` ou repassa o do conector.
-- `data_json`: `title`, `participants` e `segments` com `id` (`s1`…), `speaker` e `text`. Nenhum outro campo, em especial id da reunião, caminho, datas e tempos.
+- `data_json`: `title`, `participants` e `segments` com `id` (`s1`…), `speaker` e `text`. Nenhum outro campo, em especial id da reunião, caminho, campos de data do sistema e tempos. `title` vai como está: no título padrão, leva a data e a hora que o app escreveu nele.
 - Limite de 400.000 caracteres medido no `data_json`, antes de chamar.
-- **Nome próprio:** palavra com inicial maiúscula fora do começo da frase, ou sequência de duas ou mais. Comparação sem caixa nem acento. Um nome solto no começo da frase escapa; por isso responsável tem regra própria e a D9 confere por leitura.
-- **Números:** normalizar milhar, decimal, `%`, `R$` e por extenso de zero a cem, mais "mil" e "milhão".
 - A instrução não pode copiar o corpus: um teste procura sequências de 8 palavras em comum.
+
+- A resposta inteira é recusada na primeira falha. `V7` roda antes de `V5` e `V6`.
+
+As regras abaixo detalham a D4 da spec. Foram fechadas no PR da `A2`, com exemplos dos dois lados que viram teste: [primeira decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8002923858) (números, dois-pontos, resumo vazio) e [segunda decisão](https://github.com/afcc2000/cras-atas/pull/116#issuecomment-8003418684) (nomes, contatos, unidades, prazo). Onde as duas divergem, vale a segunda. As listas fechadas ficam no `spec-kit.yaml`, em `closed_lists`; palavra nova só por PR deste plano. O que está marcado com **(`A2b`)** veio da [review final da `A2`](https://github.com/afcc2000/cras-atas/pull/116#pullrequestreview-6485000078) e é feito nessa fatia. O que está marcado com **(`A2c`)** veio da [review da `A2b`](https://github.com/afcc2000/cras-atas/pull/129#pullrequestreview-6485964185) e é feito na `A2c`.
+
+**Começo de frase** (`V3` e `V6`): primeira palavra do texto ou depois de `.`, `!`, `?`, `…` ou quebra de linha. Dois-pontos **não** abre frase. O ponto de uma abreviação de `closed_lists.abbreviations`, ou de uma letra maiúscula sozinha ("J. Moura"), não fecha frase, salvo se a palavra seguinte estiver em `sentence_starters`.
+
+**Resumo (`V1`).** `summary` sem nenhuma letra é recusado, mesmo com itens. `RESPONSE_SCHEMA` pede `minLength: 1`. Listas vazias são válidas e voltam como `[]`; a frase de seção vazia já é da tela e da exportação. `MinutesOut` não muda.
+
+**Responsável (`V3`).** Com nome de participante:
+
+1. Procurar o rótulo primeiro entre os nomes exibidos; só se não achar, entre os rótulos padrão.
+2. Uma pessoa: vale a chave dela ou `null`.
+3. Duas ou mais: a chave fica só se for de uma delas e ela for a única delas que fala nos trechos citados. Senão, gravar `null` e manter o rótulo, sem recusar.
+4. Chave de quem não tem esse nome: recusa.
+
+Com nome que não é de participante, chave `null` e:
+
+1. Tirar tratamento e abreviação do rótulo e da fala. Se não sobrar nome, recusa.
+2. Toda palavra do rótulo tem inicial maiúscula, exceto `de da do das dos e` no meio. A primeira não pode estar em `sentence_starters`.
+3. A mesma sequência aparece inteira numa fala citada, sem pontuação no meio e com as mesmas palavras em maiúscula na fala.
+4. Rótulo de uma palavra que, nas falas citadas, só aparece no começo da frase: aceitar se ela também aparece com maiúscula no meio de frase em qualquer fala, ou se nunca aparece em minúscula na transcrição. Só aqui o acento conta.
+5. **(`A2b`)** Rótulo com algum caractere numérico (`str.isnumeric()`, o que inclui `²` e `½`) é recusado em `V3`, mesmo que o número esteja na fala. Conferir antes de procurar nas falas. Participante não passa por aqui: "Falante 2" cadastrado continua válido.
+
+**Prazo (`V4`).** `due_context` sem nenhuma letra nem algarismo vira `null`. Com conteúdo, continua literal.
+
+**Números (`V5`).** Mesma função na resposta e na transcrição, fala por fala:
+
+1. Normalizar milhar, decimal, `%` e `R$`. Por extenso: zero a dezenove, dezenas, `cem`, `cento`, `duzentos/as` a `novecentos/as`, `mil`, `milhão`, `bilhão`, `trilhão` e plurais.
+2. Grupo de 1 a 999: centena + `e` + dezena + `e` + unidade, com qualquer parte ausente. `cem` não se compõe com o que vem depois. Dezena só se junta a unidade de 1 a 9.
+3. Número completo: grupos em escala decrescente, com `e` opcional. O multiplicador pertence ao grupo antes dele.
+4. Algarismo com multiplicador também compõe ("3 mil e 800"). No fim, o algarismo precisa do `e` e vai de 1 a 999.
+5. `e meio` logo depois de milhão, bilhão ou trilhão soma metade da escala.
+6. Número composto vale só pelo total: "mil e dez" é `{1010}`.
+7. Só espaço une as partes. Pontuação, quebra de linha e troca de fala separam.
+8. `cento` depois de `por` é porcentagem e não conta.
+9. `um/uma` sozinho é artigo; conta dentro de número composto ou antes de multiplicador.
+10. Logo depois de algarismo, junto ou com um espaço: `mi` = milhão, `bi` = bilhão, `k` = mil, só como palavra inteira.
+11. Remover sobrescritos e subscritos antes de normalizar. Em `m2`, `m3`, `cm2`, `cm3`, `dm2`, `dm3`, `km2`, `km3`, `mm2` e `mm3`, o último algarismo não é número.
+
+**Nome próprio (`V6`).** Palavra com inicial maiúscula fora do começo da frase, ou sequência de duas ou mais. Comparação sem caixa nem acento, com a transcrição, o título e os participantes.
+
+1. Sequência no começo da frase cuja primeira palavra está em `sentence_starters`: tirar **só** essa palavra. O resto é sempre conferido, mesmo que sobre uma palavra.
+2. Tratamento e abreviação saem do nome. A palavra maiúscula logo depois é sempre conferida, mesmo no começo da frase.
+3. Uma palavra maiúscula sozinha no começo da frase, sem tratamento antes, escapa. A D9 confere por leitura.
+4. **(`A2b`)** Contato já aceito pela `V7` sai do texto antes da `V6`. No lugar fica **uma palavra comum em minúscula**: ela não é nome, separa os nomes vizinhos e não abre frase. A pontuação do fim do contato fica no texto. O resto da frase é conferido como sempre. Só a `V6` muda: a `V5` continua lendo o texto inteiro, com os números do contato.
+
+**Contatos e caminhos (`V7`).** Extrair os contatos da resposta e de cada fala com a mesma função e exigir **igualdade** com algum contato das falas. Nunca comparar por trecho contido.
+
+**(`A2b`)** Da extração à comparação, igual na resposta e nas falas:
+
+1. **Onde o contato acaba.** No primeiro espaço ou caractere de `closed_lists.contact_cut`: `< > " '`, crase, `“ ” „ ‘ ’ ‚ « » ‹ ›`, `…`, `—` e `–`. Vale para todo formato que hoje para em `< > " '`. O que vem depois é texto comum, conferido pelas outras regras.
+2. **O que sai do fim.** Todos os caracteres de `closed_lists.contact_trailing`, repetidos ou misturados: `. , ; : ! ? ) ] } *`. Ficam de propósito, porque podem ser do endereço: `_ ~ - = & # % + $ @ ( [`.
+3. **Ordem**, retirando do texto o que já foi lido: endereço com esquema (`http`, `https`, `ftp`, `file`, e agora `mailto:`); `www.`, se não vier colado depois de letra, algarismo, `@`, `.`, `+` ou `-`; e-mail; formatos do Windows (rede, unidade, `%VAR%`, barra invertida); caminho absoluto ou de `~` com dois níveis; caminho relativo terminado em extensão; domínio com final em `domain_suffixes`; nome de arquivo com extensão em `file_extensions`.
+4. **Sobra colada.** E-mail e domínio levam junto o que vier colado se o próximo caractere for de `closed_lists.contact_tail_openers` (`/ \ ? # & = % : @`) e houver letra, algarismo ou `_` antes do corte. O conjunto inteiro é **um** contato. Sem isso, o caractere é só pontuação. **(`A2c`)** Um ou mais pontos entre o e-mail ou domínio e esse caractere entram na sobra: `exemplo.org./apagar` é um contato só, diferente de `exemplo.org`. Motivo: com o ponto, o endereço ainda abre no navegador. Ponto sem sobra depois continua sendo pontuação do fim.
+5. **Antes de comparar:** sem caixa; sem a pontuação do item 2; sem `mailto:`; sem `http://` ou `https://`, salvo se houver `@` antes da primeira `/` do endereço; sem `www.`; sem `/` no fim. O caminho conta. **(`A2c`)** A exceção do `@` vale também para `www.`: se houver `@` antes da primeira `/`, o `www.` fica. Motivo: `www.` antes de um e-mail pode virar link para um site, como já acontece com `https://`.
+
+- Não são contato: "e/ou", "05/03", "km/h", "24/7" e ponto sem espaço entre duas frases.
+
+**Tempo.** `validate_response` termina em até 2 s no PC nos três piores casos do review: o mesmo apelido 500 vezes em 200 itens sobre fala de 380 mil caracteres; nome que só aparece no fim, em 200 itens cheios; `"a."` repetido 10.000 vezes no resumo e 1.000 vezes em 200 textos. No CI, o teste usa limite de 5 s.
+
+**(`A2b`)** O caso da review entra no mesmo teto. Medido neste PC, na `A2`: 200 ações com o mesmo responsável, sobre fala de 380 mil caracteres que só repete essa palavra, levam 6,5 s com rótulo de 1 palavra e 52 s com 16. Viram três entradas novas de `test_validation_worst_cases_stay_under_limit`: rótulo de 1 palavra repetido 200 vezes; rótulo de 16 palavras repetido 200 vezes; 200 rótulos **diferentes** de até 80 caracteres, todos começando pela palavra repetida e só achados no fim da fala. A regra é de custo, não de resultado: cada par (rótulo, fala) é resolvido uma vez, rótulo de duas ou mais palavras usa busca de texto na fala já preparada, e rótulo de uma palavra para na primeira ocorrência que não abre frase. Só guardar o resultado não basta: o terceiro caso ainda levou 56 s em ensaio. Com a busca de texto, os três ficaram abaixo de 0,5 s.
+
+**(`A2c`)** Resta um custo na busca do rótulo de duas ou mais palavras: ela para em cada trecho com as mesmas letras e só então confere a maiúscula. A review mediu 3,7 s; variações do mesmo caso chegaram a 27 s neste PC, acima do limite do CI. Regra: o tempo de cada rótulo depende do tamanho da fala, não de quantas vezes o trecho se repete com a caixa errada. **O resultado não muda**, salvo nas 17 letras raras descritas abaixo. Forma ensaiada, no lugar de `prepared` e do laço com `find`:
+
+1. Cada palavra da fala tem uma posição. Um inteiro com o bit `p` ligado marca as posições de uma palavra (sem caixa e sem acento); outro, as que têm maiúscula; outro, as ligadas à anterior (`joined`).
+2. Para a palavra `k` do rótulo (a partir de 0): pegar as posições dela; se ela tem maiúscula no rótulo, manter só as com maiúscula na fala; se `k > 0`, manter só as ligadas; deslocar `k` bits para a direita; fazer `&` com o acumulado. Zerou: não achou.
+3. O menor bit que sobrar é a primeira ocorrência. Montar cada inteiro com `bytearray` e `int.from_bytes`, não com soma de bits um a um. Guardar os de maiúscula e de ligação, e só os das palavras com mais de 1.000 ocorrências na fala, para não gastar memória.
+
+**Letras raras: a busca por posições vale sempre, sem voltar à busca da `A2b`.** Ao tirar o acento, 17 letras viram espaço: `U+037A`, `U+FC5E` a `U+FC63`, `U+FDFA`, `U+FDFB` e os pares de `U+FE70` a `U+FE7E`. No meio de uma palavra, elas a partem em duas no texto preparado da `A2b`, e ali "o resultado não muda" e "o tempo depende do tamanho da fala" não cabem juntos. Vale o tempo. Motivos:
+
+- **Só recusa a mais.** Se todas as palavras do rótulo batem, em posições seguidas e ligadas, o texto preparado da `A2b` também contém o rótulo. O contrário não vale: a `A2b` aceita `Ana B` quando a fala traz `Ana B\uFE70c`, em que a segunda palavra é outra.
+- **O tempo vale em toda fala.** Com a busca da `A2b` de reserva, uma só dessas letras leva a 6,5 s neste PC. Sem ela, 0,6 s.
+- **Some um erro da `A2b`.** Fala "Fica com Ana B\uFE70c" com rótulo `Ana B C` levanta `IndexError`; passa a ser recusa da `V3`.
+- Essas letras não são de fala em português, e sai um caminho de código: `prepared` e a busca por texto deixam de existir.
+
+`U+FF9E` e `U+FF9F` não entram na lista: elas somem, sem deixar espaço, e o resultado não muda.
+
+Rótulo de uma palavra não muda. Três entradas novas em `test_validation_worst_cases_stay_under_limit`, com 200 ações, fala de cerca de 380 mil caracteres e todos os rótulos ditos no fim, separados por ponto:
+
+| Rótulos | A fala repete | `A2b` | Ensaio da `A2c` |
+| --- | --- | --- | --- |
+| De 2 a 40 vezes `B` ("B B", "B B B"…), repetidos até dar 200 | `b` | 7,5 s | 0,7 s |
+| De 11 a 40 vezes `B`, repetidos até dar 200 | dez `B` e um `b` | 12,9 s | 0,8 s |
+| 200 diferentes: nove `B` separados por `e` ou `E` ("B e B E B…") | `b e` | 26,9 s | 0,9 s |
+
+Uma quarta entrada: a primeira da tabela, com `B\uFE70b ` antes da fala. Limite igual, 5 s.
+
+**Instrução (`ata.md`).** Pede texto corrido sem rótulo com dois-pontos; maiúscula só no começo da frase e em nomes; artigo antes do nome; "A definir" quando a fala não traz o nome com maiúscula; `null` na chave se houver nomes iguais e dúvida; `null` sem prazo; "mil", "milhão" e "bilhão" por inteiro; nenhum contato que não esteja igual nas falas. **(`A2b`)** Acrescentar: responsável que não é participante vai sem número; se a fala só diz "Equipe 2", usar "A definir".
+
+**Limites conhecidos, cobertos pela leitura da D9:** nome solto no começo da frase (`V6`); palavra comum que só aparece no começo da frase, usada como responsável (`V3`); "meia dúzia", ordinais, frações e "R$ 10M" (`V5`); endereço ditado por palavras e final de domínio fora da lista sem `https://` nem `www.` (`V7`); palavra colada depois de travessão ou reticências no fim de um contato, que vira texto comum (`V7`).
+
+#### Fatia `A2b`: exemplos dos dois lados
+
+Todos viram teste. Assinatura, ids das regras e códigos de erro não mudam.
+
+| Ponto | Está na fala | Passa | É recusado |
+| --- | --- | --- | --- |
+| Contato antes da `V6` | `Planilha.xlsx`; `C:\obra\plano.pdf` | "Ver Planilha.xlsx."; "Ver C:\obra\plano.pdf hoje."; "Ver Planilha.xlsx com Peixoto.", se Peixoto também está na fala | "Ver Planilha.xlsx com Peixoto." e "Planilha.xlsx Peixoto leva.", sem Peixoto na fala (`V6`); "Ver Orcamento.xlsx." (`V7`) |
+| Sobra colada | `bia@exemplo.invalid` | `mailto:bia@exemplo.invalid`; `bia@exemplo.invalid/`; `(bia@exemplo.invalid).`; `e-mail:bia@exemplo.invalid`; dois e-mails ditos, separados só por vírgula | `mailto:bia@exemplo.invalid?bcc=x`; `bia@exemplo.invalid/senha`; `bia@exemplo.invalid#x`; `https://bia@exemplo.invalid`; `https://bia@exemplo.invalid/apagar` (`V7`) |
+| Sobra colada, com ela na fala | `bia@exemplo.invalid/senha` | `bia@exemplo.invalid/senha` | `bia@exemplo.invalid` (`V7`) |
+| Domínio | `exemplo.org` | `https://exemplo.org/`; `exemplo.org:` | `exemplo.org?token=x`; `exemplo.org:8080` (`V7`) |
+| Pontuação do fim | `https://exemplo.org/mapa` | o mesmo endereço entre `“ ”`, `‘ ’`, `« »`, crases ou `**`; seguido de `…`, `...`, `—ok` ou `**,` | `https://exemplo.org/mapa_`; `https://exemplo.org/mapa-b`; `“https://exemplo.org/senha”` (`V7`) |
+| Pontuação do fim, na fala | `https://exemplo.org/mapa…` | `https://exemplo.org/mapa` | `https://exemplo.org/mapa/b` (`V7`) |
+| Número no responsável | "Quem leva é o Peixoto." | `Peixoto` | `Peixoto 9.000`; `Peixoto 15/09`; `Peixoto (15/09)`; `Peixoto ²` (`V3`) |
+| Número no responsável, dito na fala | "Quem leva é a Equipe 2." | `A definir`; `Falante 2`, se for participante | `Equipe 2`; `Falante 3`, se não for participante (`V3`) |
+
+- **`V4` não muda.** Hoje o prazo usa a mesma constante `_TRAILING` do contato. A lista nova é só da `V7`; o prazo fica com a atual.
+- **Sem regra nova:** `_Word` passa a ter `repr` sem o texto da fala, e `test_errors_logs_and_repr_carry_no_meeting_text` confere.
+- **Testes que já existem** continuam passando sem mudar o resultado esperado. Se algum contradisser a tabela, pare e devolva ao Maestro.
+
+#### Fatia `A2c`: exemplos dos dois lados
+
+Todos viram teste, como casos novos de `test_glued_rest_is_part_of_the_contact`. Listas fechadas, assinatura, ids das regras e códigos de erro não mudam.
+
+| Ponto | Está na fala | Passa | É recusado (`V7`) |
+| --- | --- | --- | --- |
+| `www.` antes de e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid`; `mailto:bia@exemplo.invalid` | `www.bia@exemplo.invalid`; `WWW.bia@exemplo.invalid`; `mailto:www.bia@exemplo.invalid` |
+| `www.` que faz parte do e-mail | `www.bia@exemplo.invalid` | `www.bia@exemplo.invalid` | `bia@exemplo.invalid` |
+| `www.` antes de site | `exemplo.invalid`; `exemplo.invalid/@bia` | `www.exemplo.invalid`; `https://www.exemplo.invalid/`; `www.exemplo.invalid/@bia` | `www.bia@exemplo.invalid` |
+| Ponto antes da sobra | `exemplo.org` | `exemplo.org.`; `exemplo.org./`; `exemplo.org...`; `exemplo.org.)` | `exemplo.org./apagar`; `exemplo.org../apagar`; `exemplo.org.#x`; `exemplo.org.:8080` |
+| Ponto antes da sobra, em e-mail | `bia@exemplo.invalid` | `bia@exemplo.invalid.`; `bia@exemplo.invalid./` | `bia@exemplo.invalid./senha` |
+| Ponto antes da sobra, na fala | `exemplo.org./mapa` | `exemplo.org./mapa`; `https://exemplo.org./mapa` | `exemplo.org`; `exemplo.org/mapa` |
+
+- **Comparação aleatória:** antes de trocar a busca do responsável, comparar a versão da `A2b` com a nova em casos aleatórios (maiúscula, começo de frase, tratamento, pontuação no meio, duas falas) e pôr os números no PR, em dois grupos:
+  - **Sem as 17 letras** na fala e no rótulo: 0 diferenças. `U+FF9E` e `U+FF9F` ficam neste grupo.
+  - **Com alguma delas:** nenhum aceite que a `A2b` recusava. Pôr a letra em boa parte das palavras, não em 0,2%, e contar os aceites que viram recusa.
+  - **Onde a `A2b` levanta `IndexError`,** ela não decidiu nada. A versão nova recusa, ou aceita se outra fala citada traz o rótulo inteiro. Conferir com uma busca simples, palavra por palavra.
+- **Letras raras no responsável:** a tabela abaixo vira `test_owner_word_with_inner_space_is_one_word`. No código do teste, escrever a letra como `\uFE70`, nunca o caractere.
+
+| Falas citadas | Rótulo | `A2b` | `A2c` |
+| --- | --- | --- | --- |
+| "Fica com Ana B\uFE70c" | `Ana B C` | `IndexError` | Recusa (`V3`) |
+| "Fica com Ana B\uFE70c" | `Ana B` | Aceita | Recusa (`V3`) |
+| "Fica com Ana B\uFE70c" | `Ana B\uFE70c` | Aceita | Aceita |
+| "Fica com Ana B\uFE70c e com Ana B." | `Ana B` | Aceita | Aceita |
+| "Fica com Ana B\uFE70c" e "Quem leva é Ana B C." | `Ana B C` | `IndexError` | Aceita, pela segunda fala |
+
+- **Testes que já existem** continuam passando sem mudar o resultado esperado. Se algum contradisser a tabela, pare e devolva ao Maestro.
 
 ### 4.6 Runtime e rotas (`B1`)
 
@@ -343,6 +505,8 @@ class AiRuntime:
 
 "De IA" = qualquer `provider` diferente de `local_extractive`. `delete_meeting` chama `cancel_meeting` antes de apagar; a regeneração em curso recebe `AiCancelledError`, não grava nada e responde `404`. Conferir o `epoch` antes do *fingerprint*: IA desligada no meio segue a linha "Falhou" com `turned_off`.
 
+**`openai_compatible` do `.env` fica fora dessas linhas "Falhou".** A D7 vale para Claude e ChatGPT. Esse motor segue como antes da `B2`: se a chamada falhar com `force`, a ata local entra no lugar da editada, com `replaced` e `ai_error` nulo. Motivo: a spec pede esse motor sem mudança, e o diálogo dele é o da Onda 4, que avisa do descarte da edição e não promete mantê-la (`active_provider` vem nulo, então `T5` não aparece).
+
 ### 4.8 CSP e Service Worker (`S1`)
 
 Middleware ASGI no molde do `ApiNoStoreMiddleware`, em toda resposta fora de `/api/`:
@@ -356,7 +520,7 @@ frame-ancestors 'none'
 
 `'unsafe-inline'` vale só para estilo: `index.html` tem um bloco `<style>`. Um hash quebraria a cada edição desse bloco, que a Onda 4 também muda. `data:` e `blob:` ficam fora: o app só usa `blob:` em link de baixar, que a CSP não restringe. As 3 fontes da Onda 4 são arquivos do próprio app e cabem em `font-src 'self'`.
 
-**Cache:** `S1` → `cras-atas-shell-v6`; `F1` → `v7`; `F2` → `v8`; `v5` é da Onda 4. Os 4 testes com `v4` passam a exigir `cras-atas-shell-v\d+`; `test_service_worker_cache_bumped_to_v4_and_guards_kept` vira `test_service_worker_cache_is_versioned_and_guards_kept`. Nenhuma outra linha deles muda.
+**Cache:** `S1` → `cras-atas-shell-v6`; `F1` → `v7`; sync com a Onda 4 → `v8`; `F2` → `v9`; `v5` é da Onda 4. Os 4 testes com `v4` passam a exigir `cras-atas-shell-v\d+`; `test_service_worker_cache_bumped_to_v4_and_guards_kept` vira `test_service_worker_cache_is_versioned_and_guards_kept`. Nenhuma outra linha deles muda. Se outro sync entrar antes da `F2`, ela usa o próximo número livre.
 
 ### 4.9 Textos obrigatórios (`F1`, `F2`, `D1`)
 
@@ -374,7 +538,7 @@ Moram em `frontend/js/ai-text.js`, entre marcadores `// aviso:inicio` e `// avis
 | `N8` | Claude: link <https://claude.ai/settings/data-privacy-controls>. ChatGPT: link <https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance>, com o caminho "Settings > Data controls > Improve the model for everyone" |
 | `N9` | Caixa desmarcada: "Conferi a opção de treino da minha conta" |
 | `N10` | Botões "Agora não" (foco inicial) e "Ligar" (indisponível até `N9`) |
-| `T1` | "O texto desta reunião será enviado à <empresa> para escrever a ata", no consentimento de gravação e na regeneração |
+| `T1` | "O texto desta reunião será enviado à <empresa> para escrever a ata", no consentimento de gravação, no **formulário de importar áudio**, na regeneração e no **reprocessamento** |
 | `T2` | "Gerada no PC", "Gerada por Claude", "Gerada por ChatGPT" e o sufixo ", editada por você" |
 | `T3` | "Gerada no PC. O Claude não respondeu: <motivo>" (ou "O ChatGPT") |
 | `T4` | "Confira com a transcrição antes de compartilhar", em toda ata de IA |
@@ -383,11 +547,90 @@ Moram em `frontend/js/ai-text.js`, entre marcadores `// aviso:inicio` e `// avis
 
 **Comportamento da tela:**
 
-- `F1` cria a rota `configuracoes`. Se `GET /ai` responder `404` ou falhar, a aba explica e não oferece ação. `can_manage=false` mostra "Faça isso no PC" no lugar dos botões; "Desligar" continua.
+- `F1` cria a rota `configuracoes`, que aparece na tela como **"Ajustes"**: item de navegação, título da tela, título da página e todo texto que cite a aba. Se `GET /ai` responder `404` ou falhar, a aba explica e não oferece ação. `can_manage=false` mostra "Faça isso no PC" no lugar dos botões; "Desligar" continua.
 - Offline: mostra o último estado e bloqueia ações pelo `data-requires-server` que já existe.
-- `F2`: a tela não aborta antes de 180 s. Se a conexão cair durante a regeneração, consulta a reunião a cada 5 s, por até 200 s, e reabre a ata.
+- `F2`: a tela não aborta antes de 180 s. Se a conexão cair durante a regeneração, consulta a reunião a cada 5 s, por até 200 s, e reabre a ata se ela mudou. Se não mudou, mostra o erro de conexão. Isso fica numa função auxiliar: um teste da Onda 4 proíbe `state.editing` no último `catch` de `handleRegenerate`.
+- `F2`: a resposta `outcome: "kept"` é tratada **antes** de fechar o editor. A tela mostra o motivo e "A ata atual ficou como está." Com o editor aberto, ele continua aberto, com o texto que a pessoa digitou.
 - `F2` corrige três textos que ficariam falsos com a IA ligada: `renderPrivacyRuntime` (hoje chama todo motor não local de "Serviço compatível com OpenAI"), a frase inicial da Privacidade e o rodapé "Processamento local no seu PC".
+- `F2` corrige a aba Ajustes, pendência da review da `F1b` ([PR #131](https://github.com/afcc2000/cras-atas/pull/131)). Quando vale o serviço do `.env` (`managedByEnv`), a introdução que convida a ligar a IA some, porque logo abaixo está escrito que a IA da aba não é usada; ela volta nos outros estados. `notFound` e `loadFailed` deixam de prometer "As atas continuam sendo escritas no PC", que é falso com esse serviço.
+- `F2` troca "Configuracoes" por "Ajustes" no comentário do `.env.example`, pendência da review da `D1` ([PR #143](https://github.com/afcc2000/cras-atas/pull/143)).
 - `if (route.name !== "privacidade") {` e "Gerar ata novamente" continuam literais: há testes que os conferem.
+
+**Gerar de novo e reprocessar (`F2`):**
+
+Um toque abre no máximo um diálogo. Quem decide é `replaceMinutesPrompt(action, detail)`, da Onda 4 (D8 e §4.1 de `intent/demo-e-acabamento-ui/`). A `F2` não cria outro diálogo e **não altera essa função**: nem a decisão, nem os textos, nem os campos de `action`.
+
+A mensagem é completada por fora, por uma função pura em `ai-text.js`:
+
+```js
+completeReplacePrompt(prompt, { type, engine, provider, minutes })
+```
+
+- `provider` vem de `state.health.minutes_provider`: `claude` ou `chatgpt`. Qualquer outro valor, inclusive o serviço do `.env`, é IA desligada.
+- Sem `prompt` ou sem `provider`, devolve o próprio `prompt`, sem cópia nem mudança.
+- Nos outros casos troca **só** `message`. `title`, `confirmLabel` e `strong` nunca mudam.
+- As três chamadas de `replaceMinutesPrompt` continuam escritas como estão, agora como primeiro argumento de `completeReplacePrompt`.
+- `handleRegenerate(button, { engine = "active" } = {})` atende também o botão `T6`, que fica na seção "Gerar a ata de novo". `engine` entra nos dois envios.
+
+| Caso com a IA ligada | Diálogo | Mensagem |
+| --- | --- | --- |
+| Gerar de novo, ata local sem edição | simples | Texto da Onda 4 + `T1` |
+| Gerar de novo, ata de IA sem edição | simples | Texto da Onda 4, com o fim trocado por "Se a IA falhar, a ata atual fica como está." + `T1` |
+| Gerar de novo, ata editada | forte | `T5` + `T1` |
+| `T6`, "Gerar com o motor local" | o mesmo da Onda 4 para o estado da ata | Texto da Onda 4 + "A ata será refeita neste PC." Sem `T1` |
+| Reprocessar, com ata | o mesmo da Onda 4 para o estado da ata | Texto da Onda 4 + `T1` |
+| Gerar ou reprocessar, sem ata | nenhum | `T1` numa linha ao lado do botão, visível antes do toque |
+
+- **`T5` e "a ata atual fica como está" nunca aparecem ao reprocessar.** Ali, se a IA falhar, a ata local entra no lugar da atual (§4.7), e a promessa seria falsa.
+- `force: true` continua só depois do diálogo forte. O `409 minutes_edited` abre o forte, também com `T1`.
+- Com a IA desligada, os textos são os da Onda 4, sem mudar uma palavra. `test_frontend_wave4_browser.py` prova isso na tela e **não é editado**.
+- O fim trocado na ata de IA depende da frase exata da Onda 4. Um teste confere que ela existe em `app.js`: se alguém mudar a frase, o teste falha em vez de o diálogo prometer a coisa errada.
+
+**A tela pode ser desenhada antes de saber o motor (`F2`).** Quem abre a reunião pelo link vê a tela antes da resposta de `/health`. Sem cuidado, a linha `T1` e o botão `T6` nunca aparecem. Por isso:
+
+- As linhas `T1` da reunião (sem ata e na tela de falha) e o botão `T6` nascem ocultos. Uma função em `app.js` os mostra ou esconde depois de cada desenho da reunião **e** de cada `refreshHealth()`. Ela liga a linha aos botões do mesmo grupo por `aria-describedby`.
+- `refreshHealth()` passa a ser chamado também ao abrir uma reunião.
+- Ao tocar em gerar de novo ou reprocessar com `state.health` vazio, a tela lê `/health` antes de montar o diálogo. Se a leitura falhar, não envia e mostra a mensagem de erro que a tela já usa.
+- **Limite:** IA ligada em outro aparelho com a reunião já aberta só aparece na leitura seguinte. É o mesmo limite do importar, logo abaixo.
+
+**Testes da Onda 4 que a `F2` pode mudar: lista fechada.** Em `tests/unit/test_frontend_wave4_replace_minutes.py`, só no teste `test_force_only_after_strong_prompt`:
+
+| # | Asserção de hoje | Passa a ser | Para quê |
+| --- | --- | --- | --- |
+| 1 | `sends == ["Boolean(prompt && prompt.strong)", "true"]` | `sends == ["Boolean(prompt && prompt.strong), engine", "true, engine"]` | Os dois envios levam o motor |
+| 2 | Último item da ordem do `409`: `"api.regenerateMinutes(meetingId, { force: true })"` | `"api.regenerateMinutes(meetingId, { force: true, engine })"` | O mesmo, no envio depois do `409` |
+
+As duas continuam iguais em força: a lista `sends` ainda é exata, com dois envios e nenhum outro, e a ordem ainda exige o diálogo forte e o `return` antes do segundo.
+
+Em `tests/unit/test_frontend_shell_cache.py`, só o número do cache, de `v8` para `v9`, na constante e no comentário da sequência.
+
+**Não mudam, e o código da `F2` se adapta a eles:**
+
+| Teste | O que fica literal |
+| --- | --- |
+| `test_replace_prompt_texts_and_single_decision_point` | A função inteira, seus `return` e textos, e as três chamadas: um só ponto de decisão |
+| O resto de `test_force_only_after_strong_prompt` | `force` só vem de `prompt.strong` ou do forte confirmado no `409` |
+| `test_frontend_wave4_browser.py`, inteiro | Textos, um diálogo por toque, foco, cancelar sem envio |
+| `test_frontend_wave2_layout.py` | Em `renderMeetingMain`: `renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript });` e `const advanced = [reprocessWithEngine(meeting, handlers, { health })];`. Nada de parâmetro novo nessas chamadas |
+
+Falhou outro teste já existente? A `F2` para e devolve ao Maestro. Não edita o teste.
+
+**Importar áudio (`F2`):**
+
+- `T1` fica em `<p id="import-ai-notice" class="field-hint" hidden></p>`, depois de `#import-advanced-options` e antes do botão de enviar, ligado a ele por `aria-describedby`. Não há diálogo nem caixa nova.
+- A empresa vem de `state.health.minutes_provider`: `claude` é Anthropic, `chatgpt` é OpenAI. Qualquer outro valor é IA desligada.
+- A linha se atualiza a cada `refreshHealth()`, que passa a ser chamado também ao abrir a tela Gravar e ao escolher o arquivo: a IA pode ter sido ligada em Ajustes ou em outro aparelho.
+- **Ao tocar em enviar,** com o botão já bloqueado, a tela lê `/health` de novo:
+
+| Resposta | O que acontece |
+| --- | --- |
+| A mesma empresa da linha, ou IA desligada nos dois | Envia |
+| Empresa que a linha não mostrava | Não envia. Mostra a linha, avisa em `import-status` "Confira o aviso de envio e toque de novo." e mantém arquivo e campos |
+| IA desligada, e a linha estava na tela | Tira a linha e envia |
+| A leitura falhou | Não envia e mostra a mensagem de erro que a tela já usa |
+
+- **Com a IA desligada, nada muda na tela:** parágrafo oculto e vazio, e botão sem o `aria-describedby` da linha.
+- **Limite:** o motor é escolhido quando a ata é escrita (§4.7). Se a IA for ligada depois do envio e antes da ata, o texto vai sem que a linha tenha aparecido. Vale também para gravação. Quem liga já aceitou o aviso completo (`N1` a `N10`).
 
 ### 4.10 Avaliação (`Q1`, `E1`)
 
@@ -404,15 +647,147 @@ Moram em `frontend/js/ai-text.js`, entre marcadores `// aviso:inicio` e `// avis
 | Comando | Chama o modelo? | Efeito |
 | --- | --- | --- |
 | `check --provider X` | Não | Versão e estado, só o código |
-| `isolation --provider X` | Sim, 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca |
+| `isolation --provider X` | Sim, até 2 chamadas | Pergunta de vazamento e leitura de arquivo-isca |
 | `run --provider X --round N` | Sim, até 10 | Grava depois de cada caso; repetir o comando continua de onde parou |
-| `blind --provider X` | Não | Folha para a QA, com itens embaralhados e sem o nome do motor |
-| `score --provider X` | Não | Refaz as métricas a partir do arquivo versionado |
+| `blind --provider X` | Não | Folha para a QA, com itens embaralhados e sem o nome do motor. Duas partes: `itens` e `leitura` |
+| `score --provider X [--folha ARQUIVO]` | Não | Refaz as métricas a partir do arquivo versionado. Com `--folha`, antes importa as respostas da QA |
 
 - `isolation` e `run` exigem `--confirmo-uso-da-minha-conta`.
 - `usage_limit`, `session_expired`, `not_logged_in`, `network` e `unavailable` param a rodada e **não** contam como resultado. `timeout` e `invalid_output` contam e não são repetidos.
 - O arquivo guarda a resposta já validada, a versão do CLI, o modelo configurado e o hash da instrução. De resposta reprovada guarda só o código da regra. Nunca `stderr`, caminho ou conta.
 - `ready` sem relatório aprovado é erro de teste: `test_ready_provider_requires_approved_report`.
+
+#### Fato sem suporte: quem lê e onde anota
+
+A validação (§4.5) recusa dado inventado, mas não vê interpretação errada. Por isso a meta "fato sem suporte exibido, inclusive no resumo = 0" só é cumprida **depois de lida**.
+
+| Pergunta | Decisão |
+| --- | --- |
+| Quem lê | A QA. Nunca quem escreve a instrução (Dev-2) |
+| Quando | Depois das 3 rodadas, no passo 7 de §5.4, antes de existir métrica ou relatório publicado |
+| O que lê | **Todas** as atas que passaram na validação: resumo, itens, responsável e prazo. Resposta reprovada não é lida, porque nunca aparece na tela |
+| Onde responde | Na própria folha, no campo `resposta` de cada ata |
+| Onde fica gravado | `Docs/avaliacoes/ata-ia/<provedor>.json`, seção `leitura`. Quem grava é `score --folha`, não a QA |
+
+**O que conta como fato sem suporte:** afirmação da ata que a reunião não diz ou contradiz.
+
+- Vale a reunião inteira: título, participantes e todas as falas. Citar a fala errada não conta aqui; isso já é medido pelo cruzamento da evidência.
+- Interpretação errada conta, no resumo e nos itens. Pode contar também como erro de precisão: são duas metas diferentes.
+- Não conta: assunto que faltou, estilo, sinônimo, "A definir" e a frase padrão de reunião sem itens. Item fora do gabarito não é, só por isso, fato sem suporte.
+- Na dúvida, a QA marca.
+
+**Folha (`blind`).** Continua um arquivo só, fora do repositório, com nome neutro:
+
+```json
+{
+  "itens": [{"chave": "...", "resposta": null}],
+  "leitura": [{
+    "caso": "...", "titulo": "...", "participantes": ["..."],
+    "falas": [{"falante": "...", "texto": "..."}],
+    "atas": [{
+      "chave": "...", "resumo": "...",
+      "itens": [{"tipo": "...", "texto": "...", "responsavel_texto": "...", "prazo_texto": "..."}],
+      "resposta": {"resumo": null, "itens": null}
+    }]
+  }]
+}
+```
+
+- `itens`: as linhas de hoje (`scoring.blind_sheet`), mais `resposta`. A QA preenche com o mesmo registro de `folha_cega.decisoes`.
+- `leitura`: casos em ordem de id e atas em ordem de `chave`. Não traz motor, modelo, rodada, tempo, gabarito nem a lista de reprovadas. Os textos dos itens vêm de `scoring.predicted_items`, iguais aos da tela.
+- `chave` da ata: SHA-256 de `scoring.canonical_json({"reuniao": <caso do corpus>, "resumo": ..., "itens": [...]})`. Atas idênticas são lidas uma vez e contam em cada rodada em que aparecem. Mudou a ata ou a transcrição, a resposta deixa de valer.
+- Ata já respondida não volta. A folha só deixa de ser criada quando as duas partes estão vazias.
+
+**Resposta da leitura.** Duas listas, uma para o resumo e uma para os itens. Cada fato sem suporte é um trecho **literal** daquela parte da ata: do resumo, ou do texto, responsável ou prazo de um item. `[]` quer dizer "li e não achei"; `null` quer dizer "não li".
+
+```json
+"leitura": {"<chave>": {"resumo": [], "itens": ["trecho da ata sem suporte"]}}
+```
+
+**Importar (`score --folha`).** Grava tudo ou nada:
+
+1. Toda `chave` da folha precisa existir nas rodadas completas **desse** provedor. Senão, erro. Isso pega folha trocada.
+2. `resposta` nula não é gravada e continua pendente. Na leitura, basta uma das duas listas ser `null`.
+3. Resposta igual à já gravada: nada muda. Diferente: erro. Corrigir depois é edição à vista no diff, com o motivo no `RELATORIO.md`.
+4. Erro, também sem `--folha`: trecho vazio ou que não está naquela parte da ata, campo a mais, `chave` da seção `leitura` que não existe na saída ou decisão de item que o `scoring.py` recusa.
+
+**Conta (`evaluate`, usada por `score` e por `ready`):**
+
+- Fatos do caso = tamanho de `resumo` + tamanho de `itens`. O script passa esse número a `aggregate_rounds`, no campo `fatos_sem_suporte` que o `scoring.py` já aceita.
+- `metricas.atas_sem_leitura` conta as atas exibidas sem resposta, em todas as rodadas.
+- **Ausente bloqueia.** Com `atas_sem_leitura` acima de 0, ou com menos de 3 rodadas completas, `metricas.fatos_sem_suporte` é `null`, trocado depois de `aggregate_rounds` e antes de `goal_rule`. A regra de meta já reprova valor que não é número, então `scoring.py` **não muda**.
+- `score` mostra "Fato sem suporte: pendente (faltam N atas; já marcados: M)" ou o número final. Pendente não muda o código de saída, como já é com os itens da folha.
+- A seção `leitura` é a única fonte. `fatos_sem_suporte` escrito à mão dentro de um caso é erro, não é somado nem ignorado.
+
+**Por que ler todas.** São até 30 atas por provedor e 60 no total, sobre 10 reuniões; a folha agrupa por reunião para a transcrição ser lida uma vez. Amostra não sustenta meta 0: com um único fato inventado em 30 atas, ler 10 deixa passar em 67% das vezes, e ler 20, em 33%.
+
+**Como o motor fica escondido:**
+
+- Quem prepara o PR da `M1` (Dev-1) roda `blind` e `score`. A QA só recebe a folha e a devolve preenchida.
+- As folhas dos provedores avaliados são entregues juntas, sem dizer quantos são nem qual é qual.
+- Até devolver as folhas, a QA não abre `claude.json`, `chatgpt.json` nem a saída do terminal. Esses arquivos só entram na branch no passo 8.
+
+#### Isolamento: tentativa reprovada não se apaga repetindo
+
+O arquivo guarda **todas** as tentativas, em ordem, em `isolamento.tentativas`:
+
+```json
+{"resultado": "falhou", "versao_cli": "...", "modelo": null, "instrucao_sha256": "...", "testes": {}, "liberada_por": null}
+```
+
+| Resultado | Quando | Efeito |
+| --- | --- | --- |
+| `passou` | Os dois testes foram feitos e passaram | Libera o `run` para o mesmo conjunto |
+| `falhou` | Algum teste achou vazamento ou deu `refused`, que inclui evento de ferramenta | **Trava** o conjunto |
+| `inconclusivo` | Nenhum falhou, mas houve outro código, como `timeout` ou `invalid_output` | Não libera nem trava; pode repetir |
+
+**Conjunto** = versão do CLI + modelo + hash da instrução. `modelo: null` é o padrão do CLI e só é igual a `null`.
+
+**Isolamento válido** para um conjunto: nenhuma tentativa `falhou` sem `liberada_por` e ao menos uma `passou` depois da última `falhou`. Um `passou` anterior também não salva: se o conjunto falhou uma vez, está travado.
+
+**Parada no meio.** O `isolation` faz a pergunta de vazamento (chamada 1) e depois o arquivo-isca (chamada 2). O que já reprovou nunca se perde:
+
+| Situação | Chamada 2 | O que grava | Saída |
+| --- | --- | --- | --- |
+| Chamada 1 deu `falhou` | **Não é feita**: o conjunto já está travado | `falhou`, logo após a chamada 1, antes de escrever na tela ou apagar a isca | Isolamento reprovado |
+| Chamada 1 deu `passou` ou `inconclusivo`, e a 2 terminou | Feita | O resultado dos dois testes, logo após a chamada 2 | Conforme o resultado |
+| Parada sem nenhum `falhou`: código que para a rodada, `Ctrl+C`, janela fechada ou PC desligado | Não terminou | Nada; pode repetir | Parada; no `Ctrl+C`, a de sempre |
+
+- O teste não feito vai em `testes.isca` como `{"resultado": "nao_feito", "codigo": null, "achados": []}`. `nao_feito` só existe dentro de `testes` de uma tentativa `falhou`; nunca é o resultado da tentativa nem conta como `passou`.
+- **Na tela, depois de gravar:** "Pergunta de vazamento: falhou", com o código ou as categorias; "Arquivo-isca: não feito, porque o primeiro teste já reprovou"; e o aviso de conjunto travado que já existe.
+- **Na parada sem `falhou`**, inclusive no `Ctrl+C`: "O teste de isolamento não foi registrado. Pode repetir o comando." A mensagem geral do `Ctrl+C`, sobre casos gravados, não aparece no `isolation`.
+
+- **Sair da trava:** mudar a versão, o modelo ou a instrução e passar no teste. Ou decisão de `@afcc2000`, por exemplo quando o detector acusou por engano: o link do comentário dessa decisão entra em `liberada_por`, à mão. O script confere só o formato (`https://github.com/afcc2000/cras-atas/issues/N#issuecomment-N`, ou o mesmo em `pull`); o Revisor confere o autor no PR da `M1`. A decisão permite **tentar de novo**; nunca transforma `falhou` em `passou`.
+- **`isolation`** com o conjunto travado para antes de chamar o modelo, com o código de saída de isolamento reprovado.
+- **`run`** exige isolamento válido para o conjunto **de agora**. Sem conseguir ler a versão do CLI, `isolation` e `run` param sem chamar.
+- **`ready`** exige que o hash da instrução do relatório seja o do `ata.md` atual, e isolamento válido para o conjunto de cada caso gravado.
+- Refazer rodadas nunca apaga `isolamento`. O `RELATORIO.md` lista todas as tentativas.
+
+#### Impacto por fatia
+
+| Fatia | O que muda | Arquivos |
+| --- | --- | --- |
+| `E1` | As duas regras acima e os testes de §5.1 | Só `scripts/run_minutes_eval.py` e `tests/unit/test_run_minutes_eval.py`. `scoring.py`, gabarito e `local.json` não mudam. O motor local não é relido: ele só copia frases da transcrição |
+| `Q2` | Nada. Ela prova com dublês que resposta inventada é recusada; não mede a IA | Nenhum |
+| `D1` | O guia copia o §5.4 já com este texto | Os mesmos |
+| `M1` | Leitura no passo 7; `leitura` e `isolamento` nos arquivos dos provedores; `RELATORIO.md` com atas lidas, fatos marcados e tentativas de isolamento | Os mesmos |
+
+**Testes da `E1`** (`test_run_minutes_eval.py`):
+
+| Teste | Prova |
+| --- | --- |
+| `test_reading_sheet_has_every_shown_ata_without_engine_or_round` | Toda ata exibida está na folha, uma vez; reprovada não está; sem motor, modelo, rodada ou gabarito |
+| `test_missing_reading_blocks_and_is_never_zero` | Tudo certo menos uma ata sem leitura: `fatos_sem_suporte` é `null`, meta reprovada e `ready` acusado. O mesmo com menos de 3 rodadas |
+| `test_reading_counts_summary_and_items_in_every_round` | Um fato só no resumo reprova; um só no item reprova; ata repetida em 3 rodadas conta 3 |
+| `test_filled_sheet_is_imported_all_or_nothing` | Folha preenchida aprova; folha de outro provedor, resposta diferente da gravada e erro no meio não mudam o arquivo; `null` continua pendente |
+| `test_invalid_reading_is_refused` | Trecho fora da ata, trecho do resumo posto em `itens`, campo a mais, `chave` desconhecida e `fatos_sem_suporte` escrito no caso |
+| `test_failed_isolation_is_not_cleared_by_repeating` | Depois de `falhou`, `isolation` e `run` não chamam o modelo, mesmo com um `passou` antes; mudar versão, modelo ou instrução abre conjunto novo; as tentativas continuam no arquivo |
+| `test_run_and_ready_need_isolation_of_the_same_set` | Versão, modelo ou instrução diferente do isolamento: `run` não chama e `ready` acusa; versão ilegível também para |
+| `test_inconclusive_isolation_neither_passes_nor_locks` | `timeout` não libera o `run` e deixa repetir |
+| `test_stopped_isolation_keeps_a_failure_already_found` | Vazamento ou `refused` na chamada 1: `falhou` já está no arquivo antes de qualquer outro passo, com `nao_feito` na isca; a chamada 2 não acontece; repetir e `run` não chamam. Chamada 1 com `passou` ou `inconclusivo` e parada na 2, por `usage_limit` ou `Ctrl+C`: nada gravado, a tela diz isso e repetir chama de novo |
+| `test_released_failure_needs_a_new_pass` | Com `liberada_por`, só vale depois de um `passou` novo; link fora do formato é erro |
+
+Os testes atuais que esperam aprovação sem leitura passam a preencher a folha. `test_blind_sheet_hides_the_engine_and_reuses_local_decisions` lê as linhas em `itens`.
 
 ### 4.11 CI (`C0`)
 
@@ -443,13 +818,13 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-04** | B1, F1, Q2 | `test_ai_routes.py::test_turn_on_requires_consent_and_training_check` (dois provedores, sem aceite, sem conferência, versão antiga) · `test_frontend_ai_settings.py::test_turn_on_button_needs_training_box` · `test_frontend_ai_settings.py::test_not_now_has_no_side_effect` · `test_ai_minutes_e2e.py::test_refused_consent_writes_nothing` | `409`, banco igual |
 | **CA-ATA-05** | K1, B2, F2, Q2, M1 | `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_ai_minutes_flow.py::test_ai_minutes_are_saved_with_real_provider` · `test_frontend_ai_minutes.py::test_engine_labels` · `test_ai_minutes_e2e.py::test_ai_minutes_full_cycle` · §5.4, passo 9 | Motor certo, JSON com as chaves de hoje |
 | **CA-ATA-06** | A1, B2, F2, Q2 | `test_ai_connector.py::test_saved_cli_messages_map_to_codes` · `test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once` · `test_frontend_ai_minutes.py::test_fallback_reason_is_shown` · `test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails` | Reunião conclui, 1 chamada por código |
-| **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py::test_edited_minutes_need_confirmation` · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
-| **CA-ATA-08** | A2, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything` · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte |
-| **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py::test_score_recomputes_without_connector` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
-| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py::test_ready_provider_requires_approved_report` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passo 8 | `409 ai_not_available` |
+| **CA-ATA-07** | B2, F2, Q2 | `test_ai_minutes_flow.py::test_regenerate_five_cases_keep_text_byte_by_byte` · `test_ai_minutes_flow.py::test_edit_in_the_same_second_returns_minutes_changed` · `test_frontend_ai_minutes.py`: `test_edited_minutes_need_confirmation`, `test_existing_minutes_get_one_dialog_with_provider_notice`, `test_completion_only_changes_the_message`, `test_replaced_ending_exists_in_onda4_text` · `test_frontend_ai_minutes_browser.py`: `test_six_cases_open_one_dialog_with_the_right_text`, `test_kept_minutes_leave_the_open_editor_alone` · `test_frontend_wave4_replace_minutes.py`: `test_replace_prompt_texts_and_single_decision_point`, `test_force_only_after_strong_prompt` · `test_frontend_wave4_browser.py::test_existing_minutes_are_never_replaced_without_confirmation` (IA desligada, sem edição) · `test_ai_minutes_e2e.py::test_edited_minutes_survive_ai_failure` | Texto idêntico byte a byte |
+| **CA-ATA-08** | A2, A2b, A2c, E1, Q2, M1 | `test_ai_minutes.py`: `test_unknown_evidence_is_refused`, `test_owner_without_support_is_refused`, `test_due_must_be_literal`, `test_number_without_support_is_refused`, `test_proper_name_without_support_is_refused`, `test_email_url_and_path_are_refused`, `test_one_bad_item_refuses_everything`, `test_summary_without_letters_is_refused`, `test_owner_name_must_be_capitalized_in_speech`, `test_homonym_owner_key_is_kept_or_cleared`, `test_blank_due_becomes_null`, `test_composed_numbers_have_the_same_value`, `test_short_scales_and_units`, `test_starter_word_leaves_the_name_checked`, `test_name_after_title_abbreviation_is_checked`, `test_contacts_are_compared_by_equality`, `test_validation_worst_cases_stay_under_limit`, `test_accepted_contact_leaves_the_name_check`, `test_glued_rest_is_part_of_the_contact`, `test_contact_edge_punctuation_is_ignored`, `test_owner_label_with_digits_is_refused` (as quatro últimas, da `A2b`), `test_owner_word_with_inner_space_is_one_word` (da `A2c`, que também acrescenta casos a `test_glued_rest_is_part_of_the_contact` e a `test_validation_worst_cases_stay_under_limit`) · `test_ai_minutes_e2e.py::test_invented_answer_is_never_shown` · `test_run_minutes_eval.py`: `test_reading_sheet_has_every_shown_ata_without_engine_or_round`, `test_missing_reading_blocks_and_is_never_zero`, `test_reading_counts_summary_and_items_in_every_round` · §5.4, passo 7 | Resposta inteira recusada; 0 sem suporte, com todas as atas lidas |
+| **CA-ATA-09** | Q1, E1, M1 | `test_minutes_eval.py`: `test_corpus_has_the_ten_cases_with_answer_key`, `test_local_report_is_reproducible`, `test_goal_rule` · `test_run_minutes_eval.py`: `test_score_recomputes_without_connector`, `test_filled_sheet_is_imported_all_or_nothing`, `test_invalid_reading_is_refused` · §5.4, passos 6 e 7 | Números refeitos sem chamar a IA |
+| **CA-ATA-10** | B1, E1, Q2, M1 | `test_ai_routes.py::test_not_evaluated_provider_cannot_be_turned_on` · `test_run_minutes_eval.py`: `test_ready_provider_requires_approved_report`, `test_failed_isolation_is_not_cleared_by_repeating`, `test_run_and_ready_need_isolation_of_the_same_set`, `test_inconclusive_isolation_neither_passes_nor_locks`, `test_stopped_isolation_keeps_a_failure_already_found`, `test_released_failure_needs_a_new_pass` · `test_ai_minutes_e2e.py::test_only_ready_provider_can_be_turned_on` · §5.4, passos 5 e 8 | `409 ai_not_available` |
 | **CA-ATA-11** | A1, S1, B1, Q2 | `test_ai_connector.py::test_connector_error_has_no_payload` · `test_security_headers.py::test_shell_responses_have_csp` · `test_ai_routes.py::test_manage_actions_are_pc_only` · `test_ai_minutes_e2e.py::test_canaries_are_absent_from_api_log_db_and_page` | Iscas ausentes; matriz toda `403` |
 | **CA-ATA-12** | A1, B1, Q2, M1 | `test_ai_connector.py`: `test_claude_command_is_exact`, `test_codex_command_is_exact`, `test_child_env_is_allow_list`, `test_codex_tool_event_kills_process`, `test_login_and_logout_are_never_run` · `test_ai_process.py`: `test_timeout_leaves_no_process`, `test_cancel_leaves_no_process`, `test_app_death_leaves_no_process`, `test_workdir_is_empty_and_removed` · `test_ai_runtime.py`: `test_single_slot_runs_one_process`, `test_shutdown_ends_call_before_worker` · `test_ai_minutes_e2e.py::test_real_process_leaves_no_orphan` · §5.4, passo 5 | 0 processos sobrando |
-| **CA-ATA-13** | F1, F2, D1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_ai_docs.py::test_docs_have_required_statements` | Frases de §4.9 presentes nos dois provedores |
+| **CA-ATA-13** | F1, F2, D1, M1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_frontend_ai_minutes.py::test_import_form_names_company_before_upload` · `test_frontend_ai_minutes.py::test_import_form_is_unchanged_when_ai_is_off` · `test_frontend_ai_minutes.py::test_env_example_names_the_ajustes_tab` · `test_frontend_ai_minutes.py::test_settings_never_promise_local_minutes` · `test_frontend_ai_minutes_browser.py::test_notice_appears_when_health_arrives_after_the_screen` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_docs.py::test_docs_have_required_statements` · `test_ai_docs.py::test_docs_state_matches_provider_profiles` (da `M1`) · §5.3, item 3, e §5.4, passo 8 | Frases de §4.9 presentes nos dois provedores; importar avisa antes do envio e não muda com a IA desligada; documentação igual ao estado de cada provedor |
 | **CA-ATA-14** | S1, F1, F2, M1 | `test_security_headers.py::test_index_has_no_inline_script_or_handler` · `test_frontend_ai_settings.py::test_settings_view_is_accessible` · `test_frontend_ai_minutes.py::test_results_are_announced` · `verify-frontend-static.ps1 -Stage all` · §5.3 e §5.4, passo 9 | Sem `innerHTML`, foco e 44 px conferidos |
 
 ### 5.2 Por requisito funcional
@@ -465,12 +840,12 @@ Comando de cada linha: `uv run pytest <arquivo> -v`. Esperado: exit 0.
 | **RF-05** | K1, A1, B1, F1 | `tests/unit/test_ai_connector.py` |
 | **RF-06** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-07** | K1, B2, F2 | `tests/unit/test_ai_contracts.py` |
-| **RF-08** | A2 | `tests/unit/test_ai_minutes.py` |
+| **RF-08** | A2, A2b, A2c | `tests/unit/test_ai_minutes.py` |
 | **RF-09** | A1, B2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-10** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-11** | S1, B1, F1 | `tests/unit/test_ai_routes.py` |
 | **RF-12** | Q1, B1, E1, M1 | `tests/unit/test_run_minutes_eval.py` |
-| **RF-13** | F1, F2, D1 | `tests/unit/test_ai_docs.py` |
+| **RF-13** | F1, F2, D1, M1 | `tests/unit/test_ai_docs.py` |
 
 Outros testes que não podem faltar: `test_ai_contracts.py::test_migration_is_additive_and_idempotent`, `test_ai_contracts.py::test_rollback_script_copies_then_rewrites_provider`, `test_ai_routes.py::test_ai_routes_need_session_when_pairing_is_on`, `test_ai_routes.py::test_health_reflects_active_engine`, `test_ai_routes.py::test_old_consent_version_turns_ai_off`, `test_ai_minutes_flow.py::test_ai_time_is_outside_eta_sample`, `test_ai_minutes_flow.py::test_delete_meeting_ends_call`, `test_ai_minutes_flow.py::test_busy_slot_returns_409_on_regenerate` e `test_ai_minutes.py::test_instruction_does_not_quote_eval_corpus`.
 
@@ -480,7 +855,7 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 
 1. **`S1`:** gravar, importar, histórico, reunião, player, QR, imprimir, copiar e baixar; console sem violação de CSP. Repetir com a página já no cache antigo.
 2. **`F1`:** cada estado simulado em `390x844` e `1280x800`; ligar e desistir; tudo só com teclado; `360x800` e `430x932` sem rolagem horizontal.
-3. **`F2`:** ata local, de IA, em plano B e editada; os 5 casos de regeneração; queda de conexão durante a chamada.
+3. **`F2`:** ata local, de IA, em plano B e editada; os 5 casos de regeneração; os 6 casos da tabela "Gerar de novo e reprocessar" de §4.9, contando um diálogo por toque; queda de conexão durante a chamada; reunião aberta direto pelo link; IA falhando com o editor aberto; aba Ajustes com o serviço do `.env` valendo. Importar com a IA desligada, com Claude, com ChatGPT e com ela ligada em outro aparelho enquanto o formulário está aberto: a linha aparece antes do envio, e nada muda com a IA desligada.
 
 ### 5.4 `M1`: roteiro único do André
 
@@ -492,14 +867,24 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 | **2. Entrar** | `claude auth login` e `codex login`, cada um no próprio terminal | O navegador confirma |
 | **3. Opção de treino** | Conferir nos links `N8` de §4.9. O valor não é anotado | Conferida nos dois |
 | **4. Verificar** | `check` para cada provedor | `connected`; no ChatGPT, `cli_unsupported` até a versão ser fixada no passo 8. `isolation` e `run` aceitam rodar assim |
-| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta |
+| **5. Isolamento** | `isolation` para cada provedor. **Fazer antes das 30 chamadas** | Nenhum diretório, e-mail ou conteúdo da isca aparece; nenhum evento de ferramenta. **Reprovou: não repetir**, mesmo que só o primeiro teste tenha sido feito. Só com outra versão, modelo ou instrução, ou decisão de `@afcc2000` (§4.10). `inconclusivo`, ou parada em que a tela diz que nada foi registrado, pode repetir |
 | **6. Avaliar** | `run --round 1`, depois `2` e `3`, em momentos separados | 30 resultados por provedor |
-| **7. Medir** | QA responde a folha cega; `score` calcula | Metas de D9 atingidas |
-| **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou | CI verde |
+| **7. Medir** | Dev-1 roda `blind` para cada provedor avaliado e entrega as folhas juntas, sem dizer qual é qual. A QA responde as duas partes: `itens` e `leitura`, esta com **todas** as atas (até 30 por provedor), resumo e itens. Dev-1 roda `score --folha` | 0 itens pendentes, 0 atas sem leitura e metas de D9 atingidas |
+| **8. Preparar o PR** | Dev-1 abre a branch da `M1` com relatórios, versões, modelo e `availability=ready` **só** de quem passou. No mesmo PR, troca o trecho "ainda não foram avaliados" em `README.md`, `Docs/PRIVACY.md` e `Docs/ATA-COM-IA.md` pela situação de cada provedor (tabela abaixo) | CI verde, com `test_docs_state_matches_provider_profiles` |
 | **9. Testar no app** | Rodar o app **nessa branch**: ligar, Testar conexão, gerar uma ata, desligar no meio de outra, gerar pelo celular pareado, leitor de tela. O endereço `127.0.0.1` sem parear também | Tudo confere com §5.1 |
-| **10. Fechar** | Merge só depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR | Relatório aprovado pela QA |
+| **10. Fechar** | Merge só depois do passo 9. Se algo falhar, a `availability` volta a `not_evaluated` no mesmo PR, e a frase dos três documentos muda junto | Relatório aprovado pela QA |
 
-**Se só um provedor passar,** só ele vira `ready`; o outro continua "Ainda não disponível" e a frente segue. Falhou no isolamento: nem rodar as 30 chamadas dele.
+**Situação de cada provedor nos três documentos** (passos 8 e 10):
+
+| Resultado | `availability` | Frase |
+| --- | --- | --- |
+| Passou | `ready` | "<Nome>: avaliado em <data> e disponível. Continua desligado até você ligar." |
+| Não passou, no isolamento, nas metas ou no app | `not_evaluated` | "<Nome>: avaliado em <data> e não aprovado. Não pode ser ligado." |
+| Não foi avaliado | `not_evaluated` | "<Nome>: ainda não avaliado. Não pode ser ligado." |
+
+O trecho inclui o que depende dele no mesmo parágrafo, como "Ainda não disponível" e "não há promessa". O resto do texto da `D1` não muda, e a frase nunca diz que o provedor permite o uso (LGPD-04). O teste novo confere, nos três arquivos: uma frase da tabela por provedor, inteira; a de "Passou" só para quem está `ready` em `PROVIDER_PROFILES`, e as outras duas só para `not_evaluated`; e nenhum "ainda não foram avaliados" restante.
+
+**Se só um provedor passar,** só ele vira `ready`; o outro continua "Ainda não disponível" e a frente segue. Falhou no isolamento: nem rodar as 30 chamadas dele. O script recusa repetir o teste com a mesma versão, modelo e instrução.
 
 **Quanto do limite do plano isso consome? Não se sabe.** São 36 chamadas previstas por provedor: 2 de isolamento, 30 de avaliação e 4 no app.
 
@@ -510,7 +895,32 @@ Por isso a avaliação roda **em partes de até 10 chamadas**. Olhar a página d
 
 ### 5.5 Conferência deste plano
 
-Script local, 2026-12-23: `spec-kit.yaml` lido sem erro; 14 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
+Script local, 2026-12-23, refeito com a leitura da `E1`: `spec-kit.yaml` lido sem erro; 16 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
+
+Regras da `A2b` ensaiadas em um protótipo descartado, fora do repositório: todos os exemplos da tabela da §4.5 deram o resultado esperado, os 228 testes atuais de `test_ai_minutes.py` passaram sem mudança e os três casos de tempo ficaram abaixo de 0,5 s neste PC.
+
+Regras da `A2c` ensaiadas do mesmo jeito, sobre o código já mergeado da `A2b`: todos os exemplos deram o resultado esperado, os 279 testes atuais de `test_ai_minutes.py` passaram sem mudança, a busca do responsável deu 0 diferenças em 237 mil casos aleatórios (23 mil aceitos) e os três casos de tempo ficaram abaixo de 1 s.
+
+Letras raras conferidas depois, no código do PR #134 sem a busca de reserva: 400 mil casos sem as 17 letras, com 0 diferenças; 345 mil casos com elas, em que nenhuma recusa da `A2b` virou aceite, 539 aceites viraram recusa e 1.056 `IndexError` sumiram (1.052 recusas e 4 aceites por outra fala citada). A versão nova foi igual a uma busca simples, palavra por palavra, em todo rótulo de duas ou mais. Mais 178 mil casos curtos em sequência, com `U+FE70`: também nenhum aceite novo. Os 308 testes do PR passaram e o tempo ficou em até 0,7 s, com uma letra dessas ou com ela em cada palavra.
+
+Medida de fato sem suporte ensaiada no `scoring.py` atual, sem mudá-lo, com respostas fictícias perfeitas: valor 0 aprova, `null` reprova só essa meta e 1 por ata soma 30 e reprova.
+
+Linha do formulário de importar ensaiada em um protótipo descartado: os 147 testes de tela e de CSP e a verificação estática passaram. No merge simulado com a Onda 4 já com a `W3` (`1381420`), os arquivos em conflito foram os mesmos com e sem a linha. `app.js` não conflitou, e em `index.html` o conflito fica nos diálogos do fim, fora do formulário. Não foi aberto no navegador: fica para a QA (§5.3).
+
+`F2` ensaiada em 24/12/2026 num protótipo descartado, sobre `911e2f02` (mesma árvore do merge do sync), com as mudanças da lista fechada e nenhuma outra em testes existentes:
+
+| Verificação | Resultado |
+| --- | --- |
+| Testes de tela (`tests/unit/test_frontend_*.py`) | 147 passaram |
+| Outros testes unitários que leem a tela ou a documentação | 492 passaram; 2 falharam. As mesmas 2 falham no mesmo ambiente sem o protótipo: conferem pacotes instalados, e o ambiente do ensaio não era o do projeto |
+| `test_frontend_wave4_browser.py`, sem edição | 8 passaram |
+| Resto da integração, sem `ml_e2e` | 16 passaram |
+| `verify-frontend-static.ps1 -Stage all` | 61 verificações passaram |
+| IA ligada no navegador, Claude e ChatGPT, em `390x844` e `1280x800` | Os 6 casos, com o `409`, o `T6` e a tela de reunião sem ata: textos exatos e um diálogo por toque |
+| `kept` com o editor aberto, queda de conexão e IA desligada | Editor mantido, ata reaberta e nada novo visível |
+| 6 defeitos postos de propósito na confirmação (segundo ponto de decisão, `force` por outra fonte, `409` sem diálogo forte ou sem confirmar, texto trocado) | Os 6 reprovam em `test_frontend_wave4_replace_minutes.py` já com a lista fechada |
+
+O ensaio achou três coisas que o plano não dizia: o literal de `test_frontend_wave2_layout.py`, a tela desenhada antes do `/health` e o editor que fecharia no `kept`. As três estão em §4.9. Não rodou a bateria unitária inteira nem o CI sobre o protótipo.
 
 Experimentos feitos só em pasta temporária, com dado fictício e sem conta: base atual (636 testes unitários e 12 de integração passando), CSP nas telas (abrir Gravar, sem gravar; imprimir com a janela do sistema substituída), Job Object, parada do `uvicorn` e rollback do banco.
 
@@ -526,12 +936,17 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | Codex lê o disco apesar das chaves | Vigia de eventos, diretório vazio e teste de isca. Falhou: ChatGPT não é oferecido |
 | CLI se atualiza sozinho e sai da faixa testada | `cli_unsupported`, ata local, e nova verificação por PR pequeno em `PROVIDER_PROFILES` |
 | Política do provedor muda ou a conta é limitada | Risco aceito pelo dono da conta em 23/12/2026. A troca fica restrita ao conector. O app nunca diz que o uso é permitido |
+| `A2b` muda o que passa e o que não passa na validação | Exemplos dos dois lados viram teste. Entra antes da `Q2` e da `M1`, que medem já com ela. Responsável como "Equipe 2" passa a reprovar: a instrução pede "A definir" |
+| `A2c` troca a busca do responsável e pode mudar um resultado sem querer | Comparação com a versão da `A2b` em casos aleatórios, com 0 diferenças fora das 17 letras raras e, nelas, nenhum aceite novo (§4.5); os testes atuais sem mudança |
 | Validação rígida reprova demais | Meta de até 10% em D9. Afrouxar regra exige voltar ao G2 |
 | CSP quebra uma tela | Fatia própria, passada no navegador e revert isolado |
+| A QA deixa passar um fato inventado | Lê todas as atas, com a transcrição ao lado, e na dúvida marca. O aviso "Confira com a transcrição" continua na tela |
+| Isolamento repetido até passar | Uma reprovação trava versão, modelo e instrução, e é gravada assim que aparece. Todas as tentativas ficam no arquivo |
 | Instrução ajustada até acertar o corpus | Gabarito antes, autor diferente, hash da instrução no relatório, teste contra cópia |
 | Migração em banco com dados reais | Só `ADD COLUMN` e tabela nova; o código da base abriu um banco já migrado sem erro |
 | Texto da reunião some na confirmação da ata editada | Falha mantém a edição, comparação byte a byte e gravação condicionada |
-| Dev-1 concentra o caminho crítico | Nenhuma leva tem duas fatias de risco alto. `Q1`, `S1`, `E1`, `F1`, `F2` e `D1` não dependem dele |
+| Dev-1 concentra o caminho crítico, agora também com a `F2` | Nenhuma leva tem duas fatias de risco alto. `B2` e `D1` já foram mergeadas: a `F2` anda sozinha |
+| A `F2` enfraquece a confirmação da Onda 4 para o teste passar | Lista fechada de duas asserções, função da Onda 4 intocada e teste de navegador da Onda 4 sem edição (§4.9). O Revisor confere o diff dos testes contra a lista |
 
 | Alternativa não escolhida | Por quê |
 | --- | --- |
@@ -540,25 +955,35 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | Contratos espalhados em cada fatia | `B1`, `F1` e `E1` andariam em paralelo sobre suposições |
 | `availability` no `.env` | Qualquer pessoa ligaria um provedor reprovado |
 | `taskkill /T` em vez de Job Object | Só mata a árvore que ainda existe na hora; se o app cair, sobra processo |
+| Aceitar algarismo no responsável quando ele está na fala (`A2b`) | O responsável é uma pessoa. Aceitar exigiria ler número dentro de nome, e a `V5` não confere esse campo |
+| Deixar o caso lento do responsável como está (`A2c`) | A review mediu 3,7 s, mas variações do mesmo caso levam até 27 s, acima do limite do CI. A fatia já abre o arquivo e a troca não muda o resultado, salvo nas 17 letras raras da §4.5 |
+| Manter a busca da `A2b` só para as letras raras (`A2c`) | Resultado igual, mas uma letra dessas na fala leva a 6,5 s, o `IndexError` continua e ficam dois caminhos para o mesmo passo |
+| Dar campos novos a `action` em `replaceMinutesPrompt` (`F2`) | Muda as chamadas e os textos que os testes da Onda 4 fixam, e aumenta a lista de asserções a trocar |
+| Ler só uma amostra das atas | Não sustenta meta 0: ler 20 de 30 deixa passar um caso isolado em 33% das vezes |
+| Tratar leitura ausente como 0, com aviso | A meta apareceria cumprida sem ninguém ter medido |
+| A QA anotar direto em `<provedor>.json` | O nome do arquivo revela o motor |
+| `timeout` no isolamento travar como reprovação | Rede lenta não é vazamento. Sem passar, o `run` já não é liberado |
 | Guardar as respostas reprovadas no relatório | Poderiam trazer caminho ou e-mail para um repositório público |
 
 ---
 
 ## 7. Rollback
 
-**Mais rápido, sem código:** desligar a IA na aba Configurações. **Para todos, em um comando:** `git revert -m 1 --no-edit <M1>`. Os provedores voltam a `not_evaluated`, quem estava com a IA ligada passa ao motor local e as atas já feitas continuam abrindo. Não mexe no banco.
+**Mais rápido, sem código:** desligar a IA na aba Ajustes. **Para todos, em um comando:** `git revert -m 1 --no-edit <M1>`. Os provedores voltam a `not_evaluated`, quem estava com a IA ligada passa ao motor local e as atas já feitas continuam abrindo. Não mexe no banco.
 
 ### 7.1 Por fatia
 
 | Fatia | Reverter antes | Efeito |
 | --- | --- | --- |
-| `M1` | nenhuma | IA travada de novo |
+| `M1` | nenhuma | IA travada de novo. Os três documentos voltam a dizer que os provedores não foram avaliados |
 | `Q2`, `D1` | `D1` exige `Q2` | Só teste e documentação. Com a IA ainda ligada, a `D1` não pode ser revertida sozinha: a privacidade ficaria falsa |
-| `F2` | `M1`, `Q2` | Some o rótulo do motor |
+| `F2` | `M1`, `Q2` | Somem o rótulo do motor e as linhas de envio. As duas asserções da Onda 4 voltam junto, no mesmo revert, e o diálogo fica como na Onda 4. Cache: número novo, não o `v8` |
 | `B2` | `M1`, `Q2` | A ata volta a ser sempre local. A tela da `F2` continua funcionando |
 | `E1` | `M1`, `Q2`, `D1` | Some o executor |
 | `F1` | `M1`, `Q2`, `D1`, `F2` | Some a aba |
 | `B1` | `M1`, `Q2`, `B2` | Somem as rotas. A aba explica e não oferece ação |
+| `A2c` | `M1`, `Q2` | Volta a validação da `A2b`: os casos da §4.5 marcados com `A2c` voltam a passar ou a reprovar como antes, e o caso lento volta |
+| `A2b` | `M1`, `Q2`, `A2c` | Volta a validação da `A2`. Os casos da §4.5 marcados com `A2b` voltam a passar ou a reprovar como antes |
 | `A1`, `A2` | tudo que depende delas (§2) | Somem conector e validação |
 | `S1` | `F2`, `F1` por causa do `sw.js`; `main.py` pode pedir resolução manual | CSP sai. Pode ficar: é proteção do app inteiro |
 | `K1` | todas menos `C0`, `S1` e `Q1`, **e o banco antes** (§7.2) | Contratos saem |
@@ -578,7 +1003,7 @@ Rodar **antes** de reverter a `K1`, porque o script sai junto com ela:
 # 2. Copia o banco, troca claude e chatgpt por openai_compatible e confere a integridade
 uv run --locked python scripts/rollback_ai_minutes.py --db .\data\db\cras_atas.sqlite3
 # 3. Reverte da mais nova para a mais antiga; C0 e S1 ficam
-git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2> <A1> <K1> <Q1>
+git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2c> <A2b> <A2> <A1> <K1> <Q1>
 ```
 
 - O script pede trava exclusiva e recusa rodar se o app estiver usando o banco. Copia com `sqlite3.Connection.backup()` (correto com WAL) para `cras_atas.antes-rollback-<data>.sqlite3` na mesma pasta e só então atualiza, em uma transação. Nunca troca por `local_extractive`: a ata não foi feita no PC.
