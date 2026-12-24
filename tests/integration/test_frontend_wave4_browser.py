@@ -839,6 +839,45 @@ return runAll(async (spec) => {
 });
 """
 
+# Fala comprida: a altura é fixada na página do teste a partir do espaço livre com o erro aberto
+# (plan.md §5.1, "Fala comprida").
+LONG_SPEECH_JS = PLAYER_COMMON_JS + r"""
+return runAll(async (spec) => {
+  const app = await openPlayer(spec);
+  const { win, doc, box } = app;
+  await app.play();
+  const player = box.closest(".audio-player");
+  const slot = doc.getElementById("audio-player-slot");
+  const message = box.querySelector(".audio-player-error-text");
+  // Mostra o erro só para medir o player com ele, e esconde de novo.
+  box.hidden = false;
+  message.textContent = spec.message;
+  const free = win.innerHeight
+    - (player.getBoundingClientRect().bottom - slot.getBoundingClientRect().top);
+  box.hidden = true;
+  message.textContent = "";
+  const speech = doc.getElementById(spec.segment);
+  const height = free + spec.extra;
+  speech.style.boxSizing = "border-box";
+  speech.style.height = `${height}px`;
+  speech.scrollIntoView({ block: "start" });
+  speech.focus({ preventScroll: true });
+  await sleep(100);
+  app.fail();
+  await waitFor(() => !box.hidden, "erro na tela");
+  await sleep(250);
+  const rect = speech.getBoundingClientRect();
+  return {
+    height,
+    top: rect.top,
+    bottom: rect.bottom,
+    player_base: player.getBoundingClientRect().bottom,
+    window: win.innerHeight,
+    focused: doc.activeElement === speech,
+  };
+});
+"""
+
 ANNOUNCE_JS = PLAYER_COMMON_JS + r"""
 return runAll(async (spec) => {
   const app = await openPlayer(spec);
@@ -969,6 +1008,35 @@ def test_focused_speech_stays_visible_after_error(browser: Path) -> None:
         elif (after["top"] < after["player_base"] - 0.5
               or after["bottom"] > after["window"] + 0.5):
             failures.append(f"{where}: fala fora do espaço visível: {seen}")
+    assert not failures, "\n".join(failures)
+
+
+def test_long_focused_speech_fits_or_shows_its_start(browser: Path) -> None:
+    """CA-100.1 (fala comprida): inteira quando cabe; quando não cabe, aparece desde o começo."""
+    specs = [
+        _player_spec(f"{label}, {case}", segment=segment, extra=extra, message=AUDIO_ERROR)
+        for segment, label in (("trecho-1", "primeira fala"), ("trecho-2", "segunda fala"))
+        for case, extra in (("cabe", -4), ("não cabe", 100))
+    ]
+    failures: list[str] = []
+    for viewport, spec, got in _run_each_viewport(browser, LONG_SPEECH_JS, specs,
+                                                  PLAYER_VIEWPORTS):
+        where = f"[{viewport}] {spec['name']}"
+        if "error" in got:
+            failures.append(f"{where}: roteiro interrompido: {got['error']}")
+            continue
+        top, bottom, base = got["top"], got["bottom"], got["player_base"]
+        seen = (f"fala {top:.0f} a {bottom:.0f} px, base do player {base:.0f}, "
+                f"janela {got['window']}")
+        if not got["focused"]:
+            failures.append(f"{where}: o foco mudou")
+        if abs((bottom - top) - got["height"]) > 1:
+            failures.append(f"{where}: cenário inválido, altura {got['height']:.0f} px: {seen}")
+        if spec["extra"] < 0:
+            if top < base - 1 or bottom > got["window"] + 1:
+                failures.append(f"{where}: fala fora do espaço visível: {seen}")
+        elif not base - 1 <= top <= base + 8 + 1:
+            failures.append(f"{where}: começo da fala fora do lugar: {seen}")
     assert not failures, "\n".join(failures)
 
 
