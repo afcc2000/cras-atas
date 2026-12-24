@@ -100,7 +100,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1
 
 Mantenha essa janela aberta enquanto usar o app. No mesmo computador, abra `http://127.0.0.1:8420/`. O backend escuta em loopback por padrão e não fica acessível aos demais dispositivos da rede.
 
-Sem `CRAS_ACCESS_TOKEN`, o servidor só atende pedidos por nomes locais (loopback, `localhost` ou `[::1]`) e confere a origem das escritas; quem sobe o `uvicorn` à mão por outra interface ou atrás de um proxy próprio recebe `400`. O `scripts/start-local.ps1` não muda, e os modos `-ExposeLan` e `-ExposeTailscale` continuam funcionando como descritos abaixo.
+Sem `CRAS_ACCESS_TOKEN`, o servidor só atende pedidos por nomes locais (loopback, `localhost` ou `[::1]`) e confere a origem das escritas; quem sobe o `uvicorn` à mão por outra interface recebe `400`. Para publicar atrás de um proxy próprio, defina `CRAS_ACCESS_TOKEN`; sem token, essa forma de uso não é suportada. O `scripts/start-local.ps1` não muda, e os modos `-ExposeLan` e `-ExposeTailscale` continuam funcionando como descritos abaixo.
 
 ### Celular com HTTPS via Tailscale Serve
 
