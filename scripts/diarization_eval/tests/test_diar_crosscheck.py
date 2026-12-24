@@ -362,6 +362,25 @@ def test_mapping_tie_decides_by_the_first_voice_in_id_order():
     assert result.mapping == {1: "V01", 0: "V02"}
 
 
+def test_mapping_tie_has_a_single_winner():
+    reference = [(0, 5, "V01")]
+
+    # Caso 8: s1 é o começo de s0 e tem menos trechos.
+    eight = cc.score(reference, [(0, 5, 0), (7, 8, 0), (0, 5, 1)], duration=8)
+    assert eight.mapping == {1: "V01"}
+    assert (round(eight.der, 4), eight.jer) == (122.2222, 0)
+
+    # Caso 9: 8,1 vem antes de 8,2, mesmo além do fim do WAV.
+    nine = cc.score(reference, [(0, 5, 2), (7, 8.2, 2), (0, 5, 10), (7, 8.1, 10)], duration=8)
+    assert nine.mapping == {10: "V01"}
+    assert round(nine.jer, 4) == 18.1818
+
+    # Caso 10: trechos iguais, vale o número inteiro (2 antes de 10).
+    ten = cc.score(reference, [(0, 5, 10), (0, 5, 2)], duration=8)
+    assert ten.mapping == {2: "V01"}
+    assert (ten.der, ten.jer) == (100, 0)
+
+
 def test_zero_length_turns_are_not_speakers():
     # Caso 7: s2 de 5 s a 5 s sai de todas as contas.
     seven = cc.score(**CASE_7)
