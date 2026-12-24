@@ -35,6 +35,16 @@ def browser() -> Path:
     return found
 
 
+@pytest.fixture(autouse=True)
+def launcher_hands_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fixa a condição do bug em qualquer terminal.
+
+    O Windows define ``__COMPAT_LAYER`` em alguns ambientes (o Git Bash pode herdar) e não em
+    outros. Com ela, o Edge abre outro processo e encerra o inicial; sem ela, o bug não aparece.
+    """
+    monkeypatch.setenv("__COMPAT_LAYER", "DetectorsAppHealth")
+
+
 @pytest.fixture
 def profiles(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Nomes das pastas de perfil que o harness criar durante o teste."""
