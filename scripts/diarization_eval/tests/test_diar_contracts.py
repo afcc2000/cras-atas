@@ -292,7 +292,6 @@ def test_word_labels_belong_to_each_run() -> None:
 
     head = {"schema": 1, "inputs": {"runs": FAKE_SHA}, "stage": "E5", "candidate": "A"}
     plain = _run_result().to_dict()
-    del plain["word_labels"]
     contracts.validate_result("execucoes", {**head, "runs": [plain]})
     contracts.validate_result("execucoes", {**head, "runs": [data]})
     for labels in (["V01"], [0, None]):

@@ -450,6 +450,8 @@ class RunResult:
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["spec"] = self.spec.to_dict()
+        if self.word_labels is None:
+            del data["word_labels"]  # opcional: só a E5 grava rótulos (plano 4.10)
         return data
 
     @classmethod
@@ -648,7 +650,11 @@ def validate_result(kind: str, document: Mapping[str, Any]) -> None:
                     problems.append(
                         f"assets[{index}].candidate precisa ser texto ou lista de candidatos"
                     )
-            if kind == "execucoes" and isinstance(item, Mapping) and "word_labels" in item:
+            if (
+                kind == "execucoes"
+                and isinstance(item, Mapping)
+                and item.get("word_labels") is not None
+            ):
                 turns = item.get("turns")
                 problem = word_labels_problem(
                     item["word_labels"], has_turns=isinstance(turns, list) and bool(turns)
