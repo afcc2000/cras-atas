@@ -260,3 +260,51 @@ def test_zero_length_turns_are_not_speakers():
     result = score_recording(reference, hypothesis, 8.0)
     assert result["der"] == 0.0
     assert result["jer"] == 0.0
+
+
+def test_variant_summary_takes_medians_and_peak_ram():
+    """Repeticoes diferentes entre si: media e mediana dao numeros diferentes (RF-06)."""
+    from scripts.diarization_eval.scoring.aggregate import variant_summary
+
+    def rows(recording, speakers, ders, seconds, peaks):
+        return [
+            {
+                "variant": "A055", "standard": True, "recording": recording,
+                "t_load_s": 1.0, "t_proc_s": total - 1.0, "first_of_session": index == 0,
+                "memory": {"peak_working_set": peak},
+                "der": der, "jer": der / 2, "word_accuracy": 100 - der,
+                "turn_accuracy": 100 - der / 2, "miss": der / 10, "false_alarm": 0.0,
+                "confusion": 0.0, "total_s": 10.0,
+                "speakers_true": speakers, "speakers_found": speakers + found,
+            }
+            for index, (der, total, peak, found) in enumerate(
+                zip(ders, seconds, peaks, (0, 0, 3), strict=True)
+            )
+        ]
+
+    recordings = {
+        "med-2a": {"set": "medicao", "duration": 100.0, "supertonic_share": 0.5},
+        "med-3a": {"set": "medicao", "duration": 200.0, "supertonic_share": 0.0},
+        "ram-60": {"set": "ram", "duration": 3600.0, "supertonic_share": 0.0},
+    }
+    summary = variant_summary(
+        rows("med-2a", 2, (10.0, 30.0, 80.0), (10.0, 12.0, 25.0), (100, 300, 200))
+        + rows("med-3a", 3, (4.0, 6.0, 20.0), (20.0, 22.0, 60.0), (500, 400, 450))
+        + rows("ram-60", 6, (7.0, 9.0, 41.0), (360.0, 370.0, 900.0), (800, 900, 700)),
+        recordings, "A055",
+    )
+
+    assert summary["time"]["recordings"]["med-2a"] == {"median_s": 12.0, "first_s": 10.0}
+    assert summary["time"]["sum_s"] == 34.0
+    assert summary["rtf"] == pytest.approx({"med-2a": 0.12, "med-3a": 0.11, "ram-60": 370 / 3600})
+    assert summary["ram"] == {"med-2a": 300, "med-3a": 500, "ram-60": 900}
+    assert summary["repetitions"]["med-2a"] == {
+        "count": 3, "der_median": 30.0, "der_range": 70.0,
+    }
+    assert summary["der_outside_measurement"] == {"ram-60": 9.0}
+    assert summary["bands"]["2"]["der"] == 30.0
+    assert summary["bands"]["2"]["speaker_error"] == 0
+    assert summary["bands"]["3"]["der"] == 6.0
+    assert summary["with_supertonic"]["bands"] == {"2": summary["bands"]["2"]}
+    assert summary["without_supertonic"]["bands"] == {"3": summary["bands"]["3"]}
+    assert summary["micro"] == pytest.approx(18.0)
