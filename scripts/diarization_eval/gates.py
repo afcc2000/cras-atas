@@ -68,6 +68,12 @@ class Study:
     # variante -> (mediana do tempo, pico de RAM em bytes) da gravação longa
     long: dict[str, tuple]
     acal_is_a055: bool
+    # Só para o relatório (plano 4.6). variante -> gravação -> valor:
+    firsts: dict[str, dict[str, Fraction]]
+    loads: dict[str, dict[str, Fraction]]
+    peaks: dict[str, dict[str, int | None]]
+    # variante -> (mediana de t_load_s, acréscimo de RAM) da gravação longa
+    long_extra: dict[str, tuple]
 
 
 def _br(value: Fraction, places: int = 4) -> str:
@@ -131,9 +137,11 @@ def collect(
     quality = {}
     times = {}
     long = {}
+    firsts, loads, peaks, long_extra = {}, {}, {}, {}
     for variant in VARIANTS:
         quality[variant] = {}
         times[variant] = {}
+        firsts[variant], loads[variant], peaks[variant] = {}, {}, {}
         for recording in recordings:
             rows = [
                 r for r in scores["runs"] if (r["variant"], r["recording"]) == (variant, recording)
@@ -144,6 +152,7 @@ def collect(
                     Fraction(abs(r["speakers_found"] - r["speakers_true"])) for r in rows
                 )
                 stats["speakers_true"] = rows[0]["speakers_true"]
+                stats["total_s"] = median(exact(r.get("total_s", 0)) for r in rows)
                 stats["speakers_found"] = median(exact(r["speakers_found"]) for r in rows)
                 stats["der_range"] = (
                     min(exact(r["der"]) for r in rows),
@@ -152,15 +161,32 @@ def collect(
                 quality[variant][recording] = stats
 
             done = [r for r in ok_runs if (r["variant"], r["recording"]) == (variant, recording)]
+            # A primeira execução vale mesmo sem as 3 repetições.
+            flagged = [r for r in done if r.get("first_of_session")]
+            if flagged:
+                first = min(flagged, key=lambda r: r.get("started_at_utc", ""))
+                firsts[variant][recording] = _total(first)
             if len(done) >= needed:
-                totals = {r["repetition"]: _total(r) for r in done}
-                times[variant][recording] = (median(totals.values()), totals.get(1))
+                median_total = median(_total(r) for r in done)
+                times[variant][recording] = (median_total, firsts[variant].get(recording))
+                loads[variant][recording] = median(exact(r["t_load_s"]) for r in done)
+                peaks[variant][recording] = _peak(done)
 
         done = [r for r in ok_runs if (r["variant"], r["recording"]) == (variant, LONG_RECORDING)]
         if done:
-            long[variant] = (
-                median(_total(r) for r in done),
-                max(r["peak_working_set"] for r in done),
+            peak = _peak(done)
+            long[variant] = (median(_total(r) for r in done), peak)
+            # acréscimo sobre a linha de base da mesma execução; no empate de pico, o maior
+            increases = [
+                peak - r["base_audio"]
+                for r in done
+                if peak is not None
+                and r.get("peak_working_set") == peak
+                and r.get("base_audio") is not None
+            ]
+            long_extra[variant] = (
+                median(exact(r["t_load_s"]) for r in done),
+                max(increases, default=None),
             )
 
     chosen = calibration.get("candidates", {}).get("A", {})
@@ -172,12 +198,23 @@ def collect(
         and Decimal(str(chosen["chosen"])) == Decimal(str(chosen["default"]))
     )
     if acal_is_a055:
-        for table in (quality, times, long):
+        for table in (quality, times, long, firsts, loads, peaks, long_extra):
             if "A055" in table:
                 table["Acal"] = table["A055"]
 
     durations = {r["id"]: exact(r["duration"]) for r in manifest["recordings"]}
-    return Study(recordings, durations, quality, times, long, acal_is_a055)
+    return Study(
+        recordings,
+        durations,
+        quality,
+        times,
+        long,
+        acal_is_a055,
+        firsts,
+        loads,
+        peaks,
+        long_extra,
+    )
 
 
 def evaluate(
@@ -248,6 +285,14 @@ def declared_facts(declarations: Mapping) -> dict[str, dict[str, Mapping]]:
 
 def _total(run: Mapping) -> Fraction:
     return exact(run["t_load_s"]) + exact(run["t_proc_s"])
+
+
+def _peak(runs: list) -> int | None:
+    """Maior leitura de RAM entre as execuções; nulo quando nenhuma tem leitura."""
+    return max(
+        (r["peak_working_set"] for r in runs if r.get("peak_working_set") is not None),
+        default=None,
+    )
 
 
 def candidates_of(asset: Mapping) -> tuple:
@@ -353,6 +398,8 @@ def _ram_gate(candidate, study, variant) -> dict:
     if variant not in study.long:
         return _row(candidate, "P4", None, RAM_MAX, False, "sem dados de ram-60")
     peak = study.long[variant][1]
+    if peak is None:
+        return _row(candidate, "P4", None, RAM_MAX, False, "sem leitura de RAM em ram-60")
     passed = peak <= RAM_MAX
     if (peak <= RAM_MAX_GIB) == passed:
         note = "com limite de 1,5 GiB o resultado não mudaria"

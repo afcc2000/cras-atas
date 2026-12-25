@@ -5,6 +5,7 @@ Sem data, hora ou caminho local no texto: os mesmos dados geram o mesmo relatór
 """
 
 from collections.abc import Iterable, Mapping
+from fractions import Fraction
 
 from scripts.diarization_eval import contracts, gates
 
@@ -57,6 +58,9 @@ LIMITATIONS = (
     "Cache frio é aproximado pela primeira execução; o cache do Windows não foi limpo.",
     "O export do Nemotron do sherpa-onnx (C') só entra com versão publicada e licença "
     "confirmada; se não entrou, fica como próximo passo.",
+    "A segunda conta não é totalmente independente: quem escreveu a leitura dos arquivos e os "
+    "resumos já tinha lido parte da primeira. Os resumos foram conferidos por casos feitos à "
+    "mão e por uma conta à parte do QA.",
 )
 ATTRIBUTIONS = (
     "Voz `edresson` (Piper pt_BR): dataset sob CC BY 4.0.",
@@ -106,12 +110,12 @@ def render_report(
     out = ["# Avaliação de diarização (separação de vozes): relatório", ""]
     if not final:
         out += ["> **RASCUNHO:** dados incompletos ou de ensaio. Não serve para decidir.", ""]
-    out += _warnings(study, ruler, official_count)
+    out += _warnings(study, ruler, official_count, runs)
     out += _recommendation(ruler)
     out += _ruler(ruler)
     out += _declared(declared)
     out += _recordings(study, scores)
-    out += _bands(study, scores)
+    out += _bands(study)
     out += _supertonic(study, manifest)
     out += _cost(study, manifest)
     out += _calibration(calibration)
@@ -134,6 +138,10 @@ def _num(value, places: int = 2) -> str:
     return f"{float(value):.{places}f}".replace(".", ",")
 
 
+def _bytes(value) -> str:
+    return NO_DATA if value is None else str(value)
+
+
 def _table(header: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
     header = list(header)
     lines = ["| " + " | ".join(header) + " |", "|" + " --- |" * len(header)]
@@ -141,7 +149,24 @@ def _table(header: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
     return [*lines, ""]
 
 
-def _warnings(study, ruler, official_count) -> list[str]:
+def _all_first(study, runs) -> list[str]:
+    """Gravações em que todas as repetições são marcadas como primeira da sessão."""
+    found = []
+    for variant in gates.VARIANTS:
+        for recording in study.recordings:
+            mine = [
+                r
+                for r in runs
+                if (r["variant"], r["recording"]) == (variant, recording)
+                and r["status"] == "ok"
+                and gates.is_main_run(r)
+            ]
+            if len(mine) >= gates.REPETITIONS and all(r.get("first_of_session") for r in mine):
+                found.append(f"{recording} ({variant})")
+    return found
+
+
+def _warnings(study, ruler, official_count, runs) -> list[str]:
     out = ["## Leia antes", ""]
     out += [f"- **Destaque:** {text}" for text in ruler["highlights"]]
     out.append(
@@ -154,6 +179,11 @@ def _warnings(study, ruler, official_count) -> list[str]:
         out.append(
             "- **Desvio declarado:** a conta oficial é a da conferência (`crosscheck.py`), que "
             "deixa de ser independente; o QA confere uma amostra à mão."
+        )
+    if first := _all_first(study, runs):
+        out.append(
+            "- As 3 repetições foram a primeira execução da sessão, então a mediana do tempo "
+            f"também é de primeira execução: {', '.join(first)}."
         )
     return [*out, ""]
 
@@ -255,7 +285,10 @@ def _recordings(study, scores) -> list[str]:
     for recording in study.recordings:
         for variant in gates.VARIANTS:
             stats = study.quality[variant].get(recording)
-            time, first = study.times[variant].get(recording, (None, None))
+            time = study.times[variant].get(recording, (None,))[0]
+            first = study.firsts[variant].get(recording)
+            load = study.loads[variant].get(recording)
+            peak = study.peaks[variant].get(recording)
             rtf = None if time is None else time / study.durations[recording]
             if stats is None:
                 cells = [NO_DATA] * 8
@@ -276,7 +309,17 @@ def _recordings(study, scores) -> list[str]:
                 ]
             speakers = NO_DATA if stats is None else str(stats["speakers_true"])
             rows.append(
-                [recording, speakers, variant, *cells, _num(time), _num(first), _num(rtf, 4)]
+                [
+                    recording,
+                    speakers,
+                    variant,
+                    *cells,
+                    _num(time),
+                    _num(first),
+                    _num(rtf, 4),
+                    _num(load),
+                    _bytes(peak),
+                ]
             )
     header = (
         "Gravação",
@@ -293,20 +336,24 @@ def _recordings(study, scores) -> list[str]:
         "Tempo (s)",
         "1ª execução (s)",
         "RTF",
+        "Carga (s)",
+        "Pico de RAM (bytes)",
     )
-    return ["## Resultado por gravação", "", *_table(header, rows)]
+    note = "O RTF inclui a carga do modelo; a coluna Carga é a mediana de t_load_s."
+    return ["## Resultado por gravação", "", note, "", *_table(header, rows)]
 
 
-def _micro_der(scores, variant, recordings) -> float | None:
-    rows = [r for r in scores["runs"] if r["variant"] == variant and r["recording"] in recordings]
-    total = sum(gates.exact(r["total_s"]) for r in rows if "total_s" in r)
+def _micro_der(table, recordings) -> Fraction | None:
+    """Mediana da DER de cada gravação, com o tempo de fala como peso; sem dado, nulo."""
+    if not all(r in table for r in recordings):
+        return None
+    total = sum(table[r]["total_s"] for r in recordings)
     if not total:
         return None
-    keys = ("miss", "false_alarm", "confusion")
-    return 100 * sum(gates.exact(r[k]) for r in rows for k in keys) / total
+    return sum(table[r]["der"] * table[r]["total_s"] for r in recordings) / total
 
 
-def _bands(study, scores) -> list[str]:
+def _bands(study) -> list[str]:
     out = ["## Resumo por faixa", ""]
     metrics = (
         ("DER (%)", "der"),
@@ -320,13 +367,15 @@ def _bands(study, scores) -> list[str]:
         for variant in gates.VARIANTS:
             table = study.quality[variant]
             bands, macro = gates.band_summary(table, key)
+            # uma gravação sem dado anula a faixa dela e a macro, nunca a média do que sobrou
+            for recording in study.recordings:
+                if recording not in table:
+                    bands.pop(gates.band_of(contracts.RECORDING_SPEAKERS[recording]), None)
             complete = all(r in table for r in study.recordings)
             row = [variant, *(_num(bands.get(b)) for b in gates.BANDS)]
             row.append(_num(macro if complete else None))
             if key == "der":
-                # sem `Acal` na fila (calibrada no padrão), a conta é a da própria A055
-                source = "A055" if variant == "Acal" and study.acal_is_a055 else variant
-                row.append(_num(_micro_der(scores, source, study.recordings)))
+                row.append(_num(_micro_der(table, study.recordings)))
             rows.append(row)
         header = ["Rodada", *gates.BANDS, "Macro"] + (["Micro"] if key == "der" else [])
         out += [f"### {title}", "", *_table(header, rows)]
@@ -338,14 +387,16 @@ def _supertonic(study, manifest) -> list[str]:
     rows = []
     for variant in gates.VARIANTS:
         row = [variant]
+        table = study.quality[variant]
         for used in (True, False):
-            values = [
-                stats["der"]
-                for recording, stats in study.quality[variant].items()
+            group = [
+                recording
+                for recording in study.recordings
                 if share.get(recording) is not None and (share[recording] > 0) is used
             ]
-            mean = sum(values) / len(values) if values else None
-            row += [_num(mean), str(len(values))]
+            complete = group and all(r in table for r in group)
+            mean = sum(table[r]["der"] for r in group) / len(group) if complete else None
+            row += [_num(mean), str(len(group))]
         rows.append(row)
     header = ("Rodada", "DER com (%)", "Gravações com", "DER sem (%)", "Gravações sem")
     note = "Média simples das gravações de cada grupo (não é a macro por faixa)."
@@ -367,13 +418,19 @@ def _cost(study, manifest) -> list[str]:
             max(times[r][0] / study.durations[r] for r in study.recordings) if complete else None
         )
         long_time, peak = study.long.get(variant, (None, None))
+        long_load, increase = study.long_extra.get(variant, (None, None))
+        long_duration = study.durations.get(gates.LONG_RECORDING)
+        long_rtf = None if long_time is None else long_time / long_duration
         rows.append(
             (
                 variant,
                 _num(total),
                 _num(worst, 4),
                 _num(long_time),
-                NO_DATA if peak is None else str(peak),
+                _num(long_rtf, 4),
+                _num(long_load),
+                _bytes(peak),
+                _bytes(increase),
                 _size(manifest, variant[0], "bytes"),
                 _size(manifest, variant[0], "installed_bytes"),
                 _size(manifest, variant[0], "installed_files"),
@@ -384,12 +441,18 @@ def _cost(study, manifest) -> list[str]:
         "Tempo das 9 (s)",
         "Pior RTF",
         "ram-60 (s)",
+        "RTF de ram-60",
+        "Carga de ram-60 (s)",
         "Pico de RAM (bytes)",
+        "Acréscimo de RAM (bytes)",
         "Download (bytes)",
         "Em disco (bytes)",
         "Arquivos em disco",
     )
-    note = "Tempo inclui a carga do modelo. Disco é o depois de extrair; é informação, não porta."
+    note = (
+        "Tempo e RTF incluem a carga do modelo. Disco é o depois de extrair; é informação, "
+        "não porta."
+    )
     return ["## Tempo, memória e download", "", note, "", *_table(header, rows)]
 
 
