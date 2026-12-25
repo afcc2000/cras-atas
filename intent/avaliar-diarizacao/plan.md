@@ -10,7 +10,8 @@
 | Emenda 1 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #175, merge `930ead9c`) |
 | Emenda 2 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #178, merge `4fff835e`) |
 | Emenda 3 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #179, merge `7500f4e5`) |
-| Emenda 4 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de qualquer medição |
+| Emenda 4 | 24/12/2026, Arquiteto (IA), aprovada no G3 (PR #187, merge `18638ba8`) |
+| Emenda 5 | 24/12/2026, Arquiteto (IA), **para novo G3**, antes de qualquer medição |
 
 **Em uma frase:** sete fatias de código (gerador, runner, pontuação, conferência, régua), um ensaio curto que prova o caminho inteiro e só então as medições, em janelas liberadas pelo Maestro.
 
@@ -78,6 +79,37 @@ Mesma condição das anteriores. A E7 continua opcional.
 - **Teste:** `test_optional_stage_files_belong_to_x3b`, escrito antes e falhando: `E7-A.json` é aceito na X3b e recusado na X3a.
 - **Ordem:** G3 desta emenda, merge da correção, PR da S3. O código da S3 pode ser retomado logo depois do G3, porque nenhum arquivo é comum; só o PR dela espera, e traz antes a sandbox por merge.
 - A chave das execuções não muda: `isolation.py` não entra em `engine_code_sha256`.
+
+### Emenda 5: regra dos resumos e independência da conferência
+
+Mesma condição das anteriores: limites das portas, candidatos, corpus, ordem das fatias e spec não mudam. A S6 tirou da saída da S4 cinco regras que o plano não dizia; nelas, "0 divergências" não provava nada.
+
+| # | Ponto | Onde está a regra | Fatias |
+| --- | --- | --- | --- |
+| 1 | Uma regra por valor de `summary`, e o que fazer quando falta dado | 4.6, "Resumos" | S4, S6, S7 |
+| 2 | Casos 11 e 12, feitos à mão, obrigatórios nas duas contas e no relatório | 4.6 | S4, S6, S7 |
+| 3 | O que faz a conferência valer sem um Dev que nunca viu `scoring/` | 4.8 e 5.4 | S6, S7, X3b |
+| 4 | Quando `crosscheck.py` pode virar a conta oficial | 11 | S6, S7 |
+
+**Ordem em que foi escrita:** a regra e o caso 11 saíram da spec e do uso no relatório e foram commitados (`cab9278`) antes da comparação com o código. O autor já tinha visto a função de resumo da S4 na Emenda 4. Depois da comparação mudaram: a forma de `with_supertonic` e `without_supertonic`, `first_s` e `ram` por gravação, o mínimo de 3 repetições, as tolerâncias, a repetição 3 e a marca de primeira execução de `med-2a` no caso 11, e o caso 12 inteiro.
+
+**O que muda no código:**
+
+| Fatia | Já bate | Muda |
+| --- | --- | --- |
+| **S4** `aggregate.py`, `score.py` | faixas, macro, `sum_s` e `rtf` com dados completos, máximo de RAM, DER fora da medição | `micro` pela mediana da DER, não pela soma das medianas de miss, alarme falso e confusão; `first_s` pelo menor `started_at_utc`, não pela ordem do arquivo; menos de 3 repetições dá nulo; RAM sem leitura é nulo, não chave ausente |
+| **S6** `crosscheck.py` | o mesmo | `micro`, `first_s` e menos de 3 repetições, como na S4 |
+| **S7** `gates.py`, `report.py` | portas, faixas e macro com dados completos, média simples com e sem Supertonic | `micro` soma as três repetições; "1ª execução" usa a repetição 1 sem olhar `first_of_session`; com dado faltando, a faixa, a micro e o grupo saem com o que sobrou; faltam o acréscimo de RAM (spec, D6) e, por gravação, o pico de RAM e o tempo de carga (intent, medidas 3 e 4) |
+
+A S7 recalcula portas e relatório a partir de `runs[]` e de `execucoes/`, sem usar `summary`. Por isso nenhuma diferença acima muda uma porta, e por isso a S6 sozinha não confere o relatório: ele também passa pelos casos 11 e 12 e pelo item 10 da 5.4.
+
+**Quem corrige, com o teste escrito antes e falhando:**
+
+1. **Dev-3**, PR próprio da S4 (`fix/diar-s4-resumos`), só `aggregate.py`, `score.py` e os testes deles.
+2. **Dev-1**, no PR da S6 (#194). Os números do teste vêm da tabela da 4.6, nunca da saída da S4.
+3. **Dev-3**, no PR da S7 (#191).
+
+Os três podem andar em paralelo depois do G3, porque nenhum arquivo é comum. Tudo entra antes da X1.
 
 ### Spec × plano: o que mudou ao detalhar
 
@@ -322,39 +354,42 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 | 9, trecho além do fim do WAV (0 a 8 s) | V01 0–5 | s2 0–5 e 7–8,2; s10 0–5 e 7–8,1 | s10 = V01, porque 8,1 vem antes de 8,2; JER 18,1818% |
 | 10, trechos iguais (0 a 8 s) | V01 0–5 | s2 0–5; s10 0–5 | s2 = V01, pelo número inteiro; DER 100%; JER 0% |
 
-**Resumos (`summary`), iguais para `score.py` e `crosscheck.py`:**
+**Resumos (`summary`), iguais para `score.py` e `crosscheck.py`; o relatório mostra os mesmos valores:**
 
-- **Uma entrada por rodada** com execução na E5: `A055`, `Acal`, `Bcal`, `Ccal`. Com a calibração de A em 0,55, `Acal` não roda nem aparece, e onde este plano pede `Acal` vale `A055`.
-- **O que entra:** execuções `ok` com `dry_run: false`. Qualidade e tempo, só da E5; `ram-60`, só da E6. Nada da E4 nem da E7.
+- **Uma entrada por rodada** com execução na E5 ou na E6: `A055`, `Acal`, `Bcal`, `Ccal`. Com a calibração de A em 0,55, `Acal` não roda nem aparece, e onde este plano pede `Acal` vale `A055`.
+- **O que entra:** execuções `ok`, com `dry_run: false` e 8 threads. As gravações de medição são as de `set: medicao` no manifesto (9 no estudo), só pela E5; `ram-60`, só pela E6. Nada da E4 nem da E7.
 - **Ordem da conta, para toda medida:** primeiro o número de cada execução; depois a **mediana das repetições** da gravação; só então soma ou média entre gravações. Mediana de dois valores é a média deles.
-- **Falta de dado:** gravação sem nenhuma execução `ok` deixa nulo todo valor que depende dela (faixa, macro, micro, grupo, soma). Nunca se faz a média ou a soma só do que sobrou. Nulo não passa em porta nenhuma, com o motivo na nota.
+- **Falta de dado:** gravação de medição sem as **3 repetições** `ok` é "sem dado". Todo valor dela é nulo, menos `count` e `first_s`, e fica nulo todo valor que a inclui (faixa, macro, micro, grupo, soma). Nunca se faz a média ou a soma só do que sobrou. As 9 aparecem sempre, mesmo nulas. Para `ram-60` basta uma execução `ok`; sem nenhuma, a chave não aparece. Nulo não passa em porta nenhuma, com o motivo na nota.
 
 | Valor | Regra única |
 | --- | --- |
 | `bands` | por medida (DER, JER, acertos por palavra e por turno, erro do número de falantes): média simples das gravações da faixa, cada uma pela mediana das repetições. A faixa sai do número real de vozes; 5 ou mais é a última |
 | `macro` | média simples das 4 faixas, nunca das 9 gravações |
-| `micro` | só DER: soma de DER × `total_s` das 9 gravações ÷ soma de `total_s`. O peso é o tempo de fala do gabarito (o denominador da DER), não a duração do WAV |
-| `with_supertonic`, `without_supertonic` | média simples das gravações com `supertonic_share` acima de 0 e das com 0, sem passar por faixa. Grupo vazio é nulo. O relatório lista as gravações de cada grupo, porque eles também diferem no número de vozes |
+| `micro` | só DER: soma de DER × `total_s` ÷ soma de `total_s`, com a **mediana da DER** de cada gravação. Não usa a mediana de miss, alarme falso e confusão separados, que podem vir de repetições diferentes. O peso é o tempo de fala do gabarito (o denominador da DER), não a duração do WAV |
+| `with_supertonic`, `without_supertonic` | `bands`, `macro` e `micro` com as mesmas regras, só com as gravações de `supertonic_share` acima de 0, e só com as de 0. Faixa sem gravação do grupo não aparece, e sem as 4 faixas a macro é nula. O relatório mostra a **média simples** das medianas da DER do grupo, com a contagem, porque a macro de um grupo quase nunca existe |
 | `der_outside_measurement` | DER de `ram-60`, mediana se houver mais de uma repetição. Fora de faixa, macro, micro e grupos |
 | tempo de uma execução | `t_load_s + t_proc_s`, somados **antes** da mediana |
-| `sum_s` (P5) | soma, nas 9 gravações, da mediana do tempo |
-| `first_s` | tempo da execução da E5 com `first_of_session` verdadeiro; se houver mais de uma, a de menor `started_at_utc`; sem nenhuma, nulo. É a aproximação de cache frio, só informação. Ela **continua** na mediana das repetições |
-| `rtf` (P6) | por gravação: mediana do tempo ÷ duração do WAV no manifesto. Entram as 9 de medição e `ram-60`, esta identificada à parte. O "pior" é o maior das 9; `ram-60` só concorre na faixa 5–6 (4.9) |
-| `ram` (P4) | só `ram-60`: o **maior** `peak_working_set` entre as execuções `ok`, porque pico não se suaviza. O acréscimo é esse pico menos o `base_audio` da mesma execução. `ram-60` não roda com `Acal`: nulo |
-| amplitude da DER | maior menos menor DER das repetições da mesma gravação; o relatório mostra quando não for zero |
+| `median_s` | por gravação: mediana do tempo |
+| `sum_s` (P5) | soma dos `median_s` das 9 gravações, sem `ram-60` |
+| `first_s` | por gravação: tempo da execução `ok` com `first_of_session` verdadeiro; se houver mais de uma, a de menor `started_at_utc`; sem nenhuma, nulo. É a aproximação de cache frio da spec, só informação. Ela **continua** na mediana das repetições; se as 3 forem marcadas, o relatório avisa que essa mediana também é de primeira execução |
+| `rtf` (P6) | por gravação: `median_s` ÷ duração do WAV no manifesto, com a carga, como na porta da spec. Entram as 9 e `ram-60`, esta identificada à parte. O "pior" é o maior das 9; `ram-60` só concorre na faixa 5–6 (4.9). O relatório diz que o número inclui a carga e mostra a mediana de `t_load_s` ao lado |
+| `ram` | por gravação: o **maior** `peak_working_set` das execuções, porque pico não se suaviza. Sem leitura, nulo. A P4 usa **só** `ram-60` |
+| acréscimo de RAM | só no relatório, em `ram-60`: o pico acima menos o `base_audio` da **mesma** execução. No empate de pico, o maior acréscimo |
+| `repetitions` | por gravação: `count` (execuções que entraram), `der_median` e `der_range` (maior menos menor DER). O relatório mostra a amplitude quando não for zero |
 
-- **Comparação na conferência:** porcentagens até 0,01 ponto; tempo, RTF e erro médio de falantes até 0,000001; RAM e contagens exatas; nulo só é igual a nulo.
+- **Comparação na conferência:** porcentagens até 0,01 ponto; tempo até 0,000001 s; RTF e erro de falantes até 0,000000001; RAM e contagens exatas; nulo só é igual a nulo, e chave que só existe de um lado reprova.
 
-**Caso 11, resumos, feito à mão e obrigatório nas duas contas.** Uma rodada, 9 gravações com 3 repetições na E5 e `ram-60` na E6, montadas assim:
+**Caso 11, resumos, feito à mão e obrigatório na S4, na S6 e na S7.** Uma rodada, 9 gravações com 3 repetições na E5 e `ram-60` com 3 na E6 (no estudo é uma; aqui são três só para separar as regras), montadas assim:
 
 - **Referência:** na gravação com `n` vozes, a voz `i` (de 0 a `n` − 1) fala de `20i` a `20i + 10,5` s, em uma fala só. Duração do WAV: 200 s; `ram-60`: 400 s. Com o collar, sobram 10 s por voz, então `total_s` = 10`n`.
 - **Hipótese:** para uma DER de `d`%, a voz `i` tem um rótulo próprio de `20i` a `20i + 10,25 − d/10` s. Só há miss, e a JER é igual à DER.
+- **Exceção, `med-2a` na repetição 3:** as duas vozes sem miss (`d` = 0) e o rótulo da voz 0 também de 100 a 108 s. São 8 s de alarme falso em 20 s: DER 40%, JER 22,2222%.
 - **Rótulos extras:** `x` rótulos novos, um por voz a partir da primeira, de `20i + 10,3` a `20i + 10,7` s. Ficam dentro do collar: não mudam a DER, mas contam em `speakers_found`.
 - **Palavras:** duas por voz, de `20i + 1` a `20i + 2` e de `20i + 10,3` a `20i + 10,7` s. A segunda é erro onde há rótulo extra.
 
-| Gravação | `n` | `d` nas repetições 1, 2, 3 | `x` nas repetições | Carga + processamento, em s | Supertonic |
+| Gravação | `n` | DER nas repetições 1, 2, 3 (%) | `x` nas repetições | Carga + processamento, em s | Supertonic |
 | --- | ---: | --- | --- | --- | --- |
-| `med-2a` | 2 | 4, 10, 40 | 0 | 5+7, 1+17, 10+10 | não |
+| `med-2a` | 2 | 4, 10, 40 | 0 | 10+10, 1+17, 5+7 | não |
 | `med-2b` | 2 | 20 | 0 | 1+9 | não |
 | `med-3a` | 3 | 10 | 0 | 1+9 | não |
 | `med-3b` | 3 | 30 | 0 | 1+9 | não |
@@ -365,23 +400,33 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 | `med-8` | 8 | 30 | 3 | 2+38, 2+68, 2+58 | sim |
 | `ram-60` | 8 | 50, 50, 20 | 0 | 4+156, 4+116, 4+176 | não |
 
-Um valor só vale para as três repetições. `first_of_session` é verdadeiro em `med-2a`, repetições 1 e 3, com a 1 mais cedo. Em `ram-60`, `peak_working_set` 1.100, 1.490 e 1.200 milhões de bytes, com `base_audio` 100, 200 e 100 milhões; em `med-8`, pico de 2.000 milhões.
+Um valor só vale para as três repetições. `first_of_session` é verdadeiro só em `med-2a`, repetições 2 e 3, e a 3 começou **antes** da 2. `peak_working_set`, em milhões de bytes: `ram-60` 1.100, 1.490 e 1.200, com `base_audio` 100, 200 e 100; `med-8` 2.000; as outras 500.
 
 | Valor | Esperado | O que daria com a leitura errada |
 | --- | --- | --- |
 | DER por faixa (2, 3, 4, 5–8) | 15, 20, 10 e 20% | faixa 2 com média das repetições: 19% |
 | DER macro | 16,25% | média das 9 gravações: 16,6667% |
-| DER micro | 17,8378% (66 s ÷ 370 s) | peso pela duração: 16,6667%; só a repetição 1: 17,5135%; as três somadas: 18,2703% |
-| Com e sem Supertonic (DER) | 21,6667% e 14,1667% | passando por faixa: 20% e 12,5% |
+| DER micro | 17,8378% (66 s ÷ 370 s) | medianas de miss e alarme falso separadas, ou só a repetição 1: 17,5135%; as três repetições somadas: 18,2703%; peso pela duração: 16,6667% |
+| JER | faixas e macro iguais às da DER | |
+| `with_supertonic` (DER) | faixas 4: 15 e 5–8: 25; macro nula; micro 23,5294% (40 ÷ 170) | |
+| `without_supertonic` (DER) | faixas 15, 20, 5 e 10; macro 12,5%; micro 13% (26 ÷ 200) | medianas separadas: micro 12,4% |
+| Com e sem Supertonic no relatório | 21,6667% (3 gravações) e 14,1667% (6) | pela média das faixas: 20% e 12,5% |
 | Erro de falantes | faixas 0; 0; 0,5; 1. Macro 0,375 | média das 9: 0,4444 |
 | Acerto por palavra | faixas 100; 100; 93,75; 93,75. Macro 96,875% | média das 9: 96,5278% |
 | Acerto por turno | 100% em tudo | |
-| `sum_s` | 148 s | média das repetições: 143,3333; mediana da carga mais mediana do processamento: 145; mediana das somas por repetição: 150; só a repetição 1: 122 |
-| `first_s` | 12 s | mediana da gravação: 18; a mais lenta: 20; soma da repetição 1: 122 |
-| RTF | `med-2a` 0,09; `med-8` 0,3 (o pior); as outras 0,05; `ram-60` 0,4, à parte | `ram-60` como pior: 0,4; maior repetição: 0,35; sem a carga: 0,29 |
-| RAM | 1.490.000.000 bytes; acréscimo 1.290.000.000 | mediana: 1.200.000.000; com `med-8`: 2.000.000.000 |
-| DER fora da medição | 50% | média: 40% |
-| Amplitude da DER | 36 pontos em `med-2a` | |
+| `sum_s` | 148 s | média das repetições: 143,3333; mediana da carga mais mediana do processamento: 145; mediana das somas por repetição: 142; só a repetição 1: 130; com `ram-60`: 308 |
+| `first_s` de `med-2a` | 12 s; nulo nas outras | ordem do arquivo, ou a mediana: 18; repetição 1: 20 |
+| `rtf` | `med-2a` 0,09; `med-8` 0,3 (o pior); as outras 0,05; `ram-60` 0,4, à parte | `ram-60` como pior: 0,4; maior repetição: 0,35; sem a carga: 0,29 |
+| `ram` | `ram-60` 1.490.000.000 (o da P4); `med-8` 2.000.000.000; as outras 500.000.000 | mediana em `ram-60`: 1.200.000.000; P4 com o maior de todas: 2.000.000.000 |
+| Acréscimo de RAM | 1.290.000.000 | menos a menor linha de base: 1.390.000.000 |
+| `der_outside_measurement` | 50% | média: 40% |
+| `repetitions` | 3 em todas; `der_range` 36 em `med-2a` e 30 em `ram-60`; 0 nas outras | |
+
+**Caso 12, falta de dado, obrigatório nos mesmos três lugares.** O caso 11 sem a repetição 3 de `med-3a`:
+
+- **Nulos:** a faixa 3, a macro e a `micro`, no geral e em `without_supertonic`, em todas as medidas; `sum_s`; `median_s`, `rtf`, `ram`, `der_median` e `der_range` de `med-3a`, com `count` 2. No relatório, a média sem Supertonic sai "sem dado".
+- **Iguais ao caso 11:** as outras faixas, `with_supertonic`, `first_s` de `med-2a` e tudo de `ram-60`.
+- **Leitura errada:** faixa 3 com 30% (só `med-3b`) ou 20% (mediana das duas que sobraram); `micro` 18,5%.
 
 ### 4.7. Motores, palavras e rótulos
 
@@ -393,7 +438,7 @@ Um valor só vale para as três repetições. `first_of_session` é verdadeiro e
 
 ### 4.8. Conferência independente (`crosscheck.py`)
 
-Quem escreve **não lê `scoring/`** e não importa `pyannote`: só Python e `numpy`. Entra com `R/gabaritos`, `R/palavras` e `R/execucoes` e recalcula:
+Quem escreve **não lê `scoring/`** e não importa `pyannote`: só Python, `numpy` e os módulos da S1 (`contracts`, `privacy`). Entra com `R/gabaritos`, `R/palavras` e `R/execucoes` e recalcula:
 
 1. DER, componentes e JER por varredura de intervalos e mapeamento ótimo exato, com a regra da D6 da spec.
 2. Falante por palavra pela regra escrita, sem usar o app:
@@ -401,9 +446,17 @@ Quem escreve **não lê `scoring/`** e não importa `pyannote`: só Python e `nu
    - percorrer nessa ordem, com sobreposição = `min(fins) - max(inícios)`, trocando só se for estritamente maior: no empate fica o primeiro da lista;
    - sem sobreposição, o turno mais próximo, também o primeiro da lista no empate; sem nenhum turno, rótulo nulo;
    - **em ponto flutuante de 64 bits, sem arredondar nem passar para microssegundos**, porque é a conta do app. Exemplo: s0 0–0,3; s1 0,3–30; palavra 0,2–0,4. No papel empata, mas o app dá s1, porque `0.4 - 0.3` sai maior que `0.3 - 0.2`.
-3. Mapeamento e acertos por palavra e turno, com os empates da 4.6 (rótulo nulo ou sem par no mapeamento é erro), erro de número de falantes, médias por faixa e macro, medianas de tempo e escolha do parâmetro.
+3. Mapeamento e acertos por palavra e turno, com os empates da 4.6 (rótulo nulo ou sem par no mapeamento é erro), erro de número de falantes, resumos pela regra da 4.6 e escolha do parâmetro.
 
-Compara com `pontuacao.json` e `calibracao.json`: até **0,01 ponto percentual** nas porcentagens, igualdade exata em contagens, no parâmetro, em `mapping` e em `word_labels`. Qualquer diferença sai com código 1 e vai para `conferencia.json`; o relatório final não sai com conferência reprovada.
+Compara com `pontuacao.json` e `calibracao.json`: até **0,01 ponto percentual** nas porcentagens, igualdade exata em contagens, no parâmetro, em `mapping` e em `word_labels`. Nos resumos valem as tolerâncias da 4.6. Qualquer diferença sai com código 1 e vai para `conferencia.json`; o relatório final não sai com conferência reprovada.
+
+**Independência: aceita com desvio declarado, sem reescrever** (Emenda 5).
+
+- **O que segue independente:** DER, componentes, JER, mapeamento, falante por palavra e acertos. O Dev-2 escreveu essas funções antes de ter contato com `scoring/`, e elas não mudaram.
+- **O que não é:** leitura dos arquivos, junção das medidas, resumos, comparação e CLI. O Dev-1 tinha lido parte de `score.py` antes de escrevê-los.
+- **Por que não reescrever:** nenhum Dev está sem contato com `scoring/`, então outro autor não traria independência. O que prova a conta agora é o número escrito antes, nos casos 11 e 12, e uma terceira conta do QA (5.4, item 10).
+- **Limite:** o QA também já viu a S4. Por isso a conta dele parte da regra escrita e dos resultados brutos, sem abrir nem rodar as outras duas.
+- **No relatório**, em "Limitações", este texto fixo: "A segunda conta não é totalmente independente: quem escreveu a leitura dos arquivos e os resumos já tinha lido parte da primeira. Os resumos foram conferidos por casos feitos à mão e por uma conta à parte do QA."
 
 ### 4.9. Régua (`gates.py`)
 
@@ -478,7 +531,7 @@ Todos com `schema: 1` e os SHA-256 das entradas. É por estes campos que `S4`, `
 | `calibracao.json` | por candidato: `default`, `grid[]`, `curve[]` (parâmetro, DER das 4 gravações, macro), `extended`, `chosen`, `reason` |
 | `execucoes/<etapa>-<candidato>.json` | lista de `RunResult` (4.3), com todas as tentativas; na E5, também `word_labels[]` (inteiro ou nulo), um por palavra, na ordem de `palavras/<gravação>.json`; nulo só na execução sem nenhum turno (4.7) |
 | `palavras/<gravação>.json` | `words[]` (início, fim, texto, segmento) |
-| `pontuacao.json` | `runs[]`: rodada, gravação, repetição, `der`, `miss`, `false_alarm`, `confusion`, `total_s`, `der_no_collar`, `der_skip_overlap`, `jer`, `speakers_true`, `speakers_found`, `speakers_with_words`, `word_accuracy`, `words_scored`, `words_excluded`, `turn_accuracy`, `mapping` (rótulo para voz, só os pares); `summary` por rodada: `bands` (2, 3, 4, 5-8), `macro`, `micro`, `with_supertonic`, `without_supertonic`, tempo, RTF e RAM |
+| `pontuacao.json` | `runs[]`: rodada, gravação, repetição, `der`, `miss`, `false_alarm`, `confusion`, `total_s`, `der_no_collar`, `der_skip_overlap`, `jer`, `speakers_true`, `speakers_found`, `speakers_with_words`, `word_accuracy`, `words_scored`, `words_excluded`, `turn_accuracy`, `mapping` (rótulo para voz, só os pares); `summary` por rodada: `bands` (2, 3, 4, 5-8), `macro`, `micro`, `with_supertonic`, `without_supertonic` (cada um com `bands`, `macro` e `micro`), `time` (`recordings`, com `median_s` e `first_s`; `sum_s`), `rtf`, `ram`, `repetitions` (`count`, `der_median`, `der_range`) e `der_outside_measurement`. Regras na 4.6 |
 | `conferencia.json` | item, valor oficial, valor conferido, diferença, `ok` |
 | `regua.json` | candidato, porta, valor, limite, referência (`A055` ou `Acal`), `passed`, nota; `recommendation` e `highlights[]` |
 
@@ -534,7 +587,7 @@ Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não e
 | Papel | Quem | Faz |
 | --- | --- | --- |
 | Executa as medições | Dev-1 | E0 a E7, `publish`, `score` |
-| Confere os números | QA | roda `crosscheck.py`, escrito por quem não fez a pontuação |
+| Confere os números | QA | roda `crosscheck.py` e refaz os resumos à parte (item 10) |
 | Libera janelas | Maestro | comentário na #163 |
 | Decide adoção | `@afcc2000` | depois do relatório |
 
@@ -549,6 +602,10 @@ Entre J1 e J2, `calibracao.json` entra por PR. E4 não mede tempo, então não e
 7. `report --check`: o relatório regerado é idêntico ao versionado.
 8. A régua aplicada à mão a partir de `pontuacao.json`.
 9. Cada fonte de `declaracoes.json`, no PR da X1.
+10. Os resumos, em conta própria do QA:
+    - **Antes do merge da S6 e da S7:** refaz os casos 11 e 12 à mão, pela regra da 4.6.
+    - **No PR da X3b:** a partir de `runs[]` e `execucoes/`, calcula **todos** os valores de `summary` de cada rodada, sem abrir nem rodar `aggregate.py`, `crosscheck.py` ou `report.py`. Cola a conta e a comparação no PR. Diferença acima da tolerância da 4.6 para a X4.
+    - **No PR da X4:** confere que as tabelas do relatório mostram os mesmos valores, porque a S7 faz a própria conta.
 
 ### 5.5. Limpeza (`X5`)
 
@@ -573,7 +630,7 @@ Testes com dados pequenos, sem modelo, sem rede e sem áudio real. `T/` = `scrip
 | **CA-DIAR-07** (RF-05) | `S/test_calibration.py::test_same_rule_for_all_candidates`, `::test_tie_prefers_default`, `::test_edge_extends_once`, `T/test_diar_report.py::test_report_has_the_full_curve` | mesma função para os três; ponta cresce uma vez só |
 | **CA-DIAR-08** (RF-08) | `T/test_diar_gates.py::test_each_gate_boundary`, `::test_optional_stage_never_counts`, `::test_recommendation_table`, `::test_failure_rules`, `::test_rtf_recordings`, `::test_measured_and_declared_facts`, `T/test_diar_contracts.py::test_declarations_need_value_and_source`, `T/test_diar_report.py::test_report_has_every_gate_with_its_number`, `::test_report_lists_failures_and_disk`, `::test_report_declares_corpus_limits`, `::test_final_report_refuses_dry_run_or_failed_check` | cada porta no limite, logo acima e logo abaixo; uma linha de teste por linha da tabela 4.9; uma falha superada passa, duas iguais ou um bloqueio reprovam; `ram-60` só conta com `med-6b`; a régua sai igual com e sem a E7, com execuções no formato da S1 |
 | RF-04 | `T/test_diar_engines.py::test_engines_get_the_same_input`, `::test_speaker_count_is_given_only_in_e7`, `::test_c_runs_without_soundfile`, `::test_worker_reports_cpu_network_and_windows`, `::test_windows_block_is_recognized` | mesmas amostras e threads; número de falantes informado só nos casos da 4.3; C sem `soundfile`; fatos medidos da P2 gravados |
-| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `::test_word_tie_goes_to_the_first_voice`, `::test_turn_tie_goes_to_the_first_label`, `::test_zero_length_turns_are_not_speakers`, `S/test_score.py::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_optional_stage_stays_out_of_the_summary`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `::test_labels_use_the_recorded_turns`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `::test_ties_follow_the_written_rule`, `::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_zero_length_turns_are_not_speakers`, `::test_word_label_ties_match_the_app`, `::test_optional_stage_stays_out_of_the_time_summary`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory` | contas à mão; E7 em `med-*` com 8 threads não muda o resumo em nenhuma das duas contas; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas; casos 3 a 10 da 4.6 iguais nas duas (8 a 10 em `test_mapping_tie_has_a_single_winner`); nos empates, o rótulo da S6 é o do app (o teste pode importar o app; o `crosscheck.py`, não) |
+| RF-06 | `S/test_aggregate.py::test_macro_and_bands`, `::test_word_and_turn_accuracy_known_case`, `::test_speaker_count_error`, `::test_empty_run_scores_no_word`, `::test_word_tie_goes_to_the_first_voice`, `::test_turn_tie_goes_to_the_first_label`, `::test_zero_length_turns_are_not_speakers`, `S/test_score.py::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_optional_stage_stays_out_of_the_summary`, `T/test_diar_labels.py::test_labels_match_the_app_alignment`, `::test_no_turns_gives_null_labels`, `::test_labels_use_the_recorded_turns`, `T/test_diar_crosscheck.py::test_empty_run_scores_no_word`, `::test_ties_follow_the_written_rule`, `::test_mapping_tie_follows_the_written_rule`, `::test_mapping_tie_has_a_single_winner`, `::test_zero_length_turns_are_not_speakers`, `::test_word_label_ties_match_the_app`, `::test_optional_stage_stays_out_of_the_time_summary`, `T/test_diar_engines.py::test_worker_reports_its_own_peak_memory`; **Emenda 5:** `S/test_aggregate.py::test_summary_hand_case`, `::test_missing_run_gives_null_summary`, `T/test_diar_crosscheck.py::test_summary_hand_case`, `::test_missing_run_gives_null_summary`, `T/test_diar_report.py::test_summary_hand_case`, `::test_missing_run_gives_null_summary`, `::test_report_declares_crosscheck_limits` | contas à mão; E7 em `med-*` com 8 threads não muda o resumo em nenhuma das duas contas; rótulos iguais aos do app; execução sem turnos dá rótulo nulo, 0% de acerto e 0 falantes nas duas contas; casos 3 a 10 da 4.6 iguais nas duas (8 a 10 em `test_mapping_tie_has_a_single_winner`); nos empates, o rótulo da S6 é o do app (o teste pode importar o app; o `crosscheck.py`, não); casos 11 e 12 com os números da 4.6 na S4, na S6 e no relatório; texto fixo da 4.8 em "Limitações" |
 | RF-09 | `T/test_diar_runner.py::test_resume_skips_finished_runs`, `::test_stop_discards_the_partial_run`, `::test_stop_ends_the_real_worker`, `::test_retry_keeps_every_attempt`, `::test_heavy_stages_need_window_and_rehearsal`, `::test_measure_needs_committed_calibration`, `T/test_diar_pc_state.py::test_power_and_idle_rules`, `::test_the_idle_limit_is_inclusive`, `::test_waits_between_attempts_and_accepts_the_third`, `::test_stops_after_three_busy_attempts`, `::test_battery_stops_without_retrying`, `::test_unknown_power_counts_as_unplugged`, `::test_stage_that_does_not_time_runs_skips_the_idle_wait`, `T/test_diar_rehearsal.py::test_rehearsal_runs_every_step` | nada repetido, nenhuma parcial, nenhum processo sobrando; 85% passa e 84,9% não; `ACLineStatus` 0 ou 255 para na primeira leitura |
 | Limpeza | `T/test_diar_cleanup.py::test_dry_run_is_the_default`, `::test_refuses_app_models_repo_and_home`, `::test_does_not_follow_links` | nada fora da pasta do estudo é apagado |
 
@@ -696,4 +753,12 @@ Na aprovação da Emenda 3 ([PR #179](https://github.com/afcc2000/cras-atas/pull
 
 6. **"Menos trechos vence"** é uma convenção, igual para A, B e C. Ela não muda a DER; pode mudar a JER e os acertos da gravação em que o empate acontecer.
 
-**Para o G3 da Emenda 4, um ponto pede atenção:** a spec inclui a rodada com número de falantes informado, mas não diz em quais gravações. O plano a limita às `med-*`, com 8 threads, para dar para reconhecê-la sem campo novo. A DER dessa rodada não sai em `pontuacao.json`; ficam só os resultados brutos.
+Na aprovação da Emenda 4 ([PR #187](https://github.com/afcc2000/cras-atas/pull/187)):
+
+7. **Rodada com número de falantes informado:** fica nas `med-*`, com 8 threads, para dar para reconhecê-la sem campo novo, porque a spec não diz em quais gravações. A DER dela não sai em `pontuacao.json`; ficam só os resultados brutos.
+
+**Para o G3 da Emenda 5, três pontos pedem atenção:**
+
+- **Independência:** aceitar a S6 com os casos 11 e 12, a conta à parte do QA e o desvio declarado no relatório (4.8), em vez de reescrever.
+- **Contingência do item 1:** continua válida, com três condições a mais: os casos 1 a 12 batendo em `crosscheck.py`; o QA refazendo **todos** os resumos, não só a amostra; e um PR pequeno antes, porque hoje `crosscheck` exige um `pontuacao.json` pronto e a CLI de `report` não tem como dizer que a conta oficial é a dele. Esse PR só se faz se o bloqueio acontecer. A chance é baixa: o ambiente da S4 já roda neste PC.
+- **RTF:** a spec tem dois, o geral sem a carga e o da porta com a carga. `rtf` é o da porta; a carga sai ao lado no relatório.
