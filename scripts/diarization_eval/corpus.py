@@ -1,19 +1,23 @@
-"""Mixagem das gravações a partir dos roteiros e recusa do que foge do protocolo (spec D4).
+"""E2: mixagem das gravações a partir dos roteiros, gabaritos e manifesto (spec D4).
 
-A síntese entra como função `synthesize(voz, texto) -> (amostras 16 kHz mono, sha256)`; este
-módulo não depende de modelo. Mesma semente e mesmas falas geram o mesmo WAV. As variações de
-tom saem da fala já sintetizada, pelo FFmpeg do `imageio-ffmpeg`.
+A síntese entra como função `synthesize(voz, texto) -> (amostras 16 kHz mono, sha256)`; no
+comando `corpus` ela é a de `voices`, com o cache do estudo. Mesma semente e mesmas falas geram
+o mesmo WAV. As variações de tom saem da fala já sintetizada, pelo FFmpeg do `imageio-ffmpeg`.
 """
 
+import hashlib
+import json
 import os
 import subprocess
 import wave
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
+from . import contracts, privacy, voices
 from .groundtruth import SAMPLE_RATE, Segment, rttm, speech_stats, trim
 
 TAIL = SAMPLE_RATE // 2
@@ -40,7 +44,7 @@ MIN_COORDINATOR, MAX_COORDINATOR = 25, 35
 MIN_SHARE, MIN_TURNS = 6, 3
 
 
-class ProtocolError(ValueError):
+class ProtocolError(contracts.UsageError):
     """A gravação não cumpre o protocolo (saída 2 na CLI)."""
 
 
@@ -251,3 +255,188 @@ def write_wav(path: Path, pcm: np.ndarray) -> None:
         wav.setframerate(SAMPLE_RATE)
         wav.writeframes(pcm.astype("<i2").tobytes())
     os.replace(part, path)
+
+
+def save_recording(
+    recording: Recording,
+    *,
+    set_name: str,
+    script_sha256: str,
+    supertonic: set[str],
+    wav_dir: Path,
+    gabaritos_dir: Path,
+) -> dict:
+    """Grava WAV, RTTM e falas do roteiro; devolve a entrada de `recordings[]` do manifesto.
+
+    `supertonic` são os ids anônimos das vozes desse motor. O ensaio usa esta função com as
+    pastas dele.
+    """
+    wav_dir.mkdir(parents=True, exist_ok=True)
+    wav_path = wav_dir / f"{recording.id}.wav"
+    write_wav(wav_path, recording.pcm)
+    with wav_path.open("rb") as wav:
+        wav_sha256 = hashlib.file_digest(wav, "sha256").hexdigest()
+
+    rttm_text = recording.rttm()
+    turns = {
+        "schema": contracts.SCHEMA_VERSION,
+        "inputs": {f"roteiros/{recording.id}.json": script_sha256},
+        "recording": recording.id,
+        "wav_sha256": wav_sha256,
+        "script_sha256": script_sha256,
+        "turns": [
+            {
+                "voice": turn["voice"],
+                "start": round(turn["start"], 3),
+                "end": round(turn["end"], 3),
+            }
+            for turn in recording.turns
+        ],
+    }
+    contracts.validate_result("gabaritos", turns)
+    turns_text = json.dumps(turns, indent=2, allow_nan=False) + "\n"
+    _publish(gabaritos_dir / f"{recording.id}.rttm", rttm_text)
+    _publish(gabaritos_dir / f"{recording.id}.json", turns_text)
+
+    total = sum(recording.speech.values())
+    return {
+        "id": recording.id,
+        "set": set_name,
+        "voices": list(recording.speech),
+        "duration": recording.duration,
+        "overlap": 100 * recording.overlap,
+        "supertonic_share": 100
+        * sum(time for voice, time in recording.speech.items() if voice.removesuffix("T")
+              in supertonic)
+        / total,
+        "wav_sha256": wav_sha256,
+        "rttm_sha256": contracts.text_sha256(rttm_text),
+        "turns_sha256": contracts.text_sha256(turns_text),
+        "script_sha256": script_sha256,
+    }
+
+
+def generate(
+    cache: contracts.StudyCache,
+    *,
+    results_dir: Path,
+    scripts_dir: Path,
+    pitch: Callable[[np.ndarray], np.ndarray] = shift_pitch,
+) -> list[dict]:
+    """E2: monta as gravações da alocação e atualiza `manifesto.json`.
+
+    As vozes são as aceitas em `vozes.json` (E1). Uma gravação fora do protocolo não impede
+    as outras de serem conferidas, mas o manifesto só muda se todas passarem.
+    """
+    catalog = {voice["id"]: voice for voice in voices.load_voices()}
+    checked_text, checked = _read_result(results_dir / "vozes.json", "vozes", "voices")
+    accepted = [
+        voice["id"]
+        for voice in sorted(
+            (voice for voice in checked["voices"] if voice["accepted"]),
+            key=lambda voice: voice["speaker_id"],
+        )
+    ]
+    try:
+        plan = voices.allocation(accepted)
+    except ValueError as exc:
+        raise contracts.UsageError(str(exc)) from exc
+    manifest_path = results_dir / "manifesto.json"
+    _, manifest = _read_result(manifest_path, "manifesto", "prepare")
+
+    supertonic = {
+        plan["voice_ids"][voice]
+        for voice in accepted
+        if catalog[voice]["engine"] == "supertonic"
+    }
+    # `ram-120` não tem linha própria: usa as vozes e as variações de `ram-60`.
+    names = {name: name for name in plan["recordings"]} | {"ram-120": "ram-60"}
+    synthesize = partial(voices.synthesize, cache_dir=cache.root)
+    entries, problems = [], []
+    for name, row in names.items():
+        path = scripts_dir / f"{name}.json"
+        if not path.is_file():
+            raise contracts.UsageError(f"Falta o roteiro {name}.json.")
+        script_text = path.read_text(encoding="utf-8")
+        script = json.loads(script_text)
+        try:
+            recording = build_recording(
+                script,
+                voices=plan["recordings"][row],
+                voice_ids=plan["voice_ids"],
+                synthesize=synthesize,
+                variants=plan["pitch_variants"].get(row, []),
+                pitch=pitch,
+            )
+        except ProtocolError as exc:
+            problems.append(str(exc))
+            continue
+        entries.append(
+            save_recording(
+                recording,
+                set_name=script["set"],
+                script_sha256=contracts.text_sha256(script_text),
+                supertonic=supertonic,
+                wav_dir=cache.sub("wav"),
+                gabaritos_dir=results_dir / "gabaritos",
+            )
+        )
+    if problems:
+        raise ProtocolError(" | ".join(problems))
+
+    document = {
+        **manifest,
+        "inputs": {
+            **manifest.get("inputs", {}),
+            "vozes.json": contracts.text_sha256(checked_text),
+        },
+        "voices": [
+            {
+                "id": plan["voice_ids"][voice],
+                "source": catalog[voice]["origin"],
+                "license": catalog[voice]["license"],
+                "position": position,
+            }
+            for position, voice in enumerate(accepted, 1)
+        ],
+        "recordings": entries,
+    }
+    contracts.validate_result("manifesto", document)
+    _publish(manifest_path, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+    return entries
+
+
+def _read_result(path: Path, kind: str, command: str) -> tuple[str, dict]:
+    if not path.is_file():
+        raise contracts.UsageError(f"Falta {path.name}: rode o comando `{command}` antes.")
+    text = path.read_text(encoding="utf-8")
+    try:
+        document = json.loads(text)
+        contracts.validate_result(kind, document)
+    except ValueError as exc:
+        raise contracts.IntegrityError(f"Contrato inválido em {path.name}: {exc}") from exc
+    return text, document
+
+
+def _publish(path: Path, text: str) -> None:
+    """Grava texto versionado em LF, conferido pela trava de privacidade antes da troca."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_text(text, encoding="utf-8", newline="\n")
+        privacy.ensure_publishable([part])
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def cmd_corpus(_args: object) -> int:
+    cache = contracts.open_cache(create=False)
+    os.environ.update(contracts.OFFLINE_ENV)
+    entries = generate(
+        cache,
+        results_dir=contracts.RESULTS_DIR,
+        scripts_dir=contracts.FIXTURES_DIR / "roteiros",
+    )
+    print(f"{len(entries)} gravações geradas. Gabaritos e manifesto.json atualizados.")
+    return 0

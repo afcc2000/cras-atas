@@ -1,6 +1,8 @@
 """Mixagem, gabarito do roteiro e recusa do protocolo, com vozes de brinquedo (CA-DIAR-01)."""
 
+import argparse
 import hashlib
+import json
 import subprocess
 import sys
 import types
@@ -8,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scripts.diarization_eval import corpus
+from scripts.diarization_eval import contracts, corpus, voices
 
 RATE = 16_000
 LENGTHS = {"um": 5.0, "dois": 4.0, "três": 2.0, "sim": 0.5}
@@ -267,3 +269,143 @@ def test_no_more_than_two_voices_at_once() -> None:
     assert problems(segments) == ""
     segments.append(("C", 25 * S, 26 * S))
     assert "3 vozes" in problems(segments)
+
+
+# --- E2 (`corpus`) com a `voices.synthesize` real e um motor de voz falso ----------------
+
+ACCEPTED = ["maria", "daniel", "cadu", "faber", "jeff", "edresson", "supertonic-0",
+            "supertonic-1"]
+
+
+def fake_engine(voice: dict, text: str, _cache_dir: Path) -> tuple[np.ndarray, int]:
+    samples = round(corpus.estimated_seconds(text) * RATE)
+    return np.full(samples, 0.25, np.float32), RATE
+
+
+def write_inputs(results: Path, accepted: list[str]) -> None:
+    order = [voice["id"] for voice in voices.load_voices()]
+    ids = {voice: f"V{number:02d}" for number, voice in enumerate(accepted, 1)}
+    checked = {
+        "schema": 1,
+        "inputs": {},
+        "voices": [
+            {
+                "id": voice,
+                "speaker_id": ids.get(voice),
+                "wer": 0.0,
+                "f0_hz": 100.0,
+                "accepted": voice in ids,
+                "reason": None if voice in ids else "wer",
+            }
+            for voice in order
+        ],
+        "pairs": [],
+    }
+    manifest = {"schema": 1, "inputs": {}, "assets": [], "voices": [], "recordings": []}
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "vozes.json").write_text(json.dumps(checked), encoding="utf-8")
+    (results / "manifesto.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def toy_scripts(folder: Path, names: dict[str, int]) -> None:
+    """Um turno longo por voz, na ordem dos `slot`; o protocolo é testado à parte."""
+    folder.mkdir()
+    for name, count in names.items():
+        content = {
+            "id": name,
+            "set": "ram" if name.startswith("ram") else "medicao",
+            "seed": 1,
+            "coordinator": 1,
+            "turns": [
+                {"slot": slot, "text": "um dois três quatro cinco", "gap_ms": 500,
+                 "backchannels": []}
+                for slot in range(1, count + 1)
+            ],
+        }
+        (folder / f"{name}.json").write_text(json.dumps(content), encoding="utf-8")
+
+
+@pytest.fixture
+def e2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Alocação reduzida a duas linhas, roteiros de brinquedo e motor de voz falso."""
+    monkeypatch.setattr(voices, "_default_engine", fake_engine)
+    real = voices.allocation
+
+    def small(accepted: list[str]) -> dict:
+        plan = real(accepted)
+        plan["recordings"] = {name: plan["recordings"][name] for name in ("med-2a", "ram-60")}
+        return plan
+
+    monkeypatch.setattr(voices, "allocation", small)
+    monkeypatch.setattr(corpus, "protocol_problems", lambda *_args: [])
+    results, scripts = tmp_path / "resultados", tmp_path / "roteiros"
+    write_inputs(results, ACCEPTED)
+    toy_scripts(scripts, {"med-2a": 2, "ram-60": 8, "ram-120": 8})
+    return contracts.open_cache(), results, scripts
+
+
+def test_corpus_writes_what_the_manifest_says(e2) -> None:
+    cache, results, scripts = e2
+    corpus.generate(cache, results_dir=results, scripts_dir=scripts)
+
+    manifest = json.loads((results / "manifesto.json").read_text(encoding="utf-8"))
+    contracts.validate_result("manifesto", manifest)
+    assert [voice["id"] for voice in manifest["voices"]] == [f"V{n:02d}" for n in range(1, 9)]
+    entries = {entry["id"]: entry for entry in manifest["recordings"]}
+    assert set(entries) == {"med-2a", "ram-60", "ram-120"}
+    for name, entry in entries.items():
+        wav = (cache.sub("wav") / f"{name}.wav").read_bytes()
+        assert hashlib.sha256(wav).hexdigest() == entry["wav_sha256"]
+        for key, suffix in (("rttm_sha256", "rttm"), ("turns_sha256", "json")):
+            data = (results / "gabaritos" / f"{name}.{suffix}").read_bytes()
+            assert b"\r" not in data and contracts.text_sha256(data) == entry[key]
+        script_bytes = (scripts / f"{name}.json").read_bytes()
+        assert entry["script_sha256"] == contracts.text_sha256(script_bytes)
+    assert entries["med-2a"]["supertonic_share"] == 0
+    assert entries["ram-60"]["supertonic_share"] == pytest.approx(25.0)
+
+
+def test_turns_file_has_one_entry_per_script_turn(e2) -> None:
+    cache, results, scripts = e2
+    path = scripts / "med-2a.json"
+    content = json.loads(path.read_text(encoding="utf-8"))
+    content["turns"][0]["backchannels"] = [{"slot": 2, "text": "sim", "at": 0.5}]
+    path.write_text(json.dumps(content), encoding="utf-8")
+    corpus.generate(cache, results_dir=results, scripts_dir=scripts)
+
+    document = json.loads((results / "gabaritos" / "med-2a.json").read_text(encoding="utf-8"))
+    contracts.validate_result("gabaritos", document)
+    # Duas falas no roteiro; a resposta curta não é turno.
+    assert document["turns"] == [
+        {"voice": "V01", "start": 0.5, "end": 2.5},
+        {"voice": "V02", "start": 3.0, "end": 5.0},
+    ]
+
+
+def test_ram_120_uses_the_ram_60_voices(e2, tmp_path: Path) -> None:
+    cache, results, _scripts = e2
+    # Faixa reduzida (5 a 6): `ram-60` tem 6 vozes e as variações das vozes 1 e 2.
+    write_inputs(results, ACCEPTED[:6])
+    toy_scripts(tmp_path / "seis", {"med-2a": 2, "ram-60": 8, "ram-120": 8})
+    entries = corpus.generate(
+        cache, results_dir=results, scripts_dir=tmp_path / "seis", pitch=lambda audio: audio[::-1]
+    )
+    voices_of = {entry["id"]: entry["voices"] for entry in entries}
+    assert voices_of["ram-120"] == voices_of["ram-60"]
+    assert voices_of["ram-60"][-2:] == ["V01T", "V02T"]
+
+
+def test_manifest_stays_when_a_recording_is_refused(e2, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache, results, scripts = e2
+    before = (results / "manifesto.json").read_bytes()
+    monkeypatch.setattr(corpus, "protocol_problems", lambda name, *_args: [f"recusa {name}"])
+    with pytest.raises(corpus.ProtocolError, match=r"med-2a.*ram-120") as refused:
+        corpus.generate(cache, results_dir=results, scripts_dir=scripts)
+    assert refused.value.exit_code == contracts.ExitCode.USAGE
+    assert (results / "manifesto.json").read_bytes() == before
+
+
+def test_corpus_needs_the_study_cache_marker(study_cache: Path) -> None:
+    study_cache.mkdir()
+    with pytest.raises(contracts.UsageError, match="marcador"):
+        corpus.cmd_corpus(argparse.Namespace())
