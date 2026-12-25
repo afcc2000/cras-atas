@@ -632,3 +632,12 @@ def test_report_declares_crosscheck_limits():
         "os resumos já tinha lido parte da primeira. Os resumos foram conferidos por casos "
         "feitos à mão e por uma conta à parte do QA."
     ) in section
+
+
+def test_cli_gates_refuses_true_fact_without_source(publish_study, capsys):
+    documents = published_documents()
+    documents["declaracoes.json"]["candidates"]["B"]["commercial_license"]["evidence"] = []
+    folder = publish_study(documents)
+    assert cli.main(["gates"]) == 2
+    assert "sem fonte: B.commercial_license" in capsys.readouterr().err
+    assert not (folder / "regua.json").exists()

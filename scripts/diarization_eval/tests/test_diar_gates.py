@@ -616,3 +616,19 @@ def test_optional_stage_never_counts():
             study["runs"].append(published(_execution(variant, recording, 1, **heavy)))
         study["runs"].append(published(_execution(variant, "med-3a", 1, **heavy, **blocked)))
     assert gates.evaluate(**study) == without
+
+
+@pytest.mark.parametrize("evidence", [[], ["", "   "], None])
+def test_true_fact_without_source_is_refused(evidence):
+    """Plano 4.9 e 4.10: fato declarado vem com fonte."""
+    study = build_study()
+    fact = study["declarations"]["candidates"]["C"]["no_new_telemetry"]
+    if evidence is None:
+        del fact["evidence"]
+    else:
+        fact["evidence"] = evidence
+    with pytest.raises(ValueError, match=r"sem fonte: C\.no_new_telemetry"):
+        gates.evaluate(**study)
+    for value in (False, None):
+        fact["value"] = value
+        assert gate(gates.evaluate(**study), "C", "P2")["passed"] is False
