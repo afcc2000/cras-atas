@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-25T03:12:01-03:00'
+locked_at: '2026-12-25T03:18:30-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -75,6 +75,8 @@ g3:
     - {date: '2026-12-25', code_read_sha: a56d7cccbbc000c45a3519af900642bb1b28c6df, slices: [V3, V4, V13], what: 'allowed_test_changes ganha tests/unit/test_frontend_glass_rule.py; nenhuma outra decisao muda', evidence: 'plan.md, secao 4.2',
       approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-25', code_read_sha: b432baff6980c0f608ccdc864362e3cc0a442dc9, slices: [V4], what: 'allowed_test_changes da V4 ganha tests/unit/test_frontend_wave3_transcript.py::test_print_keeps_times_as_text; nenhuma outra decisao muda', evidence: 'plan.md, secao 4.2',
+      approval: 'novo G3 por @afcc2000'}
+    - {date: '2026-12-25', code_read_sha: b432baff6980c0f608ccdc864362e3cc0a442dc9, slices: [V5, V6, V13, V14], what: 'varredura da V5 a V17: sete linhas entram em allowed_test_changes (cinco testes novos) e duas ganham detalhe; test_fullstack_e2e.py muda uma frase na V13; textos que ficam como estao na secao 4.2 do plano; nenhum requisito muda', evidence: 'plan.md, secao 4.2',
       approval: 'novo G3 por @afcc2000'}
   until_approved: ninguem abre branch de V0 nem de V3 a V17
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
@@ -509,6 +511,7 @@ slices:
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
       - {path: tests/unit/test_frontend_wave3_capture.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave2_css.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/unit/test_frontend_wave3_player.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - 'Um só <svg aria-hidden="true" focusable="false"> no início do <body> com os <symbol>: i-gravar, i-historico, i-privacidade, i-ajustes, i-compartilhar, i-copiar, i-editar, i-mais, i-lixeira, i-tocar,
@@ -522,6 +525,7 @@ slices:
         44, "Salvar ata" 48, "Tentar de novo" do banner 44, tocar e pausar 44.'
       - 'A partir de 769 px: largura pelo texto, de 160 a 320 px, à direita em formulário. Desabilitado: #43494F sobre o fundo secundário, opacity: 1. Contraste alto: borda de 1 px.'
       - Dentro do .capture-tile, btn-record recebe btn-secondary e continua contornado sobre o escuro, como hoje. "Importar áudio" continua o principal (CA-34.1).
+      - 'Textos que ficam como estão (plan.md, 4.2): chamadas exportButton("rótulo", "ação"; Ver exemplo de ata; btn-example-close; example-badge; ai-consent-confirm.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_icons_are_local_named_and_share_one_style
       - tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary
@@ -533,6 +537,7 @@ slices:
             primeiro e principal; gravar contornado}
         - {test: 'tests/unit/test_frontend_wave2_css.py::test_support_editor_and_destructive_actions_preserve_accessibility_contracts', change: Só se a regra do botão discreto mudar de lugar, guarantee_kept: 'Alvo
             de 44 px, foco e cor da ação destrutiva'}
+        - {test: 'tests/unit/test_frontend_wave3_player.py::test_player_module_is_isolated_and_wired_only_by_app', change: 'Só a lista de nomes do import: import { el, formatClock, setButtonLabel } from "./views.js";', guarantee_kept: 'Único import do player continua ./views.js; player ligado só por app.js'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: Todos os botões das cinco rotas e dos seis diálogos em 375 e 1265 px. Pausar, continuar, tocar e tentar de novo mantêm o ícone.
@@ -561,6 +566,7 @@ slices:
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
       - {path: tests/unit/test_frontend_wave2_css.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_progress.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
@@ -571,6 +577,7 @@ slices:
       - 'Card: --bg-snow, raio 24 px, recuo de 20 px no celular e 24 px no desktop, --shadow-card. Cabeçalho de acordeão com 56 px ou mais e seta de 20 px à direita. As opções internas (.advanced-options)
         continuam com 44 px.'
       - 'Seta gira 90° em --motion-fast; com movimento reduzido, muda na hora. <details> e <summary> nativos ficam: Enter e Espaço já abrem.'
+      - 'Textos que ficam como estão (plan.md, 4.2): .main-content .delivery-surface (borda, raio e recuos) e o fundo var(--bg-ice) de #audio-player-slot.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_status_tags_have_unique_icon_and_text
       - tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow
@@ -579,9 +586,9 @@ slices:
       changes:
         - {test: 'tests/unit/test_frontend_wave2_css.py::test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy', change: Regra de .meeting-ready-badge, guarantee_kept: Classe semântica
             e hierarquia}
-        - {test: 'tests/unit/test_frontend_wave2_css.py::test_support_editor_and_destructive_actions_preserve_accessibility_contracts', change: .support-card > summary sobe de 44 para 56 px, guarantee_kept: Alvo
-            mínimo de 44 px}
+        - {test: 'tests/unit/test_frontend_wave2_css.py::test_support_editor_and_destructive_actions_preserve_accessibility_contracts', change: '.support-card > summary sobe de 44 para 56 px; o fundo de .support-card passa de var(--bg-ice) para var(--bg-snow)', guarantee_kept: 'Alvo mínimo de 44 px; card opaco, com a mesma borda'}
         - {test: 'tests/unit/test_frontend_wave3_progress.py::test_history_unseen_badges_are_textual', change: A marca "nova" vira etiqueta com ícone, guarantee_kept: Estado escrito em texto}
+        - {test: 'tests/unit/test_frontend_wave2_safety.py::test_engine_selectors_live_inside_closed_advanced_options', change: 'Só a última linha: a contagem procura "<summary>Opções avançadas de transcrição", sem o </summary>, porque a seta entra depois do texto', guarantee_kept: 'Duas escolhas técnicas, com o mesmo nome e fechadas'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: Histórico com os cinco estados, também em tons de cinza; acordeões por teclado.
@@ -617,6 +624,7 @@ slices:
       - 'Só o título com tabindex="-1" recebe outline: none. A regra geral :focus-visible (2 px, recuo de 4 px) não muda e continua checada no script.'
       - Diálogo e aba entram em 240 ms; toque reduz a 0,98 em 140 ms. Só opacity e transform. Com movimento reduzido, a regra atual de app.css cobre os componentes novos, com duração de até 0,01 ms.
       - 'Rodapé: some até 768 px; no desktop, uma linha de 40 px, #43494F, com link para Privacidade. #site-footer-text fica como está, porque AIM fixa o parágrafo e o app troca o texto dele com a IA ligada: o link entra como irmão, fora do parágrafo. A frase que sai do rodapé precisa estar em Privacidade no mesmo PR.'
+      - 'Textos que ficam como estão (plan.md, 4.2): assinatura de supportCard; focusElement($("speakers-heading")); textos de Participantes. O h2 nasce dentro do summary, em renderMeetingMain.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_heading_sizes_levels_and_names_on_every_route
       - tests/integration/test_frontend_visual_browser.py::test_heading_focus_is_silent_and_controls_keep_the_ring
@@ -720,6 +728,7 @@ slices:
       - 'consent-dialog: nenhum <button> antes de #consent-ai-notice, nem no cabeçalho. AIM exige o aviso da IA depois de #consent-text e antes do primeiro botão.'
       - Só handleDelete usa vermelho. replaceMinutesPrompt e o que a F2 acrescentou não usam. Esc e a volta do foco para quem abriu não mudam.
       - 'Papel: fundo branco, texto preto, raio 0, sem sombra e sem desfoque. A reunião curta e a longa imprimem o mesmo texto de hoje.'
+      - 'Textos que ficam como estão (plan.md, 4.2): cancelLabel = "Cancelar", opener = null } no fim da assinatura de confirmWithDialog; openDialog(dialog, { focus: cancel }); marcação do exemplo e do ai-consent-confirm; no print.css, regra nova entra ao lado das de hoje.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_six_dialogs_fit_order_and_return_focus
       - tests/integration/test_frontend_visual_browser.py::test_delete_confirmation_is_red_safe_and_resets
@@ -769,6 +778,7 @@ slices:
       - 'actionRow (views.js:1047) é a linha do editor e não muda aqui. A ação lida nasce dentro de minutesArticle (views.js:972).'
       - Só a tela muda. O texto copiado e o arquivo vêm de /export, no servidor. A frase impressa atual, com (em 01:11), fica num elemento .print-only.
       - 'Os literais que o e2e procura continuam: "Compartilhar", "Copiar texto", text: "Editar ata", "Baixar arquivo de texto", "Imprimir / PDF" e className: "delivery-actions-bar".'
+      - 'Textos que ficam como estão (plan.md, 4.2): chamadas exportButton("rótulo", "ação"; nenhum print-only em minutesArticle no trecho de Ações e próximos passos; as duas chamadas de evidenceNote.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_ready_meeting_starts_with_the_summary
       - tests/integration/test_frontend_visual_browser.py::test_more_menu_and_transcript_tag
@@ -864,6 +874,7 @@ slices:
       - 'Busca: cápsula de 56 px, lupa à esquerda, "Limpar" em #43494F com nome, "Buscar" de 44 px dentro. O "x" azul do navegador some. Contagem a 16 px. Enter e botão buscam.'
       - 'Sem resultado: "Tente outra palavra ou uma data, como 15/12/2026." e "Limpar busca", que devolve a lista inteira e o foco ao campo. A página carrega 20 por vez: a contagem volta a 23 e "Carregar
         mais" traz as outras.'
+      - 'Textos que ficam como estão (plan.md, 4.2): className com history-item-unseen; btn-tertiary-danger; history-offline-hint em view-historico.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_history_is_one_card_grouped_by_month
       - tests/integration/test_frontend_visual_browser.py::test_delete_is_separate_from_the_link
@@ -904,22 +915,28 @@ slices:
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
       - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_progress.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/unit/test_frontend_wave4_finish.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/integration/test_fullstack_e2e.py, action: alterado, responsibility: 'Uma frase, na lista de textos do card'}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - Percentual em 40 px só quando existir; etapa ao lado; barra de 12 px com pontas redondas; "Voltar ao histórico" continua. A região anunciada fala só a troca de etapa.
       - 'Falha: aviso único com ícone sobre #F2F5F7, texto #9E2F1B. O título da tela não repete a frase. Textos: "Não foi possível transcrever o áudio.", "Não encontramos fala neste áudio." e "O áudio continua
         guardado no PC."'
-      - return "Nenhuma fala detectada"; continua em statusLabel, porque o e2e e a lista usam. Só o card muda. Não mexer em TRANSCRIPTION_ERROR_TEXTS.
+      - return "Nenhuma fala detectada"; continua em statusLabel, porque o e2e e a lista usam. Só o card muda, com a frase nova uma vez, e W2S e E2E acompanham. Não mexer em TRANSCRIPTION_ERROR_TEXTS.
       - 'Botões atuais ficam, com os literais text: "Processar novamente" e text: "Gravar ou importar outro áudio".'
+      - 'Textos que ficam como estão (plan.md, 4.2): em renderProcessingCard, assinatura, className: "notice", role: "status", href: "#/gravar", text: "Excluir definitivamente" e a ordem tempo restante, barra, processing-eta, dica da etapa.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_processing_shows_percentage_and_announces_stage_only
       - tests/integration/test_frontend_visual_browser.py::test_failure_is_said_once_with_its_actions
     allowed_test_changes:
       exhaustive: true
       changes:
-        - {test: 'tests/unit/test_frontend_wave2_safety.py::test_processing_card_preserves_wave1_no_speech_markers', change: Frase do card, guarantee_kept: Aviso próprio e saída para a pessoa}
+        - {test: 'tests/unit/test_frontend_wave2_safety.py::test_processing_card_preserves_wave1_no_speech_markers', change: 'Só a frase do card: "Nenhuma fala detectada" vira "Não encontramos fala neste áudio."', guarantee_kept: Aviso próprio e saída para a pessoa}
         - {test: 'tests/unit/test_frontend_wave3_progress.py::test_eta_is_announced_only_on_state_change', change: Só acrescenta a etapa, guarantee_kept: Não anunciar cada ponto percentual}
         - {test: 'tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule', change: 'Só se className: "card" sair de renderProcessingCard: o caso "glass on generated card" procura o texto novo', guarantee_kept: Vidro em card gerado por JS continua reprovado com G8}
+        - {test: 'tests/integration/test_fullstack_e2e.py::test_fullstack_wave1_contracts_and_no_speech_recovery', change: 'A mesma troca, só na lista de textos do card. A linha de return "Nenhuma fala detectada"; não muda', guarantee_kept: 'Sem fala tem aviso próprio no app servido, com os quatro caminhos de saída'}
+        - {test: 'tests/unit/test_frontend_wave2_safety.py::test_processing_card_cohere_fallback_uses_plain_language', change: 'Só o começo da frase: "O áudio original continua guardado no PC." vira "O áudio continua guardado no PC."', guarantee_kept: 'Linguagem clara e as duas saídas'}
+        - {test: 'tests/unit/test_frontend_wave4_finish.py::test_error_text_comes_from_code', change: 'AUDIO_KEPT_HINT vira "O áudio continua guardado no PC."; a frase reserva "Não foi possível processar este áudio." vira "Não foi possível transcrever o áudio."', guarantee_kept: 'Texto escolhido pelo código do erro; a dica não repete a mensagem'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: processando, falha e sem-fala em 375 e 1265 px.
@@ -951,6 +968,7 @@ slices:
       - {path: tests/unit/test_frontend_wave3_player.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_transcript.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_capture.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/unit/test_frontend_wave2_layout.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - 'É troca sem regressão: o player já arrasta hoje. role="slider" vira <input type="range" min="0" step="1" aria-label="Posição do áudio"> com aria-valuetext em minutos e segundos.'
@@ -961,6 +979,7 @@ slices:
       - 'Falante: botão "Ouvir" com data-play-from no primeiro trecho e a primeira frase numa linha com corte visual. Enquanto toca, vira "Pausar": player.js ganha onPlaybackChange. Um só ouvinte de clique,
         delegado, como hoje.'
       - '"Salvar nomes" só fica ativo com nome diferente do salvo. applyConnectivityLock, restoreMeetingUi e o catch de handleRename chamam a mesma função de sincronização. Nome digitado sobrevive à reconexão.'
+      - 'Textos que ficam como estão (plan.md, 4.2): linha onMediaError em app.js, com onPlaybackChange ao lado; speakersForm sem a classe card e com text: "Salvar nomes".'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range
       - tests/integration/test_frontend_visual_browser.py::test_player_moves_by_drag_touch_and_keys
@@ -980,6 +999,8 @@ slices:
         - {test: 'tests/unit/test_frontend_wave3_transcript.py::test_player_sticks_to_the_top_of_the_transcript_on_screen', change: Altura nova na conta, guarantee_kept: Player fixo só na transcrição}
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_reconnect_keeps_open_details_and_unsaved_speaker_names', change: Só acrescenta o estado de "Salvar nomes", guarantee_kept: Nomes e acordeões
             preservados}
+        - {test: 'tests/unit/test_frontend_wave3_player.py::test_show_error_retry_and_disabled_state', change: 'Só o trecho do tabindex: slider.setAttribute("tabindex", …) vira slider.disabled = disabled;', guarantee_kept: 'Controle travado de verdade e fora do Tab; aria-disabled e aria-describedby ficam'}
+        - {test: 'tests/unit/test_frontend_wave2_layout.py::test_render_meeting_main_puts_minutes_first_then_three_closed_accordions', change: 'Só a chamada: speakersForm(detail.speakers, detail.segments, handlers)', guarantee_kept: 'Ata primeiro e três acordeões fechados, na mesma ordem'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: 'longa: tocar, arrastar, setas, erro de áudio; nomear os 3 falantes com a transcrição fechada; Edge e Firefox.'
@@ -1031,6 +1052,7 @@ slices:
         a 24 px ou mais das outras.'
       - 'Importar: sem arquivo, só formatos e "Escolher arquivo de áudio". Com arquivo, nome, título, participantes e "Enviar arquivo". Trocar o arquivo não apaga o que foi digitado. Mesmo número de passos.'
       - '#import-ai-notice não é campo: com a IA ligada, continua visível mesmo sem arquivo, depois do </details> e antes de #btn-import. AIM fixa o lugar e AIB espera o texto.'
+      - 'Textos que ficam como estão (plan.md, 4.2): <div id="importar" class="card" tabindex="-1">; fieldset import-speakers; import-advanced-options filho direto de import-form. Caixa nova não leva id.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock
       - tests/integration/test_frontend_visual_browser.py::test_recording_block_is_opaque_and_steady
