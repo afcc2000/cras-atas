@@ -359,3 +359,25 @@ def test_rehearsal_shaped_input_still_gives_a_draft():
     ruler = gates.evaluate(**study, draft=True)
     text = report.render_report(**study, ruler=ruler, check=CHECK_OK, final=False)
     assert "RASCUNHO" in text and "Sem calibração." in text
+
+
+def test_cli_without_acal_reuses_a055_when_calibration_keeps_the_default(publish_study):
+    """Com A calibrada no padrão, a fila da E5 não roda `Acal`: não é execução faltando."""
+    documents = published_documents()
+    documents["calibracao.json"]["candidates"]["A"]["chosen"] = "0.55"
+    rows = documents["pontuacao.json"]["runs"]
+    rows[:] = [row for row in rows if row["variant"] != "Acal"]
+    for name, document in documents.items():
+        if name.startswith("execucoes/"):
+            document["runs"] = [r for r in document["runs"] if r["spec"]["variant"] != "Acal"]
+    folder = publish_study(documents)
+    assert cli.main(["gates"]) == 0
+    assert cli.main(["report"]) == 0
+    text = (folder / "relatorio.md").read_text(encoding="utf-8")
+    section = text.split("### DER (%)")[1].split("\n###")[0]
+    cells = {
+        line.split("|")[1].strip(): line.split("|")[2:] for line in section.splitlines()
+        if line.startswith(("| A055 |", "| Acal |"))
+    }
+    assert cells["Acal"] == cells["A055"]
+    assert "sem dado" not in "".join(cells["Acal"])
