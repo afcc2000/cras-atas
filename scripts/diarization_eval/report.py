@@ -1,12 +1,12 @@
 """Relatório do estudo (spec, D9): função pura que monta o Markdown a partir dos dicionários.
 
 Sem data, hora ou caminho local no texto: os mesmos dados geram o mesmo relatório, que é o que
-`report --check` compara. Os números são arredondados só aqui.
+`report --check` compara. Os números são arredondados só aqui. No fim fica o comando `report`.
 """
 
 from collections.abc import Iterable, Mapping
 
-from scripts.diarization_eval import gates
+from scripts.diarization_eval import contracts, gates
 
 NO_DATA = "sem dado"
 
@@ -83,7 +83,7 @@ def render_report(
     final: bool = True,
 ) -> str:
     """O relatório final recusa ensaio, conferência reprovada e fato sem conferência do QA."""
-    runs = list(runs)
+    runs = [gates.flat_run(r) for r in runs]
     declared = gates.declared_facts(declarations)
     if final:
         if any(r.get("dry_run") is not False for r in runs):
@@ -394,9 +394,9 @@ def _cost(study, manifest) -> list[str]:
 def _calibration(calibration) -> list[str]:
     out = ["## Calibração", ""]
     for candidate, _ in CANDIDATES:
-        data = calibration.get(candidate)
+        data = calibration.get("candidates", {}).get(candidate)
         out += [f"### Calibração do candidato {candidate}", ""]
-        if data is None:
+        if not data or "curve" not in data:  # o ensaio só grava o ponto escolhido
             out += ["Sem calibração.", ""]
             continue
         recordings = sorted({name for point in data["curve"] for name in point["der"]})
@@ -424,6 +424,8 @@ def _corpus(manifest, voice_check) -> list[str]:
             return NO_DATA
         if key in ("duration", "overlap", "supertonic_share"):
             return _num(value)
+        if isinstance(value, list):
+            value = ", ".join(map(str, value))
         return _clean(value)
 
     out = ["## Corpus e protocolo", "", *(f"- {t}" for t in PROTOCOL), ""]
@@ -545,3 +547,31 @@ def _failures(runs) -> list[str]:
         "Superada",
     )
     return ["## Falhas", "", *_table(header, failed)]
+
+
+def cmd_report(args: object) -> int:
+    """Grava relatorio.md; com `--check`, só compara o versionado com o regerado."""
+    folder = contracts.RESULTS_DIR
+    inputs = gates.PublishedInputs(folder)
+    study = gates.load_study(inputs)
+    ruler = gates.current_ruler(study, inputs)
+    if inputs.result("regua", "regua.json") != ruler:
+        raise contracts.IntegrityError("regua.json não confere com as entradas: rode `gates`.")
+    voice_check = None
+    if (folder / "vozes.json").is_file():
+        voice_check = inputs.result("vozes", "vozes.json")
+    check = inputs.result("conferencia", "conferencia.json")
+    try:
+        text = render_report(**study, ruler=ruler, check=check, voice_check=voice_check)
+    except ValueError as exc:
+        raise contracts.UsageError(f"Relatório não gerado: {exc}") from exc
+    path = folder / "relatorio.md"
+    if not args.check:
+        gates.write_published(path, text)
+        print("Relatório gravado em relatorio.md.")
+        return 0
+    published = inputs.text("relatorio.md")
+    if contracts.text_sha256(published) != contracts.text_sha256(text):
+        raise contracts.IntegrityError("relatorio.md difere do regerado.")
+    print("relatorio.md é idêntico ao regerado.")
+    return 0

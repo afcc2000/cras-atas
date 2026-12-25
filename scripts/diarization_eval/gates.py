@@ -1,15 +1,20 @@
 """Régua do estudo (plano, seção 4.9): funções puras sobre os dicionários da seção 4.10.
 
 As contas usam o valor decimal gravado nos arquivos (Fraction do texto), sem arredondar e sem
-erro de float na borda.
+erro de float na borda. No fim ficam a leitura dos arquivos publicados e o comando `gates`.
 """
 
+import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
+from pathlib import Path
 from statistics import median
+from tempfile import NamedTemporaryFile
+
+from scripts.diarization_eval import contracts, privacy
 
 BANDS = ("2", "3", "4", "5-8")
 VARIANTS = ("A055", "Acal", "Bcal", "Ccal")
@@ -26,6 +31,9 @@ DECLARATIONS = {
     "P2": ("no_new_telemetry",),
 }
 DECLARED_CANDIDATES = ("A", "B", "C")
+# Etapas publicadas que a régua e o relatório leem; a E7 só aparece na tabela de falhas.
+RUN_STAGES = ("E4", "E5", "E6", "E7")
+OPTIONAL_STAGE = "E7"
 P2_STAGES = ("E4", "E5", "E6")
 WINDOWS_11_BUILD = 22000
 REDUCED_RECORDING = "med-6b"
@@ -70,11 +78,19 @@ def exact(value: object) -> Fraction:
     return Fraction(str(value))
 
 
+def flat_run(run: Mapping) -> dict:
+    """Traz `spec` e `memory` do `RunResult` publicado (S1) para o nível do resultado.
+
+    Uma execução que já veio achatada, como a do ensaio, passa igual.
+    """
+    return {**run, **run.get("spec", {}), **(run.get("memory") or {})}
+
+
 def is_main_run(run: Mapping) -> bool:
-    """Fora ficam os extras da E7: 1 thread, número de falantes informado e opcionais."""
+    """Fora fica a E7 inteira (pela etapa, plano 4.3), além de 1 thread e dos opcionais."""
     return (
-        run.get("threads") == THREADS
-        and run.get("expected_speakers") is None
+        run.get("stage") != OPTIONAL_STAGE
+        and run.get("threads") == THREADS
         and run.get("recording") not in OPTIONAL_RECORDINGS
     )
 
@@ -109,6 +125,7 @@ def collect(
     """Junta os arquivos por rodada e gravação. Com `draft`, aceita estudo incompleto."""
     recordings = measurement_recordings(manifest)
     needed = 1 if draft else REPETITIONS
+    runs = [flat_run(r) for r in runs]
     ok_runs = [r for r in runs if r["status"] == "ok" and is_main_run(r)]
 
     quality = {}
@@ -146,11 +163,12 @@ def collect(
                 max(r["peak_working_set"] for r in done),
             )
 
-    chosen = calibration.get("A", {})
+    chosen = calibration.get("candidates", {}).get("A", {})
     acal_is_a055 = (
         not quality["Acal"]
         and not times["Acal"]
         and "chosen" in chosen
+        and "default" in chosen  # a calibração de 2 pontos do ensaio não traz o padrão
         and Decimal(str(chosen["chosen"])) == Decimal(str(chosen["default"]))
     )
     if acal_is_a055:
@@ -176,7 +194,7 @@ def evaluate(
 
     `declarations` é o conteúdo de declaracoes.json; `inputs` são os SHA-256 das entradas.
     """
-    runs = list(runs)
+    runs = [flat_run(r) for r in runs]
     study = collect(
         manifest=manifest, calibration=calibration, scores=scores, runs=runs, draft=draft
     )
@@ -477,3 +495,106 @@ def _recommend(rows: list[dict], study: Study) -> tuple[str, list[str]]:
                 "limite. Decisão de @afcc2000."
             )
     return recommendation, highlights
+
+
+class PublishedInputs:
+    """Lê os resultados publicados e guarda o SHA-256 do texto de cada arquivo lido."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self.hashes: dict[str, str] = {}
+
+    def text(self, name: str) -> str:
+        try:
+            data = (self.folder / name).read_bytes()
+        except FileNotFoundError as exc:
+            raise contracts.UsageError(f"Falta publicar {name}.") from exc
+        self.hashes[name] = contracts.text_sha256(data)
+        return data.decode("utf-8")
+
+    def json(self, name: str) -> dict:
+        try:
+            return json.loads(self.text(name))
+        except ValueError as exc:
+            raise contracts.IntegrityError(f"JSON inválido em {name}.") from exc
+
+    def result(self, kind: str, name: str, document: dict | None = None) -> dict:
+        document = self.json(name) if document is None else document
+        try:
+            contracts.validate_result(kind, document)
+        except ValueError as exc:
+            raise contracts.IntegrityError(f"Contrato inválido em {name}: {exc}") from exc
+        return document
+
+    def declarations(self) -> dict:
+        """Fato ausente é pré-condição (saída 2), não quebra de integridade."""
+        document = self.json("declaracoes.json")
+        try:
+            declared_facts(document)
+        except ValueError as exc:
+            raise contracts.UsageError(f"declaracoes.json: {exc}") from exc
+        return self.result("declaracoes", "declaracoes.json", document)
+
+    def runs(self) -> list[dict]:
+        """Todas as tentativas publicadas, no formato gravado, conferidas pelo contrato."""
+        runs = []
+        for stage in RUN_STAGES:
+            for candidate in contracts.CANDIDATES:
+                name = f"execucoes/{stage}-{candidate}.json"
+                if not (self.folder / name).is_file():
+                    continue
+                for row in self.result("execucoes", name)["runs"]:
+                    try:
+                        spec = contracts.RunResult.from_dict(row).spec
+                    except (TypeError, ValueError, KeyError) as exc:
+                        raise contracts.IntegrityError(
+                            f"Execução inválida em {name}: {exc}"
+                        ) from exc
+                    if (spec.stage, spec.candidate) != (stage, candidate):
+                        raise contracts.IntegrityError(f"Execução em arquivo incorreto: {name}.")
+                    runs.append(row)
+        if not runs:
+            raise contracts.UsageError("Falta publicar as execuções (execucoes/).")
+        return runs
+
+
+def load_study(inputs: PublishedInputs) -> dict:
+    """Os argumentos de `evaluate`, lidos da pasta publicada."""
+    return {
+        "manifest": inputs.result("manifesto", "manifesto.json"),
+        "calibration": inputs.result("calibracao", "calibracao.json"),
+        "scores": inputs.result("pontuacao", "pontuacao.json"),
+        "runs": inputs.runs(),
+        "declarations": inputs.declarations(),
+    }
+
+
+def current_ruler(study: Mapping, inputs: PublishedInputs) -> dict:
+    """O conteúdo de regua.json para os arquivos lidos."""
+    try:
+        return evaluate(**study, inputs=inputs.hashes)
+    except ValueError as exc:
+        raise contracts.UsageError(f"Régua não calculada: {exc}") from exc
+
+
+def write_published(path: Path, text: str) -> None:
+    """Grava por cima só depois de a trava de dados pessoais aceitar o texto."""
+    with NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as temp:
+        partial = Path(temp.name)
+    try:
+        partial.write_bytes(text.encode("utf-8"))
+        privacy.ensure_publishable([partial])
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def cmd_gates(_args: object) -> int:
+    folder = contracts.RESULTS_DIR
+    inputs = PublishedInputs(folder)
+    ruler = current_ruler(load_study(inputs), inputs)
+    contracts.validate_result("regua", ruler)
+    text = json.dumps(ruler, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    write_published(folder / "regua.json", text)
+    print(f"Régua gravada em regua.json. Recomendação: {ruler['recommendation']}.")
+    return 0

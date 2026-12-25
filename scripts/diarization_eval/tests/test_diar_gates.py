@@ -27,7 +27,7 @@ def _execution(variant, recording, repetition, **extra):
         "recording": recording,
         "repetition": repetition,
         "threads": 8,
-        "expected_speakers": None,
+        "expected_speakers": contracts.RECORDING_SPEAKERS[recording],
         "key": f"{variant}-{recording}-{repetition}",
         "status": "ok",
         "reason": None,
@@ -104,7 +104,7 @@ def build_study():
     }
     calibration = {
         "schema": 1,
-        **{
+        "candidates": {
             candidate: {
                 "default": default,
                 "grid": grid,
@@ -338,7 +338,7 @@ def test_p5_uses_the_median_and_ignores_extra_runs():
             run["t_proc_s"] = 500.0
     study["runs"].append(_execution("Bcal", "med-2a", 1, threads=1, t_proc_s=900.0, key="x"))
     study["runs"].append(
-        _execution("Bcal", "med-2a", 2, expected_speakers=2, t_proc_s=900.0, key="y")
+        _execution("Bcal", "med-2a", 2, stage="E7", t_proc_s=900.0, key="y")
     )
     result = gates.evaluate(**study)
     assert gate(result, "B", "P5")["value"] == 90.0
@@ -467,7 +467,7 @@ def test_acal_equal_to_default_reuses_a055():
     study["scores"]["runs"] = [r for r in study["scores"]["runs"] if r["variant"] != "Acal"]
     with pytest.raises(ValueError, match="Acal"):
         gates.evaluate(**study)
-    study["calibration"]["A"]["chosen"] = "0.55"
+    study["calibration"]["candidates"]["A"]["chosen"] = "0.55"
     make_pass(study, "Bcal")
     result = gates.evaluate(**study)
     assert result["recommendation"] == "trocar só o embedding (TitaNet-Large)"

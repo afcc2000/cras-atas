@@ -1,10 +1,14 @@
 """CA-DIAR-07 e CA-DIAR-08: o relatório (spec, D9). Todos os dados aqui são fictícios."""
 
+import json
+
 import pytest
-from scripts.diarization_eval import gates, report
+from scripts.diarization_eval import __main__ as cli
+from scripts.diarization_eval import contracts, gates, report
 from scripts.diarization_eval.tests.test_diar_gates import (
     build_study,
     make_pass,
+    published,
     set_score,
 )
 
@@ -34,9 +38,9 @@ def test_report_has_the_full_curve():
     text = render(study)
     for candidate in ("A", "B", "C"):
         section = text.split(f"### Calibração do candidato {candidate}")[1].split("\n###")[0]
-        for point in study["calibration"][candidate]["curve"]:
+        for point in study["calibration"]["candidates"][candidate]["curve"]:
             assert f"| {point['param']}" in section
-        chosen = study["calibration"][candidate]["chosen"]
+        chosen = study["calibration"]["candidates"][candidate]["chosen"]
         assert f"| {chosen} (escolhido) |" in section
 
 
@@ -212,3 +216,146 @@ def test_report_shows_the_groundtruth_hash():
     text = render(study)
     assert "SHA-256 do gabarito" in text
     assert "f" * 64 in text
+
+
+def published_documents():
+    """O estudo fictício como os arquivos de `Docs/avaliacoes/diarizacao/` (plano 4.10)."""
+    study = build_study()
+    study["runs"] = [published(run) for run in study["runs"]]
+    manifest = {**study["manifest"], "inputs": {}}
+    for entry in manifest["recordings"]:
+        entry.update(
+            set="ram" if entry["id"] == "ram-60" else "medicao",
+            overlap=10.0,
+            wav_sha256="1" * 64,
+            rttm_sha256="4" * 64,
+            turns_sha256="5" * 64,
+            script_sha256="6" * 64,
+        )
+    rows = [
+        {**dict.fromkeys(contracts.SCORE_RUN_FIELDS, 0), **row, "mapping": {}}
+        for row in study["scores"]["runs"]
+    ]
+    documents = {
+        "manifesto.json": manifest,
+        "calibracao.json": {**study["calibration"], "inputs": {}},
+        "pontuacao.json": {"schema": 1, "inputs": {}, "runs": rows, "summary": {}},
+        "declaracoes.json": {**study["declarations"], "inputs": {}},
+        "conferencia.json": {**CHECK_OK, "inputs": {}},
+    }
+    for run in study["runs"]:
+        stage, candidate = run["spec"]["stage"], run["spec"]["candidate"]
+        document = documents.setdefault(
+            f"execucoes/{stage}-{candidate}.json",
+            {"schema": 1, "inputs": {}, "stage": stage, "candidate": candidate, "runs": []},
+        )
+        document["runs"].append(run)
+    return documents
+
+
+@pytest.fixture
+def publish_study(tmp_path, monkeypatch):
+    monkeypatch.setattr(contracts, "RESULTS_DIR", tmp_path)
+
+    def write(documents=None):
+        for name, document in (documents or published_documents()).items():
+            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).write_text(json.dumps(document), encoding="utf-8")
+        return tmp_path
+
+    return write
+
+
+def test_cli_writes_ruler_and_report_then_checks_them(publish_study, capsys):
+    folder = publish_study()
+    assert cli.main(["gates"]) == 0
+    ruler = json.loads((folder / "regua.json").read_text(encoding="utf-8"))
+    contracts.validate_result("regua", ruler)
+    assert "execucoes/E6-B.json" in ruler["inputs"]
+    assert cli.main(["report", "--check"]) == 2  # ainda não há relatório
+    assert cli.main(["report"]) == 0
+    text = (folder / "relatorio.md").read_bytes()
+    assert b"A ado" in text and b"RASCUNHO" not in text
+    assert cli.main(["report", "--check"]) == 0
+    # o Git troca o fim de linha no Windows: a comparação ignora
+    (folder / "relatorio.md").write_bytes(text.replace(b"\n", b"\r\n"))
+    assert cli.main(["report", "--check"]) == 0
+    (folder / "relatorio.md").write_bytes(text + b"editado\n")
+    capsys.readouterr()
+    assert cli.main(["report", "--check"]) == 3
+    assert "difere do regerado" in capsys.readouterr().err
+    assert (folder / "relatorio.md").read_bytes() == text + b"editado\n"
+
+
+def _without_fact(documents):
+    del documents["declaracoes.json"]["candidates"]["B"]["no_new_telemetry"]
+
+
+def _without_scores(documents):
+    del documents["pontuacao.json"]
+
+
+def _incomplete(documents):
+    runs = documents["pontuacao.json"]["runs"]
+    runs[:] = [r for r in runs if (r["variant"], r["recording"]) != ("Bcal", "med-8")]
+
+
+def _broken_run(documents):
+    documents["execucoes/E5-B.json"]["runs"][0]["key"] = "0" * 64
+
+
+@pytest.mark.parametrize(
+    ("spoil", "code", "message"),
+    [
+        (_without_fact, 2, "B.no_new_telemetry"),
+        (_without_scores, 2, "pontuacao.json"),
+        (_incomplete, 2, "med-8"),
+        (_broken_run, 3, "execucoes/E5-B.json"),
+    ],
+)
+def test_cli_gates_exit_codes(publish_study, capsys, spoil, code, message):
+    documents = published_documents()
+    spoil(documents)
+    folder = publish_study(documents)
+    assert cli.main(["gates"]) == code
+    assert message in capsys.readouterr().err
+    assert not (folder / "regua.json").exists()
+
+
+def test_cli_report_refuses_stale_ruler_failed_check_and_dry_run(publish_study, capsys):
+    documents = published_documents()
+    folder = publish_study(documents)
+    assert cli.main(["report"]) == 2  # sem regua.json
+    assert cli.main(["gates"]) == 0
+
+    documents["conferencia.json"]["items"][0]["ok"] = False
+    publish_study(documents)
+    capsys.readouterr()
+    assert cli.main(["report"]) == 2
+    assert "conferência" in capsys.readouterr().err
+
+    documents["conferencia.json"]["items"][0]["ok"] = True
+    documents["execucoes/E5-B.json"]["runs"][0]["dry_run"] = True
+    publish_study(documents)
+    assert cli.main(["report"]) == 3  # a régua publicada ficou velha
+    assert "rode `gates`" in capsys.readouterr().err
+    assert cli.main(["gates"]) == 0
+    assert cli.main(["report"]) == 2
+    assert "ensaio" in capsys.readouterr().err
+    assert not (folder / "relatorio.md").exists()
+
+
+def test_rehearsal_shaped_input_still_gives_a_draft():
+    """O ensaio da S3 achata o `spec`, deixa `memory` aninhada e grava calibração curta."""
+    study = build_study()
+    runs = [published(run) for run in study["runs"]]
+    study["runs"] = [{**run, **run["spec"]} for run in runs]
+    study["calibration"] = {
+        "schema": 1,
+        "inputs": {},
+        "candidates": {name: {"chosen": "0.55"} for name in contracts.CANDIDATES},
+    }
+    study["scores"] = {"schema": 1, "inputs": {}, "runs": [], "summary": {}}
+    ruler = gates.evaluate(**study, draft=True)
+    text = report.render_report(**study, ruler=ruler, check=CHECK_OK, final=False)
+    assert "RASCUNHO" in text and "Sem calibração." in text
