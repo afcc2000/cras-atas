@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-25T01:23:49-03:00'
+locked_at: '2026-12-25T03:12:01-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -73,6 +73,8 @@ g3:
     - para V4 em diante, V1 e V2 reconferidas em cima do V0
   amendments:
     - {date: '2026-12-25', code_read_sha: a56d7cccbbc000c45a3519af900642bb1b28c6df, slices: [V3, V4, V13], what: 'allowed_test_changes ganha tests/unit/test_frontend_glass_rule.py; nenhuma outra decisao muda', evidence: 'plan.md, secao 4.2',
+      approval: 'novo G3 por @afcc2000'}
+    - {date: '2026-12-25', code_read_sha: b432baff6980c0f608ccdc864362e3cc0a442dc9, slices: [V4], what: 'allowed_test_changes da V4 ganha tests/unit/test_frontend_wave3_transcript.py::test_print_keeps_times_as_text; nenhuma outra decisao muda', evidence: 'plan.md, secao 4.2',
       approval: 'novo G3 por @afcc2000'}
   until_approved: ninguem abre branch de V0 nem de V3 a V17
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
@@ -432,6 +434,7 @@ slices:
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas da camada}
       - {path: tests/unit/test_frontend_wave4_example_speakers.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_player.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/unit/test_frontend_wave3_transcript.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave2_layout.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_ai_settings.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Lista e número}
@@ -467,6 +470,7 @@ slices:
       changes:
         - {test: 'tests/unit/test_frontend_wave4_example_speakers.py::test_speaker_choice_markup', change: Sombra interna vira outline, guarantee_kept: Escolha visível sem depender de cor}
         - {test: 'tests/unit/test_frontend_wave3_player.py::test_player_slider_is_accessible', change: String da classe ganha glass, guarantee_kept: 'Nome, valor e teclado do controle'}
+        - {test: 'tests/unit/test_frontend_wave3_transcript.py::test_print_keeps_times_as_text', change: 'Só a string da classe: "audio-player screen-only" vira "audio-player glass screen-only"', guarantee_kept: 'Player só na tela, print.css sem citar audio-player e tempo impresso como texto'}
         - {test: 'tests/unit/test_frontend_wave2_layout.py::test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar', change: String da classe ganha glass, guarantee_kept: 'Cancelar, salvar e status
             na barra'}
         - {test: 'tests/unit/test_frontend_ai_settings.py::test_settings_view_is_accessible', change: ai-consent-dialog ganha glass-sheet, guarantee_kept: Nome e estrutura da tela}
