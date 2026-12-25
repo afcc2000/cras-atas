@@ -539,3 +539,415 @@ def test_mock_api_follows_api_contracts(mock_server: BrowserHarness) -> None:
     assert ("PATCH", f"/meetings/{meeting_id}/speakers") in sent
     assert ("PUT", "/ai/active") in sent
     assert ("POST", "/auth/pair") in sent
+
+
+# --- V4: vidro ligado e alternativas opacas (DC-02, DC-03, DC-04) -------------------------------
+
+SURFACES_JS = r"""
+const MEETING = __MEETING__;
+const DIALOGS = ["consent-dialog", "confirm-dialog", "pair-dialog", "connection-dialog",
+  "ai-consent-dialog", "example-dialog"];
+const MOBILE = { width: 375, height: 812 };
+const DESKTOP = { width: 1265, height: 800 };
+
+async function openReading(size) {
+  await configure({ meetings: [MEETING] });
+  await openApp(`#/reuniao/${MEETING.meeting.id}`, size);
+  await waitFor(() => appDocument().querySelector(".audio-player"), "player");
+  await openTranscript(appDocument());
+  return appDocument();
+}
+
+async function startEditing() {
+  const doc = appDocument();
+  const button = await waitFor(() => [...doc.querySelectorAll("button")]
+    .find((node) => node.textContent === "Editar ata"), "botão Editar ata");
+  button.click();
+  await waitFor(() => doc.querySelector(".editor-sticky-bar"), "barra do editor");
+  await openTranscript(doc);
+}
+
+// O player mora na seção "Transcrição", que nasce fechada (a edição redesenha a tela).
+async function openTranscript(doc) {
+  doc.getElementById("apoio-transcricao").open = true;
+  await settle(doc);
+}
+
+// Superfícies da lista fechada que existem agora na página.
+function surfaces(doc) {
+  const found = [["tab-bar", doc.querySelector("nav.tab-bar")],
+    ...DIALOGS.map((id) => [id, doc.getElementById(id)]),
+    ["editor-bar", doc.querySelector(".editor-sticky-bar")],
+    ["player", doc.querySelector(".audio-player")]];
+  return Object.fromEntries(found.filter(([, node]) => node));
+}
+
+function material(node) {
+  const style = styleOf(node);
+  return { alpha: parseColor(style.backgroundColor)[3], backdrop: style.backdropFilter,
+    shadow: style.boxShadow };
+}
+
+const materials = (doc) => Object.fromEntries(
+  Object.entries(surfaces(doc)).map(([name, node]) => [name, material(node)]));
+
+// Leitura e edição juntas: todas as nove superfícies.
+async function allMaterials(prepare = async () => {}) {
+  const doc = await openReading(MOBILE);
+  await prepare(doc);
+  const reading = materials(doc);
+  const slot = parseColor(styleOf(doc.getElementById("audio-player-slot")).backgroundColor)[3];
+  await startEditing();
+  return { reading, editing: materials(doc), slot,
+    glass: doc.documentElement.getAttribute("data-glass") };
+}
+"""
+
+SURFACE_NAMES = (
+    "tab-bar", "consent-dialog", "confirm-dialog", "pair-dialog", "connection-dialog",
+    "ai-consent-dialog", "example-dialog", "player",
+)
+PREFERENCES = ("prefers-reduced-transparency", "prefers-contrast", "forced-colors")
+
+
+def surfaces_script(body: str) -> str:
+    return SURFACES_JS.replace("__MEETING__", json.dumps(visual_data.curta())) + body
+
+
+def assert_opaque(found: dict[str, Any], names: tuple[str, ...]) -> None:
+    assert set(names) <= set(found), found
+    for name, item in found.items():
+        assert item == {"alpha": 1, "backdrop": "none", "shadow": "none"}, (name, item)
+
+
+def assert_translucent(found: dict[str, Any], names: tuple[str, ...]) -> None:
+    for name in names:
+        item = found[name]
+        assert item["alpha"] < 1 and item["backdrop"].startswith("blur("), (name, item)
+        assert item["shadow"] != "none", (name, item)
+
+
+def assert_all_opaque(result: dict[str, Any]) -> None:
+    assert_opaque(result["reading"], SURFACE_NAMES)
+    assert_opaque(result["editing"], (*SURFACE_NAMES, "editor-bar"))
+
+
+FALLBACK_JS = r"""
+const result = { glass: await allMaterials() };
+for (const feature of __PREFERENCES__) {
+  await step(feature);
+  result[feature] = await allMaterials(async (doc) => {
+    if (!(await forceMedia(doc, feature))) throw new Error(`sem regra para ${feature}`);
+  });
+}
+await step("sem suporte");
+let removed = 0;
+result.noSupport = await allMaterials(async (doc) => {
+  removed = await dropSupports(doc, "backdrop-filter");
+});
+result.removed = removed;
+return result;
+"""
+
+
+def test_glass_falls_back_to_opaque(browser: Path) -> None:
+    script = surfaces_script(FALLBACK_JS.replace("__PREFERENCES__", json.dumps(PREFERENCES)))
+    with browser_harness(browser) as harness:
+        result = run(harness, script, timeout=90)
+
+    # Sem forçar nada há vidro: as provas abaixo não passam por falta dele.
+    glass = result["glass"]
+    assert glass["glass"] == "on"
+    assert_translucent(glass["reading"], SURFACE_NAMES)
+    assert_translucent(glass["editing"], (*SURFACE_NAMES[:-1], "editor-bar"))
+    assert glass["slot"] == 0
+    for feature in PREFERENCES:
+        assert_all_opaque(result[feature])
+        assert result[feature]["slot"] == 1, feature
+    assert result["removed"] >= 1
+    assert_all_opaque(result["noSupport"])
+
+
+OPTION_JS = r"""
+const toggle = async () => {
+  await openApp("#/configuracoes", MOBILE);
+  const box = await waitFor(() => appDocument().getElementById("reduce-transparency"), "opção");
+  await waitFor(() => appDocument().documentElement.hasAttribute("data-glass") !== box.checked,
+    "opção ligada ao app");
+  return box;
+};
+const stored = () => appWindow().localStorage.getItem("cras_reduce_transparency");
+
+let option = await toggle();
+const start = { checked: option.checked, stored: stored() };
+option.click();
+const on = { checked: option.checked, stored: stored(),
+  glass: appDocument().documentElement.getAttribute("data-glass") };
+// Cada abertura recarrega o app: a escolha vem do aparelho.
+option = await toggle();
+const reloaded = { checked: option.checked, stored: stored() };
+const opaque = await allMaterials();
+option = await toggle();
+option.click();
+const off = { checked: option.checked, stored: stored() };
+return { start, on, reloaded, opaque, off, again: await allMaterials() };
+"""
+
+
+def test_own_option_persists_and_turns_everything_opaque(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(OPTION_JS), timeout=60)
+
+    assert result["start"] == {"checked": False, "stored": None}
+    assert result["on"] == {"checked": True, "stored": "1", "glass": None}
+    assert result["reloaded"] == {"checked": True, "stored": "1"}
+    assert_all_opaque(result["opaque"])
+    assert result["opaque"]["slot"] == 1
+    assert result["off"] == {"checked": False, "stored": None}
+    assert_translucent(result["again"]["reading"], SURFACE_NAMES)
+
+
+CONTRAST_JS = r"""
+const RED = ["rgb(158, 47, 27)", "rgb(232, 106, 84)"];
+const measures = {};
+const red = [];
+
+// Textos que só aparecem em uso: preenchidos aqui para a medida passar por eles.
+function fill(doc) {
+  const put = (id, text) => { doc.getElementById(id).textContent = text; };
+  put("ai-consent-heading", "Título de exemplo");
+  put("ai-consent-training-text", "Confirmação de exemplo");
+  put("ai-consent-error", "Erro de exemplo");
+  put("ai-consent-cancel", "Cancelar");
+  put("ai-consent-confirm", "Ligar");
+  const item = doc.createElement("li");
+  item.textContent = "Item de exemplo";
+  doc.getElementById("ai-consent-items").append(item);
+  put("pair-error", "Código de exemplo não aceito");
+  put("connection-status", "Servidor de exemplo sem resposta");
+  put("connection-origin", "http://exemplo.invalid");
+  const error = doc.querySelector(".audio-player-error");
+  if (error) {
+    error.hidden = false;
+    error.querySelector(".audio-player-error-text").textContent = "Erro de exemplo no áudio";
+  }
+}
+
+function measure(doc, name, surface) {
+  if (material(surface).alpha >= 1) return;
+  const nodes = [surface, ...surface.querySelectorAll("*")].filter((node) =>
+    node.tagName !== "OPTION" && !node.closest(":disabled") && node.checkVisibility()
+    && !node.closest(".visually-hidden")
+    && [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim()));
+  for (const node of nodes) {
+    const found = contrastOnExtremes(node, surface);
+    const worst = Math.min(found.white, found.black);
+    if (!measures[name] || worst < measures[name].ratio) {
+      measures[name] = { ratio: worst, at: describe(node) };
+    }
+    if (!name.endsWith("dialog") && RED.includes(styleOf(node).color)) {
+      red.push(`${name}: ${describe(node)}`);
+    }
+  }
+}
+
+async function measureAll() {
+  const doc = appDocument();
+  fill(doc);
+  await settle(doc);
+  for (const [name, node] of Object.entries(surfaces(doc))) {
+    const dialog = node.tagName === "DIALOG";
+    if (dialog) node.showModal();
+    await settle(doc);
+    measure(doc, name, node);
+    if (dialog) node.close();
+  }
+}
+
+for (const size of [MOBILE, DESKTOP]) {
+  await openReading(size);
+  await measureAll();
+  await startEditing();
+  await measureAll();
+}
+return { measures, red };
+"""
+
+
+def test_text_on_glass_keeps_contrast(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(CONTRAST_JS), timeout=60)
+
+    measures = result["measures"]
+    for name, item in measures.items():
+        print(f"contraste no vidro, pior caso: {name} {item['ratio']:.2f} em {item['at']}")
+    assert set(measures) == {*SURFACE_NAMES, "editor-bar"}
+    assert all(item["ratio"] >= 4.5 for item in measures.values()), measures
+    assert result["red"] == []
+
+
+NO_SCRIPT_JS = r"""
+frame.setAttribute("sandbox", "allow-same-origin");
+await openApp("#/gravar", MOBILE);
+const doc = appDocument();
+await waitFor(() => doc.getElementById("example-dialog"), "página sem script");
+return {
+  glass: doc.documentElement.getAttribute("data-glass"),
+  surfaces: materials(doc),
+  backdrops: [...doc.querySelectorAll("*")]
+    .filter((node) => styleOf(node).backdropFilter !== "none").length,
+};
+"""
+
+
+def test_without_script_nothing_is_translucent(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(NO_SCRIPT_JS))
+
+    assert result["glass"] is None
+    assert result["backdrops"] == 0
+    assert_opaque(result["surfaces"], SURFACE_NAMES[:-1])
+
+
+TOKENS_JS = r"""
+await openApp("#/gravar", MOBILE);
+await waitFor(() => appDocument().getElementById("btn-import"), "tela Gravar");
+const radius = (selector) => styleOf(appDocument().querySelector(selector)).borderTopLeftRadius;
+return {
+  button: radius("#btn-import"), card: radius("#importar"),
+  input: radius("#import-title"), select: radius("#import-asr-provider"),
+};
+"""
+
+
+def test_tokens_reach_buttons_cards_and_fields(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(TOKENS_JS))
+
+    assert result == {"button": "28px", "card": "24px", "input": "14px", "select": "14px"}
+
+
+PLACEHOLDER_JS = r"""
+function placeholder(input, surface) {
+  const style = input.ownerDocument.defaultView.getComputedStyle(input, "::placeholder");
+  const layers = [];
+  for (let node = input; node; node = node.parentElement) {
+    layers.unshift(parseColor(styleOf(node).backgroundColor));
+    if (node === surface) break;
+  }
+  const on = (base) => {
+    const background = layers.reduce((under, layer) => blend(layer, under), base);
+    return ratio(blend(parseColor(style.color), background), background);
+  };
+  return { color: style.color, opacity: style.opacity,
+    ratio: Math.min(on([255, 255, 255]), on([0, 0, 0])) };
+}
+await openApp("#/historico", MOBILE);
+const doc = await waitFor(() => appDocument().getElementById("history-q") && appDocument(),
+  "busca");
+await settle(doc);
+const search = placeholder(doc.getElementById("history-q"), doc.documentElement);
+const dialog = doc.getElementById("connection-dialog");
+dialog.showModal();
+await settle(doc);
+return { search, connection: placeholder(doc.getElementById("connection-url"), dialog) };
+"""
+
+
+def test_placeholder_contrast(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(PLACEHOLDER_JS))
+
+    for name, item in result.items():
+        print(f"placeholder: {name} {item['ratio']:.2f}")
+        assert (item["color"], item["opacity"]) == ("rgb(67, 73, 79)", "1"), (name, item)
+        assert item["ratio"] >= 4.5, (name, item)
+
+
+HIGH_CONTRAST_JS = r"""
+const border = (node) => ({ name: describe(node), style: styleOf(node).borderTopStyle,
+  width: parseFloat(styleOf(node).borderTopWidth) });
+const bordered = [];
+const collect = (doc) => {
+  const nodes = [...Object.values(surfaces(doc)),
+    ...[...doc.querySelectorAll(".card, button")].filter((node) => node.checkVisibility())];
+  bordered.push(...nodes.map(border));
+};
+const opaque = await allMaterials();
+await openReading(MOBILE);
+const forced = appWindow().matchMedia("(forced-colors: active)").matches;
+collect(appDocument());
+await startEditing();
+collect(appDocument());
+await openApp("#/configuracoes", MOBILE);
+const tab = await waitFor(
+  () => appDocument().querySelector('.tab-bar a[aria-current="page"]'), "aba ativa");
+collect(appDocument());
+return { forced, opaque, bordered, underline: styleOf(tab).textDecorationLine };
+"""
+
+
+def test_forced_high_contrast_is_opaque_and_bordered(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(HIGH_CONTRAST_JS), timeout=60,
+                     extra_flags=("--force-high-contrast",))
+
+    assert result["forced"] is True
+    assert_all_opaque(result["opaque"])
+    missing = [item for item in result["bordered"]
+               if item["style"] != "solid" or item["width"] < 1]
+    assert missing == []
+    assert "underline" in result["underline"]
+
+
+LIMITS_JS = r"""
+function census(doc) {
+  const win = doc.defaultView;
+  const glass = [...doc.querySelectorAll("*")].filter((node) => !node.closest("dialog")
+    && node.checkVisibility() && styleOf(node).backdropFilter !== "none");
+  const inside = (node) => node && glass.some((surface) => surface.contains(node));
+  const names = new Map(Object.entries(surfaces(doc)).map(([name, node]) => [node, name]));
+  const player = doc.querySelector(".audio-player");
+  return {
+    width: win.innerWidth,
+    glass: glass.map((node) => names.get(node) || describe(node)).sort(),
+    blur: Object.values(surfaces(doc)).map((node) => styleOf(node).backdropFilter)
+      .filter((value) => value !== "none")
+      .map((value) => parseFloat(value.match(/blur\(([\d.]+)px\)/)[1])),
+    animated: [
+      ...doc.getAnimations().filter((item) => inside(item.effect?.target)).map(String),
+      ...glass.flatMap((surface) => [surface, ...surface.querySelectorAll("*")])
+        .filter((node) => styleOf(node).animationName !== "none").map(describe),
+    ],
+    player: material(player),
+  };
+}
+const result = [];
+for (const size of [MOBILE, DESKTOP]) {
+  await openReading(size);
+  result.push({ mode: "leitura", ...census(appDocument()) });
+  await startEditing();
+  result.push({ mode: "edicao", ...census(appDocument()) });
+}
+return result;
+"""
+
+
+def test_blur_and_surface_limits(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(LIMITS_JS), timeout=60,
+                     extra_flags=(FULL_MOTION,))
+
+    assert [(item["mode"], item["width"] <= 768) for item in result] == [
+        ("leitura", True), ("edicao", True), ("leitura", False), ("edicao", False),
+    ]
+    for item in result:
+        limit = 14 if item["width"] <= 768 else 20
+        assert item["blur"] and max(item["blur"]) <= limit, item
+        assert item["animated"] == [], item
+        # O limite de duas vale em toda largura: editando, o player volta a ser opaco.
+        if item["mode"] == "leitura":
+            assert item["glass"] == ["player", "tab-bar"], item
+        else:
+            assert item["glass"] == ["editor-bar", "tab-bar"], item
+            assert item["player"] == {"alpha": 1, "backdrop": "none", "shadow": "none"}, item
