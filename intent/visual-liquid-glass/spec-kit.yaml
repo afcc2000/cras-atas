@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-24T23:42:42-03:00'
+locked_at: '2026-12-25T01:23:49-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -71,6 +71,9 @@ g3:
     - novo G3 aprovado por @afcc2000 (este PR)
     - para V3 em diante, V0 mergeado com CI verde
     - para V4 em diante, V1 e V2 reconferidas em cima do V0
+  amendments:
+    - {date: '2026-12-25', code_read_sha: a56d7cccbbc000c45a3519af900642bb1b28c6df, slices: [V3, V4, V13], what: 'allowed_test_changes ganha tests/unit/test_frontend_glass_rule.py; nenhuma outra decisao muda', evidence: 'plan.md, secao 4.2',
+      approval: 'novo G3 por @afcc2000'}
   until_approved: ninguem abre branch de V0 nem de V3 a V17
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
@@ -369,6 +372,7 @@ slices:
       - {path: tests/unit/test_frontend_wave2_layout.py, action: alterado, responsibility: Só muda a fonte lida}
       - {path: tests/unit/test_frontend_wave3_capture.py, action: alterado, responsibility: Só muda a fonte lida}
       - {path: tests/unit/test_frontend_wave4_example_speakers.py, action: alterado, responsibility: Só muda a fonte lida}
+      - {path: tests/unit/test_frontend_glass_rule.py, action: alterado, responsibility: 'Só o caso filter in inline css'}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número do cache}
     contract:
       - Mudança mecânica (D9 da spec). Copiar as regras sem reescrever, sem reordenar e sem juntar seletores. Nenhum atributo style novo.
@@ -389,6 +393,7 @@ slices:
             ao botão}
         - {test: 'tests/unit/test_frontend_wave4_example_speakers.py::test_example_has_no_jargon', change: 'overflow-wrap: anywhere lido de app.css', guarantee_kept: Texto longo quebra na tela}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_cache_never_reuses_an_older_or_reserved_number', change: Só acrescenta number != 11 e a reserva na docstring, guarantee_kept: 'Garantia mais forte: nenhum número velho, nem o do rollback da A1'}
+        - {test: 'tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule', change: 'Só o caso "filter in inline css": _replace(index.html, </head>) insere <style>.card { backdrop-filter: blur(2px); }</style> antes de </head>. Nome do caso, código esperado, _wire(), outros casos e a regra não mudam', guarantee_kept: CSS embutido no HTML com desfoque continua reprovado com G1}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: 'Cinco rotas e seis diálogos em 375 e 1265 px, mais visualização de impressão de curta: igual à base.'
@@ -423,7 +428,7 @@ slices:
       - {path: frontend/sw.js, action: alterado, responsibility: Três arquivos novos na lista e número}
       - {path: scripts/verify-frontend-static.ps1, action: alterado, responsibility: 'G1 a G13 passam a valer em shell e all; G6 endurecida para seletor composto'}
       - {path: Docs/PRIVACY.md, action: alterado, responsibility: Lista a chave cras_reduce_transparency}
-      - {path: tests/unit/test_frontend_glass_rule.py, action: alterado, responsibility: 'Sai o _wire(); test_wired_copy_passes_every_rule vira test_frontend_passes_every_rule; mutantes de seletor composto'}
+      - {path: tests/unit/test_frontend_glass_rule.py, action: alterado, responsibility: 'Sai o _wire(); test_wired_copy_passes_every_rule vira test_frontend_passes_every_rule; mutantes de seletor composto; o resto, lista fechada'}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas da camada}
       - {path: tests/unit/test_frontend_wave4_example_speakers.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_player.py, action: alterado, responsibility: Lista fechada}
@@ -451,6 +456,12 @@ slices:
       - tests/integration/test_frontend_visual_browser.py::test_placeholder_contrast
       - tests/integration/test_frontend_visual_browser.py::test_forced_high_contrast_is_opaque_and_bordered
       - tests/integration/test_frontend_visual_browser.py::test_blur_and_surface_limits
+    kept_anchors:
+      - '<nav class="tab-bar glass-dark", com as classes nesta ordem e aspas duplas (V4 cria, V8 mantém)'
+      - 'box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24); em .capture-tile, valor que a G13 já fixa (V4, V15)'
+      - 'Regras .glass, .glass-dark e .glass-sheet e o @media de preferências em glass.css: regra nova entra ao lado; @media novo entra depois do de preferências (V4, V8, V14)'
+      - 'Valores de --glass-* em tokens.css (V4 só muda os dois raios)'
+      - 'print.css guarda o reset das três classes numa regra só (V4 cria; V9 pode acrescentar raio ali)'
     allowed_test_changes:
       exhaustive: true
       changes:
@@ -461,6 +472,10 @@ slices:
         - {test: 'tests/unit/test_frontend_ai_settings.py::test_settings_view_is_accessible', change: ai-consent-dialog ganha glass-sheet, guarantee_kept: Nome e estrutura da tela}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: 'Lista passa de 20 para 23 arquivos; número da fatia',
           guarantee_kept: Todo arquivo do app na lista}
+        - {test: 'tests/unit/test_frontend_glass_rule.py::test_wired_copy_passes_every_rule', change: 'Sai o _wire(); passa a se chamar test_frontend_passes_every_rule', guarantee_kept: 'G1 a G13 passam, agora no frontend/ sem ajuste nenhum'}
+        - {test: 'tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule', change: 'Sai o _wire(); os 10 casos do reset de impressão acham a regra real do print.css pela lista de seletores .glass, .glass-dark, .glass-sheet, exatamente uma, e a trocam pela versão defeituosa; entram os casos de seletor composto', guarantee_kept: 'Nenhum caso sai: mesmo defeito e mesmo código esperado'}
+        - {test: 'tests/unit/test_frontend_glass_rule.py::test_comment_is_not_a_false_positive', change: Só sai a chamada a _wire(), guarantee_kept: Comentário não reprova}
+        - {test: 'tests/unit/test_frontend_glass_rule.py::test_critique_tokens_and_twelve_colors', change: 'Só os dois últimos assert: --radius-control: 28px; e --radius-surface: 24px;', guarantee_kept: '12 cores e os outros tokens idênticos; raios conferidos com o valor novo'}
     browser_check: Vidro visível sobre fundo claro e escuro; opção liga, recarrega e continua ligada; servidor real sem erro de CSP no console.
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V5 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'App volta a ser todo opaco,
@@ -880,6 +895,7 @@ slices:
       - {path: frontend/js/views.js, action: alterado, responsibility: renderProcessingCard e updateProcessingCard}
       - {path: frontend/css/app.css, action: alterado, responsibility: 'Percentual, barra e aviso'}
       - {path: frontend/js/app.js, action: alterado, responsibility: Só se o anúncio de etapa pedir}
+      - {path: tests/unit/test_frontend_glass_rule.py, action: alterado, responsibility: 'Só se a classe card sair de renderProcessingCard'}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
       - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
@@ -899,6 +915,7 @@ slices:
       changes:
         - {test: 'tests/unit/test_frontend_wave2_safety.py::test_processing_card_preserves_wave1_no_speech_markers', change: Frase do card, guarantee_kept: Aviso próprio e saída para a pessoa}
         - {test: 'tests/unit/test_frontend_wave3_progress.py::test_eta_is_announced_only_on_state_change', change: Só acrescenta a etapa, guarantee_kept: Não anunciar cada ponto percentual}
+        - {test: 'tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule', change: 'Só se className: "card" sair de renderProcessingCard: o caso "glass on generated card" procura o texto novo', guarantee_kept: Vidro em card gerado por JS continua reprovado com G8}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: processando, falha e sem-fala em 375 e 1265 px.

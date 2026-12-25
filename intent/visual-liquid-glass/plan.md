@@ -2,6 +2,8 @@
 
 > **Novo G3, plano final. Aprovar este PR libera a `V0` e a `V3` a `V17`, nesta ordem e uma por vez.**
 >
+> **Emenda de 25/12/2026, para novo G3:** a lista fechada da seção 4.2 ganha as linhas de `GR` (`tests/unit/test_frontend_glass_rule.py`) na V3, na V4 e, se preciso, na V13. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `a56d7cccbbc000c45a3519af900642bb1b28c6df`.
+>
 > `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. Nada mais trava a fila além da ordem dela.
 
 | Campo | Valor |
@@ -29,7 +31,7 @@
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
 | Testes novos | 62, em 3 arquivos: 11 já entraram com V1 e V2, 51 faltam |
-| Testes atuais que mudam | 45, em lista fechada (seção 4.2) |
+| Testes atuais que mudam | 49, em lista fechada (seção 4.2) |
 | Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
@@ -92,7 +94,7 @@
 | `tests/integration/visual_data.py` | novo | V2 |
 | `tests/unit/test_frontend_ai_minutes.py` | alterado | V17 |
 | `tests/unit/test_frontend_ai_settings.py` | alterado | V4, V8, V17 |
-| `tests/unit/test_frontend_glass_rule.py` | novo | V1, V4 |
+| `tests/unit/test_frontend_glass_rule.py` | novo | V1, V3, V4; V13 só se 4.2 pedir |
 | `tests/unit/test_frontend_preferences.py` | novo | V1 |
 | `tests/unit/test_frontend_shell_cache.py` | alterado | V3 a V17 |
 | `tests/unit/test_frontend_static_and_contracts.py` | alterado | V1 |
@@ -460,7 +462,7 @@ Dev-3 (padrão), risco médio, cache: `v12`. Branch `feat/visual-v3`.
 | `frontend/css/app.css` | alterado | Recebe as regras de tela, na mesma ordem, no fim |
 | `frontend/css/print.css` | alterado | Recebe o `@media print`, no fim |
 | `frontend/sw.js` | alterado | Número do cache |
-| Testes: `W2L`, `W3C`, `W4S`, `CACHE` | alterado | Os outros, só o que está em 4.2 |
+| Testes: `W2L`, `W3C`, `W4S`, `CACHE`, `GR` | alterado | Só o que está em 4.2 |
 
 - Mudança mecânica (D9 da spec). Copiar as regras sem reescrever, sem reordenar e sem juntar seletores. Nenhum atributo `style` novo.
 - Cascata: hoje o `<style>` vem **depois** de `app.css` e `print.css`. As regras de tela vão para o fim do `app.css`; o `@media print` vai para o fim do `print.css`.
@@ -489,7 +491,7 @@ DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: `v13`. Branch `feat/vis
 | `frontend/sw.js` | alterado | Três arquivos novos na lista e número |
 | `scripts/verify-frontend-static.ps1` | alterado | G1 a G13 passam a valer em `shell` e `all`; G6 endurecida para seletor composto |
 | `Docs/PRIVACY.md` | alterado | Lista a chave `cras_reduce_transparency` |
-| `tests/unit/test_frontend_glass_rule.py` | alterado | Sai o `_wire()`; `test_wired_copy_passes_every_rule` vira `test_frontend_passes_every_rule`; mutantes de seletor composto |
+| `tests/unit/test_frontend_glass_rule.py` | alterado | Sai o `_wire()`; `test_wired_copy_passes_every_rule` vira `test_frontend_passes_every_rule`; mutantes de seletor composto; o resto, só o que está em 4.2 |
 | `tests/integration/test_frontend_visual_browser.py` | alterado | Provas da camada |
 | `tests/unit/test_frontend_shell_cache.py` | alterado | Lista e número |
 | Testes: `W4S`, `W3P`, `W2L`, `AIS` | alterado | Os outros, só o que está em 4.2 |
@@ -696,7 +698,7 @@ DC-33, DC-34. Dev-3 (padrão), risco médio, cache: `v22`. Branch `feat/visual-v
 | `frontend/css/app.css` | alterado | Percentual, barra e aviso |
 | `frontend/js/app.js` | alterado | Só se o anúncio de etapa pedir |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W2S`, `W3G`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W2S`, `W3G`, `CACHE`; `GR` só se 4.2 pedir | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - Percentual em 40 px só quando existir; etapa ao lado; barra de 12 px com pontas redondas; "Voltar ao histórico" continua. A região anunciada fala só a troca de etapa.
 - Falha: aviso único com ícone sobre `#F2F5F7`, texto `#9E2F1B`. O título da tela não repete a frase. Textos: "Não foi possível transcrever o áudio.", "Não encontramos fala neste áudio." e "O áudio continua guardado no PC."
@@ -843,11 +845,16 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V3 | `W3C::test_offline_hints_are_visible_and_linked` | Dois trechos de CSS passam a ser lidos de `app.css` | Dica visível e ligada ao botão |
 | V3 | `W4S::test_example_has_no_jargon` | `overflow-wrap: anywhere` lido de `app.css` | Texto longo quebra na tela |
 | V3 | `CACHE::test_shell_cache_never_reuses_an_older_or_reserved_number` | Só acrescenta `number != 11` e a reserva na docstring | Garantia mais forte: nenhum número velho, nem o do rollback da `A1` |
+| V3 | `GR::test_each_defect_fails_with_its_rule` | Só o caso "filter in inline css": em vez de escrever dentro do `<style>` que saiu, a cópia ganha um `<style>` com desfoque antes de `</head>` | CSS embutido no HTML com desfoque continua reprovado com `G1` |
 | V4 | `W4S::test_speaker_choice_markup` | Sombra interna vira `outline` | Escolha visível sem depender de cor |
 | V4 | `W3P::test_player_slider_is_accessible` | String da classe ganha `glass` | Nome, valor e teclado do controle |
 | V4 | `W2L::test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar` | String da classe ganha `glass` | Cancelar, salvar e status na barra |
 | V4 | `AIS::test_settings_view_is_accessible` | `ai-consent-dialog` ganha `glass-sheet` | Nome e estrutura da tela |
 | V4 | `CACHE::test_shell_has_fonts_and_expected_cache` | Lista passa de 20 para 23 arquivos; número da fatia | Todo arquivo do app na lista |
+| V4 | `GR::test_wired_copy_passes_every_rule` | Sai o `_wire()`; passa a se chamar `test_frontend_passes_every_rule` | G1 a G13 passam, agora no `frontend/` sem ajuste nenhum |
+| V4 | `GR::test_each_defect_fails_with_its_rule` | Sai o `_wire()`; os 10 casos do reset de impressão miram a regra real do `print.css`; entram os casos de seletor composto da 4.1 | Nenhum caso sai: mesmo defeito e mesmo código esperado |
+| V4 | `GR::test_comment_is_not_a_false_positive` | Só sai a chamada a `_wire()` | Comentário não reprova |
+| V4 | `GR::test_critique_tokens_and_twelve_colors` | Só os dois últimos `assert`: `--radius-control: 28px;` e `--radius-surface: 24px;` | 12 cores e os outros tokens idênticos; raios conferidos com o valor novo |
 | V5 | `W3C::test_import_is_first_and_primary_and_record_is_outlined` | A busca aceita ícone antes do rótulo; `btn-record` ganha `btn-secondary` | Importar primeiro e principal; gravar contornado |
 | V5 | `W2C::test_support_editor_and_destructive_actions_preserve_accessibility_contracts` | Só se a regra do botão discreto mudar de lugar | Alvo de 44 px, foco e cor da ação destrutiva |
 | V6 | `W2C::test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy` | Regra de `.meeting-ready-badge` | Classe semântica e hierarquia |
@@ -872,6 +879,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V12 | `W3G::test_history_unseen_badges_are_textual` | Lugar da etiqueta "nova" na linha | Estado escrito em texto |
 | V13 | `W2S::test_processing_card_preserves_wave1_no_speech_markers` | Frase do card | Aviso próprio e saída para a pessoa |
 | V13 | `W3G::test_eta_is_announced_only_on_state_change` | Só acrescenta a etapa | Não anunciar cada ponto percentual |
+| V13 | `GR::test_each_defect_fails_with_its_rule` | Só se `className: "card"` sair de `renderProcessingCard`: o caso "glass on generated card" procura o texto novo | Vidro em card gerado por JS continua reprovado com `G8` |
 | V14 | `W3P::test_player_module_is_isolated_and_wired_only_by_app` | `onPlaybackChange` na interface | Player isolado, ligado só por `app.js` |
 | V14 | `W3P::test_player_slider_is_accessible` | `role="slider"` vira `range` | Nome, valor lido e teclado |
 | V14 | `W3P::test_slider_ignores_keys_with_modifiers` | Elemento do evento | Atalho do sistema não move o áudio |
@@ -894,6 +902,33 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V3, V5 a V17 | `CACHE::test_shell_has_fonts_and_expected_cache` | Só o número da fatia, em `EXPECTED_CACHE_NAME` | Lista de arquivos e número conferidos juntos |
 
 **Não mudam em nenhuma fatia:** `E2E`, `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM` e `AL` muda só um teste cada um, o da tabela.
+
+**`GR`, caso a caso (emenda de 25/12/2026).** O teste estraga uma cópia do `frontend/` procurando um texto. Quando a fatia tira ou muda esse texto, o defeito não entra na cópia e o caso fica vermelho sem haver defeito no app.
+
+- **V3, "filter in inline css".** O HTML deixa de ter `<style>`, então o defeito traz o bloco inteiro. Só este trecho do teste muda:
+
+  ```python
+  lambda frontend: _replace(
+      frontend / "index.html",
+      "</head>",
+      "<style>.card { backdrop-filter: blur(2px); }</style>\n</head>",
+  ),
+  ```
+
+  Usar o `_replace` que já existe no arquivo, e não `.replace` solto: se a âncora sumir, ele diz qual. Nome do caso, código esperado (`G1`), `_wire()`, os outros casos e a regra em `verify-frontend-static.ps1` não mudam.
+- **V4, os 10 casos do reset de impressão:** "missing print reset", "print background translucent" e os outros oito com "print reset" no nome. Hoje procuram o texto que `_wire()` cola no fim do `print.css`. Sem `_wire()`, o ajudante `_print_reset` acha a regra real pela lista de seletores `.glass, .glass-dark, .glass-sheet`, e não pelo texto das declarações. Ele falha se não achar exatamente uma, tira essa regra da cópia e põe a versão defeituosa no lugar. `print.css` guarda as três classes numa regra só. Assim a V9 pode acrescentar raio ali sem mexer em `GR`.
+- **V13, "glass on generated card".** Procura `className: "card"` em `views.js`, texto que só existe em `renderProcessingCard`. O caminho normal é a V13 manter essa string, e `GR` não muda.
+
+**Textos que ficam como estão, porque `GR` depende deles.** Se uma fatia precisar mudar um, ela para e devolve ao Maestro:
+
+| Texto | Fatias que passam perto |
+| --- | --- |
+| `<nav class="tab-bar glass-dark"`, com as classes nesta ordem e aspas duplas | V4 cria, V8 mantém |
+| `box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24);` em `.capture-tile`, valor que a G13 já fixa | V4, V15 |
+| As regras `.glass`, `.glass-dark` e `.glass-sheet` e o `@media` de preferências em `glass.css`. Regra nova entra ao lado; `@media` novo entra depois do de preferências | V4, V8, V14 |
+| Valores de `--glass-*` em `tokens.css` | V4, que só muda os dois raios |
+
+Nas outras fatias, `GR` não muda.
 
 **Testes que a `F2` e os ajustes trouxeram, e o que eles travam:**
 
