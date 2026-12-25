@@ -244,14 +244,11 @@ def _mutants() -> list[tuple[str, str, object]]:
         (
             "filter in inline css",
             "G1",
-            lambda frontend: (
-                lambda p: p.write_text(
-                    p.read_text(encoding="utf-8").replace(
-                        "</style>", " .card { backdrop-filter: blur(2px); }\n</style>", 1
-                    ),
-                    encoding="utf-8",
-                )
-            )(frontend / "index.html"),
+            lambda frontend: _replace(
+                frontend / "index.html",
+                "</head>",
+                "<style>.card { backdrop-filter: blur(2px); }</style>\n</head>",
+            ),
         ),
         (
             "filter from JavaScript",
