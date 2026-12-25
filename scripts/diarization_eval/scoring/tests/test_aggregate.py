@@ -308,3 +308,213 @@ def test_variant_summary_takes_medians_and_peak_ram():
     assert summary["with_supertonic"]["bands"] == {"2": summary["bands"]["2"]}
     assert summary["without_supertonic"]["bands"] == {"3": summary["bands"]["3"]}
     assert summary["micro"] == pytest.approx(18.0)
+
+
+# Casos 11 e 12 do plano (4.6): feitos à mão; todo número esperado vem da tabela do plano.
+# gravação: (DER nas repetições, rótulos extras, (carga, processamento), tem Supertonic)
+HAND_CASE = {
+    "med-2a": ((4, 10, 40), 0, ((10, 10), (1, 17), (5, 7)), False),
+    "med-2b": (20, 0, (1, 9), False),
+    "med-3a": (10, 0, (1, 9), False),
+    "med-3b": (30, 0, (1, 9), False),
+    "med-4a": (5, (0, 1, 4), (1, 9), False),
+    "med-4b": (15, 0, (1, 9), True),
+    "med-5": (20, 0, (1, 9), True),
+    "med-6": (10, 0, (1, 9), False),
+    "med-8": (30, 3, ((2, 38), (2, 68), (2, 58)), True),
+    "ram-60": ((50, 50, 20), 0, ((4, 156), (4, 116), (4, 176)), False),
+}
+
+
+def _publish_hand_case(folder, skip=(), no_memory=()):
+    """Grava os resultados publicados do caso 11; `skip` tira execuções (recording, repetição)."""
+
+    def write(path, **fields):
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps({"schema": 1, "inputs": {}, **fields}).encode("utf-8")
+        target.write_bytes(raw)
+        return contracts.text_sha256(raw)
+
+    wav_sha, script_sha = "a" * 64, "b" * 64
+    entries, runs = [], {"E5": [], "E6": []}
+    for recording, (ders, extras, times, supertonic) in HAND_CASE.items():
+        speakers = contracts.RECORDING_SPEAKERS[recording]
+        long = recording == "ram-60"
+        voices = [f"V{i + 1:02d}" for i in range(speakers)]
+        reference = [(20.0 * i, 20.0 * i + 10.5, voice) for i, voice in enumerate(voices)]
+        rttm = "".join(
+            f"SPEAKER {recording} 1 {start:.3f} {end - start:.3f} <NA> <NA> {voice} <NA> <NA>\n"
+            for start, end, voice in reference
+        )
+        turns_sha = write(
+            f"gabaritos/{recording}.json", recording=recording, wav_sha256=wav_sha,
+            script_sha256=script_sha,
+            turns=[{"voice": v, "start": s, "end": e} for s, e, v in reference],
+        )
+        (folder / f"gabaritos/{recording}.rttm").write_text(rttm, encoding="utf-8")
+        words = [
+            (20.0 * i + start, 20.0 * i + end)
+            for i in range(speakers)
+            for start, end in ((1.0, 2.0), (10.3, 10.7))
+        ]
+        write(
+            f"palavras/{recording}.json", recording=recording,
+            words=[{"start": s, "end": e, "text": "um", "segment": 0} for s, e in words],
+        )
+        entries.append({
+            "id": recording, "set": "ram" if long else "medicao", "voices": voices,
+            "duration": 400.0 if long else 200.0, "overlap": 0.0,
+            "supertonic_share": 0.5 if supertonic else 0.0, "wav_sha256": wav_sha,
+            "script_sha256": script_sha, "turns_sha256": turns_sha,
+            "rttm_sha256": contracts.text_sha256(rttm),
+        })
+        for repetition in (1, 2, 3):
+            if (recording, repetition) in skip:
+                continue
+            index = repetition - 1
+            der = ders[index] if isinstance(ders, tuple) else ders
+            x = extras[index] if isinstance(extras, tuple) else extras
+            load, proc = times[index] if isinstance(times[0], tuple) else times
+            exception = recording == "med-2a" and repetition == 3
+            if exception:
+                der = 0
+            turns = [
+                [20.0 * i, round(20.0 * i + 10.25 - der / 10, 2), i] for i in range(speakers)
+            ]
+            turns += [[20.0 * i + 10.3, 20.0 * i + 10.7, 100 + i] for i in range(x)]
+            if exception:
+                turns.append([100.0, 108.0, 0])
+            labels = [
+                label for i in range(speakers) for label in (i, 100 + i if i < x else i)
+            ]
+            first = recording == "med-2a" and repetition in (2, 3)
+            peak, base = 500_000_000, None
+            if recording == "med-8":
+                peak = 2_000_000_000
+            if long:
+                peak = (1_100_000_000, 1_490_000_000, 1_200_000_000)[index]
+                base = (100_000_000, 200_000_000, 100_000_000)[index]
+            if recording in no_memory:
+                peak = None
+            stage = "E6" if long else "E5"
+            spec = contracts.RunSpec(
+                stage, "A", "A055", "0.55", recording, repetition, 8, speakers, wav_sha,
+                "c" * 64, "d" * 64,
+            )
+            runs[stage].append(contracts.RunResult(
+                spec=spec, key=spec.key(), status="ok", reason="", turns=turns,
+                t_load_s=load, t_proc_s=proc,
+                memory=contracts.Memory(base_audio=base, peak_working_set=peak),
+                cpu_idle_before=90, ac_power=True, power_plan=None, first_of_session=first,
+                versions={},
+                # a repetição 3 começou antes da 2
+                started_at_utc=f"2026-12-24T1{(0, 2, 1)[index]}:00:00Z",
+                window=None, dry_run=False, word_labels=None if long else labels,
+            ).to_dict())
+    write("manifesto.json", assets=[], voices=[], recordings=entries)
+    for stage, rows in runs.items():
+        write(f"execucoes/{stage}-A.json", stage=stage, candidate="A", runs=rows)
+
+
+MEDICAO = [name for name in HAND_CASE if name != "ram-60"]
+
+
+def _band_values(group, field):
+    return {band: values[field] for band, values in group["bands"].items()}
+
+
+def test_summary_hand_case(tmp_path):
+    from scripts.diarization_eval.scoring.score import score_study
+
+    _publish_hand_case(tmp_path)
+    summary = score_study(tmp_path)["summary"]["A055"]
+
+    for field in ("der", "jer"):
+        assert _band_values(summary, field) == pytest.approx(
+            {"2": 15.0, "3": 20.0, "4": 10.0, "5-8": 20.0}, abs=0.01
+        )
+        assert summary["macro"][field] == pytest.approx(16.25, abs=0.01)
+    assert summary["micro"] == pytest.approx(17.8378, abs=0.01)
+
+    with_st, without_st = summary["with_supertonic"], summary["without_supertonic"]
+    assert _band_values(with_st, "der") == pytest.approx({"4": 15.0, "5-8": 25.0}, abs=0.01)
+    assert with_st["macro"]["der"] is None
+    assert with_st["micro"] == pytest.approx(23.5294, abs=0.01)
+    assert _band_values(without_st, "der") == pytest.approx(
+        {"2": 15.0, "3": 20.0, "4": 5.0, "5-8": 10.0}, abs=0.01
+    )
+    assert without_st["macro"]["der"] == pytest.approx(12.5, abs=0.01)
+    assert without_st["micro"] == pytest.approx(13.0, abs=0.01)
+
+    assert _band_values(summary, "speaker_error") == pytest.approx(
+        {"2": 0.0, "3": 0.0, "4": 0.5, "5-8": 1.0}, abs=1e-9
+    )
+    assert summary["macro"]["speaker_error"] == pytest.approx(0.375, abs=1e-9)
+    assert _band_values(summary, "word_accuracy") == pytest.approx(
+        {"2": 100.0, "3": 100.0, "4": 93.75, "5-8": 93.75}, abs=0.01
+    )
+    assert summary["macro"]["word_accuracy"] == pytest.approx(96.875, abs=0.01)
+    assert _band_values(summary, "turn_accuracy") == {"2": 100, "3": 100, "4": 100, "5-8": 100}
+    assert summary["macro"]["turn_accuracy"] == 100
+
+    assert summary["time"]["sum_s"] == pytest.approx(148.0, abs=1e-6)
+    first = {name: row["first_s"] for name, row in summary["time"]["recordings"].items()}
+    assert first == dict.fromkeys(HAND_CASE) | {"med-2a": 12.0}
+    assert summary["rtf"] == pytest.approx(
+        dict.fromkeys(MEDICAO, 0.05) | {"med-2a": 0.09, "med-8": 0.3, "ram-60": 0.4}, abs=1e-9
+    )
+    assert summary["ram"] == dict.fromkeys(MEDICAO, 500_000_000) | {
+        "med-8": 2_000_000_000, "ram-60": 1_490_000_000,
+    }
+    assert summary["der_outside_measurement"] == pytest.approx({"ram-60": 50.0}, abs=0.01)
+    repetitions = summary["repetitions"]
+    assert {name: row["count"] for name, row in repetitions.items()} == dict.fromkeys(HAND_CASE, 3)
+    assert {name: row["der_range"] for name, row in repetitions.items()} == pytest.approx(
+        dict.fromkeys(HAND_CASE, 0.0) | {"med-2a": 36.0, "ram-60": 30.0}, abs=0.01
+    )
+
+
+def test_missing_run_gives_null_summary(tmp_path):
+    from scripts.diarization_eval.scoring.score import score_study
+
+    _publish_hand_case(tmp_path, skip={("med-3a", 3)})
+    summary = score_study(tmp_path)["summary"]["A055"]
+
+    for group in (summary, summary["without_supertonic"]):
+        assert group["bands"]["3"] == dict.fromkeys(group["bands"]["2"])
+        assert group["macro"] == dict.fromkeys(group["bands"]["2"])
+        assert group["micro"] is None
+    assert summary["time"]["sum_s"] is None
+    assert summary["time"]["recordings"]["med-3a"] == {"median_s": None, "first_s": None}
+    assert summary["rtf"]["med-3a"] is None
+    assert summary["ram"]["med-3a"] is None
+    assert summary["repetitions"]["med-3a"] == {
+        "count": 2, "der_median": None, "der_range": None,
+    }
+
+    assert _band_values(summary, "der")["2"] == pytest.approx(15.0, abs=0.01)
+    assert _band_values(summary, "der")["4"] == pytest.approx(10.0, abs=0.01)
+    assert _band_values(summary, "der")["5-8"] == pytest.approx(20.0, abs=0.01)
+    assert summary["with_supertonic"]["micro"] == pytest.approx(23.5294, abs=0.01)
+    assert summary["time"]["recordings"]["med-2a"]["first_s"] == 12.0
+    assert summary["der_outside_measurement"] == pytest.approx({"ram-60": 50.0}, abs=0.01)
+    assert summary["ram"]["ram-60"] == 1_490_000_000
+
+
+def test_recording_without_runs_or_memory_stays_as_null(tmp_path):
+    """4.6: as 9 gravações aparecem sempre; RAM sem leitura é nulo, não chave ausente."""
+    from scripts.diarization_eval.scoring.score import score_study
+
+    _publish_hand_case(
+        tmp_path, skip={("med-6", 1), ("med-6", 2), ("med-6", 3)}, no_memory={"med-5", "ram-60"}
+    )
+    summary = score_study(tmp_path)["summary"]["A055"]
+
+    assert summary["repetitions"]["med-6"] == {"count": 0, "der_median": None, "der_range": None}
+    assert summary["time"]["recordings"]["med-6"] == {"median_s": None, "first_s": None}
+    assert summary["rtf"]["med-6"] is None
+    assert summary["ram"]["med-6"] is None
+    assert summary["ram"]["med-5"] is None
+    assert summary["ram"]["ram-60"] is None
+    assert summary["time"]["sum_s"] is None
