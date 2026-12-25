@@ -410,3 +410,225 @@ def test_real_study_assets_count_the_segmentation_for_b():
     section = render(study).split("## Tempo, memória e download")[1].split("\n## ")[0]
     (row,) = [line for line in section.splitlines() if line.startswith("| Bcal |")]
     assert row.endswith("| 108363937 | 102945999 | 2 |")
+
+
+# Casos 11 e 12 da 4.6 (Emenda 5). Por repetição: DER, rótulos extras e (carga, processamento).
+# O total de fala é 10 s por voz; os esperados abaixo são os da tabela do plano.
+HAND_CASE = {
+    "med-2a": (2, (4.0, 10.0, 40.0), (0, 0, 0), ((10, 10), (1, 17), (5, 7))),
+    "med-2b": (2, (20.0,) * 3, (0, 0, 0), ((1, 9),) * 3),
+    "med-3a": (3, (10.0,) * 3, (0, 0, 0), ((1, 9),) * 3),
+    "med-3b": (3, (30.0,) * 3, (0, 0, 0), ((1, 9),) * 3),
+    "med-4a": (4, (5.0,) * 3, (0, 1, 4), ((1, 9),) * 3),
+    "med-4b": (4, (15.0,) * 3, (0, 0, 0), ((1, 9),) * 3),
+    "med-5": (5, (20.0,) * 3, (0, 0, 0), ((1, 9),) * 3),
+    "med-6": (6, (10.0,) * 3, (0, 0, 0), ((1, 9),) * 3),
+    "med-8": (8, (30.0,) * 3, (3, 3, 3), ((2, 38), (2, 68), (2, 58))),
+}
+HAND_SUPERTONIC = ("med-4b", "med-5", "med-8")
+HAND_LONG = (  # carga, processamento, pico e linha de base da ram-60
+    ((4, 156), 1_100_000_000, 100_000_000),
+    ((4, 116), 1_490_000_000, 200_000_000),
+    ((4, 176), 1_200_000_000, 100_000_000),
+)
+
+
+def hand_study():
+    study = build_study()
+    for entry in study["manifest"]["recordings"]:
+        entry["duration"] = 400.0 if entry["id"] == "ram-60" else 200.0
+        entry["supertonic_share"] = 0.5 if entry["id"] in HAND_SUPERTONIC else 0.0
+    templates = {r["variant"]: r for r in study["runs"]}
+    scores, runs = [], []
+    for variant, template in templates.items():
+        for name, (voices, ders, extras, times) in HAND_CASE.items():
+            reps = zip(ders, extras, times, strict=True)
+            for index, (der, extra, (load, proc)) in enumerate(reps):
+                total = 10.0 * voices
+                alarm = name == "med-2a" and index == 2
+                scores.append(
+                    {
+                        "variant": variant,
+                        "recording": name,
+                        "repetition": index + 1,
+                        "der": der,
+                        "miss": 0.0 if alarm else der * total / 100,
+                        "false_alarm": 8.0 if alarm else 0.0,
+                        "confusion": 0.0,
+                        "total_s": total,
+                        "jer": 22.2222 if alarm else der,
+                        "speakers_true": voices,
+                        "speakers_found": voices + extra,
+                        "word_accuracy": 100.0 * (2 * voices - extra) / (2 * voices),
+                        "turn_accuracy": 100.0,
+                    }
+                )
+                runs.append(
+                    {
+                        **template,
+                        "stage": "E5",
+                        "recording": name,
+                        "repetition": index + 1,
+                        "key": f"{variant}-{name}-{index + 1}",
+                        "t_load_s": float(load),
+                        "t_proc_s": float(proc),
+                        "peak_working_set": 2_000_000_000 if name == "med-8" else 500_000_000,
+                        "first_of_session": name == "med-2a" and index > 0,
+                        # a repetição 3 começou antes da 2
+                        "started_at_utc": f"2026-12-24T0{(0, 2, 1)[index]}:00:00Z",
+                    }
+                )
+        for index, ((load, proc), peak, base) in enumerate(HAND_LONG):
+            runs.append(
+                {
+                    **template,
+                    "stage": "E6",
+                    "recording": "ram-60",
+                    "repetition": index + 1,
+                    "key": f"{variant}-ram-60-{index + 1}",
+                    "t_load_s": float(load),
+                    "t_proc_s": float(proc),
+                    "peak_working_set": peak,
+                    "base_audio": base,
+                }
+            )
+    study["scores"]["runs"] = scores
+    study["runs"] = runs
+    return study
+
+
+def _tables(text, heading):
+    """Linhas da primeira tabela depois do título, cada uma como {coluna: célula}."""
+    lines = text.split(heading + "\n")[1].splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("|"))
+    cells = []
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        cells.append([c.strip() for c in line.strip("|").split("|")])
+    header, _, *rows = cells
+    return [dict(zip(header, row, strict=True)) for row in rows]
+
+
+def _row_of(text, heading, **match):
+    (row,) = [r for r in _tables(text, heading) if all(r[k] == v for k, v in match.items())]
+    return row
+
+
+def _values(text, heading, variant="A055"):
+    return list(_row_of(text, heading, Rodada=variant).values())[1:]
+
+
+def test_summary_hand_case():
+    study = hand_study()
+    text = render(study)
+
+    assert _values(text, "### DER (%)") == ["15,00", "20,00", "10,00", "20,00", "16,25", "17,84"]
+    assert _values(text, "### JER (%)") == ["15,00", "20,00", "10,00", "20,00", "16,25"]
+    accuracy = ["100,00", "100,00", "93,75", "93,75", "96,88"]
+    assert _values(text, "### Acerto por palavra (%)") == accuracy
+    assert _values(text, "### Acerto por turno (%)") == ["100,00"] * 5
+    errors = ["0,00", "0,00", "0,50", "1,00", "0,38"]
+    assert _values(text, "### Erro do número de falantes") == errors
+    assert _values(text, "## Com e sem Supertonic") == ["21,67", "3", "14,17", "6"]
+
+    recordings = "## Resultado por gravação"
+    for name, expected in {
+        "med-2a": ("18,00", "12,00", "0,0900", "5,00", "500000000"),
+        "med-2b": ("10,00", "sem dado", "0,0500", "1,00", "500000000"),
+        "med-8": ("60,00", "sem dado", "0,3000", "2,00", "2000000000"),
+    }.items():
+        row = _row_of(text, recordings, **{"Gravação": name, "Rodada": "A055"})
+        columns = ("Tempo (s)", "1ª execução (s)", "RTF", "Carga (s)", "Pico de RAM (bytes)")
+        assert tuple(row[c] for c in columns) == expected, name
+    first = _row_of(text, recordings, **{"Gravação": "med-2a", "Rodada": "A055"})
+    assert first["DER (%)"] == "10,00 (varia 4,00 a 40,00)"
+
+    cost = _row_of(text, "## Tempo, memória e download", Rodada="A055")
+    assert cost["Tempo das 9 (s)"] == "148,00"
+    assert cost["Pior RTF"] == "0,3000"
+    assert cost["ram-60 (s)"] == "160,00"
+    assert cost["RTF de ram-60"] == "0,4000"
+    assert cost["Carga de ram-60 (s)"] == "4,00"
+    assert cost["Pico de RAM (bytes)"] == "1490000000"
+    assert cost["Acréscimo de RAM (bytes)"] == "1290000000"
+    assert "O RTF inclui a carga do modelo" in text
+    assert "também é de primeira execução" not in text
+
+    for run in study["runs"]:
+        if run["recording"] == "med-2b":
+            run["first_of_session"] = True
+    warned = render(study).split("## Leia antes")[1].split("\n## ")[0]
+    (line,) = [x for x in warned.splitlines() if "também é de primeira execução" in x]
+    assert "med-2b" in line and "med-2a" not in line
+
+
+def test_missing_run_gives_null_summary():
+    study = hand_study()
+    lost = ("Bcal", "med-3a", 3)
+    study["scores"]["runs"] = [
+        r
+        for r in study["scores"]["runs"]
+        if (r["variant"], r["recording"], r["repetition"]) != lost
+    ]
+    for run in study["runs"]:
+        if (run["variant"], run["recording"], run["repetition"]) == lost:
+            run.update(status="falhou", reason="falha fictícia", failure_kind="error")
+    text = render(study)
+
+    missing = "sem dado"
+    assert _values(text, "### DER (%)", "Bcal") == [
+        "15,00", missing, "10,00", "20,00", missing, missing
+    ]
+    assert _values(text, "### JER (%)", "Bcal") == ["15,00", missing, "10,00", "20,00", missing]
+    for heading in ("### Acerto por palavra (%)", "### Acerto por turno (%)"):
+        values = _values(text, heading, "Bcal")
+        assert values[1] == values[4] == missing
+    errors = _values(text, "### Erro do número de falantes", "Bcal")
+    assert errors == ["0,00", missing, "0,50", "1,00", missing]
+    assert _values(text, "## Com e sem Supertonic", "Bcal")[:3] == ["21,67", "3", missing]
+    row = _row_of(text, "## Resultado por gravação", **{"Gravação": "med-3a", "Rodada": "Bcal"})
+    columns = ("DER (%)", "Tempo (s)", "RTF", "Carga (s)", "Pico de RAM (bytes)")
+    assert [row[c] for c in columns] == [missing] * 5
+    cost = _row_of(text, "## Tempo, memória e download", Rodada="Bcal")
+    assert cost["Tempo das 9 (s)"] == cost["Pior RTF"] == missing
+    assert cost["Pico de RAM (bytes)"] == "1490000000"
+    # as outras rodadas não mudam
+    assert _values(text, "### DER (%)")[-2:] == ["16,25", "17,84"]
+
+
+def test_first_run_survives_and_partial_ram_reading_counts():
+    study = hand_study()
+    lost = ("Bcal", "med-2a", 1)
+    study["scores"]["runs"] = [
+        r
+        for r in study["scores"]["runs"]
+        if (r["variant"], r["recording"], r["repetition"]) != lost
+    ]
+    for run in study["runs"]:
+        key = (run["variant"], run["recording"], run["repetition"])
+        if key == lost:
+            run.update(status="falhou", reason="falha fictícia", failure_kind="error")
+        if key == ("Bcal", "med-2b", 2) or (run["variant"], run["recording"]) == ("Bcal", "ram-60"):
+            run["peak_working_set"] = None
+    text = render(study)
+
+    recordings = "## Resultado por gravação"
+    row = _row_of(text, recordings, **{"Gravação": "med-2a", "Rodada": "Bcal"})
+    assert (row["Tempo (s)"], row["1ª execução (s)"]) == ("sem dado", "12,00")
+    row = _row_of(text, recordings, **{"Gravação": "med-2b", "Rodada": "Bcal"})
+    assert row["Pico de RAM (bytes)"] == "500000000"
+    cost = _row_of(text, "## Tempo, memória e download", Rodada="Bcal")
+    assert cost["Pico de RAM (bytes)"] == cost["Acréscimo de RAM (bytes)"] == "sem dado"
+    p4 = gate(gates.evaluate(**study), "B", "P4")
+    assert (p4["passed"], p4["value"]) == (False, None)
+    assert "sem leitura de RAM" in p4["note"]
+
+
+def test_report_declares_crosscheck_limits():
+    section = render().split("## Limitações")[1].split("\n## ")[0]
+    assert (
+        "A segunda conta não é totalmente independente: quem escreveu a leitura dos arquivos e "
+        "os resumos já tinha lido parte da primeira. Os resumos foram conferidos por casos "
+        "feitos à mão e por uma conta à parte do QA."
+    ) in section
