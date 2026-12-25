@@ -276,6 +276,7 @@ def rehearse(
     tools.score(cache, folder)
     tools.conclude(folder)
 
+    runner.check_stop(cache)  # um pedido de verdade não se confunde com o do passo 4
     log("4/5 parada de propósito no meio de uma execução e retomada")
     stop = cache.root / contracts.STOP_FILENAME
     again = [task("A055", "A", contracts.GRIDS["A"].default, repetition=2)]

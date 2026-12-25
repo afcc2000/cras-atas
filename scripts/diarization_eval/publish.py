@@ -107,7 +107,7 @@ def publish(
 
 def cmd_publish(_args: object) -> int:
     cache = contracts.open_cache(create=False)
-    with runner.study_lock(cache):
+    with runner.study_lock(cache, honor_stop=False):
         written = publish(cache.sub("runs"), contracts.RESULTS_DIR)
     if not written:
         print("Nada para publicar.")

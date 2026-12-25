@@ -94,6 +94,7 @@ def cmd_words(args: Any) -> int:
             window.require_time(runner.forecast_s(audio.duration, ()), datetime.now(UTC))
             transcribe = transcribe or create_transcriber()
             words = words_of(transcribe(worker.read_wav(audio.path)))
+            runner.check_stop(cache)  # pedida durante a transcrição: descarta a parcial
             write_words(contracts.RESULTS_DIR, recording, audio.sha256, words)
             print(f"{recording}: {len(words)} palavras")
     return 0

@@ -65,10 +65,13 @@ def process_alive(pid: int) -> bool:
 
 
 @contextmanager
-def study_lock(cache: contracts.StudyCache) -> Iterator[None]:
+def study_lock(cache: contracts.StudyCache, *, honor_stop: bool = True) -> Iterator[None]:
     """`runner.lock` com o PID: dois runners nunca rodam juntos; trava de PID morto sai.
 
-    Um `STOP` que sobrou de uma parada anterior é apagado ao pegar a trava.
+    Pegar a trava nunca apaga `STOP`. Quem roda fila ou laço confere o arquivo logo depois
+    da trava; ele só é consumido aqui, quando a parada é atendida (o worker já foi encerrado
+    e a parcial, descartada), e o mesmo comando, repetido, retoma. `publish` usa
+    `honor_stop=False`: não confere nem apaga. Ao sair, só a trava deste processo é removida.
     """
     path = cache.root / contracts.LOCK_FILENAME
     for _ in range(2):
@@ -87,10 +90,17 @@ def study_lock(cache: contracts.StudyCache) -> Iterator[None]:
     else:
         raise contracts.UsageError("Não foi possível pegar a trava runner.lock.")
     try:
-        (cache.root / contracts.STOP_FILENAME).unlink(missing_ok=True)
+        if honor_stop:
+            check_stop(cache)
         yield
+    except contracts.StopRequested:
+        (cache.root / contracts.STOP_FILENAME).unlink(missing_ok=True)
+        raise
     finally:
-        path.unlink(missing_ok=True)
+        # O ensaio solta a trava antes da limpeza: outro runner pode já ter pego a dele.
+        with suppress(FileNotFoundError):
+            if path.read_text(encoding="ascii", errors="replace").strip() == str(os.getpid()):
+                path.unlink()
 
 
 def check_stop(cache: contracts.StudyCache) -> None:
@@ -669,6 +679,7 @@ def calibrate(
         results += runner.run(calibration_tasks(points))
         publish.publish(runner.run_dir, results_dir, stages=("E4",))
         points = score(runner.cache)
+        check_stop(runner.cache)  # pedida durante a pontuação
         if not points:
             return _report(results)
     raise contracts.DiarEvalError("A grade só cresce uma vez e a pontuação pediu outra.")
