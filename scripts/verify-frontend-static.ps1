@@ -108,9 +108,12 @@ function Split-CssSelector {
     $piece = New-Object System.Text.StringBuilder
     $depth = 0
     $quote = $null
+    $escaped = $false
     foreach ($char in $Selector.ToCharArray()) {
         $text = [string]$char
-        if ($quote) {
+        if ($escaped) { $escaped = $false }
+        elseif ($text -eq '\') { $escaped = $true }
+        elseif ($quote) {
             if ($text -eq $quote) { $quote = $null }
         }
         elseif ($text -eq '"' -or $text -eq "'") { $quote = $text }
@@ -142,7 +145,7 @@ function Test-CompoundSelector {
     if ($compound -ceq ".$ClassName") {
         return $false
     }
-    $named = $compound -replace '"[^"]*"|''[^'']*''', '' -replace '\[[^\]]*\]', ''
+    $named = $compound -replace '"(?:\\[\s\S]|[^"\\])*"|''(?:\\[\s\S]|[^''\\])*''', '' -replace '\[[^\]]*\]', ''
     $named = $named -replace ':not\((?>[^()]+|\((?<d>)|\)(?<-d>))*(?(d)(?!))\)', ''
     return $named -cmatch ('\.' + [regex]::Escape($ClassName) + '(?![\w-])')
 }
@@ -158,7 +161,7 @@ function Read-CssDeclaration {
     $stack = New-Object System.Collections.Generic.List[object]
     $buffer = ""
     $bufferAt = 0
-    foreach ($token in [regex]::Matches($clean, '(?:"[^"]*"|''[^'']*''|[^{};"''])+|[{};]')) {
+    foreach ($token in [regex]::Matches($clean, '(?:"(?:\\[\s\S]|[^"\\])*"|''(?:\\[\s\S]|[^''\\])*''|\\[\s\S]|[^{};"''\\])+|[{};]')) {
         $value = $token.Value
         if ($value -eq "{") {
             $prelude = ConvertTo-CssLine $buffer

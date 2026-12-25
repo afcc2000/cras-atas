@@ -161,7 +161,9 @@ function walkRules(doc, visit) {
   const walk = (owner) => {
     for (let index = owner.cssRules.length - 1; index >= 0; index -= 1) {
       const rule = owner.cssRules[index];
-      if (visit(rule, owner, index) !== "deleted" && rule.cssRules) walk(rule);
+      if (visit(rule, owner, index) === "deleted") continue;
+      if (rule.styleSheet) walk(rule.styleSheet);
+      else if (rule.cssRules) walk(rule);
     }
   };
   [...doc.styleSheets].forEach(walk);

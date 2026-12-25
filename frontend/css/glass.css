@@ -126,13 +126,10 @@ dialog #connection-status:not(:empty) {
   padding-block: 0;
 }
 
-/*
- * Com o vidro valendo, a faixa do player fixo deixa o conteúdo passar por trás. O suporte a
- * desfoque vem implícito: todo navegador que entende :has() também desfoca.
- */
+/* O token da faixa existe apenas quando o navegador suporta desfoque. */
 @media screen {
   :root[data-glass="on"] #audio-player-slot:has(.audio-player) {
-    background: transparent;
+    background: var(--player-slot-glass-background, var(--bg-ice));
   }
 }
 

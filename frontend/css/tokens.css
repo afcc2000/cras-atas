@@ -86,3 +86,9 @@
     --glass-blur: blur(20px) saturate(140%);
   }
 }
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --player-slot-glass-background: transparent;
+  }
+}

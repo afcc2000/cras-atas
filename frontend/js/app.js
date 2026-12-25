@@ -1883,6 +1883,7 @@ function purgeMeetingState(meetingId) {
   if (state.detail && state.detail.meeting.id === meetingId) {
     state.detail = null;
     state.editing = false;
+    document.documentElement.removeAttribute("data-editing");
     views.clear(dom.meetingView);
   }
   const history = state.history;
