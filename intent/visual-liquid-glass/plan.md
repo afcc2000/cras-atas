@@ -1,6 +1,6 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Novo G3, plano final. Aprovar este PR libera a `V0` e a `V3` a `V17`, nesta ordem e uma por vez.**
+> **Quarta emenda de 25/12/2026.** G3 reaberto só para V5/V9. André decidiu criar e testar o estilo na V5 e ativá-lo na V9. Base `sandbox/visual-liquid-glass` @ `d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec` (#206). V5 aguarda o merge desta emenda. Ordem e escopo das demais fatias mantidos.
 >
 > **Emenda de 25/12/2026, para novo G3:** a lista fechada da seção 4.2 ganha as linhas de `GR` (`tests/unit/test_frontend_glass_rule.py`) na V3, na V4 e, se preciso, na V13. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `a56d7cccbbc000c45a3519af900642bb1b28c6df`.
 >
@@ -8,7 +8,7 @@
 >
 > **Terceira emenda de 25/12/2026, para novo G3:** varredura da V5 à V17 contra todos os arquivos de `tests/`. A mesma lista ganha sete linhas (cinco testes novos) e detalha duas (V5, V6, V13 e V14), e a seção 4.2 ganha a tabela dos textos que ficam como estão. `E2E` passa a mudar em uma frase, na V13. Nenhum requisito muda. Lida no mesmo SHA da segunda.
 >
-> `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. Nada mais trava a fila além da ordem dela.
+> `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. V0, V3 e V4 entraram depois, pelos PRs #201, #202 e #206.
 
 | Campo | Valor |
 | --- | --- |
@@ -527,7 +527,7 @@ DC-13, DC-10. Dev-1 (sênior), risco médio, cache: `v14`. Branch `feat/visual-v
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `frontend/index.html` | alterado | Desenhos em `<symbol>`; ícones nos botões |
-| `frontend/css/app.css` | alterado | Quatro tipos de botão |
+| `frontend/css/app.css` | alterado | Quatro estilos, incluindo .btn-danger inativo na interface |
 | `frontend/js/views.js` | alterado | `icon()`, `el()` e `setButtonLabel()` |
 | `frontend/js/app.js` | alterado | Troca de rótulo sem apagar ícone |
 | `frontend/js/player.js` | alterado | Tocar e pausar com ícone |
@@ -539,6 +539,8 @@ DC-13, DC-10. Dev-1 (sênior), risco médio, cache: `v14`. Branch `feat/visual-v
 - `icon(name)` usa `createElementNS`, com `aria-hidden="true"` e `focusable="false"`. `el()` aceita `icon` e `short`; com eles, `text` vai para `<span class="btn-label">`. Assim os literais `text: "…"` que os testes leem continuam iguais.
 - `setButtonLabel(button, text, { icon })` troca só `.btn-label` e o `<use>`. Substitui `textContent` em `btnRetryConnection`, `btnPause`, no botão do player e nos botões do `confirmWithDialog`. `textContent` direto apaga o ícone.
 - Rótulo curto no celular ("Copiar", "Editar") fica visível, e o resto do nome vai num `<span>` escondido só visualmente. O nome acessível continua completo. O `textContent` do botão também: "Editar" mais " ata" escondido dá "Editar ata". `W4B`, `AL` e `AIB` acham o botão por esse texto, então ícone não leva texto. Vale também na V9 e na V10.
+- O quarto estilo é .btn-danger, opaco, 56 px, fundo var(--state-recording-light) (#9E2F1B) e texto var(--ink-on-dark) (#F2F5F7), contraste 6,67:1. Na V5 só o CSS conhece a classe no app. Manter [data-confirm-ok] com .btn-primary no HTML e em uso. Sem tone nem mudança de fluxo.
+- Em test_button_heights_widths_and_single_primary, criar só no teste um diálogo isolado com botão [data-confirm-ok] .btn-danger e as folhas reais. Medir altura, cores computadas e contraste com o botão visível e habilitado. Em test_disabled_buttons_keep_contrast, repetir com ele desabilitado. Remover o diálogo ao terminar. Não chamar handleDelete nem alterar o diálogo real. O QA da V5 confere no diff que não há ativação em HTML ou JS.
 - Alturas: `.btn-primary` 56 px, secundário 48 px com fundo `rgba(15, 17, 19, .08)` e sem borda, discreto 44 px. A regra base `button, .button-link, .btn-secondary` vira o secundário. Exceções: "Buscar" 44, "Salvar ata" 48, "Tentar de novo" do banner 44, tocar e pausar 44.
 - A partir de 769 px: largura pelo texto, de 160 a 320 px, à direita em formulário. Desabilitado: `#43494F` sobre o fundo secundário, `opacity: 1`. Contraste alto: borda de 1 px.
 - Dentro do `.capture-tile`, `btn-record` recebe `btn-secondary` e continua contornado sobre o escuro, como hoje. "Importar áudio" continua o principal (CA-34.1).
@@ -618,18 +620,18 @@ DC-12, DC-19, DC-09. Dev-1 (sênior), risco alto, cache: `v18`. Branch `feat/vis
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `frontend/index.html` | alterado | Cabeçalho, miolo e botões nos seis diálogos |
-| `frontend/css/app.css` | alterado | Folha no celular, janela no desktop, `.btn-danger` |
+| `frontend/css/app.css` | alterado | Folha no celular e janela no desktop, sem redefinir .btn-danger |
 | `frontend/css/print.css` | alterado | Barras, botões e ícones fora do papel |
-| `frontend/js/views.js` | alterado | `tone` em `confirmWithDialog` |
+| `frontend/js/views.js` | alterado | confirmWithDialog aplica e restaura o estilo da V5 |
 | `frontend/js/app.js` | alterado | `handleDelete` usa `tone: "danger"` |
 | `frontend/sw.js` | alterado | Número |
 | Testes: `VB`, `W2C`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - Seis diálogos: `consent-dialog`, `confirm-dialog`, `pair-dialog`, `connection-dialog`, `ai-consent-dialog` e `example-dialog`. Altura até `90dvh`, rolagem só no miolo, título e botões sempre visíveis.
 - HTML: "Cancelar" e depois o principal. Desktop na mesma ordem. Celular: `column-reverse`, folha colada embaixo, 32 px só nos cantos de cima, recuo com área segura. `::backdrop` a 0,48, **sem** desfoque.
-- `confirmWithDialog(dialog, { title, message, confirmLabel, tone = "default", cancelLabel, opener })`. Com `tone: "danger"`: `.btn-danger` (`#9E2F1B` com `#F2F5F7`), lixeira e foco inicial em "Cancelar". Ao fechar, classe, ícone e rótulo voltam ao padrão. Os outros parâmetros já existem (`views.js:1330`); a fatia só acrescenta `tone`.
+- Em confirmWithDialog, inserir tone = "default" antes de cancelLabel, preservando os demais defaults e a guarda dialog.open (views.js:1330). Só handleDelete passa tone: "danger" para excluir definitivamente. Trocar .btn-primary por .btn-danger da V5 em [data-confirm-ok], com i-lixeira e "Excluir definitivamente". Manter foco inicial em "Cancelar". No finish comum a confirmação, cancelamento, Esc e close, restaurar classe, ícone e rótulo padrão antes de resolver e devolver o foco ao opener ainda conectado.
 - `consent-dialog`: nenhum `<button>` antes de `#consent-ai-notice`, nem no cabeçalho. `AIM` exige o aviso da IA depois de `#consent-text` e antes do primeiro botão.
-- **Só `handleDelete` usa vermelho.** `replaceMinutesPrompt` e o que a `F2` acrescentou não usam. Esc e a volta do foco para quem abriu não mudam.
+- Em test_delete_confirmation_is_red_safe_and_resets, abrir a exclusão pelo app com dados fictícios. Conferir estilo, lixeira e foco. Enter imediato cancela sem enviar DELETE. Conferir restauração em cada saída e reabrir o mesmo diálogo para "Substituir ata" com .btn-primary, sem vermelho nem lixeira. replaceMinutesPrompt, reprocessamento e demais usos mantêm o tom padrão.
 - Papel: fundo branco, texto preto, raio 0, sem sombra e sem desfoque. A reunião `curta` e a `longa` imprimem o mesmo texto de hoje.
 - **Testes novos:** `VB::test_six_dialogs_fit_order_and_return_focus`, `VB::test_delete_confirmation_is_red_safe_and_resets`, `VB::test_print_is_plain_white`.
 - **Conferir no navegador:** Abrir os seis em 320 e 1265 px; excluir com dado fictício; confirmar substituição de ata sem vermelho; PDF de `curta` e `longa`, com e sem transcrição.
@@ -839,6 +841,8 @@ DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17
 - **Conferir no navegador:** Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
 
 ### 4.2 Testes atuais que podem mudar (lista fechada)
+
+A emenda V5/V9 usa os testes novos de `VB` já previstos em 4.1. A simulação da V5 continua válida na V9. Nenhuma permissão adicional para alterar testes existentes, inclusive `W4R`.
 
 Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR mostra, para cada um, a garantia antes e depois. "Ajustado para passar" não é motivo.
 
@@ -1050,8 +1054,8 @@ git diff --check
 | **DC-07** Títulos | RF-07 | V7 | `app.css`, `index.html`, `views.js` | `.1` 30, 40, 24 e 18 px<br>`.2` Nenhum nível pulado<br>`.3` Acordeão sem título repetido, com `aria-labelledby` | `VB::test_heading_sizes_levels_and_names_on_every_route` |
 | **DC-08** Rodapé | RF-08 | V7 | `index.html`, `app.css` | `.1` Altura 0 em 375 px<br>`.2` 40 px em 1265 px, `#43494F`, link<br>`.3` Informação em Privacidade | `VB::test_footer_only_on_desktop` |
 | **DC-09** Impressão | RF-09 | V9 | `print.css` | `.1` Branco, sem desfoque nem sombra, raio 0, texto preto<br>`.2` Barras, botões e ícones fora<br>`.3` PDF de `curta` e `longa`, com e sem transcrição | `VB::test_print_is_plain_white`; H (`.3`): PDF no Edge e no Firefox |
-| **DC-10** Botões | RF-10 | V5 | `app.css`, `views.js`, `index.html` | `.1` Alturas 56, 48 e 44 com as exceções<br>`.2` Até um principal por bloco<br>`.3` 160 a 320 px em 1265 px | `VB::test_button_heights_widths_and_single_primary` |
-|  |  | V5 |  | `.4` Desabilitado ≥ 4,5:1 e `opacity: 1` | `VB::test_disabled_buttons_keep_contrast` |
+| **DC-10** Botões | RF-10 | V5 | `app.css`, `views.js`, `index.html` | `.1` Quatro estilos de 56/48/44 px com as exceções, incluindo .btn-danger simulado de 56 px com cores e contraste da V5<br>`.2` Até um principal por bloco<br>`.3` 160 a 320 px em 1265 px | `VB::test_button_heights_widths_and_single_primary` |
+|  |  | V5 |  | `.4` Desabilitado, inclusive .btn-danger simulado, ≥ 4,5:1 e `opacity: 1` | `VB::test_disabled_buttons_keep_contrast` |
 | **DC-11** Cards e acordeões | RF-11 | V6 | `app.css`, `views.js`, `index.html` | `.1` Seta de 20 px visível<br>`.2` Enter e Espaço abrem<br>`.3` Cabeçalho ≥ 56, raio 24, recuo 20 e 24<br>`.4` Giro em 140 ms ou imediato | `VB::test_accordions_open_by_keyboard_with_visible_arrow` |
 | **DC-12** Diálogos | RF-12 | V9 | `index.html`, `app.css` | `.1` Seis abrem em 320 e 1265, até 90dvh, botões visíveis<br>`.2` Esc e foco de volta<br>`.3` Ordem dos botões no celular e no desktop<br>`.4` Fundo a 0,48 sem desfoque | `VB::test_six_dialogs_fit_order_and_return_focus` |
 | **DC-13** Ícones | RF-14 | V5 | `index.html`, `views.js`, `player.js` | `.1` Nenhum pedido fora da origem<br>`.2` Controle com ícone tem nome acessível<br>`.3` 24 px, traço 1,75, `currentColor` | `VB::test_icons_are_local_named_and_share_one_style` |
@@ -1063,7 +1067,7 @@ git diff --check
 | **DC-17** Confirmar substituição | RF-28 | Onda 4; continua passando em todas | `replaceMinutesPrompt` é o único ponto de decisão (`frontend/js/app.js:1936-1981`); usado por `handleReprocess` (1983) e `handleRegenerate` (2127) | CA-DC17.1 a CA-DC17.6 | `W4R::test_replace_prompt_texts_and_single_decision_point`, `W4R::test_force_only_after_strong_prompt`, `W4B::test_existing_minutes_are_never_replaced_without_confirmation`, `W4B::test_second_confirmation_never_takes_over_an_open_dialog`, `W4B::test_late_response_leaves_the_other_meeting_alone` |
 | **DC-18** Reunião concluída | RF-17 | V10 | `views.js`, `app.css` | `.1` Resumo até 500 px (`curta`) e 560 px (`longa`)<br>`.2` Linhas de 56 e 48 px<br>`.5` Desktop em uma linha | `VB::test_ready_meeting_starts_with_the_summary` |
 |  |  | V10 |  | `.3` "Mais" por teclado, com três itens<br>`.4` Etiqueta segue a caixa | `VB::test_more_menu_and_transcript_tag` |
-| **DC-19** Exclusão | RF-13 | V9 | `views.js`, `app.js`, `app.css` | `.1` `#9E2F1B` com `#F2F5F7`, 6,67:1, lixeira<br>`.2` Foco em "Cancelar"; Enter cancela e nada é enviado<br>`.3` Uso seguinte não é vermelho | `VB::test_delete_confirmation_is_red_safe_and_resets` |
+| **DC-19** Exclusão | RF-13 | V9 | `views.js`, `app.js` (CSS da V5) | `.1` Só handleDelete ativa o estilo da V5, #9E2F1B com #F2F5F7, 6,67:1 e lixeira<br>`.2` Foco em "Cancelar"; Enter cancela e nada é enviado<br>`.3` Classe, ícone e rótulo restaurados ao fechar. Substituir ata sem vermelho nem lixeira | `VB::test_delete_confirmation_is_red_safe_and_resets` |
 | **DC-20** Busca | RF-22 | V12 | `index.html`, `app.css`, `app.js` | `.1` Primeira reunião até 300 px<br>`.2` Campo 56 px e "Buscar" 44 px dentro<br>`.3` Contagem a 16 px<br>`.4` "Limpar" em `#43494F`, com nome<br>`.5` Enter e botão buscam | `VB::test_search_field_is_compact_and_clearable` |
 | **DC-21** Conexão | RF-24 | V16 | `index.html`, `app.js` | `.1` Sem "origem", "tailnet" ou `Docs/` visível<br>`.2` Servidor em uso e dica<br>`.3` Três botões com os três tipos | `VB::test_connection_dialog_uses_plain_words` |
 | **DC-22** Pareamento | RF-24 | V16 | `index.html`, `app.js` | `.1` Título e texto do intent<br>`.2` Mostrar e esconder com `aria-pressed`<br>`.3` Erro abaixo do campo, ligado<br>`.4` Sem "parear" ou "terminal" visível | `VB::test_pairing_dialog_explains_and_shows_the_code` |

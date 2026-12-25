@@ -2,7 +2,7 @@
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'g3 final: V0a, V1 e V2 mergeadas; V0 e V3 a V17 liberadas com a aprovacao deste PR, uma por vez'
+status: 'G3 reaberto para V5/V9 após o merge da V4 (#206). V5 aguarda o merge da emenda.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-25T03:18:30-03:00'
+locked_at: '2026-12-25T16:11:46-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -78,7 +78,8 @@ g3:
       approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-25', code_read_sha: b432baff6980c0f608ccdc864362e3cc0a442dc9, slices: [V5, V6, V13, V14], what: 'varredura da V5 a V17: sete linhas entram em allowed_test_changes (cinco testes novos) e duas ganham detalhe; test_fullstack_e2e.py muda uma frase na V13; textos que ficam como estao na secao 4.2 do plano; nenhum requisito muda', evidence: 'plan.md, secao 4.2',
       approval: 'novo G3 por @afcc2000'}
-  until_approved: ninguem abre branch de V0 nem de V3 a V17
+    - {date: '2026-12-25', code_read_sha: d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec, slices: [V5, V9], what: 'V5 cria e testa .btn-danger em diálogo simulado. V9 integra só na exclusão definitiva.', evidence: 'plan.md, 4.1, 4.2 e matriz DC-10/DC-19', approval: 'novo G3 por @afcc2000'}
+  until_approved: V5 reservada sem edição até o merge desta emenda
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -502,7 +503,7 @@ slices:
     covers_cas: [CA-DC10.1, CA-DC10.2, CA-DC10.3, CA-DC10.4, CA-DC13.1, CA-DC13.2, CA-DC13.3]
     files:
       - {path: frontend/index.html, action: alterado, responsibility: Desenhos em <symbol>; ícones nos botões}
-      - {path: frontend/css/app.css, action: alterado, responsibility: Quatro tipos de botão}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Quatro estilos, incluindo .btn-danger inativo na interface'}
       - {path: frontend/js/views.js, action: alterado, responsibility: 'icon(), el() e setButtonLabel()'}
       - {path: frontend/js/app.js, action: alterado, responsibility: Troca de rótulo sem apagar ícone}
       - {path: frontend/js/player.js, action: alterado, responsibility: Tocar e pausar com ícone}
@@ -521,6 +522,8 @@ slices:
       - setButtonLabel(button, text, { icon }) troca só .btn-label e o <use>. Substitui textContent em btnRetryConnection, btnPause, no botão do player e nos botões do confirmWithDialog. textContent direto
         apaga o ícone.
       - 'Rótulo curto no celular ("Copiar", "Editar") fica visível, e o resto do nome vai num <span> escondido só visualmente. O nome acessível continua completo. O textContent do botão também: "Editar" mais " ata" escondido dá "Editar ata". W4B, AL e AIB acham o botão por esse texto, então ícone não leva texto. Vale também na V9 e na V10.'
+      - 'O quarto estilo é .btn-danger, opaco, 56 px, fundo var(--state-recording-light) (#9E2F1B) e texto var(--ink-on-dark) (#F2F5F7), contraste 6,67:1. Na V5 só o CSS conhece a classe no app. Manter [data-confirm-ok] com .btn-primary no HTML e em uso. Sem tone nem mudança de fluxo.'
+      - 'Em test_button_heights_widths_and_single_primary, criar só no teste um diálogo isolado com botão [data-confirm-ok] .btn-danger e as folhas reais. Medir altura, cores computadas e contraste com o botão visível e habilitado. Em test_disabled_buttons_keep_contrast, repetir com ele desabilitado. Remover o diálogo ao terminar. Não chamar handleDelete nem alterar o diálogo real. O QA da V5 confere no diff que não há ativação em HTML ou JS.'
       - 'Alturas: .btn-primary 56 px, secundário 48 px com fundo rgba(15, 17, 19, .08) e sem borda, discreto 44 px. A regra base button, .button-link, .btn-secondary vira o secundário. Exceções: "Buscar"
         44, "Salvar ata" 48, "Tentar de novo" do banner 44, tocar e pausar 44.'
       - 'A partir de 769 px: largura pelo texto, de 160 a 320 px, à direita em formulário. Desabilitado: #43494F sobre o fundo secundário, opacity: 1. Contraste alto: borda de 1 px.'
@@ -713,9 +716,9 @@ slices:
     covers_cas: [CA-DC09.1, CA-DC09.2, CA-DC09.3, CA-DC12.1, CA-DC12.2, CA-DC12.3, CA-DC12.4, CA-DC19.1, CA-DC19.2, CA-DC19.3]
     files:
       - {path: frontend/index.html, action: alterado, responsibility: 'Cabeçalho, miolo e botões nos seis diálogos'}
-      - {path: frontend/css/app.css, action: alterado, responsibility: 'Folha no celular, janela no desktop, .btn-danger'}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Folha no celular e janela no desktop, sem redefinir .btn-danger'}
       - {path: frontend/css/print.css, action: alterado, responsibility: 'Barras, botões e ícones fora do papel'}
-      - {path: frontend/js/views.js, action: alterado, responsibility: tone em confirmWithDialog}
+      - {path: frontend/js/views.js, action: alterado, responsibility: confirmWithDialog aplica e restaura o estilo da V5}
       - {path: frontend/js/app.js, action: alterado, responsibility: 'handleDelete usa tone: "danger"'}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
@@ -724,9 +727,9 @@ slices:
     contract:
       - 'Seis diálogos: consent-dialog, confirm-dialog, pair-dialog, connection-dialog, ai-consent-dialog e example-dialog. Altura até 90dvh, rolagem só no miolo, título e botões sempre visíveis.'
       - 'HTML: "Cancelar" e depois o principal. Desktop na mesma ordem. Celular: column-reverse, folha colada embaixo, 32 px só nos cantos de cima, recuo com área segura. ::backdrop a 0,48, sem desfoque.'
-      - 'confirmWithDialog(dialog, { title, message, confirmLabel, tone = "default", cancelLabel, opener }). Com tone: "danger": .btn-danger (#9E2F1B com #F2F5F7), lixeira e foco inicial em "Cancelar". Ao fechar, classe, ícone e rótulo voltam ao padrão. Os outros parâmetros já existem (views.js:1330); a fatia só acrescenta tone.'
+      - 'Em confirmWithDialog, inserir tone = "default" antes de cancelLabel, preservando os demais defaults e a guarda dialog.open (views.js:1330). Só handleDelete passa tone: "danger" para excluir definitivamente. Trocar .btn-primary por .btn-danger da V5 em [data-confirm-ok], com i-lixeira e "Excluir definitivamente". Manter foco inicial em "Cancelar". No finish comum a confirmação, cancelamento, Esc e close, restaurar classe, ícone e rótulo padrão antes de resolver e devolver o foco ao opener ainda conectado.'
       - 'consent-dialog: nenhum <button> antes de #consent-ai-notice, nem no cabeçalho. AIM exige o aviso da IA depois de #consent-text e antes do primeiro botão.'
-      - Só handleDelete usa vermelho. replaceMinutesPrompt e o que a F2 acrescentou não usam. Esc e a volta do foco para quem abriu não mudam.
+      - 'Em test_delete_confirmation_is_red_safe_and_resets, abrir a exclusão pelo app com dados fictícios. Conferir estilo, lixeira e foco. Enter imediato cancela sem enviar DELETE. Conferir restauração em cada saída e reabrir o mesmo diálogo para "Substituir ata" com .btn-primary, sem vermelho nem lixeira. replaceMinutesPrompt, reprocessamento e demais usos mantêm o tom padrão.'
       - 'Papel: fundo branco, texto preto, raio 0, sem sombra e sem desfoque. A reunião curta e a longa imprimem o mesmo texto de hoje.'
       - 'Textos que ficam como estão (plan.md, 4.2): cancelLabel = "Cancelar", opener = null } no fim da assinatura de confirmWithDialog; openDialog(dialog, { focus: cancel }); marcação do exemplo e do ai-consent-confirm; no print.css, regra nova entra ao lado das de hoje.'
     new_tests:
@@ -1252,10 +1255,10 @@ acceptance_criteria:
   - {id: AC-DC09.2, ca: CA-DC09.2, dc: DC-09, rf: RF-09, slice: V9, description: 'Barras, botões e ícones fora', tests: ['tests/integration/test_frontend_visual_browser.py::test_print_is_plain_white']}
   - {id: AC-DC09.3, ca: CA-DC09.3, dc: DC-09, rf: RF-09, slice: V9, description: 'PDF de curta e longa, com e sem transcrição', tests: ['tests/integration/test_frontend_visual_browser.py::test_print_is_plain_white'],
     manual: PDF no Edge e no Firefox}
-  - {id: AC-DC10.1, ca: CA-DC10.1, dc: DC-10, rf: RF-10, slice: V5, description: 'Alturas 56, 48 e 44 com as exceções', tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
+  - {id: AC-DC10.1, ca: CA-DC10.1, dc: DC-10, rf: RF-10, slice: V5, description: 'Quatro estilos de 56/48/44 px com as exceções, incluindo .btn-danger simulado de 56 px com cores e contraste da V5', tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
   - {id: AC-DC10.2, ca: CA-DC10.2, dc: DC-10, rf: RF-10, slice: V5, description: Até um principal por bloco, tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
   - {id: AC-DC10.3, ca: CA-DC10.3, dc: DC-10, rf: RF-10, slice: V5, description: 160 a 320 px em 1265 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
-  - {id: AC-DC10.4, ca: CA-DC10.4, dc: DC-10, rf: RF-10, slice: V5, description: 'Desabilitado ≥ 4,5:1 e opacity: 1', tests: ['tests/integration/test_frontend_visual_browser.py::test_disabled_buttons_keep_contrast']}
+  - {id: AC-DC10.4, ca: CA-DC10.4, dc: DC-10, rf: RF-10, slice: V5, description: 'Desabilitado, inclusive .btn-danger simulado, ≥ 4,5:1 e opacity: 1', tests: ['tests/integration/test_frontend_visual_browser.py::test_disabled_buttons_keep_contrast']}
   - {id: AC-DC11.1, ca: CA-DC11.1, dc: DC-11, rf: RF-11, slice: V6, description: Seta de 20 px visível, tests: ['tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow']}
   - {id: AC-DC11.2, ca: CA-DC11.2, dc: DC-11, rf: RF-11, slice: V6, description: Enter e Espaço abrem, tests: ['tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow']}
   - {id: AC-DC11.3, ca: CA-DC11.3, dc: DC-11, rf: RF-11, slice: V6, description: 'Cabeçalho ≥ 56, raio 24, recuo 20 e 24', tests: ['tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow']}
@@ -1288,9 +1291,9 @@ acceptance_criteria:
   - {id: AC-DC18.3, ca: CA-DC18.3, dc: DC-18, rf: RF-17, slice: V10, description: '"Mais" por teclado, com três itens', tests: ['tests/integration/test_frontend_visual_browser.py::test_more_menu_and_transcript_tag']}
   - {id: AC-DC18.4, ca: CA-DC18.4, dc: DC-18, rf: RF-17, slice: V10, description: Etiqueta segue a caixa, tests: ['tests/integration/test_frontend_visual_browser.py::test_more_menu_and_transcript_tag']}
   - {id: AC-DC18.5, ca: CA-DC18.5, dc: DC-18, rf: RF-17, slice: V10, description: Desktop em uma linha, tests: ['tests/integration/test_frontend_visual_browser.py::test_ready_meeting_starts_with_the_summary']}
-  - {id: AC-DC19.1, ca: CA-DC19.1, dc: DC-19, rf: RF-13, slice: V9, description: '#9E2F1B com #F2F5F7, 6,67:1, lixeira', tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_confirmation_is_red_safe_and_resets']}
+  - {id: AC-DC19.1, ca: CA-DC19.1, dc: DC-19, rf: RF-13, slice: V9, description: 'Só handleDelete ativa o estilo da V5, #9E2F1B com #F2F5F7, 6,67:1 e lixeira', tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_confirmation_is_red_safe_and_resets']}
   - {id: AC-DC19.2, ca: CA-DC19.2, dc: DC-19, rf: RF-13, slice: V9, description: Foco em "Cancelar"; Enter cancela e nada é enviado, tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_confirmation_is_red_safe_and_resets']}
-  - {id: AC-DC19.3, ca: CA-DC19.3, dc: DC-19, rf: RF-13, slice: V9, description: Uso seguinte não é vermelho, tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_confirmation_is_red_safe_and_resets']}
+  - {id: AC-DC19.3, ca: CA-DC19.3, dc: DC-19, rf: RF-13, slice: V9, description: 'Classe, ícone e rótulo restaurados ao fechar. Substituir ata sem vermelho nem lixeira', tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_confirmation_is_red_safe_and_resets']}
   - {id: AC-DC20.1, ca: CA-DC20.1, dc: DC-20, rf: RF-22, slice: V12, description: Primeira reunião até 300 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_search_field_is_compact_and_clearable']}
   - {id: AC-DC20.2, ca: CA-DC20.2, dc: DC-20, rf: RF-22, slice: V12, description: Campo 56 px e "Buscar" 44 px dentro, tests: ['tests/integration/test_frontend_visual_browser.py::test_search_field_is_compact_and_clearable']}
   - {id: AC-DC20.3, ca: CA-DC20.3, dc: DC-20, rf: RF-22, slice: V12, description: Contagem a 16 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_search_field_is_compact_and_clearable']}
