@@ -15,12 +15,13 @@ code_read_at: { branch: "sandbox/avaliar-diarizacao", sha: "1e53c54d760d8d881b65
 risk: baixo
 effort: 3
 wsjf: 2.67
-locked_at: "2026-12-24T20:33:00-03:00"
+locked_at: "2026-12-24T21:46:00-03:00"
 amendments:
   - { id: 1, date: "2026-12-24", status: "aprovada no G3 (PR 175, merge 930ead9c)", summary: "fecha 19 lacunas da regua, dos contratos, da checagem de vozes, do corpus e do estado do PC antes da S1; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 1" }
   - { id: 2, date: "2026-12-24", status: "aprovada no G3 (PR 178, merge 4fff835e)", summary: "fecha 8 lacunas: empates nos acertos e no mapeamento, trecho de duracao zero, falante por palavra, falas do roteiro, vozes de ram-120 e duracao de ensaio-2; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, tabela Emenda 2" }
   - { id: 3, date: "2026-12-24", status: "aprovada no G3 (PR 179, merge 7500f4e5)", summary: "completa o desempate entre mapeamentos otimos, que passa a dar um so vencedor; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, secao Emenda 3" }
-  - { id: 4, date: "2026-12-24", status: "para novo G3", summary: "a X3b publica E7-*.json so se a E7 rodar; a E7 nunca entra nas contas da regua; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, secao Emenda 4" }
+  - { id: 4, date: "2026-12-24", status: "aprovada no G3 (PR 187, merge 18638ba8)", summary: "a X3b publica E7-*.json so se a E7 rodar; a E7 nunca entra nas contas da regua; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, secao Emenda 4" }
+  - { id: 5, date: "2026-12-24", status: "para novo G3", summary: "uma regra por valor de summary, casos 11 e 12 feitos a mao, independencia da S6 aceita com desvio declarado e conta a parte do QA; limites, candidatos, corpus, ordem das fatias e spec nao mudam", detail: "plan.md, secao Emenda 5" }
 
 artifacts:
   intent: "intent/avaliar-diarizacao/intent.md"
@@ -95,9 +96,12 @@ decisions_at_g3:
   - { id: 4, pr: 178, decision: "no empate de mapeamentos, a JER usa a formula do JaccardErrorRate com o mapeamento escolhido pela regra escrita" }
   - { id: 5, pr: 178, decision: "leitura da D6: trecho de duracao zero nao conta como falante; no turno, rotulo sem par concorre e e erro" }
   - { id: 6, pr: 179, decision: "quando os trechos de um rotulo sao o comeco dos do outro, vence o de menos trechos; convencao igual para A, B e C, sem efeito na DER" }
+  - { id: 7, pr: 187, decision: "a rodada com numero de falantes informado fica nas gravacoes med-*, com 8 threads, em A e B; a DER dela nao sai em pontuacao.json" }
 
 open_decisions:
-  - "G3 da emenda 4: a rodada com numero de falantes informado fica nas gravacoes med-*, com 8 threads, em A e B; a DER dela nao sai em pontuacao.json"
+  - "G3 da emenda 5: aceitar a S6 com os casos 11 e 12, conta a parte do QA e desvio declarado, em vez de reescrever"
+  - "G3 da emenda 5: a decisao 1 segue valida so com os casos 1 a 12 batendo, QA refazendo todos os resumos e PR pequeno antes, feito so se o bloqueio acontecer"
+  - "G3 da emenda 5: rtf e o da porta, com a carga; o RTF geral da spec, sem a carga, nao ganha campo, e a carga sai ao lado no relatorio"
 
 ruler:
   reference: A055
@@ -268,6 +272,58 @@ tie_rules:
     - { id: 9, mapping: { s10: V01 }, jer_percent: 18.1818 }
     - { id: 10, mapping: { s2: V01 }, der_percent: 100, jer_percent: 0 }
 
+summary_rules:
+  same_in: [S4, S6, S7]
+  detail: "plan.md, secao 4.6, Resumos"
+  inputs: "execucoes ok, dry_run false, 8 threads; set medicao so pela E5, ram-60 so pela E6; nada da E4 nem da E7"
+  order: "numero da execucao, mediana das repeticoes, soma ou media entre gravacoes"
+  missing: "medicao sem 3 repeticoes ok: tudo nulo, menos count e first_s, e nulo todo valor que a inclui; ram-60 basta 1; nunca media ou soma do que sobrou"
+  bands: "media simples das medianas das gravacoes da faixa"
+  macro: "media simples das 4 faixas"
+  micro: "soma de mediana da DER x total_s / soma de total_s; nunca medianas de miss, alarme falso e confusao separadas"
+  with_without_supertonic: "bands, macro e micro so do grupo; no relatorio, media simples das medianas do grupo, com a contagem"
+  der_outside_measurement: "ram-60, mediana"
+  run_time: "t_load_s + t_proc_s, somados antes da mediana"
+  sum_s: "soma das medianas das 9, sem ram-60"
+  first_s: "por gravacao: execucao ok com first_of_session, a de menor started_at_utc; sem nenhuma, nulo; continua na mediana"
+  rtf: "por gravacao: mediana do tempo com a carga / duracao do WAV; as 9 e ram-60, esta a parte"
+  ram: "por gravacao: maior peak_working_set; P4 so com ram-60"
+  ram_increase: "so no relatorio: pico de ram-60 menos o base_audio da mesma execucao"
+  repetitions: "count, der_median, der_range (maior menos menor)"
+  tolerances: { percent_pp: 0.01, seconds: 0.000001, rtf: 0.000000001, speaker_error: 0.000000001, ram_and_counts: exato, "null": "so igual a nulo" }
+  hand_cases:
+    - id: 11
+      der_bands: { "2": 15, "3": 20, "4": 10, "5-8": 20 }
+      der_macro: 16.25
+      der_micro: 17.8378
+      with_supertonic: { bands: { "4": 15, "5-8": 25 }, macro: null, micro: 23.5294, report_mean: 21.6667 }
+      without_supertonic: { bands: { "2": 15, "3": 20, "4": 5, "5-8": 10 }, macro: 12.5, micro: 13, report_mean: 14.1667 }
+      speaker_error_macro: 0.375
+      word_accuracy_macro: 96.875
+      turn_accuracy_macro: 100
+      sum_s: 148
+      first_s: { med-2a: 12 }
+      rtf: { med-2a: 0.09, med-8: 0.3, ram-60: 0.4, others: 0.05 }
+      ram: { ram-60: 1490000000, med-8: 2000000000, others: 500000000 }
+      ram_increase: 1290000000
+      der_outside_measurement: 50
+      der_range: { med-2a: 36, ram-60: 30, others: 0 }
+    - id: 12
+      change: "caso 11 sem a repeticao 3 de med-3a"
+      null_values: ["faixa 3, macro e micro no geral e em without_supertonic", sum_s, "median_s, rtf, ram, der_median e der_range de med-3a", "media sem Supertonic no relatorio"]
+      count: { med-3a: 2 }
+      unchanged: [outras faixas, with_supertonic, first_s de med-2a, ram-60]
+  owners:
+    S4: "Dev-3, PR proprio fix/diar-s4-resumos"
+    S6: "Dev-1, PR 194"
+    S7: "Dev-3, PR 191"
+    merged_before: X1
+
+crosscheck_independence:
+  independent: [der, componentes, jer, mapeamento, falante por palavra, acertos]
+  not_independent: [leitura dos arquivos, juncao das medidas, resumos, comparacao, cli]
+  accepted_with: ["casos 11 e 12 na S4, na S6 e na S7", "conta a parte do QA, sem abrir nem rodar as contas", "texto fixo em Limitacoes no relatorio"]
+
 word_label_rule:
   same_as: "speaker_for_interval e _merge_turns do app, menos o rotulo nulo sem turnos"
   arithmetic: "ponto flutuante de 64 bits, sem arredondar nem passar para microssegundos"
@@ -286,7 +342,7 @@ slices:
   - { id: S3, title: "Runner, motores, retomada e ensaio", kind: codigo, depends_on: [S1], wave: 2, risk: medio, profile: senior, suggested_dev: "Dev-1" }
   - { id: S4, title: "Pontuacao, calibracao e lock", kind: codigo, depends_on: [S1], wave: 2, risk: medio, profile: padrao, suggested_dev: "Dev-3", first_step: "importar pandas, scipy e pyannote.metrics neste PC; se bloquear, parar" }
   - { id: S5, title: "Corpus, gabarito e roteiros", kind: codigo, depends_on: [S1, S2], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-2" }
-  - { id: S6, title: "Conferencia independente", kind: codigo, depends_on: [S1], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-1", constraint: "quem escreve nao fez nem le a S4" }
+  - { id: S6, title: "Conferencia independente", kind: codigo, depends_on: [S1], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-1", constraint: "quem escreve nao fez nem le a S4; desvio declarado em crosscheck_independence" }
   - { id: S7, title: "Regua e relatorio", kind: codigo, depends_on: [S1, S4], wave: 3, risk: baixo, profile: padrao, suggested_dev: "Dev-3" }
   - { id: X1, title: "E0 e ensaio curto", kind: execucao, depends_on: [S1, S2, S3, S4, S5, S6, S7], suggested_dev: "Dev-1" }
   - { id: X2, title: "E1, E2 e checagem do C'", kind: execucao, depends_on: [X1], suggested_dev: "Dev-1" }
@@ -436,8 +492,8 @@ acceptance_criteria:
   - id: AC-DIAR-RF06
     rf: [RF-06]
     ca: []
-    slices: [S3, S4, S6]
-    description: "Medias, acertos e numero de falantes conferidos a mao; rotulos iguais aos do app; execucao sem turnos nao ganha acerto; empates e duracao zero iguais nas duas contas; memoria medida pelo proprio worker."
+    slices: [S3, S4, S6, S7]
+    description: "Medias, acertos, numero de falantes e resumos conferidos a mao; rotulos iguais aos do app; execucao sem turnos nao ganha acerto; empates e duracao zero iguais nas duas contas; memoria medida pelo proprio worker."
     tests:
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_macro_and_bands"
       - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_word_and_turn_accuracy_known_case"
@@ -460,7 +516,14 @@ acceptance_criteria:
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_word_label_ties_match_the_app"
       - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_optional_stage_stays_out_of_the_time_summary"
       - "scripts/diarization_eval/tests/test_diar_engines.py::test_worker_reports_its_own_peak_memory"
-    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests -q; uv run --locked pytest scripts/diarization_eval/tests -k \"labels or engines or crosscheck\" -q"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_summary_hand_case"
+      - "scripts/diarization_eval/scoring/tests/test_aggregate.py::test_missing_run_gives_null_summary"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_summary_hand_case"
+      - "scripts/diarization_eval/tests/test_diar_crosscheck.py::test_missing_run_gives_null_summary"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_summary_hand_case"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_missing_run_gives_null_summary"
+      - "scripts/diarization_eval/tests/test_diar_report.py::test_report_declares_crosscheck_limits"
+    command: "uv run --project scripts/diarization_eval/scoring --locked pytest scripts/diarization_eval/scoring/tests -q; uv run --locked pytest scripts/diarization_eval/tests -k \"labels or engines or crosscheck or report\" -q"
     expected: "Exit 0 nos dois, sem skip"
   - id: AC-DIAR-RF09
     rf: [RF-09]
@@ -498,8 +561,8 @@ acceptance_criteria:
 
 execution_evidence:
   executor: "Dev-1"
-  independent_check: "QA com crosscheck.py; tolerancia de 0,01 ponto percentual; igualdade exata em contagens, parametro, mapping e word_labels"
-  qa_reproduces: "plan.md, secao 5.4 (9 itens)"
+  independent_check: "QA com crosscheck.py; tolerancia de 0,01 ponto percentual; igualdade exata em contagens, parametro, mapping e word_labels; resumos refeitos pelo QA em conta propria, pela regra de summary_rules"
+  qa_reproduces: "plan.md, secao 5.4 (10 itens)"
   rehearsal_before_windows: true
   calibration_committed_before: E5
 
