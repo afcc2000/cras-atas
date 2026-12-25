@@ -25,13 +25,7 @@ def _replace(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
-def _add_sheet(match: re.Match[str]) -> str:
-    tag = match.group(0)
-    if 'class="' in tag:
-        return tag.replace('class="', 'class="glass-sheet ', 1)
-    return tag.replace("<dialog", '<dialog class="glass-sheet"', 1)
-
-
+PRINT_RESET_RULE = re.compile(r"\.glass,\s*\.glass-dark,\s*\.glass-sheet\s*\{[^{}]*\}")
 PRINT_RESET = (
     "@media print { .glass, .glass-dark, .glass-sheet { "
     "background: #FFFFFF !important; -webkit-backdrop-filter: none !important; "
@@ -40,49 +34,17 @@ PRINT_RESET = (
 
 
 def _print_reset(transform):
-    """Muda só a regra que _wire() acrescenta; o print.css já tem outros !important."""
+    """Tira a regra real do reset, achada pelos seletores, e põe a versão defeituosa no lugar."""
 
     def apply(frontend: Path) -> None:
-        _replace(frontend / "css" / "print.css", PRINT_RESET, transform(PRINT_RESET))
+        path = frontend / "css" / "print.css"
+        source = path.read_text(encoding="utf-8")
+        found = list(PRINT_RESET_RULE.finditer(source))
+        assert len(found) == 1, f"esperava uma regra de reset do vidro, achei {len(found)}"
+        source = source[: found[0].start()] + source[found[0].end() :]
+        path.write_text(source + "\n" + transform(PRINT_RESET) + "\n", encoding="utf-8")
 
     return apply
-
-
-def _wire(frontend: Path) -> None:
-    """Liga só na cópia as classes que a V4 vai pôr no HTML e nos componentes."""
-    index = frontend / "index.html"
-    text = index.read_text(encoding="utf-8")
-    text = text.replace('<nav class="tab-bar"', '<nav class="tab-bar glass-dark"', 1)
-    text = re.sub(r"<dialog\b[^>]*>", _add_sheet, text)
-    index.write_text(text, encoding="utf-8")
-
-    views = frontend / "js" / "views.js"
-    text = views.read_text(encoding="utf-8")
-    text = text.replace('className: "editor-sticky-bar"', 'className: "editor-sticky-bar glass"', 1)
-    views.write_text(text, encoding="utf-8")
-    player = frontend / "js" / "player.js"
-    text = player.read_text(encoding="utf-8")
-    text = text.replace(
-        'className: "audio-player screen-only"', 'className: "audio-player glass screen-only"', 1
-    )
-    player.write_text(text, encoding="utf-8")
-
-    print_css = frontend / "css" / "print.css"
-    text = print_css.read_text(encoding="utf-8")
-    text += "\n/* Regras de impressão ligadas só na cópia de teste. */\n"
-    text += PRINT_RESET + "\n"
-    print_css.write_text(text, encoding="utf-8")
-
-    app_css = frontend / "css" / "app.css"
-    text = app_css.read_text(encoding="utf-8")
-    text = re.sub(
-        r"(\.speaker-option[^{]*\{[^}]*?)\s*box-shadow:\s*inset[^;]+;",
-        r"\1 outline: 2px solid var(--ink-dark);",
-        text,
-        count=1,
-        flags=re.S,
-    )
-    app_css.write_text(text, encoding="utf-8")
 
 
 def _run(frontend: Path) -> subprocess.CompletedProcess[str]:
@@ -123,10 +85,8 @@ def _block(source: str, marker: str) -> tuple[int, int]:
     raise AssertionError(f"bloco sem fechamento: {marker}")
 
 
-def test_wired_copy_passes_every_rule(tmp_path: Path) -> None:
-    frontend = _copy_frontend(tmp_path)
-    _wire(frontend)
-    result = _run(frontend)
+def test_frontend_passes_every_rule() -> None:
+    result = _run(FRONTEND)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "G1 a G13" in result.stdout
 
@@ -185,19 +145,6 @@ def _mutants() -> list[tuple[str, str, object]]:
                 '  backdrop-filter: var(--glass-blur);\n'
                 '}\n:root[data-glass="on"] .glass {'
             ),
-            1,
-        )
-        path.write_text(text, encoding="utf-8")
-
-    def remove_print_reset(frontend: Path) -> None:
-        path = frontend / "css" / "print.css"
-        text = path.read_text(encoding="utf-8")
-        text = text.replace(
-            (
-                "background: #FFFFFF !important; -webkit-backdrop-filter: none !important; "
-                "backdrop-filter: none !important; box-shadow: none !important;"
-            ),
-            "",
             1,
         )
         path.write_text(text, encoding="utf-8")
@@ -302,7 +249,17 @@ def _mutants() -> list[tuple[str, str, object]]:
         ("warm color", "G11", append("css/print.css", ".card { color: #F3EEE4; }")),
         ("warm rgb color", "G11", append("css/print.css", ".card { color: rgb(243, 238, 228); }")),
         ("red in glass", "G12", append("css/glass.css", ".glass { color: #E86A54; }")),
-        ("missing print reset", "G6", remove_print_reset),
+        (
+            "missing print reset",
+            "G6",
+            _print_reset(
+                lambda rule: rule.replace(
+                    "background: #FFFFFF !important; -webkit-backdrop-filter: none !important; "
+                    "backdrop-filter: none !important; box-shadow: none !important;",
+                    "",
+                )
+            ),
+        ),
         ("dialog without glass", "G8", add_untagged_dialog),
         # Laudo do QA no PR #182: brechas que passavam com saída 0.
         ("desktop blur block removed", "G7", remove_desktop_blur),
@@ -523,6 +480,86 @@ def _mutants() -> list[tuple[str, str, object]]:
                 "<div style=backdrop-filter:blur(2px)></div>\n</body>",
             ),
         ),
+        # Seletor composto na impressão (Nit da V1, PR #182).
+        (
+            "print compound translucent background",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { .glass.x { background: var(--glass-light) !important; } }",
+            ),
+        ),
+        (
+            "print compound shadow",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { .audio-player.glass { box-shadow: 0 0 4px #07080A !important; } }",
+            ),
+        ),
+        (
+            "print compound blur inside is",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { :is(.glass, .x) { backdrop-filter: blur(2px) !important; } }",
+            ),
+        ),
+        (
+            "escaped quote before second selector control",
+            "PASS",
+            append(
+                "css/print.css",
+                r'@media print { .example-dialog[data-note="a\"b"], '
+                '.glass-sheet[aria-labelledby="consent-heading"] '
+                '{ background: #FFFFFF !important; } }',
+            ),
+        ),
+        (
+            "escaped quote before second selector violation",
+            "G6",
+            append(
+                "css/print.css",
+                r'@media print { .example-dialog[data-note="a\"b"], '
+                '.glass-sheet[aria-labelledby="consent-heading"] '
+                '{ background: transparent !important; } }',
+            ),
+        ),
+        (
+            "print compound with attribute",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { .glass-sheet[open] { background: transparent !important; } }",
+            ),
+        ),
+        (
+            "print reset only in compound selectors",
+            "G6",
+            _print_reset(
+                lambda rule: rule.replace(
+                    ".glass, .glass-dark, .glass-sheet", ".glass.x, .glass-dark.x, .glass-sheet.x"
+                )
+            ),
+        ),
+        (
+            "print compound with paper values",
+            "PASS",
+            append(
+                "css/print.css",
+                "@media print { .glass.x { background: #FFFFFF !important; "
+                "-webkit-backdrop-filter: none !important; backdrop-filter: none !important; "
+                "box-shadow: none !important; } }",
+            ),
+        ),
+        (
+            "print rule that excludes glass",
+            "PASS",
+            append(
+                "css/print.css",
+                "@media print { .notice:not(.glass) { background: var(--bg-ice) !important; } }",
+            ),
+        ),
     ]
     return cases
 
@@ -534,7 +571,6 @@ def test_each_defect_fails_with_its_rule(
     tmp_path: Path, name: str, expected: str, mutation
 ) -> None:
     frontend = _copy_frontend(tmp_path)
-    _wire(frontend)
     mutation(frontend)
     result = _run(frontend)
     output = result.stdout + result.stderr
@@ -547,7 +583,6 @@ def test_each_defect_fails_with_its_rule(
 
 def test_comment_is_not_a_false_positive(tmp_path: Path) -> None:
     frontend = _copy_frontend(tmp_path)
-    _wire(frontend)
     glass = frontend / "css" / "glass.css"
     glass.write_text(
         glass.read_text(encoding="utf-8") + "\n/* backdrop-filter: blur(2px); */\n",
@@ -620,8 +655,8 @@ def test_critique_tokens_and_twelve_colors() -> None:
         "blur(14px) saturate(140%)",
         "blur(20px) saturate(140%)",
     ]
-    assert "--radius-control: 0.35rem;" in tokens
-    assert "--radius-surface: 0.5rem;" in tokens
+    assert "--radius-control: 28px;" in tokens
+    assert "--radius-surface: 24px;" in tokens
 
 
 def test_new_files_stay_within_40_kb() -> None:

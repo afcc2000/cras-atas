@@ -1155,7 +1155,7 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
     topicsSet,
     actionsSet,
     // Barra fixa no rodapé da viewport (RF-03, #47): Salvar/Cancelar sempre ao alcance.
-    el("div", { className: "editor-sticky-bar", attrs: { id: "editor-sticky-bar" } }, [
+    el("div", { className: "editor-sticky-bar glass", attrs: { id: "editor-sticky-bar" } }, [
       el("div", { className: "btn-row" }, [
         el("button", {
           text: "Cancelar edição",

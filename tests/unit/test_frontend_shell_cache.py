@@ -17,7 +17,7 @@ FRONTEND = ROOT / "frontend"
 SW_JS = (FRONTEND / "sw.js").read_text(encoding="utf-8")
 TOKENS_CSS = (FRONTEND / "css" / "tokens.css").read_text(encoding="utf-8")
 
-EXPECTED_CACHE_NAME = "cras-atas-shell-v12"
+EXPECTED_CACHE_NAME = "cras-atas-shell-v13"
 FONT_PATHS = (
     "/fonts/CinzelDecorative-Regular.ttf",
     "/fonts/CormorantGaramond-MediumItalic-latin.woff2",
@@ -29,6 +29,7 @@ EXPECTED_APP_SHELL = (
     "/manifest.webmanifest",
     "/css/tokens.css",
     "/css/app.css",
+    "/css/glass.css",
     "/css/print.css",
     "/js/app.js",
     "/js/api.js",
@@ -36,6 +37,8 @@ EXPECTED_APP_SHELL = (
     "/js/views.js",
     "/js/export.js",
     "/js/player.js",
+    "/js/preferences.js",
+    "/js/viewport.js",
     "/js/ai-settings.js",
     "/js/ai-text.js",
     "/icons/favicon.svg",
@@ -70,7 +73,7 @@ def test_shell_has_fonts_and_expected_cache() -> None:
     assert block is not None
     entries = re.findall(r'"([^"]+)"', block.group(1))
     assert sorted(entries) == sorted(EXPECTED_APP_SHELL)
-    assert len(entries) == len(set(entries)) == 20
+    assert len(entries) == len(set(entries)) == 23
 
     # Toda fonte que o CSS pede está no shell; licenças e README ficam fora.
     assert sorted(re.findall(r'url\("(/fonts/[^"]+)"\)', TOKENS_CSS)) == sorted(FONT_PATHS)

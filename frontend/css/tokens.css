@@ -58,8 +58,8 @@
   --line-body: 1.55;
   --line-display: 1.12;
   --border-width: 1px;
-  --radius-control: 0.35rem;
-  --radius-surface: 0.5rem;
+  --radius-control: 28px;
+  --radius-surface: 24px;
 
   /* V1: tokens da camada de vidro e da crítica (seção 2.3). Ninguém usa até a V4. */
   --glass-light: rgba(242, 245, 247, 0.80);
@@ -84,5 +84,11 @@
 @media (min-width: 769px) {
   :root {
     --glass-blur: blur(20px) saturate(140%);
+  }
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --player-slot-glass-background: transparent;
   }
 }

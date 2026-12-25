@@ -119,7 +119,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   );
   const element = el(
     "section",
-    { className: "audio-player screen-only", attrs: { "aria-label": "Áudio da reunião" } },
+    { className: "audio-player glass screen-only", attrs: { "aria-label": "Áudio da reunião" } },
     [el("div", { className: "audio-player-controls" }, [toggleButton, slider, timeText]), errorBox],
   );
 

@@ -186,7 +186,7 @@ def test_play_from_before_metadata_keeps_position_and_plays_in_same_gesture() ->
 
 
 def test_player_slider_is_accessible() -> None:
-    assert 'className: "audio-player screen-only"' in CODE
+    assert 'className: "audio-player glass screen-only"' in CODE
     assert '"aria-label": "Áudio da reunião"' in CODE
     assert 'el(\n    "section",' in CODE or 'el("section"' in CODE
 

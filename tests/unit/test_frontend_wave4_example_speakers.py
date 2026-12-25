@@ -402,7 +402,7 @@ def test_speaker_choice_markup() -> None:
     for hidden_radio in ("appearance: none", "opacity: 0", "display: none", "visibility"):
         assert hidden_radio not in radio, hidden_radio
     checked = _css_rule(".speaker-option:has(input:checked)")
-    assert "box-shadow: inset 0 0 0 2px var(--ink-dark);" in checked
+    assert "outline: 2px solid var(--ink-dark);" in checked
 
 
 # --- CA-37.2 -------------------------------------------------------------------------------
