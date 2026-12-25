@@ -94,7 +94,7 @@ ci:
     normal_runner: {V0: 22, V4: 23, V7: 25, V8: 26, V10: 27, V14: 29, V17: 30}
     slow_runner: {V0: 25, V4: 27, V7: 29, V8: 30, V10: 31, V14: 33, V17: 35}
   budget: cada PR anota o tempo; acima de 25 min, avisar o Maestro na hora
-  proposal: 'antes da V8, o Release divide o job em dois paralelos (unidade, estatico e higiene; navegador), em PR proprio e com OK de @afcc2000; o check verify continua existindo'
+  proposal: 'antes da V8, o Release divide o job em dois paralelos (unidade, estatico e higiene; navegador), em PR proprio e com OK de @afcc2000; o job verify continua existindo, com o mesmo nome, e so fica verde quando os dois passam'
   never: cortar, pular ou encurtar teste para caber
 external_dependencies:
   - {id: F2, what: 'fatia F2 do plano da #105 mergeada', status: 'cumprida, PR 159'}

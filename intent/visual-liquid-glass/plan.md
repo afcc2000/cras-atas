@@ -221,7 +221,7 @@ O mesmo código variou de 7m57s a 10m22s: o runner oscila perto de 20%. O peso e
 | V17 | 50 | **30 min** | 35 min |
 
 - **Onde aperta:** runner lento bate no limite na V8; runner normal, entre a V14 e a V17. Se os roteiros custarem 2,7 s, como hoje, a V17 fecha em 24 min; se custarem 15 s, em 34 min.
-- **Proposta, antes de abrir a V8:** o Release divide o job em dois que correm ao mesmo tempo, em PR próprio e com o OK do André: um com testes de unidade, estático e higiene, outro com os testes de navegador. O maior ficaria perto de 23 min na V17, 27 em runner lento. Cuidado: o nome do check exigido hoje é `verify`; ele precisa continuar existindo e só ficar verde quando os dois passarem.
+- **Proposta, antes de abrir a V8:** o Release divide o job em dois que correm ao mesmo tempo, em PR próprio e com o OK do André: um com testes de unidade, estático e higiene, outro com os testes de navegador. O maior ficaria perto de 23 min na V17, 27 em runner lento. Cuidado: o job `verify` aparece no PR como "Lint, tests, frontend static checks, and repository hygiene". Um job com esse id e esse nome precisa continuar existindo e só ficar verde quando os dois passarem. Hoje o GitHub não exige esse check em nenhuma branch (nem na `main`): quem segura o merge com CI vermelho é a regra da squad.
 - **Segunda opção:** subir o limite de novo. É mais simples, mas cada rodada de QA espera mais.
 - **Gatilho:** cada PR anota o tempo do job. Passou de **25 min** em qualquer fatia, avisar o Maestro na hora, mesmo antes da V8.
 - **Nenhum teste é cortado, pulado ou encurtado para caber.** Fatia não edita `ci.yml`.
