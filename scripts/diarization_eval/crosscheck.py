@@ -243,6 +243,8 @@ def turn_accuracy(reference_turns, hypothesis, mapping: Mapping) -> Hits:
     hyp = _by_label(hypothesis)
     correct = scored = 0
     for turn_start, turn_end, voice in reference_turns:
+        if turn_end <= turn_start:  # trecho vazio não é fala (4.6)
+            continue
         start, end = _ticks(turn_start), _ticks(turn_end)
         time = {label: _common(start, end, spans) for label, spans in hyp.items()}
         top = max(time.values(), default=0)
