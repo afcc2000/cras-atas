@@ -1056,3 +1056,32 @@ return {states, symbols, icons: icons.map(node => {
         assert (icon["hidden"], icon["focus"]) == ("true", "false")
         assert icon["size"] == ["24px", "24px"]
         assert icon["stroke"] and icon["weight"] == "1.75px"
+
+def test_capture_tabs_preserve_wrapping_and_example_outline(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, r"""
+const out = [];
+for (const width of [360, 375, 390, 1265]) {
+  await openApp("#/gravar", {width, height: 812});
+  const doc = appDocument();
+  await waitFor(() => doc.documentElement.hasAttribute("data-glass"), "app");
+  await doc.fonts.ready;
+  const tabs = [...doc.querySelectorAll("nav.tab-bar a")];
+  const lines = tabs.map(tab => {
+    const range = doc.createRange();
+    range.selectNodeContents(tab.lastChild);
+    return range.getClientRects().length;
+  });
+  const example = doc.getElementById("btn-example");
+  const css = styleOf(example);
+  out.push({lines, icons: tabs.filter(tab => tab.querySelector("svg")).length,
+    height: box(example).height, border: [css.borderTopWidth, css.borderTopStyle,
+      css.borderTopColor, css.color]});
+}
+return out;
+""")
+    for width, row in zip((360, 375, 390, 1265), result, strict=True):
+        assert row["lines"] == [1, 1, 1 if width == 1265 else 2, 1], width
+        assert row["icons"] == 0
+        assert row["height"] == 48
+        assert row["border"] == ["1px", "solid", "rgb(242, 245, 247)", "rgb(242, 245, 247)"]
