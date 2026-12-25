@@ -1,12 +1,15 @@
 """CA-DIAR-07 e CA-DIAR-08: o relatório (spec, D9). Todos os dados aqui são fictícios."""
 
+import ast
 import json
+from pathlib import Path
 
 import pytest
 from scripts.diarization_eval import __main__ as cli
-from scripts.diarization_eval import contracts, gates, integrity, rehearsal, report
+from scripts.diarization_eval import contracts, gates, integrity, privacy, rehearsal, report
 from scripts.diarization_eval.tests.test_diar_gates import (
     _execution,
+    _p5,
     build_study,
     gate,
     make_pass,
@@ -218,9 +221,9 @@ def test_report_shows_the_groundtruth_hash():
     assert "f" * 64 in text
 
 
-def published_documents():
+def published_documents(study=None):
     """O estudo fictício como os arquivos de `Docs/avaliacoes/diarizacao/` (plano 4.10)."""
-    study = build_study()
+    study = study or build_study()
     study["runs"] = [published(run) for run in study["runs"]]
     manifest = {**study["manifest"], "inputs": {}}
     for entry in manifest["recordings"]:
@@ -769,3 +772,63 @@ def test_rehearsal_conclude_runs_with_the_real_crosscheck(tmp_path):
     cells = [cell.strip() for cell in line.split("|")[1:-1]]
     # DER, tempo, RTF e pico de RAM
     assert [cells[3], cells[11], cells[13], cells[15]] == ["9,62", "10,00", "0,2222", "1000000000"]
+
+
+# No PC das medições o usuário do Windows é igual ao handle do dono no GitHub. A identidade é
+# simulada para o teste passar ou falhar igual em qualquer máquina.
+MEASURING_PC = privacy.LocalIdentity(hostnames=("PC-DAS-MEDICOES",), users=("afcc2000",))
+
+
+@pytest.fixture
+def measuring_pc(monkeypatch):
+    monkeypatch.setattr(privacy, "local_identity", lambda: MEASURING_PC)
+
+
+def _only_calibrated_a_improves(study):
+    set_score(study, "Acal", "der", 18.5)
+
+
+def _c_passes_a055_but_not_acal(study):
+    set_score(study, "Acal", "der", 15.0)
+    set_score(study, "Ccal", "der", 15.0)
+
+
+def _only_p5_fails(study):
+    make_pass(study, "Bcal")
+    _p5(study, 20.01)
+
+
+@pytest.mark.parametrize(
+    ("arrange", "highlight"),
+    [
+        (_only_calibrated_a_improves, "só a A calibrada melhora"),
+        (_c_passes_a055_but_not_acal, "C passa contra A055 e não contra Acal"),
+        (_only_p5_fails, "B reprova só na P5"),
+    ],
+)
+def test_cli_publishes_highlights_on_the_measuring_pc(
+    publish_study, measuring_pc, capsys, arrange, highlight
+):
+    study = build_study()
+    arrange(study)
+    folder = publish_study(published_documents(study))
+    assert cli.main(["gates"]) == 0, capsys.readouterr().err
+    ruler = json.loads((folder / "regua.json").read_text(encoding="utf-8"))
+    assert any(highlight in text for text in ruler["highlights"])
+    assert cli.main(["report"]) == 0, capsys.readouterr().err
+    text = (folder / "relatorio.md").read_text(encoding="utf-8")
+    assert any(highlight in x for x in text.splitlines() if x.startswith("- **Destaque:**"))
+    assert cli.main(["report", "--check"]) == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize("module", [gates, report])
+def test_fixed_texts_pass_the_privacy_lock(module):
+    """Nenhum literal nosso tem usuário, nome do PC, caminho, IP ou e-mail."""
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    found = [
+        (node.lineno, problem)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        for problem in privacy.find_problems(node.value, MEASURING_PC)
+    ]
+    assert found == []
