@@ -1,0 +1,72 @@
+# =====================================================================
+# Cras Atas - .gitignore estrito (repositorio PUBLICO + LGPD)
+# Nada de dados de reunioes, audios, bancos, modelos, segredos ou logs.
+# =====================================================================
+
+# --- Dados locais de usuario (PII: audio, banco, logs, modelos) ---
+data/
+logs/
+*.log
+*.log.*
+
+# --- Segredos e configuracao local ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Bancos SQLite (inclui -wal, -shm, -journal) ---
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+
+# --- Audio (nunca versionar voz humana) ---
+*.wav
+*.mp3
+*.m4a
+*.webm
+*.ogg
+*.oga
+*.opus
+*.flac
+*.aac
+*.amr
+*.3gp
+*.mp4
+
+# --- Pesos de modelos e downloads parciais ---
+*.onnx
+*.onnx.data
+*.bsgz
+*.f32
+*.tar.bz2
+*.part
+*.bin
+*.pt
+*.safetensors
+
+# --- Ambiente Python / uv ---
+.venv/
+.tools/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- Sistema operacional / editores ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

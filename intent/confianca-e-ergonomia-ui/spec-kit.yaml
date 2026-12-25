@@ -1,0 +1,651 @@
+schema_version: 1
+spec_version: 1
+slug: confianca-e-ergonomia-ui
+title: "Onda 3: confiança na captação e no processamento, ergonomia e acessibilidade da UI"
+issue: "https://github.com/afcc2000/cras-atas/issues/83"
+related_issues: [39, 31, 43, 34, 40, 41, 46, 51]
+out_of_scope_issues: [27, 35, 36, 37, 48, 29]
+scope_cut_notes:
+  - "Issue #51 (acesso-mobile) entra inteira pela fatia O0; os itens #39, #40, #41 e #43 sao validados e so completados no que falta."
+  - "PR #78 (docs da #51) fica fora deste plano; entra depois por integ/acesso-mobile-sync-<data>, nunca com a fatia E1 aberta."
+  - "Fora: push com o app fechado, conversao de webm/opus, indice de seek, demo em 1 clique da #29."
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/confianca-e-ergonomia-ui"
+base_sha: "7b987ec18fea0a95d7ad2fcf135db3b25bb7732a"
+integrated_branch: "sandbox/acesso-mobile"
+integrated_sha: "9f21978f80210a14ed6fb4214ef0085e6d12dc1f"
+risk: alto
+effort: 4
+wsjf: 3.0
+locked_at: "2026-12-22T13:32:24-03:00"
+
+artifacts:
+  intent: "intent/confianca-e-ergonomia-ui/intent.md"
+  spec: "intent/confianca-e-ergonomia-ui/spec.md"
+  plan: "intent/confianca-e-ergonomia-ui/plan.md"
+  adrs:
+    - "Docs/adr/0009-integracao-acesso-mobile-na-onda-3-resolucao-por-area.md"
+    - "Docs/adr/0010-leitura-autenticada-do-audio-com-range-sem-handle-persistente.md"
+    - "Docs/adr/0011-eta-por-historico-local-e-aviso-de-conclusao-nao-vista.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    forbidden_packages: ["av", "torch"]
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+    - "sandbox/cohere-transcribe-asr"
+    - "sandbox/ata-confiavel"
+    - "sandbox/acesso-mobile"
+    - "sandbox/hierarquia-ata-ui"
+    - "release/hierarquia-ata-ui"
+  autonomous_sandbox_branch: "sandbox/confianca-e-ergonomia-ui"
+  merge_method: "merge commit (gh pr merge --merge); squash e rebase proibidos"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero gravacoes, transcricoes, atas ou PII reais em fixtures, testes, PRs e capturas"
+    - "Zero segredos, credenciais, IPs privados ou hostnames de tailnet"
+
+sqlite_schema:
+  changed: true
+  slice: B1
+  tables:
+    meetings:
+      added_columns:
+        - name: result_unseen
+          ddl: "INTEGER NOT NULL DEFAULT 0"
+          position: "ultima coluna, depois de asr_provider"
+          migration: "init_db: PRAGMA table_info + ALTER TABLE ADD COLUMN, idempotente, sem backfill"
+          set_to_1: ["update_meeting_status com status completed ou failed, no mesmo UPDATE", "recover_interrupted_jobs"]
+          set_to_0: ["mark_meeting_seen", "prepare_reprocess (os dois UPDATE)"]
+          rollback: "a coluna permanece e e ignorada pelo codigo anterior; nao executar DROP COLUMN"
+  semantics_changed:
+    - "processing_jobs.duration_ms de jobs novos nao inclui preparing_model; o log mantem duration_ms total e ganha processing_ms"
+  unchanged_tables: ["speakers", "segments", "minutes"]
+
+api_contract_changes:
+  changed: true
+  breaking: false
+  health_unchanged: true
+  endpoints:
+    - id: status-eta
+      method: GET
+      path: "/api/v1/meetings/{id}/status"
+      slice: B1
+      consumers: [F2]
+      change: "campo aditivo eta; os 7 campos atuais nao mudam"
+      schema:
+        eta:
+          type: "object | null"
+          null_when: ["status completed", "status failed", "job ativo sem relogio em memoria (corrida de um polling)"]
+          properties:
+            state: { type: string, enum: [queued, preparing_model, measuring, learning, estimated, overrun] }
+            remaining_sec: { type: "integer | null", rule: ">= 1 em estimated; null nos demais estados" }
+      rules_in_order:
+        - "completed | failed -> null"
+        - "received -> queued"
+        - "preparing_model -> preparing_model"
+        - "menos de 2 amostras -> learning"
+        - "duration_sec ausente ou <= 0 -> measuring"
+        - "mediana(razoes) * duration_sec - decorrido > 0 -> estimated com max(1, ceil(restante))"
+        - "senao -> overrun"
+      samples: "ate 10 jobs completed mais recentes, mesmo asr_model, duration_ms > 0, meetings.duration_sec >= 60; lidos uma vez por job"
+      consumer_tolerance: "eta ausente ou estado desconhecido -> linha escondida, sem erro"
+    - id: meeting-result-unseen
+      method: GET
+      path: "/api/v1/meetings e /api/v1/meetings/{id}"
+      slice: B1
+      consumers: [F2]
+      change: "campo aditivo result_unseen: bool (default false) em MeetingSummaryOut"
+      rules:
+        - "true somente com status completed ou failed e coluna = 1"
+        - "excluido do export JSON (render_minutes_json) e do contexto enviado ao LLM"
+      consumer_tolerance: "campo ausente equivale a false"
+    - id: meeting-seen
+      method: POST
+      path: "/api/v1/meetings/{id}/seen"
+      slice: B1
+      consumers: [F2]
+      request_body: null
+      responses:
+        "204": "sem corpo, Cache-Control: no-store, idempotente, nao altera updated_at"
+        "401": "envelope atual do middleware"
+        "404": "envelope {error:{code:not_found,message}}"
+      consumer_tolerance: "404 ou falha de rede e ignorada em silencio"
+    - id: meeting-audio
+      method: GET
+      path: "/api/v1/meetings/{id}/audio"
+      slice: B2
+      consumers: [P1, F3]
+      auth: "cookie cras_session ou cabecalho X-Cras-Token; nunca token na URL"
+      common_headers_200_206_416:
+        Content-Type: "audio_mime gravado"
+        Accept-Ranges: "bytes"
+        Cache-Control: "no-store"
+        X-Content-Type-Options: "nosniff"
+        Cross-Origin-Resource-Policy: "same-origin"
+        Content-Disposition: "inline, sem nome de arquivo"
+      forbidden_headers: ["ETag", "Last-Modified"]
+      responses:
+        "200":
+          when: ["sem Range", "Range com sintaxe invalida, b < a ou outra unidade", "varios intervalos", "If-Range presente"]
+          headers: { Content-Length: "N" }
+        "206":
+          when: ["bytes=a-b (b alem do fim e cortado)", "bytes=a-", "bytes=-n"]
+          headers: { Content-Range: "bytes a-b/N", Content-Length: "b-a+1" }
+        "416":
+          when: ["a >= N", "bytes=-0", "arquivo vazio com Range"]
+          headers: { Content-Range: "bytes */N", Content-Length: "0" }
+          body: "vazio"
+        "401": "envelope atual do middleware, sem bytes de audio"
+        "404":
+          when: ["reuniao inexistente", "sem audio_path", "arquivo ausente", "caminho fora de audio_root_dir/<id>"]
+          body: "envelope {error:{code:not_found,message}}, sem caminho"
+      implementation_constraints:
+        - "resposta ASGI propria; FileResponse e StreamingResponse proibidos nesta rota"
+        - "bloco de 256 KiB; abrir, posicionar, ler e fechar a cada bloco; nenhum handle aberto durante send"
+        - "escutar http.disconnect e parar de ler"
+      logging:
+        meeting_audio_opened: "uma vez por resposta 200/206 que comeca no byte 0; campos meeting_id e status_code"
+        meeting_audio_unavailable: "404 por arquivo ausente ou fora da pasta; campo meeting_id"
+        other_ranges: "nenhum evento"
+
+security_and_lgpd_rules:
+  - id: UI3-SEC-01
+    rule: "Zero innerHTML, outerHTML, insertAdjacentHTML, document.write ou eval em frontend/."
+  - id: UI3-SEC-02
+    rule: "Audio so com sessao valida. Sem token na URL, sem cache, sem ETag, sem nome de arquivo."
+  - id: UI3-SEC-03
+    rule: "Nenhum handle do audio fica aberto entre blocos; DELETE durante a leitura apaga o arquivo e a pasta no Windows."
+  - id: UI3-SEC-04
+    rule: "Nenhum caminho, nome de arquivo, token ou intervalo de audio em log; id da reuniao no maximo uma vez por abertura."
+  - id: UI3-SEC-05
+    rule: "Permissao de notificacao pedida so por clique; o corpo tem data e hora, nunca o titulo da reuniao."
+  - id: UI3-SEC-06
+    rule: "Nenhum id ou titulo de reuniao em localStorage ou IndexedDB por causa do aviso ou do destaque."
+  - id: UI3-SEC-07
+    rule: "sw.js mantem APP_SHELL fechado e bypass de /api/ e de metodos nao-GET; CACHE_NAME = cras-atas-shell-v4."
+  - id: UI3-SEC-08
+    rule: "Exclusao definitiva mantem confirmacao e DELETE; o cliente para e solta o player antes do DELETE."
+  - id: UI3-SEC-09
+    rule: "Pareamento, CORS opt-in, rate limiting e start-local.ps1 da #51 entram sem edicao manual."
+
+testable_invariants:
+  - "Nenhum arquivo aparece em duas fatias da mesma leva, contando testes e arquivos trazidos pelo merge."
+  - "pyproject.toml, uv.lock e frontend/js/export.js permanecem inalterados."
+  - "GET /api/v1/health continua com 11 campos."
+  - "Nenhum termo de o0_forbidden_terms existe em frontend/ depois da O0."
+  - "Testes existentes so mudam conforme allowed_test_changes."
+  - "views.renderMeetingMain, minutesArticle(detail) e transcriptSection(...) mantem as assinaturas da Onda 2."
+
+o0_forbidden_terms:
+  scope: "frontend/"
+  regex:
+    - "<<<<<<<"
+    - "^======="
+    - ">>>>>>>"
+    - "meeting-main"
+    - "meeting-support"
+    - "deliveryHead"
+    - "originLabel"
+    - "renderMeetingSupport"
+    - "openPanels"
+    - "data-panel"
+    - "safeReprocessProvider"
+    - "isAsrProviderReady"
+    - "reprocessButtonLabel"
+    - "dom\\.delivery"
+    - "dom\\.meetingMain"
+    - "dom\\.meetingSupport"
+    - "afterprint"
+    - "openedForPrint"
+    - "cras-atas-shell-v3"
+  index_html_only: ['id="entrega"']
+  must_remain:
+    - "offline-banner"
+    - "btn-retry-connection"
+    - "retryConnection"
+    - "applyConnectivityLock"
+    - "handlePairHashChange"
+    - "hideQr"
+    - "connection-dialog"
+    - "audio-meter"
+    - "audio-silence-alert"
+    - "btn-choose-file"
+    - "renderMeetingMain"
+    - "prepareTranscriptForPrint"
+    - "safeDefaultReprocessProvider"
+    - "requiresAsrDownload"
+    - "editor-sticky-bar"
+    - "meeting-ready-badge"
+    - "cras-atas-shell-v4"
+
+slices:
+  - id: O0
+    name: "Integracao da #51 (acesso-mobile) por area"
+    wave: 0
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: []
+    branch: "integ/acesso-mobile-na-onda-3"
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/css/print.css", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave2_safety.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_integration.py", action: novo }
+      - { path: "Docs/STATE.md", action: alterado }
+      - { path: "intent/BACKLOG.md", action: alterado }
+    merged_files_without_manual_edit:
+      - ".env.example"
+      - "Docs/adr/0007-acesso-mobile-cors-api-base-e-pareamento-rapido.md"
+      - "Docs/adr/0008-arquitetura-ui-mobile-entregavel-primeiro.md"
+      - "backend/cras_atas/auth.py"
+      - "backend/cras_atas/config.py"
+      - "backend/cras_atas/logging_utils.py"
+      - "backend/cras_atas/main.py"
+      - "backend/cras_atas/pairing.py"
+      - "backend/cras_atas/routes/auth.py"
+      - "backend/cras_atas/schemas.py"
+      - "frontend/js/api.js"
+      - "frontend/js/recorder.js"
+      - "intent/acesso-mobile/intent.md"
+      - "intent/acesso-mobile/plan.md"
+      - "intent/acesso-mobile/spec-kit.yaml"
+      - "intent/acesso-mobile/spec.md"
+      - "scripts/start-local.ps1"
+      - "tests/unit/test_auth_and_config.py"
+      - "tests/unit/test_frontend_static_and_contracts.py"
+      - "tests/unit/test_health_and_auth_routes.py"
+      - "tests/unit/test_pairing_qr.py"
+    allowed_test_changes:
+      - path: "tests/integration/test_fullstack_e2e.py"
+        exhaustive: true
+        changes:
+          - test: "test_fullstack_pwa_ships_mobile_ui"
+            action: trocar_assert
+            from: "shell.index('id=\"entrega\"') < shell.index('id=\"meeting-support\"')"
+            to: "views_js.index('id: \"entrega\"') < views_js.index('\"support-section\"')"
+          - test: "test_fullstack_pwa_ships_mobile_ui"
+            action: mover_literal
+            from: "'class=\"support-section\"' na lista do shell"
+            to: "'\"support-section\"' na lista de views_js"
+          - test: "test_fullstack_pwa_ships_mobile_ui"
+            action: trocar_literal
+            from: "Imprimir ou salvar PDF"
+            to: "Imprimir / PDF"
+          - test: "test_fullstack_pwa_ships_mobile_ui"
+            action: trocar_literal
+            from: "Baixar ~340 MB e reprocessar"
+            to: "Baixar (~  e  MB) e reprocessar (dois literais)"
+          - test: "test_fullstack_pwa_ships_mobile_ui"
+            action: trocar_literal
+            from: "export function renderMeetingSupport"
+            to: "export function renderMeetingMain"
+          - test: "_assert_pwa_ships_engine_ui"
+            action: resolver_conflito
+            from: "versao da #51"
+            to: "versao da Onda 2, com docstring e CACHE_NAME em v4"
+      - path: "tests/unit/test_frontend_wave2_safety.py"
+        exhaustive: true
+        changes:
+          - test: "docstring do modulo"
+            action: trocar_literal
+            from: "v3"
+            to: "v4"
+          - test: "test_service_worker_cache_bumped_to_v3_and_guards_kept"
+            action: renomear_e_trocar_literal
+            from: "cras-atas-shell-v3 presente, cras-atas-shell-v2 ausente"
+            to: "test_service_worker_cache_bumped_to_v4_and_guards_kept: v4 presente, v3 ausente"
+    covers_rfs: [RF-01, RF-12]
+    covers_cas: [CA-39.1, CA-39.2, CA-40.2, CA-41.1, CA-41.3, CA-43.2, CA-43.3, CA-43.4]
+    qa_regression: [H1, H2, H3, M1, M2, M3, M4, M5]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: [F3, E1, P1, F2, F1, B2, B1]
+      command: "git revert -m 1 --no-edit <F3> <E1> <P1> <F2> <F1> <B2> <B1> <O0>"
+      reapply: "git revert --no-edit <commit do revert da O0>; um novo git merge responde Already up to date"
+
+  - id: B1
+    name: "ETA, resultado nao visto e POST /seen"
+    wave: 1
+    dev_profile: senior
+    suggested_dev: Dev-2
+    risk: alto
+    depends_on: [O0]
+    branch: "feat/onda3-b1"
+    files:
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/logging_utils.py", action: alterado }
+      - { path: "backend/cras_atas/routes/meetings.py", action: alterado }
+      - { path: "backend/cras_atas/services/eta.py", action: novo }
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "backend/cras_atas/services/export.py", action: alterado }
+      - { path: "backend/cras_atas/services/minutes.py", action: alterado }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
+      - { path: "tests/unit/test_eta_and_unseen.py", action: novo }
+    allowed_test_changes:
+      - path: "tests/unit/test_db_and_lgpd.py"
+        exhaustive: true
+        changes:
+          - test: "EXPECTED_COLUMNS"
+            action: acrescentar
+            from: "meetings termina em asr_provider"
+            to: "meetings termina em asr_provider, result_unseen"
+          - test: "_legacy_mvp_schema"
+            action: trocar_logica
+            from: "remove 1 linha (asr_provider)"
+            to: "remove 2 linhas (asr_provider, result_unseen)"
+          - test: "test_init_db_migrates_legacy_mvp_database"
+            action: trocar_literal
+            from: "[:-1]"
+            to: "[:-2]"
+          - test: "test_init_db_migrates_wave2_database_adds_result_unseen"
+            action: novo
+          - test: "test_wave2_statements_work_on_migrated_database"
+            action: novo
+    covers_rfs: [RF-06, RF-07]
+    covers_cas: [CA-31.1, CA-31.2, CA-31.4, CA-31.5]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_eta_and_unseen.py tests/unit/test_db_and_lgpd.py -v"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: [E1]
+      command: "git revert -m 1 --no-edit <E1> <B1>"
+      data: "result_unseen permanece no banco"
+
+  - id: B2
+    name: "GET /meetings/{id}/audio com Range"
+    wave: 1
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [O0]
+    branch: "feat/onda3-b2"
+    files:
+      - { path: "backend/cras_atas/routes/meeting_audio.py", action: novo }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "tests/unit/test_meeting_audio.py", action: novo }
+    covers_rfs: [RF-09]
+    covers_cas: [CA-46.1, CA-46.4]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit/test_meeting_audio.py -v"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: [F3, E1]
+      command: "git revert -m 1 --no-edit <F3> <E1> <B2>"
+      emergency_command: "git revert -m 1 --no-edit <E1> <B2>"
+
+  - id: F1
+    name: "Captacao, importar primario, offline visivel, foco e pendencia do PR #80"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [O0]
+    branch: "feat/onda3-f1"
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_capture.py", action: novo }
+    covers_rfs: [RF-02, RF-03, RF-04, RF-05, RF-08, RF-11]
+    covers_cas: [CA-39.3, CA-39.4, CA-43.1, CA-40.1, CA-41.2, CA-34.1, CA-34.2, CA-34.3, CA-P80.1, CA-P80.2, CA-P80.3]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: [F3, F2]
+      command: "git revert -m 1 --no-edit <F3> <F2> <F1>"
+
+  - id: F2
+    name: "ETA na tela, aviso de conclusao e destaque no Historico"
+    wave: 2
+    dev_profile: padrao
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [F1, B1]
+    branch: "feat/onda3-f2"
+    files:
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_progress.py", action: novo }
+    covers_rfs: [RF-06, RF-07]
+    covers_cas: [CA-31.1, CA-31.2, CA-31.3, CA-31.4, CA-31.5]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: [F3]
+      command: "git revert -m 1 --no-edit <F3> <F2>"
+
+  - id: P1
+    name: "Modulo isolado frontend/js/player.js"
+    wave: 2
+    dev_profile: padrao
+    suggested_dev: Dev-1
+    risk: baixo
+    depends_on: [O0]
+    branch: "feat/onda3-p1"
+    files:
+      - { path: "frontend/js/player.js", action: novo }
+      - { path: "tests/unit/test_frontend_wave3_player.py", action: novo }
+    module_contract:
+      exports:
+        - "spokenClock(seconds) -> string"
+        - "createMeetingPlayer({ audioUrl, crossOrigin, onMediaError }) -> { element, load, playFrom, toggle, stop, setDisabled, showError }"
+      rules:
+        - "new Audio() fora do DOM; preload none; src so no primeiro tocar"
+        - "duracao vem de load(meetingId, durationSec); audio.duration e ignorado"
+        - "stop() = pause(), removeAttribute('src'), load()"
+    covers_rfs: [RF-10]
+    covers_cas: [CA-46.1, CA-46.4]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: [F3]
+      command: "git revert -m 1 --no-edit <F3> <P1>"
+
+  - id: E1
+    name: "Ciclo HTTP real da onda e Docs/PRIVACY.md"
+    wave: 2
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: baixo
+    depends_on: [B1, B2]
+    branch: "feat/onda3-e1"
+    files:
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+    allowed_test_changes:
+      - path: "tests/integration/test_fullstack_e2e.py"
+        exhaustive: true
+        changes:
+          - test: "test_fullstack_wave3_eta_unseen_seen_and_audio"
+            action: novo
+          - test: "test_fullstack_wave3_delete_while_audio_is_streaming"
+            action: novo
+    covers_rfs: [RF-06, RF-07, RF-09, RF-12]
+    covers_cas: [CA-31.4, CA-31.5, CA-46.1, CA-46.4]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: []
+      command: "git revert -m 1 --no-edit <E1>"
+
+  - id: F3
+    name: "Player na ata, tempos clicaveis e evidencias"
+    wave: 3
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [F2, P1, B2]
+    branch: "feat/onda3-f3"
+    files:
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado }
+      - { path: "frontend/css/print.css", action: alterado }
+      - { path: "tests/unit/test_frontend_wave2_layout.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_transcript.py", action: novo }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_wave2_layout.py"
+        exhaustive: true
+        changes:
+          - test: "test_render_meeting_main_puts_minutes_first_then_three_closed_accordions"
+            action: trocar_literal
+            from: '"trecho" : "trechos"'
+            to: '"fala" : "falas"'
+    covers_rfs: [RF-10]
+    covers_cas: [CA-46.1, CA-46.2, CA-46.3, CA-46.4]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+    rollback:
+      requires_reverted_first: []
+      command: "git revert -m 1 --no-edit <F3>"
+
+acceptance_criteria:
+  - id: AC-INTEG
+    rf: [RF-01, RF-12]
+    ca: [CA-43.4]
+    description: "A #51 entra por merge --no-ff; nenhum termo de o0_forbidden_terms sobra; H1-H3 da Onda 2 e M1-M5 da #51 passam."
+    command: "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0, com os testes das duas frentes listados em plan.md 4.1.5; git grep dos termos proibidos sem resultado."
+
+  - id: AC-39
+    rf: [RF-02]
+    ca: [CA-39.1, CA-39.2, CA-39.3, CA-39.4]
+    description: "Medidor reage em ate 1 s, aviso de silencio em cerca de 4 s, indisponibilidade com texto visivel, Encerrar e enviar como unico primario durante a gravacao."
+    command: "uv run pytest tests/unit/test_frontend_static_and_contracts.py tests/unit/test_frontend_wave3_capture.py -v"
+    expected: "Exit 0; passo de navegador do plan.md 5.2 registrado pelo QA."
+
+  - id: AC-43
+    rf: [RF-03]
+    ca: [CA-43.1, CA-43.2, CA-43.3]
+    description: "Offline: toda acao de servidor desabilitada com texto visivel e aria-describedby; reconexao sem reload; acoes locais livres."
+    command: "uv run pytest tests/unit/test_frontend_wave3_integration.py tests/unit/test_frontend_wave3_capture.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; cada botao de plan.md 4.1.3 desabilitado com o backend parado."
+
+  - id: AC-34
+    rf: [RF-08]
+    ca: [CA-34.1, CA-34.2, CA-34.3]
+    description: "Importar audio e o primeiro e unico primario cheio da entrada; gravar segue visivel com aviso; nenhum passo a mais."
+    command: "uv run pytest tests/unit/test_frontend_wave3_capture.py -v"
+    expected: "Exit 0; contagem de cliques igual a atual em 390x844 e 1280x800."
+
+  - id: AC-40
+    rf: [RF-04]
+    ca: [CA-40.1, CA-40.2]
+    description: "Foco visivel com contraste >= 3:1 nas duas superficies, inclusive no banner offline; .check-row >= 44 px."
+    command: "uv run pytest tests/unit/test_frontend_wave2_css.py tests/unit/test_frontend_wave3_capture.py -v"
+    expected: "Exit 0; medicoes do QA em 390x844 e 360x800."
+
+  - id: AC-41
+    rf: [RF-05]
+    ca: [CA-41.1, CA-41.2, CA-41.3]
+    description: "Seletor em PT-BR, trocar e remover, teclado; Enviar arquivo indisponivel sem arquivo."
+    command: "uv run pytest tests/unit/test_frontend_wave3_capture.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; nenhum texto nativo em ingles."
+
+  - id: AC-P80
+    rf: [RF-11]
+    ca: [CA-P80.1, CA-P80.2, CA-P80.3]
+    description: "Opcoes avancadas abrem sozinhas no maximo uma vez por ciclo do formulario."
+    command: "uv run pytest tests/unit/test_frontend_wave2_layout.py tests/unit/test_frontend_wave3_capture.py -v"
+    expected: "Exit 0; o teste da Onda 2 passa sem edicao."
+
+  - id: AC-31-ETA
+    rf: [RF-06]
+    ca: [CA-31.1, CA-31.2]
+    description: "eta segue rules_in_order; sem amostra nunca ha numero; audio mais longo e outro modelo mudam a estimativa."
+    command: "uv run pytest tests/unit/test_eta_and_unseen.py tests/unit/test_frontend_wave3_progress.py -v"
+    expected: "Exit 0."
+
+  - id: AC-31-AVISO
+    rf: [RF-07]
+    ca: [CA-31.3, CA-31.4, CA-31.5]
+    description: "Destaque textual ate abrir, falha sinalizada como falha, notificacao so por clique e sem titulo; negada ou sem suporte nao quebra o fluxo."
+    command: "uv run pytest tests/unit/test_eta_and_unseen.py tests/unit/test_frontend_wave3_progress.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0; tres rodadas no navegador (granted, denied, sem Notification) com console limpo."
+
+  - id: AC-MIGRACAO
+    rf: [RF-07]
+    ca: [CA-31.4]
+    description: "Banco do MVP e da Onda 2 migram sem perda; o codigo de 7b987ec abre e usa o banco migrado."
+    command: "uv run pytest tests/unit/test_db_and_lgpd.py -v"
+    expected: "Exit 0; roteiro do plan.md 5.3 com PASS novo e PASS anterior; integrity_check ok."
+
+  - id: AC-46-RANGE
+    rf: [RF-09]
+    ca: [CA-46.1, CA-46.4]
+    description: "200, 206, 416, 401 e 404 conforme o contrato meeting-audio."
+    command: "uv run pytest tests/unit/test_meeting_audio.py -v"
+    expected: "Exit 0; bytes identicos ao arquivo; sem sessao 401; envelope sem caminho."
+
+  - id: AC-46-LGPD
+    rf: [RF-09]
+    ca: [CA-46.1]
+    description: "Exclusao definitiva com leitura em andamento apaga o audio no Windows; desconexao para a leitura; nenhum caminho, token ou id por intervalo em log."
+    command: "uv run pytest tests/unit/test_meeting_audio.py tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit 0 no Windows com uvicorn real; pasta do audio inexistente depois do DELETE; um unico meeting_audio_opened."
+
+  - id: AC-46-UI
+    rf: [RF-10]
+    ca: [CA-46.1, CA-46.2, CA-46.3, CA-46.4]
+    description: "Player com duracao do backend, tempos e evidencias clicaveis, sem trecho N, PDF com tempos, erro recuperavel, player solto antes de excluir ou sair."
+    command: "uv run pytest tests/unit/test_frontend_wave3_player.py tests/unit/test_frontend_wave3_transcript.py tests/unit/test_frontend_wave2_layout.py -v"
+    expected: "Exit 0; passos de navegador do plan.md 5.2 registrados pelo QA."
+
+manual_verification_g5:
+  owner: "@afcc2000"
+  blocks_g4: false
+  items:
+    - id: MV-1
+      device: "iPhone, URL HTTPS de mesma origem"
+      check: "tocar audio webm/opus gravado no Chrome"
+    - id: MV-2
+      device: "iPhone, URL HTTPS de mesma origem"
+      check: "tocar a partir de um tempo do meio e de um do fim"
+    - id: MV-3
+      device: "iPhone iOS 16.4+, app instalado na Tela de Inicio"
+      check: "notificacao com data e hora, sem titulo; o toque abre a reuniao"

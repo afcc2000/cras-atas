@@ -1,0 +1,118 @@
+@media print {
+  :root,
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #0F1113 !important;
+    font-family: Georgia, serif !important;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  @page {
+    margin: 18mm 16mm;
+    size: auto;
+  }
+
+  .skip-link,
+  .site-header nav,
+  .capture-region,
+  .site-footer,
+  .screen-only,
+  .delivery-actions-bar,
+  .editor-sticky-bar,
+  .offline-banner,
+  .health-trigger,
+  .qr-panel,
+  dialog,
+  [role="dialog"],
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
+  .main-content,
+  .delivery-surface,
+  .main-content .delivery-surface,
+  article,
+  section {
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #FFFFFF !important;
+    color: #0F1113 !important;
+    box-shadow: none !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    color: #0F1113 !important;
+    font-family: Georgia, serif !important;
+    font-style: normal;
+  }
+
+  p,
+  li,
+  blockquote,
+  time {
+    orphans: 3;
+    widows: 3;
+  }
+
+  a {
+    color: #0F1113 !important;
+    text-decoration: none;
+  }
+
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 9pt;
+  }
+
+  .transcript[hidden],
+  .transcript.is-hidden {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  /* Tempo da fala e da evidência: o botão some, o mesmo tempo fica no texto (CA-46.3). */
+  span.print-only {
+    display: inline !important;
+  }
+
+  .delivery-actions-bar,
+  .editor-sticky-bar,
+  .danger-footer,
+  .advanced-options,
+  .support-card.print-exclude,
+  .support-card:not(#apoio-transcricao),
+  .support-card > summary {
+    display: none !important;
+  }
+
+  #apoio-transcricao:not(.print-exclude) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #FFFFFF !important;
+  }
+
+  #apoio-transcricao:not(.print-exclude) > :not(summary) {
+    padding: 0 !important;
+  }
+
+  .minutes,
+  .transcript {
+    break-inside: auto;
+  }
+}

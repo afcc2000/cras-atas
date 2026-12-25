@@ -1,0 +1,870 @@
+@import url("./tokens.css");
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  background: var(--bg-void);
+  color: var(--ink-body);
+  font-family: var(--f-body);
+  font-synthesis: none;
+  line-height: var(--line-body);
+  text-size-adjust: 100%;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--bg-ice);
+  color: var(--ink-body);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+summary {
+  min-height: var(--target-min);
+}
+
+button {
+  border: var(--border-width) solid currentColor;
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-4);
+  background: transparent;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.18em;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.site-header :focus-visible,
+.tab-bar :focus-visible,
+.capture-region :focus-visible {
+  outline: 2px solid var(--ink-on-dark);
+  outline-offset: 4px;
+}
+
+/* Superfícies claras. O banner offline fica fora de .main-content: sem ele aqui, o primário
+   "Tentar de novo" recebia contorno currentColor claro sobre fundo claro (CA-40.1). */
+.main-content :focus-visible,
+.delivery-surface :focus-visible,
+.offline-banner :focus-visible,
+dialog :focus-visible,
+.site-footer :focus-visible {
+  outline: 2px solid var(--ink-dark);
+  outline-offset: 4px;
+}
+
+/* O link de pular é claro, mas o contorno (com o recuo) cai sobre o cabeçalho escuro. */
+.skip-link:focus-visible {
+  outline: 2px solid var(--ink-on-dark);
+  outline-offset: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  transform: translateY(-160%);
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.site-header,
+.capture-region {
+  background: var(--bg-void);
+  color: var(--ink-on-dark);
+}
+
+.site-header {
+  display: flex;
+  min-height: 4rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) max(var(--space-4), calc((100vw - var(--content-max)) / 2));
+  border-bottom: var(--border-width) solid var(--border-dark);
+}
+
+.brand-logo {
+  margin: 0;
+  color: var(--ink-on-dark);
+  font-family: var(--f-logo);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.capture-region {
+  padding: var(--space-6) max(var(--space-4), calc((100vw - var(--content-max)) / 2));
+}
+
+.capture-tile {
+  border: var(--border-width) solid var(--border-dark);
+  border-radius: var(--radius-surface);
+  padding: var(--space-6);
+  background: var(--bg-void);
+  box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24);
+}
+
+.capture-tile button,
+.capture-action {
+  min-height: var(--target-primary);
+}
+
+.main-content {
+  width: min(100% - 2rem, var(--content-max));
+  min-height: 12rem;
+  margin-inline: auto;
+  padding-block: var(--space-8);
+}
+
+.delivery-surface,
+.site-footer {
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+.delivery-surface {
+  padding: var(--space-6) max(var(--space-4), calc((100vw - var(--content-max)) / 2));
+  border-top: var(--border-width) solid var(--border-light);
+}
+
+.main-content .delivery-surface {
+  border: var(--border-width) solid var(--border-light);
+  border-radius: var(--radius-surface);
+  padding: var(--space-6) var(--space-4);
+}
+
+.site-footer {
+  padding: var(--space-4);
+  border-top: var(--border-width) solid var(--border-light);
+  text-align: center;
+}
+
+h1,
+h2 {
+  color: var(--ink-dark);
+  font-family: var(--f-display);
+  font-size: clamp(1.375rem, 5vw, 2rem);
+  font-style: italic;
+  font-weight: 500;
+  line-height: var(--line-display);
+}
+
+h3,
+p,
+label,
+input,
+textarea,
+button,
+nav,
+small,
+time {
+  font-family: var(--f-body);
+}
+
+.site-header h1,
+.capture-region h1,
+.capture-region h2 {
+  color: var(--ink-on-dark);
+}
+
+.recording-indicator {
+  display: inline-flex;
+  min-height: var(--target-min);
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-muted-dark);
+  font-weight: 500;
+}
+
+.recording-indicator::before {
+  width: 0.65rem;
+  height: 0.65rem;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.recording-indicator.is-active {
+  color: var(--state-recording-dark);
+}
+
+.recording-indicator.is-error {
+  color: var(--state-recording-dark);
+}
+
+.recording-indicator.is-active::before {
+  animation: recording-pulse 1.6s ease-in-out infinite;
+}
+
+.recording-indicator.is-active::after {
+  content: "Gravando";
+}
+
+.meeting-ready-badge {
+  display: inline-flex;
+  min-height: var(--target-min);
+  align-items: center;
+  border: var(--border-width) solid var(--ink-dark);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink-dark);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.meeting-meta-compact {
+  margin: 0 0 var(--space-4);
+  color: var(--ink-muted-light);
+  font-size: 0.9375rem;
+}
+
+.delivery-actions-bar {
+  margin: 0 0 var(--space-6);
+  padding-bottom: var(--space-4);
+  border-bottom: var(--border-width) solid var(--border-light);
+}
+
+@media (max-width: 768px) {
+  .delivery-actions-bar .btn-primary-mobile {
+    border-color: var(--ink-dark);
+    background: var(--ink-dark);
+    color: var(--bg-snow);
+  }
+}
+
+@media (max-width: 768px) {
+  .delivery-actions-bar .btn-row > button {
+    flex: 1 1 calc(50% - var(--space-3));
+    min-width: 0;
+  }
+
+  .delivery-actions-bar .btn-row > .btn-primary-mobile {
+    flex-basis: 100%;
+  }
+}
+
+@media (min-width: 769px) {
+  .delivery-actions-bar .btn-primary-desktop-fallback {
+    border-color: var(--ink-dark);
+    background: var(--ink-dark);
+    color: var(--bg-snow);
+  }
+}
+
+.support-section {
+  margin-top: var(--space-6);
+}
+
+.support-card {
+  border: var(--border-width) solid var(--border-light);
+  border-radius: var(--radius-surface);
+  background: var(--bg-ice);
+  color: var(--ink-body);
+}
+
+.card.support-card {
+  padding: 0;
+}
+
+.card.support-card[open] > summary {
+  margin-bottom: 0;
+}
+
+.support-card > summary {
+  display: flex;
+  min-height: var(--target-min);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+}
+
+.support-card[open] > summary {
+  border-bottom: var(--border-width) solid var(--border-light);
+}
+
+.support-card > :not(summary) {
+  padding: var(--space-4);
+}
+
+.editor-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin-top: var(--space-4);
+  padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom));
+  border-top: var(--border-width) solid var(--border-light);
+  background: var(--bg-snow);
+}
+
+.minutes-editor {
+  padding-bottom: var(--space-4);
+}
+
+.minutes-editor input,
+.minutes-editor textarea,
+.minutes-editor select {
+  scroll-margin-bottom: 6.5rem;
+}
+
+.btn-tertiary-danger {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  border-color: transparent;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  color: var(--ink-muted-light);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.btn-tertiary-danger:hover,
+.btn-tertiary-danger:focus-visible {
+  border-color: var(--border-light);
+  color: var(--ink-dark);
+  text-decoration: underline;
+}
+
+.history-item .btn-tertiary-danger {
+  margin-left: auto;
+}
+
+/* Reunião concluída ou com falha ainda não aberta (RF-07, CA-31.4): o selo é texto; a borda
+   só reforça. Some quando a reunião é aberta. */
+.history-badge {
+  align-self: flex-start;
+  margin: var(--space-1) 0;
+  border: var(--border-width) solid var(--ink-dark);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-2);
+  color: var(--ink-dark);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.history-item-unseen .history-link strong {
+  font-weight: 700;
+}
+
+/* Tempo restante junto da barra (RF-06, CA-31.1). */
+.processing-eta {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-body);
+  font-weight: 500;
+}
+
+.notify-row {
+  margin-top: var(--space-4);
+}
+
+.notify-row .field-hint {
+  margin-top: var(--space-2);
+}
+
+.danger-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--border-light);
+}
+
+.advanced-options {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--border-light);
+}
+
+.advanced-options > summary {
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+.print-only {
+  display: none;
+}
+
+/* Player da ata e tempos que tocam o áudio (RF-10, plan.md §4.8). */
+.audio-player {
+  margin-bottom: var(--space-3);
+}
+
+.audio-player-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.audio-player-toggle {
+  min-width: 6.5rem;
+}
+
+/* Alvo de toque de 44 px e arraste sem rolar a página no celular (review do PR #91). */
+.audio-player-slider {
+  display: flex;
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  min-height: var(--target-min);
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.audio-player-progress {
+  width: 100%;
+  height: 0.5rem;
+  pointer-events: none;
+}
+
+.audio-player-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-player-error {
+  margin-top: var(--space-3);
+}
+
+.audio-player-error-text {
+  margin: 0 0 var(--space-2);
+}
+
+/* Player fixo no topo do acordeão da transcrição ao rolar (spec D4.3): `sticky` dentro do
+   `<details>`, então some junto com ele no fim das falas. Fundo opaco da própria card, abaixo
+   da barra do editor. Só na tela: o PDF não ganha faixa nem espaço (CA-46.3). */
+@media screen {
+  #audio-player-slot:has(.audio-player) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding-top: max(var(--space-4), env(safe-area-inset-top));
+    border-bottom: var(--border-width) solid var(--border-light);
+    background: var(--bg-ice);
+  }
+
+  #audio-player-slot .audio-player {
+    margin-bottom: 0;
+  }
+
+  /* Fala aberta por uma evidência ou tempo focado pelo teclado param abaixo do player, mesmo
+     em duas linhas no celular, com a dica offline ou com a mensagem de erro aberta. A folga é
+     a do pior caso e não depende do estado: ao tocar de novo, o erro some e volta depois do
+     foco. O teto em `vh` evita que, com zoom de 200%, a fala pare quase no rodapé da janela. */
+  #apoio-transcricao:has(.audio-player) :is(.segment, .time-link) {
+    scroll-margin-top: min(20rem, 60vh);
+  }
+}
+
+.time-link {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  border-color: transparent;
+  padding: 0 var(--space-1);
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.time-link:hover {
+  border-color: var(--border-light);
+}
+
+/* Nome e tempo da fala na mesma linha, com o botão de 44 px centrado no texto. */
+.segment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.segment-time {
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes recording-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.site-header,
+.capture-region,
+.main-content,
+.delivery-surface,
+.site-footer,
+.tab-bar,
+.delivery-actions-bar,
+.editor-sticky-bar,
+.offline-banner,
+.file-picker,
+.qr-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.check-row {
+  display: flex;
+  min-height: var(--target-min);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+
+.check-row input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--ink-dark);
+}
+
+.audio-meter-wrap {
+  width: 100%;
+  min-width: 0;
+  margin-block: var(--space-3);
+}
+
+.audio-meter,
+.audio-meter-track {
+  width: 100%;
+  height: 0.625rem;
+  overflow: hidden;
+  border: 1px solid var(--border-dark);
+  border-radius: 999px;
+  background: transparent;
+}
+
+.audio-meter-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink-on-dark);
+  transition: width 120ms linear;
+}
+
+.audio-meter-unavailable {
+  margin-block: var(--space-3);
+  color: var(--ink-on-dark);
+}
+
+.audio-silence-alert {
+  margin-block: var(--space-2) 0;
+  color: var(--state-recording-dark);
+  font-weight: 500;
+}
+
+.capture-secondary-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: var(--space-6);
+}
+
+.btn-subtle-danger {
+  min-height: var(--target-min);
+  border-color: var(--border-dark);
+  background: transparent;
+  color: var(--ink-muted-dark);
+  font-weight: 400;
+}
+
+.main-content .btn-subtle-danger,
+.delivery-surface .btn-subtle-danger {
+  border-color: var(--border-light);
+  color: var(--ink-muted-light);
+}
+
+.capture-region .btn-tertiary-danger {
+  color: var(--ink-muted-dark);
+}
+
+.file-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.file-picker-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-muted-light);
+}
+
+.btn-file-choose {
+  width: 100%;
+  min-height: var(--target-primary);
+}
+
+.file-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.file-picker-actions > * {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  flex: 1 1 8rem;
+}
+
+.offline-banner {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-surface);
+  padding: var(--space-4);
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+.offline-banner .btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.offline-banner .btn-row > * {
+  min-width: 0;
+  min-height: var(--target-min);
+  flex: 1 1 10rem;
+}
+
+.health-trigger {
+  display: inline-flex;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  align-items: center;
+  justify-content: center;
+  border-color: var(--border-dark);
+  color: var(--ink-on-dark);
+}
+
+.offline-action-hint {
+  margin-block: var(--space-1) 0;
+  color: var(--ink-muted-light);
+  font-size: 0.9375rem;
+}
+
+.qr-panel {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-surface);
+  padding: var(--space-4);
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+.qr-svg {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  margin-inline: auto;
+  background: #FFFFFF;
+}
+
+.qr-svg path {
+  fill: var(--bg-void);
+}
+
+/* Exemplo de ata (#29): botão secundário em linha própria, abaixo das duas ações da captação. */
+.example-row {
+  margin-top: var(--space-3);
+}
+
+/* Rótulo com borda e texto: a marca de exemplo não depende de cor. */
+.example-badge {
+  display: inline-block;
+  margin: 0 0 var(--space-3);
+  border: var(--border-width) solid var(--ink-dark);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-3);
+  color: var(--ink-dark);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.example-minutes {
+  margin-block: var(--space-4);
+  border-top: var(--border-width) solid var(--border-light);
+  padding-top: var(--space-1);
+}
+
+.example-minutes h3 {
+  font-size: 1.25rem;
+}
+
+.example-minutes h4 {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--ink-dark);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.example-minutes ul {
+  margin: 0 0 var(--space-3);
+  padding-left: 1.25rem;
+}
+
+.example-minutes li {
+  margin-bottom: var(--space-2);
+}
+
+/* Participantes (#37): o rótulo inteiro é o alvo (>= 44 px). O ponto do rádio continua visível
+   e a borda engrossa na seleção, então o estado não depende de cor. A linha quebra no celular. */
+.speaker-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.speaker-option {
+  display: inline-flex;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  border: 1px solid var(--ink-muted-light);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.speaker-option input[type="radio"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--ink-dark);
+}
+
+/* Borda de 1 px vira 3 px sem mexer no tamanho do alvo (sombra interna de 2 px). */
+.speaker-option:has(input:checked) {
+  border-color: var(--ink-dark);
+  box-shadow: inset 0 0 0 2px var(--ink-dark);
+}
+
+.speaker-exact label {
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 431px) {
+  .capture-region,
+  .delivery-surface {
+    padding-inline: max(var(--space-6), calc((100vw - var(--content-max)) / 2));
+  }
+}
+
+@media (min-width: 431px) {
+  .main-content .delivery-surface {
+    padding-inline: var(--space-6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .recording-indicator.is-active::before {
+    animation: none !important;
+    opacity: 1;
+  }
+
+  .audio-meter-fill {
+    transition: none;
+  }
+}
+
+@media (max-width: 430px) {
+  .site-header {
+    padding-block-start: max(var(--space-3), env(safe-area-inset-top));
+    padding-inline-start: max(var(--space-4), env(safe-area-inset-left));
+    padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
+  }
+
+  .capture-region,
+  .delivery-surface {
+    padding-inline-start: max(var(--space-4), env(safe-area-inset-left));
+    padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
+  }
+
+  .capture-region {
+    padding-block-end: max(var(--space-6), env(safe-area-inset-bottom));
+  }
+
+  .main-content {
+    width: min(100%, var(--content-max));
+    padding-inline-start: max(var(--space-4), env(safe-area-inset-left));
+    padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
+  }
+
+  .site-footer {
+    padding-inline-start: max(var(--space-4), env(safe-area-inset-left));
+    padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
+    padding-block-end: max(var(--space-4), env(safe-area-inset-bottom));
+  }
+
+  :root .tab-bar {
+    min-width: 0;
+    padding-inline-start: max(var(--space-4), env(safe-area-inset-left));
+    padding-inline-end: max(var(--space-4), env(safe-area-inset-right));
+  }
+
+  .file-picker-actions > * {
+    flex-basis: 7rem;
+  }
+}

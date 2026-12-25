@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#07080A">
+  <meta name="description" content="Grave ou importe reuniões presenciais e gere atas em português, com processamento no seu PC local.">
+  <meta name="referrer" content="no-referrer">
+  <title>Cras Atas — transforme a gravação da reunião em ata</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/print.css">
+  <style>
+    /* Layout dos componentes da F9 sobre os tokens Cras de tokens.css/app.css. */
+    [hidden] { display: none !important; }
+
+    .visually-hidden {
+      position: absolute !important;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    body { overflow-x: hidden; }
+    /* Rodapé (faixa #F2F5F7) sempre no fim da tela, mesmo com pouco conteúdo. */
+    @media screen { body { display: flex; flex-direction: column; } .main-content { flex: 1 0 auto; } }
+    h1, h2, h3, p, li, label, a, dd, dt { overflow-wrap: anywhere; }
+    h1, h2 { margin: 0 0 var(--space-3); }
+    h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-size: 1.0625rem; font-weight: 500; }
+    p { margin: 0 0 var(--space-3); }
+
+    button, .button-link {
+      display: inline-flex;
+      min-height: var(--target-primary);
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      font-weight: 500;
+      text-align: center;
+      text-decoration: none;
+    }
+    .button-link {
+      border: var(--border-width) solid currentColor;
+      border-radius: var(--radius-control);
+      padding: var(--space-2) var(--space-4);
+    }
+    .btn-primary { border-color: var(--ink-dark); background: var(--ink-dark); color: var(--bg-snow); }
+    .capture-tile .btn-primary,
+    .tab-bar .btn-primary { border-color: var(--ink-on-dark); background: var(--ink-on-dark); color: var(--bg-void); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
+    .btn-row > button, .btn-row > .button-link { flex: 1 1 10rem; }
+
+    input[type="text"], input[type="search"], input[type="password"], input[type="number"], input[type="url"], select, textarea {
+      display: block;
+      width: 100%;
+      min-height: var(--target-primary);
+      border: var(--border-width) solid var(--ink-muted-light);
+      border-radius: var(--radius-control);
+      padding: var(--space-2) var(--space-3);
+      background: var(--bg-snow);
+      color: var(--ink-dark);
+    }
+    textarea { min-height: 7rem; resize: vertical; line-height: var(--line-body); }
+    label { display: block; margin: var(--space-4) 0 var(--space-1); color: var(--ink-dark); font-weight: 500; }
+    /* Seletor de arquivo 100% PT-BR (#41): o input nativo fica oculto e é acionado pelo botão. */
+    .file-picker-label { margin: var(--space-4) 0 var(--space-1); color: var(--ink-dark); font-weight: 500; }
+    .file-picker { margin-top: var(--space-1); }
+    .file-picker-summary { margin: 0; }
+    .file-picker-summary.is-invalid { color: var(--state-recording-light); }
+    .field-hint { margin: var(--space-1) 0 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
+    fieldset { min-width: 0; margin: var(--space-6) 0 0; border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-4); }
+    legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
+
+    /* .check-row (alvo de 44px, #40) vem de app.css; aqui só o espaçamento vertical do label. */
+    .check-row { margin: var(--space-3) 0; font-weight: 400; }
+
+    /* Topo escuro: marca, conexão e abas (Dawn Rule, faixa #07080A). */
+    .site-header { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+    .site-header .brand-logo { font-size: 1.25rem; }
+    /* Status de conexão clicável (#43): abre "Conexão com o PC". */
+    .health-status { max-width: 100%; margin: 0; padding: var(--space-1) var(--space-3); color: var(--ink-muted-dark); font-size: 0.9375rem; font-weight: 400; text-align: left; }
+    .health-status::before { display: inline-block; width: 0.55rem; height: 0.55rem; flex: none; border: 1px solid currentColor; border-radius: 50%; content: ""; }
+    .health-status.is-ok::before { background: currentColor; }
+    .health-status.is-error { color: var(--state-recording-dark); }
+
+    /* Banner offline (#43) logo abaixo das abas. */
+    .offline-banner { width: min(100% - 2rem, var(--content-max)); margin: var(--space-4) auto 0; }
+    .offline-banner p { margin: 0; }
+    .offline-banner .btn-row { margin-top: var(--space-3); }
+    .offline-action-hint:empty { display: none; }
+    .capture-tile .offline-action-hint { color: var(--ink-muted-dark); }
+
+    .tab-bar {
+      display: flex;
+      gap: var(--space-2);
+      padding: 0 max(var(--space-4), calc((100vw - var(--content-max)) / 2)) var(--space-3);
+      background: var(--bg-void);
+      color: var(--ink-on-dark);
+    }
+    .tab-bar a {
+      display: flex;
+      min-height: var(--target-primary);
+      flex: 1 1 0;
+      align-items: center;
+      justify-content: center;
+      border: var(--border-width) solid var(--border-dark);
+      border-radius: var(--radius-control);
+      color: var(--ink-muted-dark);
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .tab-bar a[aria-current="page"] { border-color: var(--ink-on-dark); color: var(--ink-on-dark); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.4em; }
+
+    /* Captação (#07080A) com a única elevação permitida (.capture-tile). */
+    .capture-tile h1 { margin-bottom: var(--space-2); }
+    .capture-hint { color: var(--ink-muted-dark); }
+    .rec-status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 var(--space-2); }
+    .rec-timer { margin: 0; color: var(--ink-on-dark); font-size: clamp(2.25rem, 11vw, 3rem); font-variant-numeric: tabular-nums; font-weight: 300; letter-spacing: 0.02em; }
+    .recording-indicator.is-paused, .recording-indicator.is-uploading { color: var(--ink-on-dark); }
+    .wake-lock-note { margin: var(--space-2) 0 0; color: var(--ink-muted-dark); font-size: 0.9375rem; }
+    .capture-tile .notice { border-color: var(--border-dark); background: transparent; color: var(--ink-on-dark); }
+
+    .notice {
+      margin: 0 0 var(--space-4);
+      border: var(--border-width) solid var(--border-light);
+      border-left-width: 4px;
+      border-radius: var(--radius-control);
+      padding: var(--space-3) var(--space-4);
+      background: var(--bg-snow);
+      color: var(--ink-dark);
+    }
+    .notice.is-error { border-color: var(--state-recording-light); color: var(--state-recording-light); }
+    .notice p:last-child { margin-bottom: 0; }
+
+    .card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-6) var(--space-4); background: var(--bg-ice); }
+    .card.is-highlighted { border: 2px solid var(--ink-dark); }
+    /* Reprocessar com outro motor: <details> discreto, alvo de toque de 44px. */
+    details.card summary { display: flex; min-height: var(--target-min); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }
+    details.card[open] summary { margin-bottom: var(--space-2); }
+
+    progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 0; accent-color: var(--ink-dark); }
+    .meta-list { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); }
+    .meta-list dt { color: var(--ink-muted-light); }
+    .meta-list dd { margin: 0; color: var(--ink-dark); }
+    .meta-list dt, .meta-list dd { min-width: 0; overflow-wrap: anywhere; }
+
+    .history-list, .segment-list, .plain-list { margin: 0; padding: 0; list-style: none; }
+    .history-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--border-light); padding: var(--space-3) 0; }
+    .history-item:first-child { border-top: var(--border-width) solid var(--border-light); }
+    .history-link { display: flex; min-height: var(--target-primary); flex: 1 1 14rem; flex-direction: column; justify-content: center; color: var(--ink-dark); text-decoration: none; }
+    .history-link strong { font-weight: 500; text-decoration: underline; text-underline-offset: 0.18em; }
+    .history-meta { color: var(--ink-muted-light); font-size: 0.9375rem; }
+    .history-item button { flex: 0 0 auto; }
+
+    .segment { border-bottom: var(--border-width) solid var(--border-light); padding: var(--space-3) 0; }
+    .segment-head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--ink-muted-light); font-size: 0.9375rem; }
+    .segment-head strong { color: var(--ink-dark); font-weight: 500; }
+    .segment p { margin: var(--space-1) 0 0; color: var(--ink-body); }
+    .segment:focus { outline: 2px solid currentColor; outline-offset: 4px; }
+
+    .minutes h2 { margin-bottom: var(--space-2); }
+    .minutes ul, .minutes ol { margin: 0 0 var(--space-3); padding-left: 1.25rem; }
+    .minutes li { margin-bottom: var(--space-2); }
+    .evidence { color: var(--ink-muted-light); font-size: 0.875rem; }
+    .edited-flag { color: var(--ink-muted-light); font-size: 0.9375rem; }
+    .editor-row { margin-top: var(--space-4); border-top: var(--border-width) solid var(--border-light); padding-top: var(--space-3); }
+    .editor-row:first-of-type { margin-top: 0; border-top: 0; padding-top: 0; }
+
+    @media (max-width: 430px) {
+      /* Celular: topo compacto (#51, RF-M05). A tela da reunião segue o app.css da Onda 2 (D1.2). */
+      .site-header { flex-wrap: nowrap; min-height: 0; padding-block-end: var(--space-2); padding-block-start: max(var(--space-2), env(safe-area-inset-top)); }
+      .site-header .brand-logo { flex: none; }
+      .health-status { min-width: 0; flex: 0 1 auto; font-size: 0.8125rem; line-height: 1.25; }
+      .tab-bar { padding-bottom: var(--space-2); }
+      .tab-bar a { min-height: var(--target-min); }
+    }
+
+    /* Acesso pelo celular (RF-M03): QR de pareamento gerado sob demanda no PC. */
+    .qr-panel { margin-top: var(--space-4); text-align: center; }
+    .qr-panel p { margin: var(--space-3) 0 0; }
+
+    .privacy-content ul { padding-left: 1.25rem; }
+    .privacy-content li { margin-bottom: var(--space-2); }
+
+    dialog {
+      width: min(34rem, calc(100vw - 2rem));
+      max-height: calc(100dvh - 2rem);
+      overflow: auto;
+      border: var(--border-width) solid var(--border-light);
+      border-radius: var(--radius-surface);
+      padding: var(--space-6) var(--space-4);
+      background: var(--bg-snow);
+      color: var(--ink-dark);
+    }
+    dialog::backdrop { background: rgba(7, 8, 10, 0.78); }
+    dialog h2 { font-size: 1.5rem; }
+
+    .site-footer p { margin: 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
+
+    @media (min-width: 720px) {
+      .card { padding: var(--space-6); }
+    }
+
+    @media print {
+      .tab-bar, .notice, .health-status, #processamento { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="site-header">
+    <p class="brand-logo" translate="no">cras.atas</p>
+    <button type="button" id="health-status" class="health-status health-trigger" aria-haspopup="dialog" aria-describedby="health-hint">Verificando conexão com o PC local…</button>
+    <span id="health-hint" class="visually-hidden">Abre as configurações de conexão com o PC.</span>
+  </header>
+
+  <nav class="tab-bar" aria-label="Seções do aplicativo">
+    <a href="#/gravar" data-tab="gravar">Gravar</a>
+    <a href="#/historico" data-tab="historico">Histórico</a>
+    <a href="#/privacidade" data-tab="privacidade">Privacidade</a>
+  </nav>
+
+  <div id="offline-banner" class="offline-banner" role="alert" hidden>
+    <p><strong>Sem conexão com o PC local.</strong> Confira se o servidor está rodando no computador e se você está no Tailscale ou no mesmo Wi-Fi.</p>
+    <div class="btn-row">
+      <button type="button" id="btn-retry-connection" class="btn-primary">Tentar de novo</button>
+      <button type="button" id="btn-open-connection" aria-haspopup="dialog">Configurar conexão</button>
+    </div>
+  </div>
+
+  <section id="captacao" class="capture-region" aria-labelledby="capture-title">
+    <div class="capture-tile">
+      <h1 id="capture-title" tabindex="-1">Nova reunião presencial</h1>
+      <p class="capture-hint">Mantenha esta tela aberta sobre a mesa durante a gravação. Para reuniões longas com a tela bloqueada, use o gravador do celular e importe o arquivo.</p>
+      <div id="secure-context-alert" class="notice" role="alert" hidden>
+        <p><strong>O microfone direto exige conexão segura (HTTPS).</strong> Abra o app pelo endereço HTTPS do Tailscale Serve ou use <a href="#importar">Escolher arquivo de áudio</a>, que funciona normalmente.</p>
+      </div>
+      <div class="rec-status-row">
+        <p id="rec-indicator" class="recording-indicator"><span id="rec-state-text">Pronto para gravar</span></p>
+        <p class="rec-timer"><time id="rec-timer" datetime="PT0S">00:00:00</time></p>
+      </div>
+      <p id="rec-live" class="visually-hidden" aria-live="assertive"></p>
+      <div id="audio-meter-wrap" class="audio-meter-wrap" hidden>
+        <div id="audio-meter" class="audio-meter-track" role="meter" aria-label="Nível do microfone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Sem som">
+          <div id="audio-meter-fill" class="audio-meter-fill"></div>
+        </div>
+      </div>
+      <p id="audio-meter-unavailable" class="audio-meter-unavailable" role="status" hidden>Medidor de nível indisponível neste navegador. A gravação continua normalmente.</p>
+      <p id="audio-silence-alert" class="audio-silence-alert" role="status" aria-live="polite"></p>
+      <div class="btn-row">
+        <button type="button" id="btn-import-audio" class="capture-action btn-primary">Importar áudio</button>
+        <button type="button" id="btn-record" class="capture-action">Nova gravação</button>
+        <button type="button" id="btn-pause" class="capture-action" hidden>Pausar</button>
+        <button type="button" id="btn-stop" class="capture-action btn-primary" hidden>Encerrar e enviar</button>
+      </div>
+      <p id="capture-offline-hint" class="offline-action-hint"></p>
+      <div class="btn-row example-row">
+        <button type="button" id="btn-example" class="capture-action" aria-haspopup="dialog">Ver exemplo de ata</button>
+      </div>
+      <div id="capture-secondary" class="capture-secondary-actions" hidden>
+        <button type="button" id="btn-discard" class="capture-action btn-subtle-danger">Descartar gravação</button>
+      </div>
+      <p id="wake-lock-note" class="wake-lock-note" hidden></p>
+      <div id="upload-retry" class="notice" role="alert" hidden>
+        <p id="upload-retry-message">Não foi possível enviar a gravação. O áudio continua guardado neste aparelho até você enviar ou descartar.</p>
+        <div class="btn-row">
+          <button type="button" id="btn-retry-upload" class="capture-action btn-primary">Tentar enviar novamente</button>
+          <button type="button" id="btn-save-recording" class="capture-action">Salvar áudio no aparelho</button>
+          <button type="button" id="btn-drop-recording" class="capture-action">Descartar gravação</button>
+        </div>
+        <p id="upload-offline-hint" class="offline-action-hint"></p>
+      </div>
+    </div>
+  </section>
+
+  <main id="conteudo" class="main-content" tabindex="-1">
+    <div id="app-alert" class="notice is-error" role="alert" hidden></div>
+    <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+    <p id="server-offline-hint" class="visually-hidden"></p>
+
+    <section id="view-gravar" data-view="gravar" aria-labelledby="import-title-heading">
+      <div id="importar" class="card" tabindex="-1">
+        <h2 id="import-title-heading">Importar arquivo de áudio</h2>
+        <p>Envie uma gravação feita no celular ou no computador. Formatos: .m4a, .mp3, .wav, .webm e .ogg.</p>
+        <form id="import-form" novalidate>
+          <p id="import-file-label" class="file-picker-label">Arquivo de áudio</p>
+          <input id="import-file" class="visually-hidden" name="audio" type="file" accept=".m4a,.mp3,.wav,.webm,.ogg,audio/*" tabindex="-1" aria-hidden="true">
+          <div class="file-picker" role="group" aria-labelledby="import-file-label">
+            <button type="button" id="btn-choose-file" class="btn-file-choose" aria-describedby="import-file-name">Escolher arquivo de áudio</button>
+            <p id="import-file-name" class="file-picker-summary" aria-live="polite">Nenhum arquivo escolhido</p>
+            <div id="file-picker-actions" class="file-picker-actions" hidden>
+              <button type="button" id="btn-change-file" aria-describedby="import-file-name">Trocar arquivo</button>
+              <button type="button" id="btn-remove-file" aria-describedby="import-file-name">Remover</button>
+            </div>
+          </div>
+          <label for="import-title">Título da reunião (opcional)</label>
+          <input id="import-title" name="title" type="text" maxlength="200" autocomplete="off">
+          <fieldset id="import-speakers" class="speaker-choice" aria-describedby="import-speakers-hint">
+            <legend>Quantas pessoas falam? (opcional)</legend>
+            <div class="speaker-options">
+              <label class="speaker-option"><input type="radio" name="import-speakers-choice" value="1"><span>1</span></label>
+              <label class="speaker-option"><input type="radio" name="import-speakers-choice" value="2"><span>2</span></label>
+              <label class="speaker-option"><input type="radio" name="import-speakers-choice" value="3"><span>3</span></label>
+              <label class="speaker-option"><input type="radio" name="import-speakers-choice" value="4+"><span>4+</span></label>
+              <label class="speaker-option"><input type="radio" name="import-speakers-choice" value="" checked><span>Não sei</span></label>
+            </div>
+            <div id="import-speakers-exact-row" class="speaker-exact" hidden>
+              <label for="import-speakers-exact">Número exato (opcional)</label>
+              <select id="import-speakers-exact">
+                <option value="" selected>Não sei o número exato</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+                <option value="8">8</option>
+                <option value="9">9</option>
+                <option value="10">10</option>
+                <option value="11">11</option>
+                <option value="12">12</option>
+                <option value="13">13</option>
+                <option value="14">14</option>
+                <option value="15">15</option>
+                <option value="16">16</option>
+                <option value="17">17</option>
+                <option value="18">18</option>
+                <option value="19">19</option>
+                <option value="20">20</option>
+              </select>
+            </div>
+            <p id="import-speakers-hint" class="field-hint">Ajuda a separar as vozes. Se não souber, o app conta sozinho.</p>
+          </fieldset>
+          <details id="import-advanced-options" class="advanced-options">
+            <summary>Opções avançadas de transcrição</summary>
+            <label for="import-asr-provider">Modo de transcrição</label>
+            <select id="import-asr-provider" name="asr_provider" aria-describedby="import-asr-hint">
+              <option value="faster_whisper" selected>Padrão rápido (já pronto no PC)</option>
+              <option value="cohere_transcribe">Alternativo para português (baixa ~340 MB no 1º uso)</option>
+            </select>
+            <p id="import-asr-hint" class="field-hint">Pronto no PC · 100% local. Recomendado para a maioria das reuniões.</p>
+          </details>
+          <div class="btn-row">
+            <button type="submit" id="btn-import" class="btn-primary">Enviar arquivo</button>
+          </div>
+          <p id="import-offline-hint" class="offline-action-hint"></p>
+          <p id="import-status" class="field-hint" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="view-historico" data-view="historico" aria-labelledby="history-heading" hidden>
+      <h2 id="history-heading" tabindex="-1">Histórico de reuniões</h2>
+      <form id="history-search" role="search">
+        <label for="history-q">Buscar por título ou data</label>
+        <input id="history-q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Ex.: orçamento ou 15/12/2026">
+        <div class="btn-row">
+          <button type="submit" class="btn-primary">Buscar</button>
+        </div>
+      </form>
+      <p id="history-status" role="status" aria-live="polite"></p>
+      <p id="history-offline-hint" class="offline-action-hint"></p>
+      <ul id="history-list" class="history-list"></ul>
+      <div class="btn-row">
+        <button type="button" id="history-more" hidden>Carregar mais reuniões</button>
+      </div>
+    </section>
+
+    <section id="view-reuniao" data-view="reuniao" aria-label="Reunião" hidden></section>
+
+    <section id="view-privacidade" data-view="privacidade" class="privacy-content" aria-labelledby="privacy-heading" hidden>
+      <h2 id="privacy-heading" tabindex="-1">Privacidade e dados locais</h2>
+      <p>O cras.atas processa as reuniões no seu PC. Por padrão, nenhum áudio, transcrição ou ata é enviado para a internet.</p>
+      <h3>O que é guardado</h3>
+      <ul>
+        <li>O áudio da reunião, a transcrição, os nomes dos participantes e a ata ficam no banco local e na pasta de dados do PC onde o servidor roda.</li>
+        <li>Este aparelho guarda apenas os arquivos do aplicativo. Áudios, transcrições e atas nunca vão para o cache do navegador.</li>
+        <li>O momento em que você confirmou o aviso de gravação fica registrado junto da reunião.</li>
+      </ul>
+      <h3>Microfone</h3>
+      <ul>
+        <li>O microfone só é solicitado depois que você confirma que todas as pessoas presentes foram avisadas da gravação.</li>
+        <li>A gravação acontece apenas enquanto o indicador “Gravando” estiver visível.</li>
+      </ul>
+      <h3>Exclusão definitiva</h3>
+      <ul>
+        <li>No Histórico ou na tela da reunião, “Excluir definitivamente” apaga o áudio, a transcrição e a ata do PC, sem lixeira e sem cópia.</li>
+        <li>Se a reunião ainda estiver em processamento, o processamento é cancelado antes da exclusão.</li>
+      </ul>
+      <h3 id="mobile-access-heading">Acesso pelo celular</h3>
+      <p>Para usar no celular, abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+      <div class="btn-row">
+        <button type="button" id="btn-privacy-connection" aria-haspopup="dialog">Configurar endereço do PC</button>
+      </div>
+      <div id="qr-pairing" hidden>
+        <p>No PC, gere um QR code e leia com a câmera do celular. O código vale por 5 minutos e só pode ser usado uma vez.</p>
+        <label for="qr-base-url">Endereço que o celular vai abrir</label>
+        <input id="qr-base-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="qr-base-hint">
+        <p id="qr-base-hint" class="field-hint">Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco, vale o endereço desta página.</p>
+        <div class="btn-row">
+          <button type="button" id="btn-show-qr" class="btn-primary">Mostrar QR code para parear celular</button>
+        </div>
+        <p id="qr-status" class="field-hint" role="status" aria-live="polite"></p>
+        <div id="qr-panel" class="qr-panel" hidden>
+          <div id="qr-svg-host"></div>
+          <p>Expira em <span id="qr-countdown">5:00</span>.</p>
+          <div class="btn-row">
+            <button type="button" id="btn-hide-qr">Ocultar QR code</button>
+          </div>
+        </div>
+      </div>
+      <h3>Situação deste servidor</h3>
+      <dl id="privacy-runtime" class="meta-list" aria-live="polite"></dl>
+      <div class="btn-row">
+        <button type="button" id="btn-logout" hidden>Desconectar este aparelho</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Processamento local no seu PC · Exclusão definitiva disponível no Histórico</p>
+  </footer>
+
+  <dialog id="consent-dialog" aria-labelledby="consent-heading" aria-describedby="consent-text">
+    <form id="consent-form" novalidate>
+      <h2 id="consent-heading">Aviso de gravação</h2>
+      <p id="consent-text">Antes de gravar, avise todas as pessoas presentes que a reunião será gravada para gerar a ata. O microfone só será ativado depois da sua confirmação.</p>
+      <label for="consent-title">Título da reunião (opcional)</label>
+      <input id="consent-title" type="text" maxlength="200" autocomplete="off">
+      <fieldset id="consent-speakers" class="speaker-choice" aria-describedby="consent-speakers-hint">
+        <legend>Quantas pessoas falam? (opcional)</legend>
+        <div class="speaker-options">
+          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="1"><span>1</span></label>
+          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="2"><span>2</span></label>
+          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="3"><span>3</span></label>
+          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="4+"><span>4+</span></label>
+          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="" checked><span>Não sei</span></label>
+        </div>
+        <div id="consent-speakers-exact-row" class="speaker-exact" hidden>
+          <label for="consent-speakers-exact">Número exato (opcional)</label>
+          <select id="consent-speakers-exact">
+            <option value="" selected>Não sei o número exato</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+            <option value="9">9</option>
+            <option value="10">10</option>
+            <option value="11">11</option>
+            <option value="12">12</option>
+            <option value="13">13</option>
+            <option value="14">14</option>
+            <option value="15">15</option>
+            <option value="16">16</option>
+            <option value="17">17</option>
+            <option value="18">18</option>
+            <option value="19">19</option>
+            <option value="20">20</option>
+          </select>
+        </div>
+        <p id="consent-speakers-hint" class="field-hint">Ajuda a separar as vozes. Se não souber, o app conta sozinho.</p>
+      </fieldset>
+      <details id="consent-advanced-options" class="advanced-options">
+        <summary>Opções avançadas de transcrição</summary>
+        <label for="consent-asr-provider">Modo de transcrição</label>
+        <select id="consent-asr-provider" name="asr_provider" aria-describedby="consent-asr-hint">
+          <option value="faster_whisper" selected>Padrão rápido (já pronto no PC)</option>
+          <option value="cohere_transcribe">Alternativo para português (baixa ~340 MB no 1º uso)</option>
+        </select>
+        <p id="consent-asr-hint" class="field-hint">Pronto no PC · 100% local. Recomendado para a maioria das reuniões.</p>
+      </details>
+      <label class="check-row" for="consent-check">
+        <input id="consent-check" type="checkbox" required>
+        <span>Confirmo que todas as pessoas presentes foram avisadas sobre a gravação desta reunião.</span>
+      </label>
+      <div class="btn-row">
+        <button type="button" id="consent-cancel">Cancelar</button>
+        <button type="submit" id="consent-start" class="btn-primary" disabled>Iniciar gravação</button>
+      </div>
+      <p id="consent-offline-hint" class="offline-action-hint"></p>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-heading" aria-describedby="confirm-message">
+    <h2 id="confirm-heading" data-confirm-title>Confirmar</h2>
+    <p id="confirm-message" data-confirm-message></p>
+    <div class="btn-row">
+      <button type="button" data-confirm-cancel>Cancelar</button>
+      <button type="button" class="btn-primary" data-confirm-ok>Confirmar</button>
+    </div>
+  </dialog>
+
+  <dialog id="pair-dialog" aria-labelledby="pair-heading" aria-describedby="pair-text">
+    <form id="pair-form" novalidate>
+      <h2 id="pair-heading">Parear este aparelho</h2>
+      <p id="pair-text">Este servidor exige o código de pareamento exibido no terminal do PC ao iniciar o cras.atas.</p>
+      <label for="pair-token">Código de pareamento</label>
+      <input id="pair-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="pair-error">
+      <p id="pair-error" class="field-hint" role="alert"></p>
+      <div class="btn-row">
+        <button type="button" id="pair-cancel">Cancelar</button>
+        <button type="submit" id="pair-submit" class="btn-primary">Parear</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="connection-dialog" aria-labelledby="connection-heading">
+    <form id="connection-form" novalidate>
+      <h2 id="connection-heading">Conexão com o PC</h2>
+      <dl class="meta-list">
+        <dt>Este app</dt>
+        <dd id="connection-origin"></dd>
+        <dt>Servidor em uso</dt>
+        <dd id="connection-current">Mesma origem (padrão)</dd>
+      </dl>
+      <label for="connection-url">Endereço do PC</label>
+      <input id="connection-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="connection-hint connection-status">
+      <p id="connection-hint" class="field-hint">Só é preciso quando o app foi aberto por outro endereço. Veja o guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+      <p id="connection-status" class="field-hint" role="status" aria-live="polite"></p>
+      <div class="btn-row">
+        <button type="button" id="connection-cancel">Fechar</button>
+        <button type="submit" id="connection-save" class="btn-primary">Testar e salvar</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" id="connection-reset">Usar mesma origem (padrão)</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Exemplo de ata (#29, RF-01): conteúdo fixo e fictício, sem rede, sem rota e sem ações. -->
+  <dialog id="example-dialog" class="example-dialog" aria-labelledby="example-heading">
+    <p class="example-badge">Exemplo</p>
+    <h2 id="example-heading" tabindex="-1">Exemplo de ata</h2>
+    <p class="example-note">Esta ata é inventada: pessoas, empresa e decisões são fictícias. A ata da sua reunião segue este formato, com o que foi dito nela.</p>
+    <article class="example-minutes" aria-labelledby="example-meeting-title">
+      <h3 id="example-meeting-title">Planejamento da semana na Padaria Exemplo</h3>
+      <section>
+        <h4>Participantes</h4>
+        <ul>
+          <li>Ana</li>
+          <li>Bruno</li>
+          <li>Carla</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Resumo executivo</h4>
+        <p>A equipe tratou da fila no balcão pela manhã e do prazo das encomendas. Bruno relatou que a fila cresce entre 7h e 9h. O grupo decidiu testar um segundo caixa nesse horário e definir um prazo mínimo para bolos.</p>
+      </section>
+      <section>
+        <h4>Tópicos e decisões</h4>
+        <ul>
+          <li><strong>Fila no balcão:</strong> abrir um segundo caixa das 7h às 9h, em teste por duas semanas.</li>
+          <li><strong>Encomendas:</strong> aceitar encomendas de bolo com pelo menos dois dias de antecedência.</li>
+          <li><strong>Cardápio:</strong> manter o cardápio atual até o fim do teste.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Ações e próximos passos</h4>
+        <ul>
+          <li>Montar a escala do segundo caixa. Responsável: Bruno. Prazo: sexta-feira.</li>
+          <li>Preparar o aviso sobre o prazo das encomendas. Responsável: Carla. Prazo: amanhã.</li>
+          <li>Apresentar o resultado do teste. Responsável: Ana. Prazo: daqui a duas semanas.</li>
+        </ul>
+      </section>
+    </article>
+    <p class="example-note">Em uma ata real, confira nomes, decisões e prazos antes de enviar.</p>
+    <div class="btn-row">
+      <button type="button" id="btn-example-close">Fechar exemplo</button>
+    </div>
+  </dialog>
+
+  <noscript>
+    <p class="notice">O cras.atas precisa de JavaScript ativado para gravar e gerar atas.</p>
+  </noscript>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,455 @@
+schema_version: 1
+spec_version: 1
+slug: cohere-transcribe-asr
+title: "Motor ASR Alternativo Cohere Transcribe 2 Nano (450M, Apache 2.0) Selecionável em PT-BR"
+issue: "https://github.com/afcc2000/cras-atas/issues/17"
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/cohere-transcribe-asr"
+base_sha: "646d2e67ea5bd33bdff2bf3bd54339bd1d89b848"
+mvp_baseline_sha: "85cbcdaa1829a4d3c9daad32f7c39f7406eea70f"
+risk: alto
+effort: 3
+wsjf: 3.33
+locked_at: "2026-12-15T18:33:14-03:00"
+
+artifacts:
+  intent: "intent/cohere-transcribe-asr/intent.md"
+  spec: "intent/cohere-transcribe-asr/spec.md"
+  plan: "intent/cohere-transcribe-asr/plan.md"
+  adrs:
+    - "Docs/adr/0006-asr-alternativo-cohere-transcribe.md"
+    - "Docs/adr/0002-pipeline-asr-faster-whisper-e-diarizacao-sherpa-onnx.md"
+    - "Docs/adr/0005-persistencia-local-sqlite-exclusao-lgpd-e-prontidao-play-store.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  smart_app_control: "enforced (VerifiedAndReputablePolicyState=1)"
+  hardware:
+    cpu: "Intel Core Ultra 9 288V (Lunar Lake)"
+    ram_gb: 32
+    gpu: "Intel Arc 140V integrated (no NVIDIA / no CUDA)"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+    onnxruntime: "1.32.0"
+    tokenizers: "0.23.3"
+    numpy: "2.5.5"
+    imageio_ffmpeg: "0.8.2"
+    faster_whisper: "1.2.1"
+    sherpa_onnx: "2.0.4"
+    forbidden_packages: ["av", "torch"]
+  shared_models_cache_dir: "%LOCALAPPDATA%\\cras-atas\\models"
+  cohere_cache_subdir: "cohere-transcribe-2.0-nano"
+
+isolation_rules:
+  forbidden_target_branches:
+    - "main"
+    - "dev"
+    - "sandbox/mvp-cras-atas"
+  autonomous_sandbox_branch: "sandbox/cohere-transcribe-asr"
+  human_gate_g5_owner: "@afcc2000"
+  public_repo_prohibitions:
+    - "Zero secrets, API keys, tokens or passwords in code, commits, PRs or fixtures"
+    - "Zero private IPs or tailnet hostnames"
+    - "Zero real human audio recordings, transcripts, minutes or SQLite databases"
+    - "Zero model binaries (.onnx, .onnx.data, .bsgz, .f32, .safetensors, .bin, .pt) tracked in Git"
+
+cohere_model_manifest:
+  repository: "whisperian/cohere-transcribe-2.0-nano-onnx"
+  upstream_source: "CohereLabs/cohere-transcribe-2.0-nano"
+  license: "Apache-2.0"
+  gated: false
+  hf_token_required: false
+  pinned_commit: "0f160e8363f4febc59b4d8524a12239995f25b5f"
+  base_url: "https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx/resolve/0f160e8363f4febc59b4d8524a12239995f25b5f"
+  bsgz_block_bytes: 1048576
+  download_size_mb: 340
+  required_runtime_files_count: 13
+  total_manifest_files_count: 15
+  prompts_pt:
+    verbatim: [13764, 7, 4, 5, 221, 149]
+    clean: [13764, 7, 4, 5, 222, 149]
+  eos_token_id: 3
+  max_length: 512
+  files:
+    - target: "config.json"
+      asset: "config.json"
+      encoding: "raw"
+      asset_bytes: 11722
+      asset_sha256: "116dbc63cec3d0e1b0400ae0cc97e834b6e8367229179e69c83798c566786a4f"
+      bytes: 11722
+      sha256: "116dbc63cec3d0e1b0400ae0cc97e834b6e8367229179e69c83798c566786a4f"
+    - target: "processor_config.json"
+      asset: "processor_config.json"
+      encoding: "raw"
+      asset_bytes: 1187
+      asset_sha256: "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"
+      bytes: 1187
+      sha256: "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"
+    - target: "LICENSE"
+      asset: "LICENSE"
+      encoding: "raw"
+      asset_bytes: 11358
+      asset_sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      bytes: 11358
+      sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    - target: "NOTICE.md"
+      asset: "NOTICE.md"
+      encoding: "raw"
+      asset_bytes: 1047
+      asset_sha256: "04a97d8d67c65624225f57f43a505157ec20eb997070364bc628c118c76ce374"
+      bytes: 1047
+      sha256: "04a97d8d67c65624225f57f43a505157ec20eb997070364bc628c118c76ce374"
+    - target: "frontend.f32"
+      asset: "frontend.f32"
+      encoding: "raw"
+      asset_bytes: 133184
+      asset_sha256: "9146ac7cbdcc9daa9d28e4ef7ee9959b44a6990a30e8af2698ead4ab49176f9f"
+      bytes: 133184
+      sha256: "9146ac7cbdcc9daa9d28e4ef7ee9959b44a6990a30e8af2698ead4ab49176f9f"
+    - target: "tokenizer.json"
+      asset: "tokenizer.json"
+      encoding: "raw"
+      asset_bytes: 1816684
+      asset_sha256: "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"
+      bytes: 1816684
+      sha256: "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"
+    - target: "encoder/model_with_timestamps.onnx"
+      asset: "encoder/model_with_timestamps.onnx"
+      encoding: "raw"
+      asset_bytes: 525031
+      asset_sha256: "0978b13c8fc9389338e8df61bd10f8ad18176c97977ab37df6d9a14f233e28fb"
+      bytes: 525031
+      sha256: "0978b13c8fc9389338e8df61bd10f8ad18176c97977ab37df6d9a14f233e28fb"
+    - target: "encoder/model.onnx.data"
+      asset: "encoder/model.onnx.data.bsgz"
+      encoding: "byte-shuffle-gzip-v1"
+      asset_bytes: 205877976
+      asset_sha256: "c1bbe19608d61f0296c2c3e54b7423e68ead2a347bef7350dd688d5f434d4ea9"
+      bytes: 339908608
+      sha256: "1d7d711fcf022efc109bc9bc76b683fb4dba174cc4af4b61cfe3155ff1b0b8f1"
+    - target: "cache_init/model.onnx"
+      asset: "cache_init/model.onnx"
+      encoding: "raw"
+      asset_bytes: 11955
+      asset_sha256: "a890b3b7f34edc7a721852155380418f3cc95c8f88204c07a4005aa8756b7888"
+      bytes: 11955
+      sha256: "a890b3b7f34edc7a721852155380418f3cc95c8f88204c07a4005aa8756b7888"
+    - target: "cache_init/model.onnx.data"
+      asset: "cache_init/model.onnx.data.bsgz"
+      encoding: "byte-shuffle-gzip-v1"
+      asset_bytes: 4206269
+      asset_sha256: "95a43b7152f665fe9616e9fa5886bed9f3ed9b69bb99b214d4b811c4d2213cc6"
+      bytes: 4874240
+      sha256: "dd3593f02f13bdce47c0c2be0ec510dc55cc22c811b76e6c7292ec7f773187ab"
+    - target: "decoder/model.onnx"
+      asset: "decoder/model.onnx"
+      encoding: "raw"
+      asset_bytes: 235381
+      asset_sha256: "29a52b7c228dce41c68e9ca404449d29de05280aa237fe48c3ce655a6de3a8fa"
+      bytes: 235381
+      sha256: "29a52b7c228dce41c68e9ca404449d29de05280aa237fe48c3ce655a6de3a8fa"
+    - target: "decoder/model.onnx.data"
+      asset: "decoder/model.onnx.data.bsgz"
+      encoding: "byte-shuffle-gzip-v1"
+      asset_bytes: 70880047
+      asset_sha256: "eedfd7c657c4ac80c3d81348776754c6d99d62d7480e07b7f0394064800c6225"
+      bytes: 142659584
+      sha256: "71b41f9a8fc277cb8a7b84960341ade869e37b64f9707d37a914aab3163d3ae6"
+    - target: "alignment/model.onnx"
+      asset: "alignment/model.onnx"
+      encoding: "raw"
+      asset_bytes: 53866384
+      asset_sha256: "e8d96f56a20f784674850d326ff3db525b3e8671661a8d279c4c01b3529797a7"
+      bytes: 53866384
+      sha256: "e8d96f56a20f784674850d326ff3db525b3e8671661a8d279c4c01b3529797a7"
+    - target: "alignment_tokenizer/tokenizer.json"
+      asset: "alignment_tokenizer/tokenizer.json"
+      encoding: "raw"
+      asset_bytes: 1639617
+      asset_sha256: "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+      bytes: 1639617
+      sha256: "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+    - target: "alignment_tokenizer/tokenizer_config.json"
+      asset: "alignment_tokenizer/tokenizer_config.json"
+      encoding: "raw"
+      asset_bytes: 269
+      asset_sha256: "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68"
+      bytes: 269
+      sha256: "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68"
+
+new_env_vars:
+  - name: CRAS_ASR_PROVIDER
+    type: string
+    default: "faster_whisper"
+    allowed_values: ["faster_whisper", "cohere_transcribe"]
+    sensitive: false
+    rule: "Default server ASR provider when client omits asr_provider."
+  - name: CRAS_COHERE_TRANSCRIPT_MODE
+    type: string
+    default: "verbatim"
+    allowed_values: ["verbatim", "clean"]
+    sensitive: false
+    rule: "Cohere Transcribe 2 Nano output mode; verbatim preserves literal accuracy for anti-hallucination minutes."
+  - name: CRAS_COHERE_AUTO_DOWNLOAD
+    type: bool
+    default: true
+    sensitive: false
+    rule: "When false, cohere_transcribe fails fast with asr_model_unavailable if local cache is missing."
+
+sqlite_migration:
+  table: "meetings"
+  additive_column: "asr_provider TEXT NOT NULL DEFAULT 'faster_whisper'"
+  column_position: "last (after updated_at)"
+  idempotent_migration: "PRAGMA table_info(meetings) + ALTER TABLE meetings ADD COLUMN asr_provider TEXT NOT NULL DEFAULT 'faster_whisper'"
+  unchanged_tables: ["speakers", "segments", "minutes", "processing_jobs"]
+  strict_test_updated_in: "C1 (tests/unit/test_db_and_lgpd.py::EXPECTED_COLUMNS)"
+
+api_contract_changes:
+  additive_only: true
+  endpoints:
+    - method: GET
+      path: "/api/v1/health"
+      auth: public
+      added_fields: ["asr_provider", "asr_providers"]
+      provider_order: ["faster_whisper", "cohere_transcribe"]
+      degraded_rule: "faster_whisper default never degrades when Cohere weights are absent; cohere_transcribe default degrades only if cohere_auto_download is false and weights are missing."
+      strict_tests_updated_in: "C1 (tests/unit/test_auth_and_config.py, tests/unit/test_health_and_auth_routes.py)"
+    - method: POST
+      path: "/api/v1/meetings"
+      auth: token_if_configured
+      added_form_field: "asr_provider? (faster_whisper | cohere_transcribe; defaults to settings.asr_provider)"
+      invalid_value_status: 400
+      invalid_value_code: "validation_error"
+    - method: POST
+      path: "/api/v1/meetings/{id}/reprocess"
+      auth: token_if_configured
+      added_body_field: "asr_provider? (faster_whisper | cohere_transcribe | null; null preserves current meeting provider)"
+    - method: GET
+      path: "/api/v1/meetings/{id}"
+      auth: token_if_configured
+      added_meeting_field: "meeting.asr_provider"
+    - method: GET
+      path: "/api/v1/meetings"
+      auth: token_if_configured
+      added_item_field: "items[].asr_provider"
+  new_meeting_status:
+    name: "preparing_model"
+    progress_pct: 25
+    stage_label: "Preparando modelo de transcrição"
+    in_active_statuses: true
+    emitted_when: "Only when asr_provider=='cohere_transcribe', weights are not cached locally, and cohere_auto_download==true."
+  new_error_codes:
+    - "asr_model_unavailable"
+    - "asr_failed"
+
+security_and_lgpd_rules:
+  - id: COH-SEC-01
+    rule: "Downloads use only pinned HTTPS URL at commit 0f160e8363f4febc59b4d8524a12239995f25b5f with dual SHA-256 verification (packed + restored), exact byte-size check, anti-path-traversal and atomic .part -> os.replace()."
+  - id: COH-SEC-02
+    rule: "ONNX Runtime telemetry is explicitly disabled (ort.disable_telemetry_events()); post-cache inference executes 100% offline with zero network calls."
+  - id: COH-SEC-03
+    rule: "Zero local paths, secrets or stack traces exposed in /api/v1/health or API error messages; SAFE_FIELDS adds only asr_provider and asr_model (never transcript or speaker text)."
+  - id: COH-SEC-04
+    rule: ".gitignore and verify-hygiene.ps1 explicitly block *.onnx.data, *.bsgz, *.f32 and *.safetensors from Git tracking."
+  - id: COH-SEC-05
+    rule: "Failure in Cohere download or inference preserves 100% of raw audio on disk and allows immediate recovery via faster-whisper."
+  - id: COH-SEC-06
+    rule: "Frontend additions follow O Amanhecer do Corvo tokens, WCAG 2.2 AA (>=4.5:1, >=44px/56px targets, focus-visible, prefers-reduced-motion), zero innerHTML, and sw.js cache bump v2 without caching /api/."
+
+testable_invariants:
+  - "Zero file overlap between slices in the same wave and across the entire feature DAG (C1..C6)."
+  - "pyproject.toml and uv.lock have zero diff relative to base SHA 646d2e67ea5bd33bdff2bf3bd54339bd1d89b848."
+  - "av (PyAV) and torch remain physically absent from .venv and sys.modules."
+  - "faster_whisper remains default across Settings, DB, API and PWA when client omits asr_provider."
+  - "MeetingWorker holds at most 1 resident ASR engine in memory, closing the previous engine when switching providers."
+  - "CohereTranscribeASR produces monotonic WordTimestamp tokens compatible with alignment.py without modifying alignment.py."
+  - "Existing 209 unit tests (with the 3 strict contract tests extended in C1) and faster-whisper ml_e2e pass with zero regressions."
+
+slices:
+  - id: C1
+    name: "Fundação Backend, Migração SQLite, /health Multi-Provider, Logging, Higiene/CI e 3 Testes Estritos"
+    wave: 1
+    dev_profile: senior
+    risk: alto
+    depends_on: []
+    files:
+      - { path: ".gitignore", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: ".github/workflows/ci.yml", action: alterado }
+      - { path: "scripts/verify-hygiene.ps1", action: alterado }
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: "backend/cras_atas/logging_utils.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/routes/health.py", action: alterado }
+      - { path: "tests/conftest.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "tests/unit/test_health_and_auth_routes.py", action: alterado }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
+    covers_rfs: [RF-01, RF-04, RF-06, RNF-02, RNF-05, RNF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: C2
+    name: "Camada Cliente HTTP/FormData Frontend (api.js, recorder.js) e Contrato Frontend"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/js/recorder.js", action: alterado }
+      - { path: "tests/unit/test_frontend_static_and_contracts.py", action: alterado }
+    covers_rfs: [RF-01, RF-06, RNF-04, RNF-06]
+    test_commands:
+      - "uv run ruff check tests"
+      - "uv run pytest tests/unit/test_frontend_static_and_contracts.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+
+  - id: C3
+    name: "Documentação Operacional (README.md) e Transparência LGPD (Docs/PRIVACY.md)"
+    wave: 1
+    dev_profile: padrao
+    risk: baixo
+    depends_on: []
+    files:
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+    covers_rfs: [RF-04, RF-05, RNF-03, RNF-05]
+    test_commands:
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+      - "git diff --check"
+
+  - id: C4
+    name: "Manifesto SHA-256 + .bsgz, Motor CohereTranscribeASR (ORT CPU + NumPy STFT + CTC/DP), Factory e ml_e2e Real"
+    wave: 2
+    dev_profile: senior
+    risk: alto
+    depends_on: [C1]
+    files:
+      - { path: "backend/cras_atas/services/models.py", action: alterado }
+      - { path: "scripts/download-models.ps1", action: alterado }
+      - { path: "backend/cras_atas/services/asr_cohere.py", action: novo }
+      - { path: "backend/cras_atas/services/asr.py", action: alterado }
+      - { path: "tests/unit/test_cohere_asr.py", action: novo }
+      - { path: "tests/integration/test_ml_pipeline_e2e.py", action: alterado }
+    covers_rfs: [RF-02, RF-03, RF-05, RF-06, RNF-01, RNF-02, RNF-03, RNF-05, RNF-06]
+    test_commands:
+      - "uv run python -c \"import importlib.util; assert importlib.util.find_spec('av') is None; assert importlib.util.find_spec('torch') is None\""
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny -IncludeCohere"
+      - "$env:CRAS_TEST_WHISPER_MODEL='tiny'; uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v"
+
+  - id: C5
+    name: "MeetingWorker Multi-Provider, Rotas /api/v1/meetings/* com asr_provider e create_app"
+    wave: 3
+    dev_profile: senior
+    risk: alto
+    depends_on: [C1, C4]
+    files:
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "backend/cras_atas/routes/meetings.py", action: alterado }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "tests/unit/test_meetings_api.py", action: alterado }
+    covers_rfs: [RF-01, RF-03, RF-04, RF-06, RNF-01, RNF-05, RNF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+  - id: C6
+    name: "PWA Cras Multi-Motor (index.html, views, app, sw v2), Full-Stack E2E e Auditoria openbot_browser"
+    wave: 4
+    dev_profile: senior
+    risk: alto
+    depends_on: [C1, C2, C5]
+    files:
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    covers_rfs: [RF-01, RF-03, RF-04, RF-06, RNF-04, RNF-05, RNF-06]
+    test_commands:
+      - "uv run ruff check backend tests"
+      - "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+acceptance_criteria:
+  - id: AC-01
+    rf: [RF-01, RNF-02, RNF-05, RNF-06]
+    ca: [CA-01, CA-04]
+    description: "Settings CRAS_ASR_PROVIDER=faster_whisper default, .env.example, SAFE_FIELDS, .gitignore, zero novas deps e ausencia fisica de av/torch sob Smart App Control."
+    command: "uv sync --locked --python 3.12; uv run python -c \"import importlib.util, numpy, onnxruntime, tokenizers; assert importlib.util.find_spec('av') is None; assert importlib.util.find_spec('torch') is None; assert tuple(int(x) for x in onnxruntime.__version__.split('.')[:2]) >= (1, 28)\"; uv run ruff check backend tests; uv run pytest tests/unit/test_auth_and_config.py -v"
+    expected: "Exit code 0; av e torch ausentes; onnxruntime >= 1.28; 0 erros ruff; contrato Settings/HealthResponse/SAFE_FIELDS/.gitignore verde."
+
+  - id: AC-02
+    rf: [RF-01, RF-04, RF-06, RNF-06]
+    ca: [CA-01]
+    description: "Migracao SQLite aditiva e idempotente de v0.1.0-mvp para meetings.asr_provider, persistencia/troca de provider e recovery de preparing_model."
+    command: "uv run pytest tests/unit/test_db_and_lgpd.py -v"
+    expected: "Exit code 0; banco legado migrado com default faster_whisper; EXPECTED_COLUMNS atualizado; recovery e delete LGPD verdes."
+
+  - id: AC-03
+    rf: [RF-04, RNF-05, RNF-06]
+    ca: [CA-01, CA-05]
+    description: "GET /api/v1/health expoe asr_provider e asr_providers[] sem caminhos ou segredos e nunca degrada o padrao faster_whisper por ausencia do Cohere."
+    command: "uv run pytest tests/unit/test_health_and_auth_routes.py -v"
+    expected: "Exit code 0; payload exato verificado; zero vazamento de caminhos locais ou tokens."
+
+  - id: AC-04
+    rf: [RF-05, RNF-03, RNF-05]
+    ca: [CA-04]
+    description: "Manifesto imutavel dos 15 arquivos (commit 0f160e83...) com dupla verificacao SHA-256, desempacotamento byte-shuffle-gzip-v1, anti-path-traversal e cache idempotente."
+    command: "uv run pytest tests/unit/test_cohere_asr.py -k 'model or manifest or bsgz or sha256 or traversal' -v"
+    expected: "Exit code 0; corrupcao/truncamento/traversal rejeitados sem residuos .part; cache valido sem redownload."
+
+  - id: AC-05
+    rf: [RF-02, RF-03, RF-06, RNF-02, RNF-03]
+    ca: [CA-02, CA-03, CA-05]
+    description: "CohereTranscribeASR offline (NumPy STFT, chunking >35s, 4 sessoes ORT mockadas, CohereWordAligner CTC/DP + alignment.py), create_asr e ASRModelUnavailableError."
+    command: "uv run pytest tests/unit/test_cohere_asr.py tests/unit/test_audio_and_alignment.py -v"
+    expected: "Exit code 0; word timestamps monotonicos compativeis com alignment.py; 0 regressoes em test_audio_and_alignment.py."
+
+  - id: AC-06
+    rf: [RF-01, RF-03, RF-04, RF-06, RNF-01, RNF-05, RNF-06]
+    ca: [CA-01, CA-05]
+    description: "MeetingWorker multi-provider (1 motor residente com close() na troca), preparing_model sob demanda, isolamento de falha preservando audio e recuperacao com faster_whisper."
+    command: "uv run pytest tests/unit/test_meetings_api.py -v"
+    expected: "Exit code 0; troca de motor fecha anterior; falha Cohere gera asr_model_unavailable preservando audio e reprocessamento com faster_whisper conclui; logs estruturados sem PII."
+
+  - id: AC-07
+    rf: [RF-02, RF-03, RF-05, RNF-01, RNF-02, RNF-03]
+    ca: [CA-01, CA-02, CA-03, CA-04]
+    description: "Pipeline ML real E2E em CPU Intel sem CUDA/av/torch/HF_TOKEN: download -IncludeCohere + CohereTranscribeASR offline pos-cache + SherpaOnnxDiarizer + alignment.py + LocalExtractiveMinutesGenerator + nao-regressao faster-whisper."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/download-models.ps1 -WhisperModel tiny -IncludeCohere; $env:CRAS_TEST_WHISPER_MODEL='tiny'; uv run pytest tests/integration/test_ml_pipeline_e2e.py -m ml_e2e -v"
+    expected: "Exit code 0; ambos motores concluem com >=2 falantes alternados (1,2,1,2), timestamps monotonicos, keywords PT-BR e ata valida sem av nem torch em sys.modules."
+
+  - id: AC-08
+    rf: [RF-01, RF-02, RF-03, RF-04, RF-05, RF-06]
+    ca: [CA-01, CA-03, CA-05]
+    description: "Ciclo HTTP full-stack com uvicorn real cobrindo selecao cohere_transcribe, falha asr_model_unavailable preservando audio, recuperacao via reprocess com faster_whisper, renomeacao global, exportacao e exclusao definitiva LGPD."
+    command: "uv run pytest tests/unit tests/integration/test_fullstack_e2e.py -v"
+    expected: "Exit code 0; toda a suite unitaria + fullstack E2E verde sem residuos em disco/SQLite/logs."
+
+  - id: AC-09
+    rf: [RF-01, RF-04, RF-06, RNF-04]
+    ca: [CA-06]
+    description: "PWA Cras com seletor de motor, dicas de estado, fallback 1-clique, reprocessamento com confirmacao, aba Privacidade, sw.js v2 e auditoria WCAG 2.2 AA no openbot_browser."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all; uv run pytest tests/unit/test_frontend_static_and_contracts.py -v"
+    browser_check: "Subir http://127.0.0.1:8420 e validar no openbot_browser (390x844 e 1280x800): seletor padrao faster_whisper, dicas de preparo/prontidao, dialogo de consentimento com seletor, cabecalho da reuniao exibindo motor, botao 'Processar com faster-whisper (padrão)' em falha Cohere, details de reprocessamento, aba Privacidade, 0 erros console/rede, 0 overflow horizontal, foco teclado e prefers-reduced-motion."
+    expected: "Exit code 0; 100% conformidade Design System Cras, zero innerHTML e WCAG 2.2 AA."
+
+  - id: AC-10
+    rf: [RNF-02, RNF-05, RNF-06]
+    ca: [CA-04, CA-06]
+    description: "Higiene de repositorio publico, git diff --check limpo e zero alteracao em pyproject.toml e uv.lock."
+    command: "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1; git diff --check; git diff 646d2e67ea5bd33bdff2bf3bd54339bd1d89b848 -- pyproject.toml uv.lock"
+    expected: "Exit code 0; diff vazio em pyproject.toml e uv.lock; 0 binarios de modelo, segredos ou PII rastreados."

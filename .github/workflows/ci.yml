@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - sandbox/mvp-cras-atas
+      - sandbox/demo-e-acabamento-ui
+      - sandbox/ata-ia-assinatura
+      - sandbox/ajustes-avisos-ui
+      - sandbox/visual-liquid-glass
+  push:
+    branches:
+      - main
+      - sandbox/mvp-cras-atas
+      - sandbox/demo-e-acabamento-ui
+      - sandbox/ata-ia-assinatura
+      - sandbox/ajustes-avisos-ui
+      - sandbox/visual-liquid-glass
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, tests, frontend static checks, and repository hygiene
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Run Ruff
+        run: uv run ruff check backend tests
+
+      - name: Run unit and integration tests
+        run: uv run pytest tests/unit tests/integration -m "not ml_e2e" -v
+
+      - name: Verify frontend static files
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all
+
+      - name: Audit public repository hygiene
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
