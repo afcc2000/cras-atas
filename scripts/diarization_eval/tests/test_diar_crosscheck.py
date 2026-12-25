@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scripts.diarization_eval import __main__ as cli
+from scripts.diarization_eval import contracts
 from scripts.diarization_eval import crosscheck as cc
 
 from cras_atas.schemas import RawDiarizationTurn
@@ -462,13 +464,286 @@ def test_reference_turns_are_read_and_their_hash_checked(tmp_path):
     assert cc.exit_code([check]) == 1
 
 
-def test_crosscheck_imports_only_stdlib_and_numpy():
+def test_crosscheck_imports_only_stdlib_numpy_and_the_study_contracts():
     tree = ast.parse(Path(cc.__file__).read_text(encoding="utf-8"))
-    names = set()
+    names, study = set(), set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 0
-            names.add(node.module.split(".")[0])
+            if node.module == "scripts.diarization_eval":
+                study.update(alias.name for alias in node.names)
+            else:
+                names.add(node.module.split(".")[0])
     assert names <= set(sys.stdlib_module_names) | {"numpy"}
+    assert study == {"contracts", "privacy"}  # nunca `scoring`
+
+
+# --- O comando `crosscheck` sobre uma pasta de resultados fictícia ----------------------------
+
+# Contas à mão do caso 1 (seção 4.6) com três palavras: a segunda cai no rótulo errado.
+HAND_RUN = {
+    "der": 100 * 1.75 / 19,
+    "miss": 0.0,
+    "false_alarm": 0.0,
+    "confusion": 1.75,
+    "total_s": 19.0,
+    "der_no_collar": 10.0,
+    "der_skip_overlap": 100 * 1.75 / 19,
+    "jer": 16.988304093567251,
+    "speakers_true": 2,
+    "speakers_found": 2,
+    "speakers_with_words": 2,
+    "word_accuracy": 200 / 3,
+    "words_scored": 3,
+    "words_excluded": 0,
+    "turn_accuracy": 100.0,
+    "mapping": {"0": "V01", "1": "V02"},
+}
+HEX = "a" * 64
+
+
+def _publish(folder: Path, name: str, **fields) -> str:
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"schema": 1, "inputs": {}, **fields}), "utf-8")
+    return contracts.text_sha256(path.read_bytes())
+
+
+def _run(stage, recording, turns, *, seconds=(1.0, 9.0), **extra) -> dict:
+    spec = contracts.RunSpec(
+        stage=stage,
+        candidate="A",
+        variant="cal" if stage == "E4" else "A055",
+        param=extra.pop("param", "0.55"),
+        recording=recording,
+        repetition=extra.pop("repetition", 1),
+        threads=8,
+        expected_speakers=contracts.RECORDING_SPEAKERS[recording],
+        wav_sha256=HEX,
+        model_sha256=HEX,
+        engine_code_sha256=HEX,
+    )
+    return contracts.RunResult(
+        spec=spec,
+        key=spec.key(),
+        status="ok",
+        reason="",
+        turns=turns,
+        t_load_s=seconds[0],
+        t_proc_s=seconds[1],
+        memory=contracts.Memory(peak_working_set=extra.pop("peak", 500)),
+        cpu_idle_before=90.0,
+        ac_power=True,
+        power_plan="plano",
+        first_of_session=extra.pop("first", False),
+        versions={},
+        started_at_utc="2026-01-01T00:00:00Z",
+        window="janela",
+        dry_run=False,
+        **extra,
+    ).to_dict()
+
+
+def _hand_summary() -> dict:
+    values = {
+        "der": HAND_RUN["der"],
+        "jer": HAND_RUN["jer"],
+        "word_accuracy": HAND_RUN["word_accuracy"],
+        "turn_accuracy": 100.0,
+        "speaker_error": 0.0,
+    }
+    nothing = dict.fromkeys(values)
+    quality = {"bands": {"2": values}, "macro": nothing, "micro": HAND_RUN["der"]}
+    return {
+        **quality,
+        "with_supertonic": {"bands": {}, "macro": nothing, "micro": None},
+        "without_supertonic": quality,
+        # repetições de 10, 30 e 20 s: mediana 20; a primeira da sessão levou 10
+        "time": {"recordings": {"med-2a": {"median_s": 20.0, "first_s": 10.0}}, "sum_s": 20.0},
+        "rtf": {"med-2a": 1.0},
+        "ram": {"med-2a": 700},
+        "repetitions": {
+            "med-2a": {"count": 3, "der_median": HAND_RUN["der"], "der_range": 0.0}
+        },
+        "der_outside_measurement": {},
+    }
+
+
+@pytest.fixture
+def study(tmp_path, monkeypatch) -> Path:
+    monkeypatch.setattr(contracts, "RESULTS_DIR", tmp_path)
+    recordings = []
+    for name in ("med-2a", *contracts.CALIBRATION_RECORDINGS):
+        turns = [
+            {"voice": "V01", "start": 0.0, "end": 10.0},
+            {"voice": "V02", "start": 10.0, "end": 20.0},
+        ]
+        digest = _publish(
+            tmp_path,
+            f"gabaritos/{name}.json",
+            recording=name,
+            wav_sha256=HEX,
+            script_sha256=HEX,
+            turns=turns,
+        )
+        recordings.append(
+            {
+                "id": name,
+                "set": "calibracao" if name.startswith("cal") else "medicao",
+                "voices": 2,
+                "duration": 20.0,
+                "overlap": 0.0,
+                "supertonic_share": 0.0,
+                "wav_sha256": HEX,
+                "rttm_sha256": HEX,
+                "turns_sha256": digest,
+                "script_sha256": HEX,
+            }
+        )
+    _publish(tmp_path, "manifesto.json", assets=[], voices=[], recordings=recordings)
+    words = [
+        {"start": a, "end": b, "text": "um", "segment": 0}
+        for a, b in ((1.0, 2.0), (10.5, 11.0), (15.0, 16.0))
+    ]
+    _publish(tmp_path, "palavras/med-2a.json", recording="med-2a", words=words)
+
+    hypothesis = [[0, 12, 0], [12, 20, 1]]
+    measured = [
+        _run(
+            "E5",
+            "med-2a",
+            hypothesis,
+            repetition=repetition,
+            seconds=(1.0, seconds),
+            peak=peak,
+            first=repetition == 1,
+            word_labels=[0, 0, 1],
+        )
+        for repetition, seconds, peak in ((1, 9.0, 500), (2, 29.0, 700), (3, 19.0, 600))
+    ]
+    _publish(tmp_path, "execucoes/E5-A.json", stage="E5", candidate="A", runs=measured)
+    perfect = [[0, 10, 0], [10, 20, 1]]
+    grid = contracts.GRIDS["A"].points()
+    _publish(
+        tmp_path,
+        "execucoes/E4-A.json",
+        stage="E4",
+        candidate="A",
+        runs=[
+            _run("E4", name, perfect, param=point)
+            for point in grid
+            for name in contracts.CALIBRATION_RECORDINGS
+        ],
+    )
+    row = {"der": dict.fromkeys(contracts.CALIBRATION_RECORDINGS, 0.0), "macro": 0.0}
+    _publish(
+        tmp_path,
+        "calibracao.json",
+        candidates={
+            "A": {
+                "default": "0.55",
+                "grid": grid,
+                "curve": [{"param": point, **row} for point in grid],
+                "extended": False,
+                "chosen": "0.55",
+                "reason": "menor DER macro",
+            }
+        },
+    )
+    _publish(
+        tmp_path,
+        "pontuacao.json",
+        runs=[
+            {"round": 1, "variant": "A055", "recording": "med-2a", "repetition": n, **HAND_RUN}
+            for n in (1, 2, 3)
+        ],
+        summary={"A055": _hand_summary()},
+    )
+    return tmp_path
+
+
+def _conference(folder: Path) -> tuple[dict, list[str]]:
+    document = json.loads((folder / "conferencia.json").read_text("utf-8"))
+    contracts.validate_result("conferencia", document)
+    return document, [item["item"] for item in document["items"] if not item["ok"]]
+
+
+def _edit(path: Path, change) -> None:
+    document = json.loads(path.read_text("utf-8"))
+    change(document)
+    path.write_text(json.dumps(document), "utf-8")
+
+
+def test_command_agrees_with_the_hand_numbers(study):
+    assert cli.main(["crosscheck"]) == contracts.ExitCode.OK
+    document, failed = _conference(study)
+    assert failed == []
+    items = {item["item"] for item in document["items"]}
+    assert {"A055/med-2a/r1.der", "calibracao.A.chosen", "summary.A055.micro"} <= items
+    assert "execucoes/E5-A.json" in document["inputs"]
+    assert not list(study.glob("*.part.json"))
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "item"),
+    [
+        (
+            "pontuacao.json",
+            lambda d: d["runs"][0].update(der=d["runs"][0]["der"] + 0.02),
+            "A055/med-2a/r1.der",
+        ),
+        (
+            "pontuacao.json",
+            lambda d: d["runs"][1].update(mapping={"0": "V02", "1": "V01"}),
+            "A055/med-2a/r2.mapping",
+        ),
+        ("pontuacao.json", lambda d: d["runs"].pop(), "runs"),
+        (
+            "pontuacao.json",
+            lambda d: d["summary"]["A055"]["time"].update(sum_s=21.0),
+            "summary.A055.time.sum_s",
+        ),
+        (
+            "execucoes/E5-A.json",
+            lambda d: d["runs"][0].update(word_labels=[0, 1, 1]),
+            "word_labels:A055/med-2a/r1/t8",
+        ),
+        (
+            "calibracao.json",
+            lambda d: d["candidates"]["A"].update(chosen="0.50"),
+            "calibracao.A.chosen",
+        ),
+        (
+            "manifesto.json",
+            lambda d: d["recordings"][0].update(turns_sha256="0" * 64),
+            "turns_sha256:med-2a",
+        ),
+    ],
+)
+def test_any_difference_exits_with_one(study, name, change, item):
+    _edit(study / name, change)
+    assert cli.main(["crosscheck"]) == contracts.ExitCode.FAILURE
+    assert item in _conference(study)[1]
+
+
+def test_optional_stage_stays_out_of_the_time_summary(study):
+    # Mesmo `expected_speakers` da E5: só a etapa separa a E7 (plano 4.3).
+    slow = _run("E7", "med-2a", [[0, 20, 0]], seconds=(100.0, 900.0), peak=9999, first=True)
+    measured = json.loads((study / "execucoes/E5-A.json").read_text("utf-8"))["runs"][0]
+    assert slow["spec"]["expected_speakers"] == measured["spec"]["expected_speakers"]
+    _publish(study, "execucoes/E7-A.json", stage="E7", candidate="A", runs=[slow])
+    assert cli.main(["crosscheck"]) == contracts.ExitCode.OK
+    document, _ = _conference(study)
+    found = {item["item"]: item["checked"] for item in document["items"]}
+    assert found["summary.A055.time.sum_s"] == 20.0
+    assert found["summary.A055.ram.med-2a"] == 700
+
+
+def test_missing_and_invalid_files_have_their_own_exit_codes(study):
+    (study / "pontuacao.json").write_text('{"schema": 1}', "utf-8")
+    assert cli.main(["crosscheck"]) == contracts.ExitCode.INTEGRITY
+    (study / "pontuacao.json").unlink()
+    assert cli.main(["crosscheck"]) == contracts.ExitCode.USAGE
+    assert not (study / "conferencia.json").exists()

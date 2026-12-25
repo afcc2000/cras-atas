@@ -1,6 +1,7 @@
 """Conferência independente do estudo de vozes (plan.md 4.8, spec.md D5 e D6).
 
-Segunda conta, escrita a partir do plano, sem a pontuação nem o app: só a biblioteca padrão.
+Segunda conta, escrita a partir do plano, sem a pontuação nem o app: só a biblioteca padrão e,
+do próprio estudo, os contratos (S1) e a conferência de privacidade do que é gravado.
 Trecho de duração zero (`fim <= início`) sai antes de tudo. No mapeamento e nos acertos, os
 tempos viram microssegundos inteiros, para comparar e empatar sem erro de ponto flutuante. O
 falante por palavra é a exceção: segue a conta do app, em ponto flutuante de 64 bits.
@@ -8,12 +9,15 @@ falante por palavra é a exceção: segue a conta do app, em ponto flutuante de 
 
 import hashlib
 import json
+import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
 from statistics import fmean, median
+
+from scripts.diarization_eval import contracts, privacy
 
 TICKS = 1_000_000
 COLLAR_S = 0.5  # largura total: ±0,25 s em cada fronteira do gabarito
@@ -275,15 +279,20 @@ def medians(by_recording: Mapping[str, Sequence[float]]) -> dict[str, float]:
     return {name: median(values) for name, values in by_recording.items()}
 
 
-def band_means(values: Mapping[str, float], voices: Mapping[str, int]) -> tuple[dict, float]:
-    """Média por faixa (2, 3, 4 e 5-8 vozes) e macro, a média das 4 faixas."""
-    bands: dict[str, list] = {"2": [], "3": [], "4": [], "5-8": []}
+def _by_band(values: Mapping[str, float], voices: Mapping[str, int]) -> dict[str, float]:
+    """Média das faixas (2, 3, 4 e 5-8 vozes) que têm alguma gravação."""
+    bands: dict[str, list] = {}
     for name, value in values.items():
         count = voices[name]
-        bands["5-8" if 5 <= count <= 8 else str(count)].append(value)
-    if not all(bands.values()):
+        bands.setdefault("5-8" if 5 <= count <= 8 else str(count), []).append(value)
+    return {band: fmean(found) for band, found in bands.items()}
+
+
+def band_means(values: Mapping[str, float], voices: Mapping[str, int]) -> tuple[dict, float]:
+    """Média por faixa (2, 3, 4 e 5-8 vozes) e macro, a média das 4 faixas."""
+    means = _by_band(values, voices)
+    if len(means) != len(contracts.BANDS):
         raise ValueError("falta gravação em alguma faixa")
-    means = {band: fmean(found) for band, found in bands.items()}
     return means, fmean(means.values())
 
 
@@ -405,3 +414,433 @@ def read_turns(path: Path, expected_sha256: str) -> tuple[list[tuple], Check]:
         f"turns_sha256:{document['recording']}", expected_sha256, hashlib.sha256(data).hexdigest()
     )
     return [(turn["start"], turn["end"], turn["voice"]) for turn in document["turns"]], check
+
+
+# --- Leitura do que foi publicado -------------------------------------------------------------
+
+SECONDS_TOLERANCE = 1e-6
+RATIO_TOLERANCE = 1e-9
+QUALITY = ("der", "jer", "word_accuracy", "turn_accuracy", "speaker_error")
+SECONDS_FIELDS = ("miss", "false_alarm", "confusion", "total_s")
+PERCENT_FIELDS = (
+    "der",
+    "der_no_collar",
+    "der_skip_overlap",
+    "jer",
+    "word_accuracy",
+    "turn_accuracy",
+)
+COUNT_FIELDS = (
+    "speakers_true",
+    "speakers_found",
+    "speakers_with_words",
+    "words_scored",
+    "words_excluded",
+)
+ROUNDS = tuple(name for name in contracts.VARIANTS if name != "cal")
+
+
+class _Published:
+    """Arquivos de `Docs/avaliacoes/diarizacao`, com o hash de tudo o que foi lido."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self.hashes: dict[str, str] = {}
+
+    def result(self, kind: str, name: str) -> dict:
+        try:
+            data = (self.folder / name).read_bytes()
+        except FileNotFoundError as exc:
+            raise contracts.UsageError(f"Falta publicar {name}.") from exc
+        try:
+            self.hashes[name] = contracts.text_sha256(data)
+            document = json.loads(data)
+            contracts.validate_result(kind, document)
+        except ValueError as exc:
+            raise contracts.IntegrityError(f"Contrato inválido em {name}: {exc}") from exc
+        return document
+
+    def ok_runs(self) -> list:
+        """Execuções `ok` e fora do ensaio de E4 a E7; quem chama filtra por `spec.stage`."""
+        runs, seen = [], set()
+        for stage in ("E4", "E5", "E6", "E7"):
+            for candidate in contracts.CANDIDATES:
+                name = f"execucoes/{stage}-{candidate}.json"
+                if not (self.folder / name).is_file():
+                    continue
+                for row in self.result("execucoes", name)["runs"]:
+                    if row["status"] != "ok" or row["dry_run"]:
+                        continue
+                    try:
+                        run = contracts.RunResult.from_dict(row)
+                        turns = [(start, end, int(who)) for start, end, who in run.turns]
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise contracts.IntegrityError(f"Execução inválida em {name}.") from exc
+                    spec = run.spec
+                    if (spec.stage, spec.candidate) != (stage, candidate):
+                        raise contracts.IntegrityError(f"Execução no arquivo errado: {name}.")
+                    identity = (
+                        stage,
+                        candidate,
+                        spec.variant,
+                        spec.param,
+                        spec.recording,
+                        spec.repetition,
+                        spec.threads,
+                    )
+                    if identity in seen:
+                        raise contracts.IntegrityError(f"Execução ok repetida em {name}.")
+                    seen.add(identity)
+                    runs.append((run, turns))
+        return runs
+
+
+class _Study:
+    def __init__(self, folder: Path):
+        self.published = _Published(folder)
+        manifest = self.published.result("manifesto", "manifesto.json")
+        self.recordings = {entry["id"]: entry for entry in manifest["recordings"]}
+        self.checks: list[Check] = []
+        self._turns: dict[str, list] = {}
+        self._words: dict[str, list] = {}
+
+    def entry(self, spec) -> dict:
+        entry = self.recordings.get(spec.recording)
+        if entry is None or entry["wav_sha256"] != spec.wav_sha256:
+            raise contracts.IntegrityError(f"WAV de {spec.recording} difere do manifesto.")
+        return entry
+
+    def reference(self, recording: str) -> list[tuple]:
+        if recording not in self._turns:
+            name = f"gabaritos/{recording}.json"
+            if self.published.result("gabaritos", name)["recording"] != recording:
+                raise contracts.IntegrityError(f"Gravação errada em {name}.")
+            turns, check = read_turns(
+                self.published.folder / name, self.recordings[recording]["turns_sha256"]
+            )
+            self._turns[recording] = turns
+            self.checks.append(check)
+        return self._turns[recording]
+
+    def words(self, recording: str) -> list[tuple]:
+        if recording not in self._words:
+            name = f"palavras/{recording}.json"
+            document = self.published.result("palavras", name)
+            if document["recording"] != recording:
+                raise contracts.IntegrityError(f"Gravação errada em {name}.")
+            self._words[recording] = [(w["start"], w["end"]) for w in document["words"]]
+        return self._words[recording]
+
+
+# --- Números conferidos -----------------------------------------------------------------------
+
+
+def _digest(value: object) -> str:
+    """Listas longas entram em `conferencia.json` só pelo hash."""
+    return hashlib.sha256(contracts.canonical_json(value)).hexdigest()
+
+
+def _measure(study: _Study, run, turns) -> dict:
+    """Todas as contas de uma execução; os acertos por palavra só na E5."""
+    spec = run.spec
+    duration = study.entry(spec)["duration"]
+    reference = study.reference(spec.recording)
+    main = score(reference, turns, duration)
+    found = len({who for start, end, who in turns if end > start})
+    true = len({voice for start, end, voice in reference if end > start})
+    values = {
+        "der": main.der,
+        "miss": main.miss_s,
+        "false_alarm": main.false_alarm_s,
+        "confusion": main.confusion_s,
+        "total_s": main.total_s,
+        "der_no_collar": score(reference, turns, duration, collar=0).der,
+        "der_skip_overlap": score(reference, turns, duration, skip_overlap=True).der,
+        "jer": main.jer,
+        "mapping": main.mapping,
+        "speakers_true": true,
+        "speakers_found": found,
+        "speaker_error": speaker_error(found, true),
+    }
+    if spec.stage != "E5":
+        return values
+    words = study.words(spec.recording)
+    labels = label_words(turns, words)
+    hits = word_accuracy(reference, words, labels, main.mapping)
+    study.checks.append(
+        compare_exact(
+            f"word_labels:{spec.variant}/{spec.recording}/r{spec.repetition}/t{spec.threads}",
+            _digest(
+                labels
+                if run.word_labels is None and not contracts.has_speaker_turn(run.turns)
+                else run.word_labels
+            ),
+            _digest(labels),
+        )
+    )
+    return values | {
+        "word_accuracy": hits.percent,
+        "words_scored": hits.scored,
+        "words_excluded": hits.excluded,
+        "speakers_with_words": speaker_counts(turns, labels)[1],
+        "turn_accuracy": turn_accuracy(reference, turns, main.mapping).percent,
+    }
+
+
+def _quality(study: _Study, by_recording: Mapping[str, Mapping]) -> dict:
+    """Faixas, macro e micro das gravações de medição dadas (mediana das repetições)."""
+    voices = {name: contracts.RECORDING_SPEAKERS[name] for name in by_recording}
+    per_metric = {
+        metric: _by_band({n: row[metric] for n, row in by_recording.items()}, voices)
+        for metric in QUALITY
+    }
+    bands = {
+        band: {metric: per_metric[metric][band] for metric in QUALITY}
+        for band in per_metric["der"]
+    }
+    full = len(bands) == len(contracts.BANDS)
+    total = sum(row["total_s"] for row in by_recording.values())
+    return {
+        "bands": bands,
+        "macro": {m: fmean(per_metric[m].values()) if full else None for m in QUALITY},
+        # ponderada pelo tempo: os componentes (medianas por gravação) somados sobre a fala total
+        "micro": (
+            100
+            * sum(
+                row["miss"] + row["false_alarm"] + row["confusion"]
+                for row in by_recording.values()
+            )
+            / total
+            if total
+            else None
+        ),
+    }
+
+
+def _summary(study: _Study, rows: Sequence[tuple]) -> dict:
+    """Agregados de uma rodada; `rows` são `(execução, contas)` com 8 threads."""
+    grouped: dict[str, list] = {}
+    for run, values in rows:
+        grouped.setdefault(run.spec.recording, []).append((run, values))
+    middle = {
+        name: {
+            key: median(values[key] for _, values in found)
+            for key in found[0][1]
+            if key != "mapping"
+        }
+        for name, found in grouped.items()
+    }
+    measured = {n: v for n, v in middle.items() if n in contracts.RECORDING_SPEAKERS
+                and study.recordings[n]["set"] == "medicao"}
+    shared = {n for n in measured if (study.recordings[n]["supertonic_share"] or 0) > 0}
+    durations = {name: study.recordings[name]["duration"] for name in grouped}
+    times = time_summary(
+        [(run.spec.recording, run.t_load_s, run.t_proc_s) for run, _ in rows], durations
+    )
+    first = {}
+    for run, _ in rows:
+        if run.first_of_session:
+            first.setdefault(run.spec.recording, run.t_load_s + run.t_proc_s)
+    ders = {name: [values["der"] for _, values in found] for name, found in grouped.items()}
+    return {
+        **_quality(study, measured),
+        "with_supertonic": _quality(study, {n: v for n, v in measured.items() if n in shared}),
+        "without_supertonic": _quality(
+            study, {n: v for n, v in measured.items() if n not in shared}
+        ),
+        "time": {
+            "recordings": {
+                name: {"median_s": value, "first_s": first.get(name)}
+                for name, value in times.by_recording.items()
+            },
+            "sum_s": sum(times.by_recording[name] for name in measured),
+        },
+        "rtf": {name: value / durations[name] for name, value in times.by_recording.items()},
+        "ram": {
+            name: max(
+                (run.memory.peak_working_set for run, _ in found
+                 if run.memory.peak_working_set is not None),
+                default=None,
+            )
+            for name, found in grouped.items()
+        },
+        "repetitions": {
+            name: {
+                "count": len(found),
+                "der_median": median(found),
+                "der_range": max(found) - min(found),
+            }
+            for name, found in ders.items()
+        },
+        "der_outside_measurement": {
+            name: values["der"] for name, values in middle.items() if name not in measured
+        },
+    }
+
+
+def _tolerance(path: Sequence[str]) -> float | None:
+    """Folga pelo lugar do número no resumo; `None` é igualdade exata."""
+    if path[1] in ("ram",) or path[-1] == "count":
+        return None
+    if path[1] == "time":
+        return SECONDS_TOLERANCE
+    if path[1] == "rtf" or path[-1] == "speaker_error":
+        return RATIO_TOLERANCE
+    return TOLERANCE_PP
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _compare(item: str, official: object, checked: object, tolerance: float | None) -> Check:
+    if tolerance is None or not (_is_number(official) and _is_number(checked)):
+        return compare_exact(item, official, checked)
+    difference = abs(official - checked)
+    return Check(item, official, checked, difference, round(difference, 9) <= tolerance)
+
+
+def _compare_tree(path: tuple, official: object, checked: object) -> list[Check]:
+    """Compara o resumo folha a folha; o que só existe de um lado reprova."""
+    if isinstance(official, Mapping) and isinstance(checked, Mapping):
+        found = []
+        for key in sorted(set(official) | set(checked)):
+            if key in official and key in checked:
+                found += _compare_tree((*path, key), official[key], checked[key])
+            else:
+                where = "official" if key in official else "checked"
+                found.append(Check(".".join((*path, key)), where, "ausente do outro", None, False))
+        return found
+    return [_compare(".".join(("summary", *path)), official, checked, _tolerance(path))]
+
+
+def _check_scores(study: _Study, runs: Sequence[tuple], official: Mapping) -> None:
+    rows: dict[str, list] = {}
+    standard: dict[str, tuple] = {}
+    for run, turns in runs:
+        spec = run.spec
+        # a E7 é só informação (plano 4.3): o filtro é a etapa, nunca `expected_speakers`
+        if spec.stage not in ("E5", "E6") or spec.variant not in ROUNDS:
+            continue
+        values = _measure(study, run, turns)
+        if spec.threads != contracts.THREADS:
+            continue
+        rows.setdefault(spec.variant, []).append((run, values))
+        if spec.stage == "E5":
+            standard[f"{spec.variant}/{spec.recording}/r{spec.repetition}"] = (run, values)
+    if not standard:
+        raise contracts.UsageError("Faltam execuções ok publicadas da E5.")
+    listed = [
+        (f"{row['variant']}/{row['recording']}/r{row['repetition']}", row)
+        for row in official["runs"]
+    ]
+    published = dict(listed)
+    # lista, não conjunto: linha repetida no oficial também reprova
+    study.checks.append(compare_exact("runs", sorted(n for n, _ in listed), sorted(standard)))
+    for name in sorted(set(published) & set(standard)):
+        row, (run, values) = published[name], standard[name]
+        study.checks.append(
+            compare_exact(f"{name}.round", row["round"], ROUNDS.index(run.spec.variant) + 1)
+        )
+        for key in PERCENT_FIELDS:
+            study.checks.append(compare_percent(f"{name}.{key}", row[key], values[key]))
+        for key in SECONDS_FIELDS:
+            study.checks.append(
+                _compare(f"{name}.{key}", row[key], values[key], SECONDS_TOLERANCE)
+            )
+        for key in COUNT_FIELDS:
+            study.checks.append(compare_exact(f"{name}.{key}", row[key], values[key]))
+        study.checks.append(compare_mapping(f"{name}.mapping", row["mapping"], values["mapping"]))
+    summary = {variant: _summary(study, found) for variant, found in rows.items()}
+    study.checks += _compare_tree((), official["summary"], summary)
+
+
+def _check_calibration(study: _Study, runs: Sequence[tuple], official: Mapping) -> None:
+    ders: dict[str, dict] = {}
+    for run, turns in runs:
+        spec = run.spec
+        if spec.stage != "E4" or spec.variant != "cal":
+            continue
+        duration = study.entry(spec)["duration"]
+        result = score(study.reference(spec.recording), turns, duration)
+        point = ders.setdefault(spec.candidate, {}).setdefault(Decimal(spec.param), {})
+        point[spec.recording] = result.der
+    study.checks.append(compare_exact("calibracao.candidates", sorted(official), sorted(ders)))
+    for candidate in sorted(set(official) & set(ders)):
+        found, row, grid = ders[candidate], official[candidate], GRIDS[candidate]
+        item = f"calibracao.{candidate}"
+        if any(set(by) != set(contracts.CALIBRATION_RECORDINGS) for by in found.values()):
+            raise contracts.IntegrityError(f"Faltam gravações na E4 de {candidate}.")
+        curve = {point: fmean(by.values()) for point, by in found.items()}
+        try:
+            choice = choose_parameter(curve, grid)
+        except ValueError as exc:
+            raise contracts.IntegrityError(f"E4 de {candidate}: {exc}") from exc
+        published = {Decimal(point["param"]): point for point in row["curve"]}
+        study.checks += [
+            compare_exact(f"{item}.default", row["default"], f"{grid.default:.2f}"),
+            compare_exact(f"{item}.grid", row["grid"], [f"{p:.2f}" for p in grid.points]),
+            compare_exact(f"{item}.extended", row["extended"], choice.extended),
+            compare_exact(f"{item}.chosen", row["chosen"], f"{choice.chosen:.2f}"),
+            compare_exact(
+                f"{item}.points",
+                [f"{p:.2f}" for p in sorted(published)],
+                [f"{p:.2f}" for p in sorted(curve)],
+            ),
+        ]
+        for point in sorted(set(published) & set(curve)):
+            name = f"{item}.{point:.2f}"
+            study.checks.append(
+                compare_percent(f"{name}.macro", published[point]["macro"], curve[point])
+            )
+            study.checks += [
+                compare_percent(f"{name}.{rec}", published[point]["der"][rec], found[point][rec])
+                for rec in contracts.CALIBRATION_RECORDINGS
+            ]
+
+
+def crosscheck_study(folder: Path) -> tuple[dict, list[Check]]:
+    """Recalcula o que foi publicado; devolve o `conferencia.json` e as conferências."""
+    study = _Study(folder)
+    official = study.published.result("pontuacao", "pontuacao.json")
+    calibration = study.published.result("calibracao", "calibracao.json")
+    try:
+        runs = study.published.ok_runs()
+        _check_scores(study, runs, official)
+        _check_calibration(study, runs, calibration["candidates"])
+    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError) as exc:
+        raise contracts.IntegrityError(
+            f"Resultado publicado fora do formato ({type(exc).__name__}: {exc})."
+        ) from exc
+    document = {
+        "schema": contracts.SCHEMA_VERSION,
+        "inputs": study.published.hashes,
+        "items": [asdict(check) for check in study.checks],
+    }
+    contracts.validate_result("conferencia", document)
+    return document, study.checks
+
+
+def _write(path: Path, document: Mapping) -> None:
+    """Troca o arquivo de uma vez, e só depois de passar pela conferência de privacidade."""
+    partial = path.with_name(f"{path.stem}.part.json")
+    try:
+        partial.write_text(
+            json.dumps(document, indent=1, ensure_ascii=False, allow_nan=False) + "\n", "utf-8"
+        )
+        privacy.ensure_publishable([partial])
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def cmd_crosscheck(_args: object) -> int:
+    """0 tudo igual; 1 alguma diferença; 2 falta arquivo; 3 conteúdo inválido."""
+    folder = contracts.RESULTS_DIR
+    document, checks = crosscheck_study(folder)
+    _write(folder / "conferencia.json", document)
+    failed = [check.item for check in checks if not check.ok]
+    print(f"Conferência: {len(checks)} item(ns), {len(failed)} diferença(s).")
+    for item in failed[:20]:
+        print(f"  diferente: {item}")
+    return exit_code(checks)
