@@ -106,7 +106,8 @@
 }
 
 .audio-player.glass {
-  padding: var(--space-3);
+  /* Só nas laterais: altura a mais esconde a fala focada em tela baixa (CA-100.1). */
+  padding-inline: var(--space-2);
   border-radius: var(--radius-surface);
 }
 
@@ -118,6 +119,11 @@ dialog #connection-status:not(:empty) {
   padding: var(--space-2) var(--space-3);
   background: var(--bg-snow);
   color: var(--ink-dark);
+}
+
+/* No player a caixa não ganha altura, pelo mesmo motivo do player. */
+.audio-player .audio-player-error {
+  padding-block: 0;
 }
 
 /*
