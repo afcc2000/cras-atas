@@ -1,19 +1,19 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **G3 parcial. Aprovar este PR libera só três fatias: `V0a`, `V1` e `V2`.**
+> **Novo G3, plano final. Aprovar este PR libera a `V0` e a `V3` a `V17`, nesta ordem e uma por vez.**
 >
-> **`V0` e `V3` a `V17` continuam bloqueadas**, mesmo com este PR mergeado. Estão aqui como contexto e ainda vão mudar. Só abrem com a lista completa da seção 2.1, que inclui a `F2` (#105), os ajustes de avisos (#133, #147, #148), o plano final e um **novo G3**.
+> `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. Nada mais trava a fila além da ordem dela.
 
 | Campo | Valor |
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
 | Base aprovada (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
-| Código lido | `sandbox/ata-ia-assinatura` @ `2d24b1c37868993ef5bbd07107d977fdfab52e49`: Onda 4, `F1` e CI desta sandbox; sem a `F2` |
-| Conferido contra | `F2` @ `e9eb1a076cfbe1b4765ab579e044ead28f9a264b` (PR #159, ainda sem merge), só para V1 e V2 |
+| Código lido (origem do V0) | `sandbox/ajustes-avisos-ui` @ `3005e6b752a9bceaf8882a6581de3bcfb128e1af`: Onda 4, `F1`, `F2`, `Q2`, `A0` e `A1`. Toda linha citada neste plano é desse SHA |
+| Destino do V0 | `sandbox/visual-liquid-glass` @ `20f9ba03d6832e0878e2768149216496979496a1`, com `V0a`, `V1` e `V2` |
 | Documentos que valem | `intent.md`, `critica-design.md`, `spec.md` e `Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md` |
 | Risco, esforço, WSJF | alto, 5, 2,20 |
-| Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no G3 parcial |
+| Data e autoria | 24/12/2026, Arquiteto (IA), para aprovação no novo G3 |
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da própria fatia. Texto de tela: copiar da spec ou da crítica, sem mudar palavra. Se algo não bater com o código, **pare e devolva ao Maestro**.
 
@@ -23,39 +23,44 @@
 
 | Item | Total |
 | --- | --- |
-| Liberadas agora | 3: V0a, V1 e V2 |
+| Liberadas por este G3 | 16: V0 e V3 a V17 |
+| Já mergeadas | 3: V0a, V1 e V2 |
 | Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
-| Testes novos | 62, em 3 arquivos |
-| Testes atuais que mudam | 42, em lista fechada (seção 4.2) |
-| Em paralelo | só V1 e V2. Da V3 em diante, uma por vez |
+| Testes novos | 62, em 3 arquivos: 11 já entraram com V1 e V2, 51 faltam |
+| Testes atuais que mudam | 45, em lista fechada (seção 4.2) |
+| Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
 ### Palavras usadas
 
-- **V0a e V0:** os dois syncs. O V0a é o antecipado, sem a `F2`. O V0 é o final, com a `F2` e os ajustes.
-- **N0:** número do cache que vem do **V0**, o sync final. O cache é o que faz o celular pegar a versão nova do app.
+- **V0a e V0:** os dois syncs. O V0a foi o antecipado, sem a `F2`. O V0 é o final, com a `F2` e os ajustes.
+- **Origem:** `sandbox/ajustes-avisos-ui` @ `3005e6b7`, de onde o V0 traz o código.
+- **N0:** número do cache que vem do V0. É o **`v10`**, lido em `frontend/sw.js:3` da origem. O cache é o que faz o celular pegar a versão nova do app.
 - **Fila:** fatias que mexem nos mesmos arquivos e por isso entram uma por vez.
 - **Harness:** o navegador sem janela, com servidor simulado, que os testes já usam.
 - **Mutante:** cópia do app com um defeito proposital. O teste precisa reprovar essa cópia.
 
-### Spec × código da base
+### Spec × código da origem
 
 **Aprovar o G3 aprova estas leituras.** Nenhuma muda requisito nem decisão do André.
 
 | # | Na spec | No código ou no pedido | Como o plano resolve |
 | --- | --- | --- | --- |
-| 1 | A fatia 0 liga o CI em `ci.yml` | O André autorizou em 24/12 e o PR #170 já ligou, em `2d24b1c3` | Nenhuma fatia edita `ci.yml`. Ele chega pronto pelo V0a (seção 2.2) |
-| 2 | "Nenhuma fatia começa antes" e "um sync só" | O Maestro concedeu exceção em 24/12. Os ajustes de avisos vieram depois da spec e mexem em `app.js` e `index.html` | Dois syncs: V0a agora, só para V1 e V2; V0 depois da `F2` **e** dos ajustes. Para V3 em diante, a regra da spec continua inteira (seção 2.1) |
+| 1 | A fatia 0 liga o CI em `ci.yml` | O André autorizou em 24/12 e o PR #170 já ligou, em `2d24b1c3` | Nenhuma fatia edita `ci.yml`. O V0 traz o limite de 30 min que a origem já tem (seção 2.2) |
+| 2 | "Nenhuma fatia começa antes" e "um sync só" | O Maestro concedeu exceção em 24/12, só para V0a, V1 e V2 | Dois syncs: o V0a já entrou; o V0 vem depois da `F2` **e** dos ajustes. Para V3 em diante, a regra da spec foi cumprida inteira (seção 2.1) |
 | 3 | DC-01, 02, 03 e 04 juntos | O pedido da issue põe DC-01/02/03/17 primeiro | DC-17 já está feito; V1 traz a DC-01; V4 traz 02, 03 e 04. Nada visual entra antes |
-| 4 | G13 aceita sombra em três lugares | `.speaker-option` usa sombra interna (`app.css:791`) | Vira `outline`, na V4, com a mesma garantia no teste |
-| 5 | Só `opacity` e `transform` se movem | O medidor de som anima largura (`app.css:586`) | `transform: scaleX`, na V4 |
+| 4 | G13 aceita sombra em três lugares | `.speaker-option` usa sombra interna (`app.css:797`) | Vira `outline`, na V4, com a mesma garantia no teste |
+| 5 | Só `opacity` e `transform` se movem | O medidor de som anima largura (`app.css:592`) | `transform: scaleX`, na V4 |
 | 6 | Sem gradiente | O `range` nativo costuma pintar o avanço com gradiente | O `<progress>` atual fica atrás, como preenchimento (V14) |
 | 7 | "Devolve as 23 reuniões" | O histórico carrega 20 por página | A contagem volta a 23 e "Carregar mais" traz o resto (V12) |
 | 8 | Botões com ícone | Quatro lugares trocam o texto com `textContent`, o que apaga o ícone | `setButtonLabel()` (V5) |
-| 9 | Cache: "próximo número livre" | `v8` na base, `v9` na `F2`, `v10` no plano dos ajustes | Números relativos a N0 (seção 2.3) |
+| 9 | Cache: "próximo número livre" | `v10` na origem. O rollback da `A1` reserva o `v11` | A fila vai de `v12` a `v26`; o `v11` nunca é do visual (seção 2.3) |
 | 10 | "Na janela do cras.atas" | `start-local.ps1:193` mostra o código num terminal, sem esse nome na janela | Texto da spec fica; conferir no G4 (seção 5.5) |
+| 11 | 320 px sem rolagem lateral | `html` e `body` têm `min-width: 320px` (`app.css:10` e `:20`). Com a barra de rolagem clássica do desktop sobram 305 px, e a página rola de lado. Já era assim antes da `A1` | A V8 tira os dois (DC-06.1 e RNF-06) |
+| 12 | Nenhum "parear", "terminal", "origem" ou "tailnet" visível, e `ai-text.js` sem mudança | A crítica dá só parte das frases novas. Duas frases de `ai-text.js` dizem "pareados" e "Pareie" (linhas 47 e 107) | Tabela com todas as trocas na V16. As duas de `ai-text.js` ficam, pela regra da própria spec |
+| 13 | Origem da ata junto da data | A `F2` pôs a origem no começo do artigo da ata, e `AIM::test_engine_labels` fixa o lugar | A V17 move só essa linha para o cabeçalho, com o mesmo texto e a mesma classe |
 
 ## 1. Arquivos que mudam
 
@@ -77,13 +82,15 @@
 | `frontend/sw.js` | alterado | V3 a V17 |
 | `Docs/ACESSO-MOBILE.md` | alterado | V16 |
 | `Docs/PRIVACY.md` | alterado | V4, V16 |
-| `Docs/STATE.md` | alterado | V0a, V0 |
-| `intent/BACKLOG.md` | alterado | V0a, V0 |
+| `Docs/STATE.md` | alterado | V0a, este PR, V0 |
+| `intent/BACKLOG.md` | alterado | V0a, este PR, V0 |
 | `scripts/verify-frontend-static.ps1` | alterado | V1, V4 |
 | `tests/integration/browser_harness.py` | alterado | V2 |
+| `tests/integration/test_frontend_alerts_browser.py` | alterado | V16 |
 | `tests/integration/test_frontend_visual_browser.py` | novo | V2, V4 a V17 |
 | `tests/integration/test_frontend_wave4_browser.py` | alterado | V8 |
 | `tests/integration/visual_data.py` | novo | V2 |
+| `tests/unit/test_frontend_ai_minutes.py` | alterado | V17 |
 | `tests/unit/test_frontend_ai_settings.py` | alterado | V4, V8, V17 |
 | `tests/unit/test_frontend_glass_rule.py` | novo | V1, V4 |
 | `tests/unit/test_frontend_preferences.py` | novo | V1 |
@@ -99,45 +106,45 @@
 | `tests/unit/test_frontend_wave3_transcript.py` | alterado | V8, V10, V14 |
 | `tests/unit/test_frontend_wave4_example_speakers.py` | alterado | V3, V4 |
 
-**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `tests/integration/test_fullstack_e2e.py`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: chega pelo merge do V0a, igual ao da origem. `Docs/STATE.md` e `intent/BACKLOG.md` só mudam nos syncs e na versão final deste plano. Este PR não os edita, para não criar conflito com o V0a.
+**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `tests/integration/test_fullstack_e2e.py`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: a versão com 30 min chega pelo merge do V0, igual à da origem. `Docs/STATE.md` e `intent/BACKLOG.md` mudam neste PR e no V0, nunca numa fatia. O que o V0 traz de outras frentes (`F2`, `Q2`, `A0`, `A1`) não conta como arquivo desta lista.
 
 ## 2. Ordem do trabalho
 
 ```mermaid
 flowchart LR
-  G3A[Este G3 parcial] --> V0a[V0a sync antecipado]
-  V0a --> V1[V1 regra do vidro]
+  V0a[V0a sync antecipado] --> V1[V1 regra do vidro]
   V0a --> V2[V2 harness visual]
   F2[F2 da #105] --> AJ[Ajustes de avisos]
-  AJ --> PF[Plano final e novo G3]
-  PF --> V0[V0 sync final]
-  V0a --> V0
+  V1 --> G3N[Este G3]
+  V2 --> G3N
+  AJ --> G3N
+  G3N --> V0[V0 sync final]
   V0 --> V3[V3 estilos fora do HTML]
-  V1 --> V4[V4 vidro ligado]
-  V2 --> V4
-  V3 --> V4
+  V3 --> V4[V4 vidro ligado]
   V4 --> C[V5 a V9 componentes]
   C --> T1[V10 a V13 telas simples]
   T1 --> T2[V14 a V17 telas de risco]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
   classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
-  class V0a,V1,V2 livre
+  classDef feito fill:#eceff1,stroke:#43494f,color:#0f1113
+  class V0,V3,V4,C,T1,T2 livre
+  class V0a,V1,V2,F2,AJ feito
 ```
 
-Em verde, o que este G3 libera. O resto espera.
+Em cinza, o que já está mergeado. Em verde, o que este G3 libera, na ordem das setas.
 
 **A ordem DC-01/02/03/17 primeiro está respeitada:** DC-17 já está no código; DC-01 é a V1; DC-02 e DC-03 são a V4, junto com a DC-04. Só entram antes delas V2 (teste) e V3 (mudança sem efeito na tela).
 
-| Leva | Fatias | Condição para mergear | Hoje |
+| Leva | Fatias | Condição para mergear | Estado em 24/12/2026 |
 | --- | --- | --- | --- |
-| 0 | V0a | Este PR mergeado antes; conflito só nos dois documentos; CI verde | **liberada** |
-| 1 | V1 e V2 | V0a mergeado. Não dividem arquivo e entram em qualquer ordem | **liberadas** |
-| 2 | V0 | `F2` e ajustes mergeados, plano final e novo G3 | bloqueada |
-| 3 | V3 | V0 mergeado | bloqueada |
-| 4 | V4 | V1, V2 e V3 mergeadas; V1 e V2 reconferidas depois do V0 | bloqueada |
-| 5 a 17 | V5 a V17, uma por leva, nesta ordem | a anterior mergeada | bloqueadas |
-| final | VF | V17 mergeada e G4 de cada fatia aprovado | bloqueada |
+| 0 | V0a | conflito só nos dois documentos; CI verde | **mergeada** (PR #174) |
+| 1 | V1 e V2 | V0a mergeado | **mergeadas** (PRs #182 e #177) |
+| 2 | V0 | este G3 aprovado; origem no SHA cravado | liberada por este G3 |
+| 3 | V3 | V0 mergeado, com CI verde | liberada, na ordem |
+| 4 | V4 | V3 mergeada; V1 e V2 reconferidas depois do V0 | liberada, na ordem |
+| 5 a 17 | V5 a V17, uma por leva, nesta ordem | a anterior mergeada | liberadas, na ordem |
+| final | VF | V17 mergeada e G4 de cada fatia aprovado | depois da V17 |
 
 - **Checagens de cada PR, nesta ordem: CI verde, QA e só depois o Revisor.** Se o Revisor pedir mudança, o QA confere de novo o commit novo. O merge é do André.
 - Branches: as dos syncs são `integ/visual-ata-ia-sync-<data>`; as outras, `feat/visual-v<n>`. Alvo sempre `sandbox/visual-liquid-glass`.
@@ -145,40 +152,24 @@ Em verde, o que este G3 libera. O resto espera.
 - Cada fatia da fila sai do head **depois** do merge da anterior. Nunca duas abertas na fila.
 - Se a linha da Ata com IA mudar depois do V0 final, outro sync entra **entre** fatias, nunca com uma fatia aberta em `app.js`.
 
-### 2.1 Exceção concedida e o que trava V3 em diante
+### 2.1 O que travava a V3 em diante, e como foi cumprido
 
-A spec diz "nenhuma fatia começa antes" da `F2` e "um sync só". Em 24/12/2026 o **Maestro concedeu uma exceção**, com este tamanho exato:
+A spec diz "nenhuma fatia começa antes" da `F2` e "um sync só". Em 24/12/2026 o Maestro concedeu uma exceção só para V0a, V1 e V2, aprovada no G3 parcial (PR #160, merge `eb76bcd3`). Ela já foi usada e está encerrada. Para o resto, a regra valeu inteira:
 
-- um sync antecipado (**V0a**), com `2d24b1c37868993ef5bbd07107d977fdfab52e49`;
-- **V1** e **V2** a partir dele.
-
-A spec não muda. Para todo o resto, as duas regras continuam valendo.
-
-**Por que é seguro.** Nenhum arquivo em comum, conferido em 24/12:
-
-| Quem | Arquivos que toca |
+| Requisito | Situação |
 | --- | --- |
-| V1 | `verify-frontend-static.ps1`, `glass.css`, `tokens.css`, `preferences.js`, `viewport.js`, `test_frontend_glass_rule.py`, `test_frontend_preferences.py`, `test_frontend_wave3_progress.py`, `test_frontend_static_and_contracts.py` |
-| V2 | `browser_harness.py`, `visual_data.py`, `test_frontend_visual_browser.py` |
-| `F2` @ `e9eb1a07` | `.env.example`, `app.css`, `index.html`, `ai-settings.js`, `ai-text.js`, `app.js`, `views.js`, `sw.js`, o plano da #105, `test_frontend_ai_minutes_browser.py`, `test_frontend_ai_minutes.py`, `test_frontend_shell_cache.py`, `test_frontend_wave4_replace_minutes.py` |
-| Ajustes (PR #168) | nenhum dos arquivos de V1 e V2; o plano deles proíbe editar `browser_harness.py` |
+| `F2` (#105) mergeada | PR #159, merge `b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed` |
+| Ajustes de avisos (#133, #147, #148) mergeados | `A0` PR #184, merge `f395c579f81a5216d880984e8b0fa26a0994cd13`; `A1` PR #189, merge `3005e6b752a9bceaf8882a6581de3bcfb128e1af` |
+| Plano final relido sobre o código que tem os dois | este documento (seção 9) |
+| Novo G3 aprovado pelo André | **este PR** |
+| Para V3 em diante, V0 mergeado com CI verde | depois deste G3 |
+| Para V4 em diante, V1 e V2 reconferidas em cima do V0 | lista abaixo |
 
-Há **uma ligação sem arquivo em comum**: os testes da `F2`, e depois os dos ajustes, herdam da `MockApi` de `browser_harness.py`. Por isso o contrato da V2 trava assinaturas e respostas atuais (seção 4.1).
+**V0a, V1 e V2 entraram assim:** V0a no PR #174 (`bec26063`), V2 no PR #177 (`f0d2919c`) e V1 no PR #182 (`20f9ba03`).
 
-**O head da `F2` ainda vai mudar:** a revisão final pediu correção em `app.js`, arquivo que V1 e V2 não tocam. Antes de abrir o PR, V1 e V2 repetem `git diff --name-only 2d24b1c3...origin/feat/ata-ia-assinatura-f2`. Se aparecer arquivo da própria fatia, parar e avisar o Maestro.
+Até o merge deste PR, ninguém abre branch de V0 nem de V3 a V17, nem "para adiantar".
 
-**O que trava V0 e V3 a V17.** Precisa de **todos**:
-
-1. `F2` (#105, PR #159) mergeada;
-2. ajustes de avisos (#133, #147, #148) mergeados;
-3. plano final deste documento, relido sobre o código que tem os dois (seção 9);
-4. **novo G3** aprovado pelo André;
-5. para V3 em diante, também o **V0** mergeado, com CI verde;
-6. para V4 em diante, também V1 e V2 reconferidas em cima do V0.
-
-Até lá, ninguém abre branch de V0 nem de V3 a V17, nem "para adiantar".
-
-**Depois do V0, reconferir V1 e V2** (Dev-1 e Dev-2, no próprio PR se ainda estiver aberto, ou em PR curto se algo quebrar):
+**Depois do V0, reconferir V1 e V2** (Dev-1, no próprio PR do V0; se algo quebrar, PR curto antes da V3):
 
 - suíte completa e testes de navegador da `F2` e dos ajustes verdes;
 - `GR` verde sobre o `index.html` novo, inclusive com diálogo que tenha nascido nos ajustes;
@@ -186,66 +177,154 @@ Até lá, ninguém abre branch de V0 nem de V3 a V17, nem "para adiantar".
 - `VB::test_every_route_opens_in_all_windows` verde com as telas novas;
 - tempo total do CI anotado.
 
-### 2.2 CI: resolvido
+**Ensaio já feito, para não descobrir isso só no V0.** Em 24/12/2026, a árvore unida que o `git merge-tree` da seção 2.3 gerou foi testada numa cópia descartável, sem branch e sem commit:
 
-O André autorizou em 24/12/2026 ligar o CI nas sandboxes da esteira. O PR #170 fez isso em `sandbox/ata-ia-assinatura`, e `2d24b1c3` já traz o `ci.yml` com `sandbox/visual-liquid-glass` e `sandbox/ajustes-avisos-ui`.
+| O que rodou | Resultado |
+| --- | --- |
+| Coleta de testes | 1.506 selecionados, 3 `ml_e2e` fora |
+| `verify-frontend-static.ps1 -Stage all` | passou |
+| Todos os `tests/unit/test_frontend*.py` (inclui `GR`, `PF`, `W3G`, `CACHE`, `AVI`, `AIM`) | 217 passaram |
+| `VB`, `AL` e `W4B`, no navegador | 25 passaram |
+| `AIB`, no navegador | 19 passaram |
 
-- O próprio PR do V0a já roda o job `verify`, porque leva o `ci.yml` novo. PR só de documento contra esta sandbox, como este, não roda antes do merge do V0a.
+É um ensaio local e parcial: faltam os testes de `backend/` (parte do código onde o merge não conflita) e o CI. **Não substitui** o CI nem a reconferência do V0.
+
+### 2.2 Tempo do CI
+
+**Em uma frase:** cabe no limite de 30 min até a V7; a partir da V8 a folga acaba em runner lento, e por isso o job precisa ser dividido **antes** de a V8 abrir.
+
+O CI já roda nas sandboxes da esteira (PR #170) e o limite subiu para 30 min na linha da Ata com IA (PR #183). Esta sandbox ainda tem 15 min e passa a ter 30 com o V0.
+
+Medido em 24/12/2026, no job `verify`:
+
+| Ponta | Testes | Job inteiro | Só o pytest |
+| --- | --- | --- | --- |
+| Base do V0a `2d24b1c3` | 1.389 | 8m47s | 8m20s |
+| Visual com V2 `f0d2919c` | 1.393 | 8m55s | 8m26s |
+| Visual com V1 e V2, no PR (`147112af`) | 1.447 | 10m22s | 9m44s |
+| Visual com V1 e V2, depois do merge (`20f9ba03`) | 1.447 | 7m57s | 7m35s |
+| Ata com IA, com `F2` e `Q2` (`09b08df5`) | 1.432 | 16m19s | 15m54s |
+| Origem do V0, head da `A1` (`d51193c6`) | 1.448 | 20m09s | 19m36s |
+
+O mesmo código variou de 7m57s a 10m22s: o runner oscila perto de 20%. O peso está em poucos arquivos de navegador: `AIB` leva cerca de 8m20s, `W4B` de 3 a 4 min e `AL` 2m24s. `GR` leva de 1 a 1m40s, e `VB` hoje só 11 s.
+
+**Estimativa.** Depois do V0 são 1.506 testes (1.448 mais os 58 de V1 e V2), entre **21,5 e 22 min**, e até 25 em runner lento. As fatias somam 51 funções novas: 50 em `VB` e 1 em `GR`. A conta abaixo usa 10 s por roteiro de navegador; hoje `VB` gasta 2,7 s por teste, mas os roteiros que vêm fazem mais coisa.
+
+| Depois de | Roteiros novos somados | Runner normal | Runner 15% mais lento |
+| --- | --- | --- | --- |
+| V0 | 0 | 22 min | 25 min |
+| V4 | 8 | 23 min | 27 min |
+| V7 | 17 | 25 min | 29 min |
+| **V8** | 22 | 26 min | **30 min** |
+| V10 | 29 | 27 min | 31 min |
+| V14 | 40 | 29 min | 33 min |
+| V17 | 50 | **30 min** | 35 min |
+
+- **Onde aperta:** runner lento bate no limite na V8; runner normal, entre a V14 e a V17. Se os roteiros custarem 2,7 s, como hoje, a V17 fecha em 24 min; se custarem 15 s, em 34 min.
+- **Proposta, antes de abrir a V8:** o Release divide o job em dois que correm ao mesmo tempo, em PR próprio e com o OK do André: um com testes de unidade, estático e higiene, outro com os testes de navegador. O maior ficaria perto de 23 min na V17, 27 em runner lento. Cuidado: o job `verify` aparece no PR como "Lint, tests, frontend static checks, and repository hygiene". Um job com esse id e esse nome precisa continuar existindo e só ficar verde quando os dois passarem. Hoje o GitHub não exige esse check em nenhuma branch (nem na `main`): quem segura o merge com CI vermelho é a regra da squad.
+- **Segunda opção:** subir o limite de novo. É mais simples, mas cada rodada de QA espera mais.
+- **Gatilho:** cada PR anota o tempo do job. Passou de **25 min** em qualquer fatia, avisar o Maestro na hora, mesmo antes da V8.
+- **Nenhum teste é cortado, pulado ou encurtado para caber.** Fatia não edita `ci.yml`.
 - PR de fatia sem CI verde não vai ao QA. Ninguém troca o CI por "passou na minha máquina".
-- **Tempo é o ponto fraco.** O limite do job é 15 min. Medido em 24/12: cerca de 8 min na base e 12,5 min com a `F2`. V1 e V2 juntas podem somar **até 2 min**. Passou disso, ou o total passou de 13 min: anotar no PR e avisar o Maestro. Quem mexe em `ci.yml` é o Release, nunca a fatia.
 
-### 2.3 Syncs e versão do cache
+### 2.3 Conflitos do V0 e versão do cache
 
-**Conflitos do V0a:** só `Docs/STATE.md` e `intent/BACKLOG.md`, conferidos com `git merge-tree` entre `f71acddf` e `2d24b1c3`.
+**Conflitos do V0:** só `Docs/STATE.md` e `intent/BACKLOG.md`. Conferido em 24/12/2026 com `git merge-tree` entre as duas pontas:
 
-**Conflitos do V0:** a previsão é a mesma, porque V1 e V2 não dividem arquivo com a `F2` nem com os ajustes. O plano final repete a conferência. Nos dois syncs, conflito em qualquer outro arquivo é parada obrigatória.
+```text
+$ git merge-tree --write-tree --name-only --messages 20f9ba03d6832e0878e2768149216496979496a1 3005e6b752a9bceaf8882a6581de3bcfb128e1af
+3727aff097f44cd74bfff0744cbae7cdb65e39f7
+Docs/STATE.md
+intent/BACKLOG.md
 
-**Cache (`CACHE_NAME` em `frontend/sw.js`):** hoje é `cras-atas-shell-v8`; a `F2` já usa `v9`; o plano dos ajustes usa `v10`. O V0a, a V1 e a V2 ficam no **`v8`**, sem número novo. N0 é só o do sync final: previsto `v10`, e o valor real sai do arquivo. O app abre pelo cache: fatia que muda arquivo da tela **sem** subir o número deixa o celular na versão velha. Número usado nunca volta, nem depois de rollback.
+Auto-merging Docs/STATE.md
+CONFLICT (content): Merge conflict in Docs/STATE.md
+Auto-merging intent/BACKLOG.md
+CONFLICT (content): Merge conflict in intent/BACKLOG.md
+```
+
+- Ponto comum das duas linhas: `2d24b1c37868993ef5bbd07107d977fdfab52e49`. Desde ele, a origem mudou 26 arquivos e esta sandbox 20. **Nenhum arquivo de código é comum.**
+- A árvore unida difere da origem, no código, em exatamente 12 arquivos: os 9 da V1 e os 3 da V2.
+- Este PR já traz para `Docs/STATE.md` e `intent/BACKLOG.md` tudo o que a origem tem de novo nos dois. Por isso o V0 resolve os dois com a versão **desta** sandbox, sem escrever texto novo.
+- A saída repetida com o head deste PR está na descrição do PR.
+
+**Cache (`CACHE_NAME` em `frontend/sw.js`):** N0 é `cras-atas-shell-v10`, lido na origem. O V0 herda esse número. O app abre pelo cache: fatia que muda arquivo da tela **sem** subir o número deixa o celular na versão velha. Número usado nunca volta, nem depois de rollback.
 
 | Fatia | Cache | Fatia | Cache | Fatia | Cache |
 | --- | --- | --- | --- | --- | --- |
-| V0a | `v8`, herdado | | | | |
-| V0 | N0, herdado (previsto `v10`) | V6 | N0+4 (`v14`) | V12 | N0+10 (`v20`) |
-| V1 | não muda | V7 | N0+5 (`v15`) | V13 | N0+11 (`v21`) |
-| V2 | não muda | V8 | N0+6 (`v16`) | V14 | N0+12 (`v22`) |
-| V3 | N0+1 (`v11`) | V9 | N0+7 (`v17`) | V15 | N0+13 (`v23`) |
-| V4 | N0+2 (`v12`) | V10 | N0+8 (`v18`) | V16 | N0+14 (`v24`) |
-| V5 | N0+3 (`v13`) | V11 | N0+9 (`v19`) | V17 | N0+15 (`v25`) |
+| V0 | `v10` (N0), herdado | V7 | `v16` | V13 | `v22` |
+| *rollback da `A1`* | *`v11`, reservado* | V8 | `v17` | V14 | `v23` |
+| V3 | `v12` | V9 | `v18` | V15 | `v24` |
+| V4 | `v13` | V10 | `v19` | V16 | `v25` |
+| V5 | `v14` | V11 | `v20` | V17 | `v26` |
+| V6 | `v15` | V12 | `v21` | | |
 
-V1 muda `tokens.css`, que está no cache, mas ninguém usa os tokens novos até a V4. Por isso não sobe número.
+**Por que o `v11` fica de fora.** O plano dos ajustes desfaz a `A1` com um número novo, o `v11`, e nunca com o `v9`. Se a V3 também usasse `v11`, dois apps diferentes teriam o mesmo nome de cache, e o celular poderia ficar com o errado. Regras:
+
+1. O visual começa em `v12` e **nunca usa `v11`**. A V3 escreve essa reserva em `CACHE` e faz o teste reprovar o `v11`.
+2. `A1` desfeita **antes** de a V3 entrar nesta sandbox: usa `v11`, e a tabela do visual não muda.
+3. `A1` desfeita aqui **depois** da V3: usa o próximo número maior que o último já usado, porque voltar para `v11` seria andar para trás.
+4. Rollback de fatia gasta um número. As fatias que ainda faltam passam a contar a partir dele, e o Maestro é avisado.
+
+V1 mudou `tokens.css`, que está no cache, mas ninguém usa os tokens novos até a V4. Por isso não subiu número.
 
 ## 3. Fatias
 
-Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em diante, `sw.js` e o teste de cache seguem a tabela 2.3. **Liberadas agora: V0a, V1 e V2.**
+Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em diante, `sw.js` e o teste de cache seguem a tabela 2.3. **Este G3 libera V0 e V3 a V17, uma por vez.**
 
-| Fatia | Entrega | Arquivos do app | Depende de | `F2` e ajustes | Risco | Dev |
+| Fatia | Entrega | Arquivos do app | Depende de | Estado | Risco | Dev |
 | --- | --- | --- | --- | --- | --- | --- |
-| **V0a** (liberada) | Sync antecipado, sem a `F2` | `Docs/STATE.md`, `intent/BACKLOG.md` | merge deste PR | independe | baixo | Dev-2 (padrão) |
-| **V0** | Sync final, com a `F2` e os ajustes | `Docs/STATE.md`, `intent/BACKLOG.md` | V0a, `F2`, ajustes, novo G3 | **depende** | alto | Dev-1 (sênior) |
-| **V1** (liberada) | Regra e camada de vidro, ainda desligadas (DC-01) | `verify-frontend-static.ps1`, `glass.css`, `tokens.css`, `preferences.js`, `viewport.js` | V0a | independe | alto | Dev-1 (sênior), quando estiver livre |
-| **V2** (liberada) | Harness visual e dados fictícios (confere DC-05) | só testes | V0a | independe | baixo | Dev-2 (padrão) |
-| **V3** | Estilos saem do HTML | `index.html`, `app.css`, `print.css` | V0 | **depende** | médio | Dev-3 (padrão) |
-| **V4** | Vidro ligado, com todas as alternativas opacas (DC-02, DC-03, DC-04) | `index.html`, `tokens.css`, `glass.css`, `app.css`, `print.css`, `app.js`, `views.js`, `player.js`, `preferences.js`, `viewport.js`, `verify-frontend-static.ps1`, `Docs/PRIVACY.md` | V1, V2, V3 | **depende** | alto | Dev-1 (sênior) |
-| **V5** | Ícones e quatro tipos de botão (DC-13, DC-10) | `index.html`, `app.css`, `views.js`, `app.js`, `player.js`, `print.css` | V4 | **depende** | médio | Dev-1 (sênior) |
-| **V6** | Etiquetas de status, cards e acordeões (DC-14, DC-11) | `app.css`, `views.js`, `index.html`, `print.css` | V5 | **depende** | médio | Dev-1 (sênior) |
-| **V7** | Títulos, foco, movimento e rodapé (DC-07, DC-15, DC-16, DC-08) | `app.css`, `index.html`, `views.js`, `app.js` | V6 | **depende** | médio | Dev-1 (sênior) |
-| **V8** | Navegação e teclado do celular (DC-06) | `index.html`, `app.css`, `glass.css`, `app.js`, `viewport.js` | V7 | **depende** | alto | Dev-1 (sênior) |
-| **V9** | Diálogos, exclusão e impressão (DC-12, DC-19, DC-09) | `index.html`, `app.css`, `print.css`, `views.js`, `app.js` | V8 | **depende** | alto | Dev-1 (sênior) |
-| **V10** | Reunião pronta e lista de ações (DC-18, DC-29) | `views.js`, `app.css`, `print.css`, `app.js` | V9 | **depende** | médio | Dev-3 (padrão) |
-| **V11** | Editor de ata (DC-24) | `views.js`, `app.css` | V10 | **depende** | médio | Dev-3 (padrão) |
-| **V12** | Histórico e busca (DC-28, DC-20, DC-35) | `index.html`, `views.js`, `app.js`, `app.css` | V11 | **depende** | médio | Dev-3 (padrão) |
-| **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | **depende** | médio | Dev-3 (padrão) |
-| **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | **depende** | alto | Dev-1 (sênior) |
-| **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | **depende** | alto | Dev-1 (sênior) |
-| **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | **depende** | alto | Dev-1 (sênior) |
-| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | **depende** | alto | Dev-1 (sênior) |
-| **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | **depende** | alto | Maestro, Design Critic e André |
+| **V0a** | Sync antecipado, sem a `F2` | `Docs/STATE.md`, `intent/BACKLOG.md` | G3 parcial | mergeada, PR #174 | baixo | Dev-2 (padrão) |
+| **V0** | Sync final, com a `F2` e os ajustes | `Docs/STATE.md`, `intent/BACKLOG.md` | V0a, V1, V2, `F2`, ajustes, este G3 | liberada | alto | Dev-1 (sênior) |
+| **V1** | Regra e camada de vidro, ainda desligadas (DC-01) | `verify-frontend-static.ps1`, `glass.css`, `tokens.css`, `preferences.js`, `viewport.js` | V0a | mergeada, PR #182 | alto | Dev-1 (sênior) |
+| **V2** | Harness visual e dados fictícios (confere DC-05) | só testes | V0a | mergeada, PR #177 | baixo | Dev-2 (padrão) |
+| **V3** | Estilos saem do HTML | `index.html`, `app.css`, `print.css` | V0 | liberada, na ordem | médio | Dev-3 (padrão) |
+| **V4** | Vidro ligado, com todas as alternativas opacas (DC-02, DC-03, DC-04) | `index.html`, `tokens.css`, `glass.css`, `app.css`, `print.css`, `app.js`, `views.js`, `player.js`, `preferences.js`, `viewport.js`, `verify-frontend-static.ps1`, `Docs/PRIVACY.md` | V1, V2, V3 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V5** | Ícones e quatro tipos de botão (DC-13, DC-10) | `index.html`, `app.css`, `views.js`, `app.js`, `player.js`, `print.css` | V4 | liberada, na ordem | médio | Dev-1 (sênior) |
+| **V6** | Etiquetas de status, cards e acordeões (DC-14, DC-11) | `app.css`, `views.js`, `index.html`, `print.css` | V5 | liberada, na ordem | médio | Dev-1 (sênior) |
+| **V7** | Títulos, foco, movimento e rodapé (DC-07, DC-15, DC-16, DC-08) | `app.css`, `index.html`, `views.js`, `app.js` | V6 | liberada, na ordem | médio | Dev-1 (sênior) |
+| **V8** | Navegação e teclado do celular (DC-06) | `index.html`, `app.css`, `glass.css`, `app.js`, `viewport.js` | V7 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V9** | Diálogos, exclusão e impressão (DC-12, DC-19, DC-09) | `index.html`, `app.css`, `print.css`, `views.js`, `app.js` | V8 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V10** | Reunião pronta e lista de ações (DC-18, DC-29) | `views.js`, `app.css`, `print.css`, `app.js` | V9 | liberada, na ordem | médio | Dev-3 (padrão) |
+| **V11** | Editor de ata (DC-24) | `views.js`, `app.css` | V10 | liberada, na ordem | médio | Dev-3 (padrão) |
+| **V12** | Histórico e busca (DC-28, DC-20, DC-35) | `index.html`, `views.js`, `app.js`, `app.css` | V11 | liberada, na ordem | médio | Dev-3 (padrão) |
+| **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | liberada, na ordem | médio | Dev-3 (padrão) |
+| **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | depois da V17 | alto | Maestro, Design Critic e André |
 
-**Por que o V0a é de risco baixo:** a árvore de código fica idêntica à de `2d24b1c3`, que já está mergeada e com CI verde. O único julgamento é a união dos dois documentos, e qualquer coisa além disso é parada obrigatória.
+### O que pode correr em paralelo
+
+**Entre as fatias que faltam, nada.** Todas de V3 a V17 mexem em `app.css`, `sw.js` e `CACHE`, e da V4 em diante também em `VB`. Marcado = a fatia altera o arquivo.
+
+| Fatia | Depende de | `app.css` | `index.html` | `app.js` | `views.js` | `player.js` | `glass.css` | `print.css` | `sw.js` e `CACHE` | `VB` | Junto com outra fatia? |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| V3 | V0 | ✓ | ✓ | — | — | — | — | ✓ | ✓ | — | não |
+| V4 | V1, V2, V3 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | não |
+| V5 | V4 | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | não |
+| V6 | V5 | ✓ | ✓ | — | ✓ | — | — | ✓ | ✓ | ✓ | não |
+| V7 | V6 | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | não |
+| V8 | V7 | ✓ | ✓ | ✓ | — | — | ✓ | — | ✓ | ✓ | não |
+| V9 | V8 | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | não |
+| V10 | V9 | ✓ | — | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | não |
+| V11 | V10 | ✓ | — | — | ✓ | — | — | — | ✓ | ✓ | não |
+| V12 | V11 | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | não |
+| V13 | V12 | ✓ | — | ✓ | ✓ | — | — | — | ✓ | ✓ | não |
+| V14 | V13 | ✓ | — | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | não |
+| V15 | V14 | ✓ | ✓ | ✓ | — | — | — | — | ✓ | ✓ | não |
+| V16 | V15 | ✓ | ✓ | ✓ | — | — | — | — | ✓ | ✓ | não |
+| V17 | V16 | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | não |
+
+- **V0 e V3** também não: o V0 traz da origem `app.css`, `index.html` e `sw.js`, e a V3 parte deles.
+- Arquivos de uma ou duas fatias, fora da matriz: `tokens.css`, `preferences.js` e `verify-frontend-static.ps1` (V4), `viewport.js` (V4 e V8), `ai-settings.js` (V17), `Docs/PRIVACY.md` (V4 e V16) e `Docs/ACESSO-MOBILE.md` (V16).
+- **O que pode andar ao lado da fila, sem arquivo em comum:** o PR do Release que divide o job do CI (seção 2.2) e o `M1` da #105, que é roteiro do André. Outra iniciativa só pode andar ao lado se não tocar em `frontend/`, em `browser_harness.py` nem nos testes da seção 4.2.
+- Dentro de uma fatia dá para adiantar **leitura**: o próximo Dev lê o contrato e prepara os roteiros de teste no papel. Branch, só depois do merge da anterior.
 
 **Sobre o Dev da fila:** o pedido traz duas regras que se chocam. Fatias que dividem arquivo ficam com o mesmo Dev, e fatias simples vão para Dev-2 ou Dev-3. Leitura adotada: **mesmo Dev dentro de cada trecho seguido, com troca só quando a fila está vazia.** Trechos: V3 (Dev-3); V4 a V9 (Dev-1); V10 a V13 (Dev-3); V14 a V17 (Dev-1). Como só uma fica aberta por vez, não há conflito de merge. Se o Maestro preferir a regra ao pé da letra, V3 e V10 a V13 também vão para o Dev-1, sem mudar mais nada.
 
-**Caminho mais longo:** `F2`, ajustes, novo G3, V0, V3, V4, V5 … V17, VF. V0a, V1 e V2 correm em paralelo a ele.
+**Caminho mais longo:** este G3, V0, V3, V4, V5 … V17, VF. São 16 merges em sequência antes da validação final.
 
 ## 4. Contratos travados
 
@@ -255,7 +334,7 @@ Iguais no `spec-kit.yaml`. Precisou mudar? Volta ao Maestro.
 
 #### V0a: Sync antecipado, sem a `F2`
 
-**Liberada.** Dev-2 (padrão), risco baixo, cache: `v8`, herdado. Branch `integ/visual-ata-ia-sync-<data>`.
+**Mergeada** no PR #174 (`bec26063`). O texto abaixo fica como histórico. Dev-2 (padrão), risco baixo, cache: `v8`, herdado. Branch `integ/visual-ata-ia-sync-<data>`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -284,25 +363,42 @@ Iguais no `spec-kit.yaml`. Precisou mudar? Volta ao Maestro.
 
 #### V0: Sync final, com a `F2` e os ajustes
 
-**Bloqueada.** Dev-1 (sênior), risco alto, cache: N0, herdado (previsto `v10`). Branch `integ/visual-ata-ia-sync-<data>`.
+Liberada por este G3. Dev-1 (sênior), risco alto, cache: `v10` (N0), herdado. Branch `integ/visual-ata-ia-sync-<data>`.
+
+**Origem, cravada:** `sandbox/ajustes-avisos-ui` @ `3005e6b752a9bceaf8882a6581de3bcfb128e1af`. Ela contém toda a `sandbox/ata-ia-assinatura` (`09b08df5111bf1a6c29f8c4a5cdc126ed9b715a7`, zero commits atrás), com a `F2` e a `A1`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
-| `Docs/STATE.md` | alterado | União das duas versões, sem apagar bloco |
-| `intent/BACKLOG.md` | alterado | União das duas versões, sem apagar linha |
+| `Docs/STATE.md` | alterado | Conflito: fica a versão desta sandbox, que já tem as linhas da origem |
+| `intent/BACKLOG.md` | alterado | Conflito: fica a versão desta sandbox, que já tem as linhas da origem |
 
-- **Origem a definir no plano final.** Precisa ter a `F2` **e** os ajustes. Hoje os ajustes têm sandbox própria, `sandbox/ajustes-avisos-ui`, que recebe a `F2` pelo sync dela. Então a origem é essa sandbox, ou `sandbox/ata-ia-assinatura` se os ajustes voltarem para lá. O plano final crava branch e SHA, aqui chamados `<origem>`.
-- Antes: `git fetch origin`; `git merge-base --is-ancestor <sha> <origem>` sai com 0 para três SHAs: `2d24b1c3`, o merge da `F2` e o merge dos ajustes. Se um deles não sair com 0, o sync espera.
-- Fazer: branch a partir de `origin/sandbox/visual-liquid-glass`; `git merge --no-ff <origem>`. PR próprio, sem código do visual.
-- Conflitos previstos: só `Docs/STATE.md` e `intent/BACKLOG.md`. Resolver por união. **Conflito em qualquer outro arquivo: parar e avisar o Maestro.**
-- Prova de que nada se perdeu: o mesmo `git diff` do V0a, contra `<origem>`, tirando também os 9 arquivos da V1 e os 3 da V2 que já estiverem mergeados. Sai vazio.
-- Anotar no PR: SHA do head (base da V3) e **N0**, o número que está em `CACHE_NAME` de `frontend/sw.js`.
-- V1 ou V2 ainda aberta nessa hora: trazer a sandbox nova por merge, sem rebase, e reconferir pela lista da seção 2.1.
+- Antes: `git fetch origin`. Depois, `git merge-base --is-ancestor <sha> 3005e6b752a9bceaf8882a6581de3bcfb128e1af` sai com 0 para três SHAs: `2d24b1c37868993ef5bbd07107d977fdfab52e49` (base do V0a), `b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed` (`F2`) e `09b08df5111bf1a6c29f8c4a5cdc126ed9b715a7` (`Q2` e limite do CI).
+- Fazer: branch a partir de `origin/sandbox/visual-liquid-glass`; `git merge --no-ff 3005e6b752a9bceaf8882a6581de3bcfb128e1af`. **Usar o SHA, não o nome da branch.** Se a branch da origem já tiver commit novo, não puxar: avisar o Maestro e seguir com o SHA cravado. PR próprio, sem código do visual.
+- **Conflito em qualquer arquivo que não seja os dois acima: `git merge --abort` e devolver ao Maestro** com a lista de arquivos.
+- Resolver os dois com `git checkout --ours Docs/STATE.md intent/BACKLOG.md`. Depois, só trocar em `Docs/STATE.md` as colunas da linha `visual-liquid-glass` que mudam com o próprio V0.
+- Prova dos documentos: toda entrada do "Histórico recente" e toda linha de tabela que existe na origem existe também no resultado, com o mesmo texto ou com texto mais novo. Nenhum slug aparece duas vezes. O PR traz a conferência.
+- Prova de que nada se perdeu no código. Sai vazio:
+
+```bash
+git diff 3005e6b752a9bceaf8882a6581de3bcfb128e1af HEAD -- . \
+  ':!Docs/STATE.md' ':!intent/BACKLOG.md' ':!intent/visual-liquid-glass' \
+  ':!Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md' \
+  ':!scripts/verify-frontend-static.ps1' ':!frontend/css/glass.css' ':!frontend/css/tokens.css' \
+  ':!frontend/js/preferences.js' ':!frontend/js/viewport.js' \
+  ':!tests/unit/test_frontend_glass_rule.py' ':!tests/unit/test_frontend_preferences.py' \
+  ':!tests/unit/test_frontend_wave3_progress.py' ':!tests/unit/test_frontend_static_and_contracts.py' \
+  ':!tests/integration/browser_harness.py' ':!tests/integration/visual_data.py' \
+  ':!tests/integration/test_frontend_visual_browser.py'
+```
+
+- Prova do outro lado: `git diff 20f9ba03d6832e0878e2768149216496979496a1 HEAD --` só com esses 12 arquivos sai vazio.
+- Anotar no PR: SHA do head (base da V3), `CACHE_NAME` (precisa ser `cras-atas-shell-v10`), `timeout-minutes: 30` em `ci.yml`, total de testes (esperado: 1.506) e tempo do job.
+- Reconferir V1 e V2 pela lista da seção 2.1, no mesmo PR.
 - **Conferir no navegador:** Abrir Gravar, Histórico, Reunião, Ajustes e Privacidade na base unida; tela igual à da origem.
 
 #### V1: Regra e camada de vidro, ainda desligadas
 
-**Liberada**, a partir do merge do V0a. DC-01. Dev-1 (sênior), quando estiver livre; risco alto; cache: não muda. Branch `feat/visual-v1`.
+**Mergeada** no PR #182 (`20f9ba03`). O texto abaixo fica como histórico. DC-01. Dev-1 (sênior), risco alto, cache: não muda. Branch `feat/visual-v1`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -327,13 +423,13 @@ Iguais no `spec-kit.yaml`. Precisou mudar? Volta ao Maestro.
 - `viewport.js` exporta `readKeyboard({ innerHeight, height, offsetTop, scale, typing })`, função pura que devolve `{ open, inset }`, e `initViewport()`. Ocupado = 0 se `scale` for diferente de 1; senão `max(0, innerHeight - height - offsetTop)`. Aberto = ocupado ≥ 120 **e** foco em campo de texto. A raiz recebe `data-keyboard="open"` e `--keyboard-inset` em px. Sem `visualViewport`: nada acontece.
 - Mutantes: copiar `frontend/` para `tmp_path`, estragar uma coisa e exigir saída diferente de 0 com o código certo. Como a base ainda não tem as classes no HTML, um ajudante `_wire()` as coloca **na cópia**; a V4 apaga esse ajudante. `_wire()` acha cada lugar pelo elemento ou pelo `id` (`nav.tab-bar`, cada `<dialog>`), nunca pela linha inteira, porque a `F2` e os ajustes mudam textos de `index.html`. Medir o tempo no PR: se os 23 casos passarem de 60 s, usar uma só chamada do PowerShell que percorre as cópias.
 - Garantia do teste de `localStorage`: só dois pares arquivo e chave, `api.js` com `cras_api_base` e `preferences.js` com `cras_reduce_transparency`; a segunda só grava `"1"`. O veto a `sessionStorage` e `indexedDB` fica.
-- **Não tocar** em `index.html`, `app.css`, `sw.js`, `app.js`, `views.js` nem nos testes da `F2` listados na seção 2.1. Se parecer necessário, parar e avisar o Maestro.
+- **Não tocar** em `index.html`, `app.css`, `sw.js`, `app.js`, `views.js` nem nos testes da `F2`. Se parecer necessário, parar e avisar o Maestro.
 - **Testes novos:** `GR::test_wired_copy_passes_every_rule`, `GR::test_each_defect_fails_with_its_rule`, `GR::test_comment_is_not_a_false_positive`, `GR::test_wave_vetoes_and_focus_rule_stay`, `GR::test_critique_tokens_and_twelve_colors`, `GR::test_new_files_stay_within_40_kb`, `PF::test_preference_contract`, `PF::test_viewport_contract`.
 - **Conferir no navegador:** Tela igual à da base. Rodar `-Stage glass` na cópia e no `frontend/`: no `frontend/` ainda reprova por G6, G8 e G13, e isso fica escrito no PR.
 
 #### V2: Harness visual e dados fictícios
 
-**Liberada**, a partir do merge do V0a. Dev-2 (padrão), risco baixo, cache: não muda. Branch `feat/visual-v2`.
+**Mergeada** no PR #177 (`f0d2919c`). O texto abaixo fica como histórico. Dev-2 (padrão), risco baixo, cache: não muda. Branch `feat/visual-v2`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -348,7 +444,7 @@ Iguais no `spec-kit.yaml`. Precisou mudar? Volta ao Maestro.
 - Resposta que já existe não muda. `GET /meetings` sem `q`, `limit` e `offset` devolve o mesmo de hoje.
 - `visual_data.py`: `curta` (2 falantes, 1 decisão, 2 ações), `longa` (3 falantes, 40 min, no mínimo 60 falas), `historico-23` (23 reuniões em 3 meses, com os cinco estados), `falha`, `sem-fala` e `processando` (45%). Só nomes inventados, os mesmos já usados nos testes da Onda 4.
 - Ajudantes do VB: tamanho e posição; contraste pelo valor computado sobre branco e preto puros; volta completa de Tab com o elemento focado inteiro e visível; troca de `media.mediaText` por `all`; `deleteRule` do `@supports`; os dois estados de movimento reduzido.
-- Janelas: 320x640, 375x812, 1265x800, 640x400 e 195x422. Um navegador por roteiro, com várias medidas dentro dele, para caber nos 15 min do CI. Sem navegador no CI é **falha**, não teste pulado.
+- Janelas: 320x640, 375x812, 1265x800, 640x400 e 195x422. Um navegador por roteiro, com várias medidas dentro dele, para caber no limite do CI. Sem navegador no CI é **falha**, não teste pulado.
 - Sem Playwright, Selenium, Node ou outra dependência. Sem captura de tela no repositório.
 - **Testes novos:** `VB::test_helpers_measure_contrast_focus_and_media`, `VB::test_fonts_are_local_and_brand_uses_cinzel`, `VB::test_every_route_opens_in_all_windows`.
 - **Conferir no navegador:** Rodar a suíte da Onda 4 com o harness novo: mesmos nomes e resultados. Antes do PR, rodar também `tests/integration/test_frontend_ai_minutes_browser.py` numa cópia descartável com o harness novo sobre o head atual da `F2` (PR #159), sem commit dessa mistura; o resultado vai no PR.
@@ -356,11 +452,11 @@ Iguais no `spec-kit.yaml`. Precisou mudar? Volta ao Maestro.
 
 #### V3: Estilos saem do HTML
 
-Dev-3 (padrão), risco médio, cache: N0+1 (`v11`). Branch `feat/visual-v3`.
+Dev-3 (padrão), risco médio, cache: `v12`. Branch `feat/visual-v3`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
-| `frontend/index.html` | alterado | Sai o bloco `<style>` (hoje linhas 16 a 213) |
+| `frontend/index.html` | alterado | Sai o bloco `<style>` (linhas 16 a 214) |
 | `frontend/css/app.css` | alterado | Recebe as regras de tela, na mesma ordem, no fim |
 | `frontend/css/print.css` | alterado | Recebe o `@media print`, no fim |
 | `frontend/sw.js` | alterado | Número do cache |
@@ -369,13 +465,14 @@ Dev-3 (padrão), risco médio, cache: N0+1 (`v11`). Branch `feat/visual-v3`.
 - Mudança mecânica (D9 da spec). Copiar as regras sem reescrever, sem reordenar e sem juntar seletores. Nenhum atributo `style` novo.
 - Cascata: hoje o `<style>` vem **depois** de `app.css` e `print.css`. As regras de tela vão para o fim do `app.css`; o `@media print` vai para o fim do `print.css`.
 - Risco real: uma regra sem mídia que hoje vence o `print.css` passa a perder dele. Comparar o estilo computado de todos os elementos, antes e depois, em tela e com as regras de impressão ativas, nas rotas e nos seis diálogos. Diferença = ajustar a ordem, não o valor.
-- O roteiro dessa comparação é descartável: fica fora do commit, e o PR traz o total de elementos comparados e zero diferença. O VB é da V2, na mesma leva, e não é tocado aqui.
+- O roteiro dessa comparação é descartável: fica fora do commit, e o PR traz o total de elementos comparados e zero diferença. O `VB` não é tocado aqui.
+- `CACHE`: a docstring ganha "v11 reservado ao rollback da A1; visual = v12 a v26", e `test_shell_cache_never_reuses_an_older_or_reserved_number` ganha `assert number != 11`. É a trava que impede colisão com o rollback da `A1`; as fatias seguintes só trocam `EXPECTED_CACHE_NAME`.
 - Cuidado: `app.css` não pode ganhar uma regra solta `.btn-row > button {`, e `audio-player-slot` só aparece dentro do primeiro `@media screen {`. Dois testes atuais vigiam isso.
 - **Conferir no navegador:** Cinco rotas e seis diálogos em 375 e 1265 px, mais visualização de impressão de `curta`: igual à base.
 
 #### V4: Vidro ligado, com todas as alternativas opacas
 
-DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: N0+2 (`v12`). Branch `feat/visual-v4`.
+DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: `v13`. Branch `feat/visual-v4`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -390,13 +487,20 @@ DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: N0+2 (`v12`). Branch `f
 | `frontend/js/preferences.js` | alterado | Só se a ligação pedir |
 | `frontend/js/viewport.js` | alterado | Só se a ligação pedir |
 | `frontend/sw.js` | alterado | Três arquivos novos na lista e número |
-| `scripts/verify-frontend-static.ps1` | alterado | G1 a G13 passam a valer em `shell` e `all` |
+| `scripts/verify-frontend-static.ps1` | alterado | G1 a G13 passam a valer em `shell` e `all`; G6 endurecida para seletor composto |
 | `Docs/PRIVACY.md` | alterado | Lista a chave `cras_reduce_transparency` |
-| `tests/unit/test_frontend_glass_rule.py` | alterado | Sai o `_wire()`; `test_wired_copy_passes_every_rule` vira `test_frontend_passes_every_rule` |
+| `tests/unit/test_frontend_glass_rule.py` | alterado | Sai o `_wire()`; `test_wired_copy_passes_every_rule` vira `test_frontend_passes_every_rule`; mutantes de seletor composto |
 | `tests/integration/test_frontend_visual_browser.py` | alterado | Provas da camada |
 | `tests/unit/test_frontend_shell_cache.py` | alterado | Lista e número |
 | Testes: `W4S`, `W3P`, `W2L`, `AIS` | alterado | Os outros, só o que está em 4.2 |
 
+- **G6 endurecida (Nit da V1, PR #182).** Hoje `Invoke-GlassRule` só enxerga em `print.css` o seletor que termina exatamente em `.glass`, `.glass-dark` ou `.glass-sheet`. Seletor composto, como `.glass.x`, `.audio-player.glass`, `#id.glass`, `.glass[open]` ou `:is(.glass, .x)`, passa sem ser visto e pode devolver vidro ao papel. A V4 fecha isso **antes** de ligar as classes:
+  - Olhar o último composto de cada seletor, isto é, o que vem depois do último combinador fora de parênteses. Se ele cita uma das três classes como nome inteiro, em qualquer ordem, com outra classe, id, atributo ou pseudo, inclusive dentro de `:is()` ou `:where()`, a regra vale para ele. Dentro de `:not()` não conta.
+  - Separar a lista de seletores por vírgula **fora** de parênteses. Hoje a separação corta `:is(.glass, .x)` ao meio.
+  - Seletor composto que mexe em fundo, desfoque ou sombra só pode escrever valor de papel: fundo opaco da lista que a G6 já aceita e `none` em `backdrop-filter`, `-webkit-backdrop-filter` e `box-shadow`.
+  - Seletor composto **não conta** como o reset obrigatório. A anulação universal de cada uma das três classes continua exigida.
+  - Mensagem: `G6: css/print.css: seletor composto de .glass devolve vidro ou sombra na impressao`.
+  - Mutantes novos em `GR::test_each_defect_fails_with_its_rule`, todos reprovados com G6: `.glass.x` com `background: var(--glass-light) !important`; `.audio-player.glass` com `box-shadow` diferente de `none`; `:is(.glass, .x)` com desfoque; reset escrito só em seletor composto. Um caso que **passa**: composto com `#FFFFFF` e `none`, além do reset universal.
 - Ordem das folhas: `tokens.css`, `app.css`, `glass.css`, `print.css`. A permissão `data-glass="on"` só é posta por `preferences.js`: sem JavaScript, tudo fica opaco.
 - Superfícies, lista fechada: `nav.tab-bar` com `glass-dark`; os **seis** `<dialog>` com `glass-sheet`; `editor-sticky-bar` e `audio-player` com `glass`, na mesma string da classe atual. Nada em card, lista ou aviso.
 - Os botões ganham raio de 28 px, os cards 24 px e os campos 14 px por token. Placeholder: `color: var(--fg-muted)` (`#43494F`) e `opacity: 1`.
@@ -410,7 +514,7 @@ DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: N0+2 (`v12`). Branch `f
 
 #### V5: Ícones e quatro tipos de botão
 
-DC-13, DC-10. Dev-1 (sênior), risco médio, cache: N0+3 (`v13`). Branch `feat/visual-v5`.
+DC-13, DC-10. Dev-1 (sênior), risco médio, cache: `v14`. Branch `feat/visual-v5`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -426,7 +530,7 @@ DC-13, DC-10. Dev-1 (sênior), risco médio, cache: N0+3 (`v13`). Branch `feat/v
 - Um só `<svg aria-hidden="true" focusable="false">` no início do `<body>` com os `<symbol>`: `i-gravar`, `i-historico`, `i-privacidade`, `i-ajustes`, `i-compartilhar`, `i-copiar`, `i-editar`, `i-mais`, `i-lixeira`, `i-tocar`, `i-pausar`, `i-seta`, `i-aviso`, `i-ok`, `i-lupa`, `i-limpar`. Desenho próprio, 24 px, traço 1,75, `currentColor`, sem gradiente. Uso: `<use href="#i-nome">`.
 - `icon(name)` usa `createElementNS`, com `aria-hidden="true"` e `focusable="false"`. `el()` aceita `icon` e `short`; com eles, `text` vai para `<span class="btn-label">`. Assim os literais `text: "…"` que os testes leem continuam iguais.
 - `setButtonLabel(button, text, { icon })` troca só `.btn-label` e o `<use>`. Substitui `textContent` em `btnRetryConnection`, `btnPause`, no botão do player e nos botões do `confirmWithDialog`. `textContent` direto apaga o ícone.
-- Rótulo curto no celular ("Copiar", "Editar") fica visível, e o resto do nome vai num `<span>` escondido só visualmente. O nome acessível continua completo.
+- Rótulo curto no celular ("Copiar", "Editar") fica visível, e o resto do nome vai num `<span>` escondido só visualmente. O nome acessível continua completo. O `textContent` do botão também: "Editar" mais " ata" escondido dá "Editar ata". `W4B`, `AL` e `AIB` acham o botão por esse texto, então ícone não leva texto. Vale também na V9 e na V10.
 - Alturas: `.btn-primary` 56 px, secundário 48 px com fundo `rgba(15, 17, 19, .08)` e sem borda, discreto 44 px. A regra base `button, .button-link, .btn-secondary` vira o secundário. Exceções: "Buscar" 44, "Salvar ata" 48, "Tentar de novo" do banner 44, tocar e pausar 44.
 - A partir de 769 px: largura pelo texto, de 160 a 320 px, à direita em formulário. Desabilitado: `#43494F` sobre o fundo secundário, `opacity: 1`. Contraste alto: borda de 1 px.
 - Dentro do `.capture-tile`, `btn-record` recebe `btn-secondary` e continua contornado sobre o escuro, como hoje. "Importar áudio" continua o principal (CA-34.1).
@@ -435,7 +539,7 @@ DC-13, DC-10. Dev-1 (sênior), risco médio, cache: N0+3 (`v13`). Branch `feat/v
 
 #### V6: Etiquetas de status, cards e acordeões
 
-DC-14, DC-11. Dev-1 (sênior), risco médio, cache: N0+4 (`v14`). Branch `feat/visual-v6`.
+DC-14, DC-11. Dev-1 (sênior), risco médio, cache: `v15`. Branch `feat/visual-v6`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -456,7 +560,7 @@ DC-14, DC-11. Dev-1 (sênior), risco médio, cache: N0+4 (`v14`). Branch `feat/v
 
 #### V7: Títulos, foco, movimento e rodapé
 
-DC-07, DC-15, DC-16, DC-08. Dev-1 (sênior), risco médio, cache: N0+5 (`v15`). Branch `feat/visual-v7`.
+DC-07, DC-15, DC-16, DC-08. Dev-1 (sênior), risco médio, cache: `v16`. Branch `feat/visual-v7`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -471,18 +575,18 @@ DC-07, DC-15, DC-16, DC-08. Dev-1 (sênior), risco médio, cache: N0+5 (`v15`). 
 - Seção em acordeão: o título fica no `<summary>` e a seção usa `aria-labelledby` para ele. O id `speakers-heading` vai para o cabeçalho de "Participantes"; `minutes-heading` e `settings-heading` ficam onde estão. Nenhum nível pulado, em nenhuma rota.
 - Só o título com `tabindex="-1"` recebe `outline: none`. A regra geral `:focus-visible` (2 px, recuo de 4 px) não muda e continua checada no script.
 - Diálogo e aba entram em 240 ms; toque reduz a 0,98 em 140 ms. Só `opacity` e `transform`. Com movimento reduzido, a regra atual de `app.css` cobre os componentes novos, com duração de até 0,01 ms.
-- Rodapé: some até 768 px; no desktop, uma linha de 40 px, `#43494F`, com link para Privacidade. A frase que sai do rodapé precisa estar em Privacidade **no mesmo PR**.
+- Rodapé: some até 768 px; no desktop, uma linha de 40 px, `#43494F`, com link para Privacidade. `#site-footer-text` fica como está, porque `AIM` fixa o parágrafo e o app troca o texto dele com a IA ligada: o link entra como **irmão**, fora do parágrafo. A frase que sai do rodapé precisa estar em Privacidade **no mesmo PR**.
 - **Testes novos:** `VB::test_heading_sizes_levels_and_names_on_every_route`, `VB::test_heading_focus_is_silent_and_controls_keep_the_ring`, `VB::test_motion_is_short_and_off_when_reduced`, `VB::test_footer_only_on_desktop`.
 - **Conferir no navegador:** Trocar de rota por teclado: título sem moldura, controles com anel. Conferir o tamanho da Cormorant na tela.
 
 #### V8: Navegação e teclado do celular
 
-DC-06. Dev-1 (sênior), risco alto, cache: N0+6 (`v16`). Branch `feat/visual-v8`.
+DC-06. Dev-1 (sênior), risco alto, cache: `v17`. Branch `feat/visual-v8`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `frontend/index.html` | alterado | Ícone e rótulo nas abas; cabeçalho |
-| `frontend/css/app.css` | alterado | Cápsula embaixo, barra no topo, recuos |
+| `frontend/css/app.css` | alterado | Cápsula embaixo, barra no topo, recuos; sai o `min-width: 320px` |
 | `frontend/css/glass.css` | alterado | Vidro escuro só na barra |
 | `frontend/js/app.js` | alterado | `speechSpace()` desconta a barra |
 | `frontend/js/viewport.js` | alterado | Só se a medida real pedir |
@@ -494,13 +598,14 @@ DC-06. Dev-1 (sênior), risco alto, cache: N0+6 (`v16`). Branch `feat/visual-v8`
 - A partir de 769 px: barra fixa no topo com 64 px e rótulo de 15 px. Marca e status ficam no `<header>`, transparente e por cima, sem bloquear cliques das abas. `scroll-padding-top: 80px`; o player fica logo abaixo da barra.
 - Aba ativa: cápsula `#F2F5F7`, texto `#0F1113` e `aria-current`. Anel de foco `#F2F5F7`. Em contraste alto, a ativa também fica sublinhada.
 - No celular, com `data-editing` ou `data-keyboard="open"`, a barra some com `visibility: hidden`: sai da tela e do Tab. Abaixo de 480 px de altura ou 320 px de largura, ela fica no fluxo e opaca, por media query.
+- **Rolagem lateral em 320 px (achado fora da `A1`, entra aqui).** Tirar `min-width: 320px` de `html` e de `body` (`app.css:10` e `:20`). Com a barra de rolagem clássica do desktop, a janela de 320 px só tem 305 px livres, e o piso de 320 força a página a rolar de lado. Nenhum teste atual fixa esse valor. `VB::test_navigation_fits_and_keeps_its_place` mede em 320 px **com a barra clássica visível**, sem o atalho `scrollbarWidth = "none"` que `AL` usa, e exige `scrollWidth ≤ clientWidth` nas cinco rotas.
 - `speechSpace()` em `app.js` passa a descontar a cápsula no celular e a barra no desktop. É o que mantém a fala tocada visível.
 - **Testes novos:** `VB::test_navigation_fits_and_keeps_its_place`, `VB::test_last_control_and_focus_stay_clear_of_bars`, `VB::test_navigation_leaves_when_editing_or_typing`, `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `VB::test_keyboard_inset_math`.
 - **Conferir no navegador:** Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular.
 
 #### V9: Diálogos, exclusão e impressão
 
-DC-12, DC-19, DC-09. Dev-1 (sênior), risco alto, cache: N0+7 (`v17`). Branch `feat/visual-v9`.
+DC-12, DC-19, DC-09. Dev-1 (sênior), risco alto, cache: `v18`. Branch `feat/visual-v9`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -514,7 +619,8 @@ DC-12, DC-19, DC-09. Dev-1 (sênior), risco alto, cache: N0+7 (`v17`). Branch `f
 
 - Seis diálogos: `consent-dialog`, `confirm-dialog`, `pair-dialog`, `connection-dialog`, `ai-consent-dialog` e `example-dialog`. Altura até `90dvh`, rolagem só no miolo, título e botões sempre visíveis.
 - HTML: "Cancelar" e depois o principal. Desktop na mesma ordem. Celular: `column-reverse`, folha colada embaixo, 32 px só nos cantos de cima, recuo com área segura. `::backdrop` a 0,48, **sem** desfoque.
-- `confirmWithDialog(dialog, { title, message, confirmLabel, tone = "default", cancelLabel, opener })`. Com `tone: "danger"`: `.btn-danger` (`#9E2F1B` com `#F2F5F7`), lixeira e foco inicial em "Cancelar". Ao fechar, classe, ícone e rótulo voltam ao padrão.
+- `confirmWithDialog(dialog, { title, message, confirmLabel, tone = "default", cancelLabel, opener })`. Com `tone: "danger"`: `.btn-danger` (`#9E2F1B` com `#F2F5F7`), lixeira e foco inicial em "Cancelar". Ao fechar, classe, ícone e rótulo voltam ao padrão. Os outros parâmetros já existem (`views.js:1330`); a fatia só acrescenta `tone`.
+- `consent-dialog`: nenhum `<button>` antes de `#consent-ai-notice`, nem no cabeçalho. `AIM` exige o aviso da IA depois de `#consent-text` e antes do primeiro botão.
 - **Só `handleDelete` usa vermelho.** `replaceMinutesPrompt` e o que a `F2` acrescentou não usam. Esc e a volta do foco para quem abriu não mudam.
 - Papel: fundo branco, texto preto, raio 0, sem sombra e sem desfoque. A reunião `curta` e a `longa` imprimem o mesmo texto de hoje.
 - **Testes novos:** `VB::test_six_dialogs_fit_order_and_return_focus`, `VB::test_delete_confirmation_is_red_safe_and_resets`, `VB::test_print_is_plain_white`.
@@ -522,11 +628,11 @@ DC-12, DC-19, DC-09. Dev-1 (sênior), risco alto, cache: N0+7 (`v17`). Branch `f
 
 #### V10: Reunião pronta e lista de ações
 
-DC-18, DC-29. Dev-3 (padrão), risco médio, cache: N0+8 (`v18`). Branch `feat/visual-v10`.
+DC-18, DC-29. Dev-3 (padrão), risco médio, cache: `v19`. Branch `feat/visual-v10`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
-| `frontend/js/views.js` | alterado | `deliveryActionsBar`, `actionRow`, `timeLink` |
+| `frontend/js/views.js` | alterado | `deliveryActionsBar`, `timeLink` e a lista de ações dentro de `minutesArticle` |
 | `frontend/css/app.css` | alterado | Linhas de ação e botão de tempo |
 | `frontend/css/print.css` | alterado | "Mais" fora do papel |
 | `frontend/js/app.js` | alterado | Etiqueta "Com transcrição" |
@@ -536,6 +642,7 @@ DC-18, DC-29. Dev-3 (padrão), risco médio, cache: N0+8 (`v18`). Branch `feat/v
 - Celular: linha 1 "Compartilhar" (56 px); linha 2 "Copiar", "Editar" e "Mais" (48 px). Sem `navigator.share`, "Copiar texto" ocupa a linha 1, como hoje. Desktop: uma linha, "Copiar texto" principal.
 - "Mais" é um `<details>` com id, para `readMeetingUi` guardar o estado. Dentro: "Baixar arquivo de texto", "Imprimir / PDF" e "Incluir a transcrição". Etiqueta "Com transcrição" junto do botão quando a caixa estiver marcada.
 - Ação em três linhas: o texto, "Responsável: Lia" e "Prazo: até sexta-feira"; tempo como botão `▶ 01:11` de 44 px, sem parênteses, preso à última palavra para nunca ficar sozinho numa linha.
+- `actionRow` (`views.js:1047`) é a linha do **editor** e não muda aqui. A ação lida nasce dentro de `minutesArticle` (`views.js:972`).
 - **Só a tela muda.** O texto copiado e o arquivo vêm de `/export`, no servidor. A frase impressa atual, com `(em 01:11)`, fica num elemento `.print-only`.
 - Os literais que o e2e procura continuam: `"Compartilhar"`, `"Copiar texto"`, `text: "Editar ata"`, `"Baixar arquivo de texto"`, `"Imprimir / PDF"` e `className: "delivery-actions-bar"`.
 - **Testes novos:** `VB::test_ready_meeting_starts_with_the_summary`, `VB::test_more_menu_and_transcript_tag`, `VB::test_actions_show_three_lines_and_times`, `VB::test_copy_export_and_print_text_do_not_change`.
@@ -543,7 +650,7 @@ DC-18, DC-29. Dev-3 (padrão), risco médio, cache: N0+8 (`v18`). Branch `feat/v
 
 #### V11: Editor de ata
 
-DC-24. Dev-3 (padrão), risco médio, cache: N0+9 (`v19`). Branch `feat/visual-v11`.
+DC-24. Dev-3 (padrão), risco médio, cache: `v20`. Branch `feat/visual-v11`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -560,7 +667,7 @@ DC-24. Dev-3 (padrão), risco médio, cache: N0+9 (`v19`). Branch `feat/visual-v
 
 #### V12: Histórico e busca
 
-DC-28, DC-20, DC-35. Dev-3 (padrão), risco médio, cache: N0+10 (`v20`). Branch `feat/visual-v12`.
+DC-28, DC-20, DC-35. Dev-3 (padrão), risco médio, cache: `v21`. Branch `feat/visual-v12`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -581,7 +688,7 @@ DC-28, DC-20, DC-35. Dev-3 (padrão), risco médio, cache: N0+10 (`v20`). Branch
 
 #### V13: Processando, falha e sem fala
 
-DC-33, DC-34. Dev-3 (padrão), risco médio, cache: N0+11 (`v21`). Branch `feat/visual-v13`.
+DC-33, DC-34. Dev-3 (padrão), risco médio, cache: `v22`. Branch `feat/visual-v13`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -600,7 +707,7 @@ DC-33, DC-34. Dev-3 (padrão), risco médio, cache: N0+11 (`v21`). Branch `feat/
 
 #### V14: Player e nomes dos falantes
 
-DC-30, DC-31. Dev-1 (sênior), risco alto, cache: N0+12 (`v22`). Branch `feat/visual-v14`.
+DC-30, DC-31. Dev-1 (sênior), risco alto, cache: `v23`. Branch `feat/visual-v14`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -624,7 +731,7 @@ DC-30, DC-31. Dev-1 (sênior), risco alto, cache: N0+12 (`v22`). Branch `feat/vi
 
 #### V15: Gravar, gravando e aviso de gravação
 
-DC-27, DC-26, DC-23. Dev-1 (sênior), risco alto, cache: N0+13 (`v23`). Branch `feat/visual-v15`.
+DC-27, DC-26, DC-23. Dev-1 (sênior), risco alto, cache: `v24`. Branch `feat/visual-v15`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
@@ -640,50 +747,83 @@ DC-27, DC-26, DC-23. Dev-1 (sênior), risco alto, cache: N0+13 (`v23`). Branch `
 - Botão apagado explica: "Marque a confirmação para começar.", ligado por `aria-describedby` com `toggleDescribedBy`; some quando a marca entra.
 - Gravando: bloco opaco `#07080A`, raio 32 px, tempo em 56 px com `tabular-nums`, ponto e "Gravando" sempre juntos. "Encerrar e enviar" principal, "Pausar" secundário, "Descartar gravação" discreta e a 24 px ou mais das outras.
 - Importar: sem arquivo, só formatos e "Escolher arquivo de áudio". Com arquivo, nome, título, participantes e "Enviar arquivo". Trocar o arquivo não apaga o que foi digitado. Mesmo número de passos.
+- `#import-ai-notice` não é campo: com a IA ligada, continua visível **mesmo sem arquivo**, depois do `</details>` e antes de `#btn-import`. `AIM` fixa o lugar e `AIB` espera o texto.
 - **Testes novos:** `VB::test_consent_order_height_and_lock`, `VB::test_recording_block_is_opaque_and_steady`, `VB::test_import_without_file_shows_no_fields`.
 - **Conferir no navegador:** Gravar com áudio fictício do harness, pausar, descartar, encerrar; aviso com e sem a linha da IA.
 
 #### V16: Conexão, pareamento e aviso sem conexão
 
-DC-21, DC-22, DC-25. Dev-1 (sênior), risco alto, cache: N0+14 (`v24`). Branch `feat/visual-v16`.
+DC-21, DC-22, DC-25. Dev-1 (sênior), risco alto, cache: `v25`. Branch `feat/visual-v16`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `frontend/index.html` | alterado | Textos e botões dos dois diálogos e do banner |
-| `frontend/js/app.js` | alterado | Mensagens em `app.js`; mostrar e esconder o código |
+| `frontend/js/app.js` | alterado | Mensagens da tabela abaixo; mostrar e esconder o código |
 | `frontend/css/app.css` | alterado | Banner baixo e erro do campo |
 | `Docs/ACESSO-MOBILE.md` | alterado | Nomes novos das telas |
 | `Docs/PRIVACY.md` | alterado | Nome novo do botão "Voltar ao padrão" |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W3C`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W3C`, `AL`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - **Só texto e aparência.** Rotas `/auth/*`, cookie, código, limite de tentativas e `localStorage["cras_api_base"]` não mudam.
 - Conexão: "Servidor em uso: este computador (padrão)"; dica "Só preencha se o app foi aberto por outro endereço. Copie o endereço mostrado no PC."; botões "Testar e salvar" (principal), "Fechar" (secundário) e "Voltar ao padrão" (discreto).
 - Pareamento: "Conectar este celular" e "Digite o código que aparece no PC, na janela do cras.atas."; botão mostra e esconde o código com `aria-pressed`; ao fechar, volta a esconder; erro logo abaixo do campo, por `aria-describedby`.
 - Banner: "Sem conexão com o PC", "Veja se o PC está ligado e com o cras.atas aberto.", "Tentar de novo" e "Ajustar conexão". Até 150 px, opaco, `role="alert"`. A etiqueta do topo muda junto. A regra de foco da Onda 3 fica.
-- Trocar também em `app.js`: "Aparelho pareado com o PC.", "Digite o código de pareamento.", "Código incorreto. Confira o código exibido no terminal do PC.", "Mesma origem (padrão)" e "Usando a mesma origem desta página." Nada visível com "origem", "tailnet", "Tailscale", "parear", "terminal" ou `Docs/`.
+- **Textos que mudam, um a um.** Linhas da origem `3005e6b7`. O que a crítica não escreveu está aqui, e **aprovar este G3 aprova estas frases**. Copiar sem mudar palavra.
+
+| Onde | Hoje | Passa a ser |
+| --- | --- | --- |
+| `app.js:338` | Este aparelho precisa ser pareado com o PC para continuar. | Este aparelho precisa ser conectado ao PC para continuar. |
+| `app.js:398` | Digite o código de pareamento. | Digite o código que aparece no PC. |
+| `app.js:408` e `988` | Aparelho pareado com o PC. | Aparelho conectado ao PC. |
+| `app.js:413` | Código incorreto. Confira o código exibido no terminal do PC. | Código incorreto. Confira o código que aparece no PC, na janela do cras.atas. |
+| `app.js:757` e `index.html:536` | Mesma origem (padrão) | este computador (padrão) |
+| `app.js:802` | Informe o endereço do PC ou use “Usar mesma origem (padrão)”. | Informe o endereço do PC ou use “Voltar ao padrão”. |
+| `app.js:840` | …e se o celular está no Tailscale ou no mesmo Wi-Fi. | …e se o celular está na mesma rede do PC. |
+| `app.js:868` | Usando a mesma origem desta página. | Usando este computador (padrão). |
+| `app.js:912` | …Informe o endereço do Tailscale ou do Wi-Fi. | …Informe o endereço que o celular usa para abrir o app. |
+| `app.js:927` | QR code de pareamento do celular | QR code para conectar o celular |
+| `app.js:942` | …(ou em um aparelho já pareado). | …(ou em um aparelho já conectado). |
+| `app.js:992` | Link de pareamento expirado ou já usado. Gere um novo QR code no PC. | Link de conexão expirado ou já usado. Gere um novo QR code no PC. |
+| `app.js:999` | Não foi possível parear este aparelho. | Não foi possível conectar este aparelho. |
+| `app.js:1017` | Este aparelho já está pareado com o PC. | Este aparelho já está conectado ao PC. |
+| `app.js:1113` | Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC. | Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela do cras.atas. |
+| `index.html:245` | …pelo endereço HTTPS do Tailscale Serve ou use… | …pelo endereço HTTPS do PC ou use… |
+| `index.html:399` | …abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia `Docs/ACESSO-MOBILE.md`. | …abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC. |
+| `index.html:406` e `539` (texto de exemplo) | `https://<seu-pc>.<sua-tailnet>.ts.net` | `https://endereco-do-pc` |
+| `index.html:407` | Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco… | Use o endereço que o celular usa para abrir o app. Em branco… |
+| `index.html:409` | Mostrar QR code para parear celular | Mostrar QR code para conectar celular |
+| `index.html:519` | Código de pareamento | Código |
+| `index.html:524` | Parear | Conectar |
+| `index.html:547` | Usar mesma origem (padrão) | Voltar ao padrão |
+
+- `index.html:233`, `517`, `518` e `540` recebem os textos dos três itens acima (Banner, Pareamento e Conexão).
+- Nada visível nesses fluxos com "origem", "tailnet", "Tailscale", "parear", "terminal" ou `Docs/`. **Três exceções, que esta fatia não toca:** `ai-text.js:47` ("Celulares pareados também usam a sua conta. Pareie só aparelhos seus."), texto do aviso de consentimento da #105, guardado por hash e por versão; `ai-text.js:107` ("Pareie este aparelho com o PC para ver o estado da ata com IA."), porque a spec proíbe o visual de tocar em `ai-text.js`; e mensagem que vem pronta do servidor, porque `backend/` não muda. A linha "Acesso" de `views.js:349` muda na V17, que já é dona desse trecho.
+- O aviso "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo." é da `A1` e fica como está.
 - O código não vai para log, URL, `localStorage` nem captura.
 - **Testes novos:** `VB::test_connection_dialog_uses_plain_words`, `VB::test_pairing_dialog_explains_and_shows_the_code`, `VB::test_offline_banner_is_compact_and_in_sync`.
 - **Conferir no navegador:** Derrubar e voltar o servidor simulado; código errado, código certo e endereço inválido.
 
 #### V17: Ajustes, Privacidade e varredura final
 
-DC-32, DC-36. Dev-1 (sênior), risco alto, cache: N0+15 (`v25`). Branch `feat/visual-v17`.
+DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `frontend/index.html` | alterado | Três seções em Ajustes; cards em Privacidade |
-| `frontend/js/views.js` | alterado | `renderPrivacyRuntime` e origem da ata |
+| `frontend/js/views.js` | alterado | `renderPrivacyRuntime`; origem da ata vai de `minutesArticle` para `meetingHeader` |
 | `frontend/js/app.js` | alterado | Conexão dentro de Ajustes |
 | `frontend/js/ai-settings.js` | alterado | Aviso da IA em card opaco |
 | `frontend/css/app.css` | alterado | Cards e seções |
 | `frontend/sw.js` | alterado | Número |
 | `tests/integration/test_frontend_visual_browser.py` | alterado | Provas e varredura final |
-| Testes: `W2S`, `AIS`, `CACHE` | alterado | Os outros, só o que está em 4.2 |
+| Testes: `W2S`, `AIS`, `AIM`, `CACHE` | alterado | Os outros, só o que está em 4.2 |
 
 - Mesma rota `configuracoes` e mesmo rótulo "Ajustes". Três seções, nesta ordem: Aparência, Conexão e Ata com IA.
-- Aviso de envio à IA em card opaco dentro da folha, confirmação **desmarcada** ao abrir. **`ai-text.js` não muda:** os textos são guardados por hash. Origem da ata em texto, junto da data.
-- Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2.
+- Aviso de envio à IA em card opaco dentro da folha, confirmação **desmarcada** ao abrir. **`ai-text.js` não muda:** os textos são guardados por hash.
+- Origem da ata junto da data: mover **só** o parágrafo `className: "minutes-origin screen-only", text: minutesOriginText(minutes)` de `minutesArticle` (`views.js:972`) para `meetingHeader` (`views.js:655`), logo abaixo de `.meeting-meta-compact`. Mesma classe, mesmo texto, uma vez só na tela. O aviso `MINUTES_CHECK_NOTICE`, com o seu `if (isAiWrittenMinutes(minutes))`, **fica** no artigo.
+- Linha "Acesso" de `renderPrivacyRuntime` (`views.js:349`): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".
+- Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. `#privacy-intro` e `#ai-settings-intro` continuam no HTML com o texto atual, porque `AIM` e `AIS` os leem.
 - Quatro cards curtos, e "Situação deste servidor" vira "Detalhes técnicos", fechado. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua em Privacidade.
 - Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.
 - Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.
@@ -702,11 +842,12 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V3 | `W2L::test_print_contract_does_not_depend_on_order_or_details_content` | Mesma troca de fonte | Mesmas regras de impressão |
 | V3 | `W3C::test_offline_hints_are_visible_and_linked` | Dois trechos de CSS passam a ser lidos de `app.css` | Dica visível e ligada ao botão |
 | V3 | `W4S::test_example_has_no_jargon` | `overflow-wrap: anywhere` lido de `app.css` | Texto longo quebra na tela |
+| V3 | `CACHE::test_shell_cache_never_reuses_an_older_or_reserved_number` | Só acrescenta `number != 11` e a reserva na docstring | Garantia mais forte: nenhum número velho, nem o do rollback da `A1` |
 | V4 | `W4S::test_speaker_choice_markup` | Sombra interna vira `outline` | Escolha visível sem depender de cor |
 | V4 | `W3P::test_player_slider_is_accessible` | String da classe ganha `glass` | Nome, valor e teclado do controle |
 | V4 | `W2L::test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar` | String da classe ganha `glass` | Cancelar, salvar e status na barra |
 | V4 | `AIS::test_settings_view_is_accessible` | `ai-consent-dialog` ganha `glass-sheet` | Nome e estrutura da tela |
-| V4 | `CACHE::test_shell_has_fonts_and_expected_cache` | Lista passa de 20 para 23 arquivos, mais o que a `F2` e os ajustes trouxerem; número da fatia | Todo arquivo do app na lista |
+| V4 | `CACHE::test_shell_has_fonts_and_expected_cache` | Lista passa de 20 para 23 arquivos; número da fatia | Todo arquivo do app na lista |
 | V5 | `W3C::test_import_is_first_and_primary_and_record_is_outlined` | A busca aceita ícone antes do rótulo; `btn-record` ganha `btn-secondary` | Importar primeiro e principal; gravar contornado |
 | V5 | `W2C::test_support_editor_and_destructive_actions_preserve_accessibility_contracts` | Só se a regra do botão discreto mudar de lugar | Alvo de 44 px, foco e cor da ação destrutiva |
 | V6 | `W2C::test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy` | Regra de `.meeting-ready-badge` | Classe semântica e hierarquia |
@@ -746,19 +887,30 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V15 | `W3C::test_advanced_options_auto_open_once_per_form_cycle` | Abre também o `<details>` de fora | Abre uma vez por ciclo |
 | V15 | `W2S::test_engine_selectors_live_inside_closed_advanced_options` | Só acrescenta o nível de fora | Escolha técnica fechada por padrão |
 | V16 | `W3C::test_offline_hints_are_visible_and_linked` | Só se a marcação do banner pedir | Dica visível e ligada ao botão |
+| V16 | `AL::test_pairing_link_only_confirms_with_the_server` | Três frases: `EXPIRED`, "Aparelho conectado ao PC." e "Este aparelho já está conectado ao PC." | O link só confirma depois de o servidor responder; mesmos quatro casos |
 | V17 | `W2S::test_privacy_runtime_uses_plain_labels` | Rótulos e unidade em GB | Linguagem clara e nenhum dado a menos |
 | V17 | `AIS::test_settings_view_is_accessible` | Três seções | Nomes, títulos e estrutura acessível |
+| V17 | `AIM::test_engine_labels` | A linha da origem passa a ser lida em `meetingHeader`; o resto continua lido em `minutesArticle` | Origem certa da ata na tela, uma vez, e aviso de conferência só em ata da IA |
 | V3, V5 a V17 | `CACHE::test_shell_has_fonts_and_expected_cache` | Só o número da fatia, em `EXPECTED_CACHE_NAME` | Lista de arquivos e número conferidos juntos |
 
-**Não mudam em nenhuma fatia:** `test_fullstack_e2e.py`, `test_frontend_wave4_replace_minutes.py`, `test_frontend_fonts.py`, `test_frontend_ai_minutes.py` e `test_frontend_ai_minutes_browser.py`. Os dois últimos são da `F2`; se a versão que entrar pedir mudança, a lista é refeita na versão final do plano.
+**Não mudam em nenhuma fatia:** `E2E`, `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM` e `AL` muda só um teste cada um, o da tabela.
+
+**Testes que a `F2` e os ajustes trouxeram, e o que eles travam:**
+
+| Teste | O que a fatia precisa respeitar | Fatias |
+| --- | --- | --- |
+| `AIM` | Parágrafos `#privacy-intro`, `#site-footer-text`, `#consent-ai-notice` e `#import-ai-notice` com a marcação exata e no mesmo lugar; `<button type="submit" id="btn-import" class="btn-primary">`; `replaceMinutesPrompt(action, detail)` sem mudança | V5, V7, V9, V15, V17 |
+| `AIB` | A linha de aviso da IA é irmã direta dos botões que ela explica: `syncAiNotices` usa `previousElementSibling`. Não pôr caixa nova entre os dois | V5, V6, V13 |
+| `AL` e `AIB` | `textContent` completo dos botões: "Gerar ata novamente", "Editar ata", "Copiar texto", "Excluir definitivamente" | V5, V9, V10 |
+| `AVI` | Frases de `Docs/PRIVACY.md` sobre o modelo de voz, descrição do app e README | V4, V16 |
 
 ### 4.3 Siglas dos testes
 
 | Sigla | Arquivo |
 | --- | --- |
-| `GR` | `tests/unit/test_frontend_glass_rule.py` (novo) |
-| `PF` | `tests/unit/test_frontend_preferences.py` (novo) |
-| `VB` | `tests/integration/test_frontend_visual_browser.py` (novo) |
+| `GR` | `tests/unit/test_frontend_glass_rule.py` |
+| `PF` | `tests/unit/test_frontend_preferences.py` |
+| `VB` | `tests/integration/test_frontend_visual_browser.py` |
 | `W2C` | `tests/unit/test_frontend_wave2_css.py` |
 | `W2L` | `tests/unit/test_frontend_wave2_layout.py` |
 | `W2S` | `tests/unit/test_frontend_wave2_safety.py` |
@@ -773,8 +925,11 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | `CACHE` | `tests/unit/test_frontend_shell_cache.py` |
 | `STATIC` | `tests/unit/test_frontend_static_and_contracts.py` |
 | `AIS` | `tests/unit/test_frontend_ai_settings.py` |
-| `AIM` | `tests/unit/test_frontend_ai_minutes.py` (chega com a `F2`) |
-| `AIB` | `tests/integration/test_frontend_ai_minutes_browser.py` (chega com a `F2`) |
+| `AIM` | `tests/unit/test_frontend_ai_minutes.py` |
+| `AIB` | `tests/integration/test_frontend_ai_minutes_browser.py` |
+| `AIE` | `tests/integration/test_ai_minutes_e2e.py` |
+| `AL` | `tests/integration/test_frontend_alerts_browser.py` |
+| `AVI` | `tests/unit/test_frontend_avisos.py` |
 | `FONT` | `tests/unit/test_frontend_fonts.py` |
 | `E2E` | `tests/integration/test_fullstack_e2e.py` |
 
@@ -793,7 +948,7 @@ git diff --check
 - **Antes de implementar:** rodar o teste novo sobre o código antigo e anotar no PR que ele **falha**. Teste que já nasce passando não prova nada.
 - Teste de navegador aparece como `PASSED`, não `SKIPPED`.
 - Só um critério: `uv run pytest <arquivo>::<teste> -v`.
-- Exceção de `-Stage all`: na V1 a regra nova ainda não entra em `all`; entra na V4.
+- `-Stage all` só passa a incluir G1 a G13 na V4. Até lá, a regra nova roda em `-Stage glass` e em `GR`.
 
 ### 5.1 DC-01 a DC-36, um a um
 
@@ -801,8 +956,8 @@ git diff --check
 
 | Item | RF | Fatia | Arquivos principais | Critério | Teste que prova |
 | --- | --- | --- | --- | --- | --- |
-| **DC-01** Regra e checagem | RF-01 | V4 | `verify-frontend-static.ps1`, `glass.css` | `.1` G1 a G13 passam no `frontend/` | `GR::test_frontend_passes_every_rule` |
-|  |  | V1 |  | `.2` 22 mutantes falham com o código certo; o 23 passa | `GR::test_each_defect_fails_with_its_rule`, `GR::test_comment_is_not_a_false_positive` |
+| **DC-01** Regra e checagem | RF-01 | V4 | `verify-frontend-static.ps1`, `glass.css` | `.1` G1 a G13 passam no `frontend/`, com a G6 endurecida | `GR::test_frontend_passes_every_rule` |
+|  |  | V1 |  | `.2` 22 mutantes falham com o código certo; o 23 passa. A V4 soma os mutantes de seletor composto | `GR::test_each_defect_fails_with_its_rule`, `GR::test_comment_is_not_a_false_positive` |
 |  |  | V1 |  | `.3` Vetos atuais sobre `app.css` continuam | `GR::test_wave_vetoes_and_focus_rule_stay` |
 | **DC-02** Tokens | RF-02 | V4 | `tokens.css`, `app.css` | `.1` Botão 28, card 24 e campo 14 px computados | `VB::test_tokens_reach_buttons_cards_and_fields` |
 |  |  | V1 |  | `.2` Tokens da crítica presentes<br>`.3` 12 cores idênticas | `GR::test_critique_tokens_and_twelve_colors` |
@@ -811,7 +966,7 @@ git diff --check
 |  |  | V4 |  | `.2` Texto ≥ 4,5:1 com branco e com preto atrás | `VB::test_text_on_glass_keeps_contrast` |
 |  |  | V4 |  | `.3` Sem JavaScript, nada translúcido | `VB::test_without_script_nothing_is_translucent` |
 | **DC-05** Fontes da marca | RF-28 | Onda 4; conferência na V2 | Três `@font-face` locais (`frontend/css/tokens.css:2-26`), marca com `var(--f-logo)` (`frontend/css/app.css:124-130`), arquivos em `frontend/fonts/` e no cache (`frontend/sw.js:22-24`) | Três fontes carregadas e marca em Cinzel | `FONT::test_font_faces_are_local_and_within_budget`, `FONT::test_licenses_and_hashes_match_readme`, `CACHE::test_shell_has_fonts_and_expected_cache`, `VB::test_fonts_are_local_and_brand_uses_cinzel` |
-| **DC-06** Navegação | RF-06 | V8 | `index.html`, `app.css`, `glass.css`, `viewport.js`, `app.js` | `.1` Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral<br>`.6` `<nav>` no mesmo ponto do HTML | `VB::test_navigation_fits_and_keeps_its_place` |
+| **DC-06** Navegação | RF-06 | V8 | `index.html`, `app.css`, `glass.css`, `viewport.js`, `app.js` | `.1` Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral, também com barra de rolagem clássica<br>`.6` `<nav>` no mesmo ponto do HTML | `VB::test_navigation_fits_and_keeps_its_place` |
 |  |  | V8 |  | `.2` Último controle de cada rota inteiro acima da barra<br>`.3` Volta completa de Tab sem foco escondido | `VB::test_last_control_and_focus_stay_clear_of_bars` |
 |  |  | V8 |  | `.4` Com editor ou teclado, a barra sai da tela e do Tab | `VB::test_navigation_leaves_when_editing_or_typing`, `VB::test_keyboard_inset_math`; H (`.4`): Teclado real no Android e no iPhone |
 |  |  | V8 |  | `.5` Janela baixa ou estreita: no fluxo e opaca | `VB::test_short_or_narrow_window_keeps_navigation_in_flow` |
@@ -828,7 +983,7 @@ git diff --check
 | **DC-15** Moldura no título | RF-07 | V7 | `app.css` | `.1` Título com foco sem moldura<br>`.2` Controles com anel de 2 px e recuo de 4 px | `VB::test_heading_focus_is_silent_and_controls_keep_the_ring` |
 |  |  | V1 |  | `.3` `:focus-visible` checado no CI | `GR::test_wave_vetoes_and_focus_rule_stay` |
 | **DC-16** Movimento | RF-16 | V7 | `app.css`, `app.js` | `.1` 240 ms em diálogo e aba; 0,98 em 140 ms no toque<br>`.2` Só `opacity` e `transform`<br>`.3` Imediato com movimento reduzido | `VB::test_motion_is_short_and_off_when_reduced` |
-| **DC-17** Confirmar substituição | RF-28 | Onda 4; continua passando em todas | `replaceMinutesPrompt` é o único ponto de decisão (`frontend/js/app.js:1743-1787`); usado por `handleReprocess` (1790) e `handleRegenerate` (1916) | CA-DC17.1 a CA-DC17.6 | `W4R::test_replace_prompt_texts_and_single_decision_point`, `W4R::test_force_only_after_strong_prompt`, `W4B::test_existing_minutes_are_never_replaced_without_confirmation`, `W4B::test_second_confirmation_never_takes_over_an_open_dialog`, `W4B::test_late_response_leaves_the_other_meeting_alone` |
+| **DC-17** Confirmar substituição | RF-28 | Onda 4; continua passando em todas | `replaceMinutesPrompt` é o único ponto de decisão (`frontend/js/app.js:1936-1981`); usado por `handleReprocess` (1983) e `handleRegenerate` (2127) | CA-DC17.1 a CA-DC17.6 | `W4R::test_replace_prompt_texts_and_single_decision_point`, `W4R::test_force_only_after_strong_prompt`, `W4B::test_existing_minutes_are_never_replaced_without_confirmation`, `W4B::test_second_confirmation_never_takes_over_an_open_dialog`, `W4B::test_late_response_leaves_the_other_meeting_alone` |
 | **DC-18** Reunião concluída | RF-17 | V10 | `views.js`, `app.css` | `.1` Resumo até 500 px (`curta`) e 560 px (`longa`)<br>`.2` Linhas de 56 e 48 px<br>`.5` Desktop em uma linha | `VB::test_ready_meeting_starts_with_the_summary` |
 |  |  | V10 |  | `.3` "Mais" por teclado, com três itens<br>`.4` Etiqueta segue a caixa | `VB::test_more_menu_and_transcript_tag` |
 | **DC-19** Exclusão | RF-13 | V9 | `views.js`, `app.js`, `app.css` | `.1` `#9E2F1B` com `#F2F5F7`, 6,67:1, lixeira<br>`.2` Foco em "Cancelar"; Enter cancela e nada é enviado<br>`.3` Uso seguinte não é vermelho | `VB::test_delete_confirmation_is_red_safe_and_resets` |
@@ -969,18 +1124,21 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | 3 | V15 mexe no aviso de gravação, que é controle de LGPD | Funções da trava não mudam; teste tenta iniciar sem a marca por clique, Enter e script |
 | 4 | V8 esconde foco ou última linha atrás da barra | Volta completa de Tab e último controle medidos em cada rota |
 | 5 | V14 troca um player que já funciona | Lista fechada de 10 testes, cada um com a garantia mantida |
-| 6 | CI passa de 15 min com tantos roteiros. Com a `F2` já são 12,5 min | Um navegador por roteiro, várias medidas em cada um; V1, V2 e V4 anotam o tempo no PR; aviso ao Maestro a partir de 13 min |
-| 7 | Fila longa: 15 fatias, uma por vez | Fatias pequenas; V1 e V2 já adiantadas pela exceção (seção 2.1) |
+| 6 | CI passa de 30 min com tantos roteiros. Depois do V0 já são perto de 22 min | Um navegador por roteiro, várias medidas em cada um; todo PR anota o tempo; aviso ao Maestro a partir de 25 min; job dividido antes da V8 (seção 2.2) |
+| 7 | Fila longa: 15 fatias, uma por vez | Fatias pequenas; V1 e V2 já entraram; próximo Dev adianta a leitura |
 | 8 | Vidro em barra muda a posição de filhos fixos | Nada `fixed` dentro de superfície de vidro; "Mais" fica fora |
 | 9 | Texto da DC-22 não bate com o que aparece no PC | Conferência no G4; se confundir, volta ao Maestro |
 | 10 | Vidro pesa no Android | Limites no script, medida na V8 e no `VF`, duas saídas já definidas |
-| 11 | V1 ou V2 passa agora e quebra quando a `F2` e os ajustes chegarem | Nenhum arquivo em comum; assinaturas da `MockApi` travadas; reconferência obrigatória depois do V0 |
-| 12 | Alguém ler este G3 como liberação do visual inteiro | Aviso no topo, coluna "Hoje" na seção 2 e `partial_g3` no `spec-kit.yaml` |
+| 11 | V1 ou V2 quebra quando a `F2` e os ajustes chegarem | Nenhum arquivo em comum; ensaio da árvore unida já feito (seção 2.1); reconferência obrigatória no PR do V0 |
+| 12 | Rollback da `A1` e fila do visual usarem o mesmo número de cache | `v11` reservado e reprovado pelo teste desde a V3 (seção 2.3) |
+| 13 | Mudar texto ou lugar de aviso da `F2` ou da `A1` sem perceber | Tabela do que cada teste trava, na seção 4.2 |
 
 **Alternativas não escolhidas:**
 
-- **Esperar a `F2` para começar tudo:** é a regra da spec e continua valendo da V3 em diante. V1 e V2 não ganham nada com a espera.
-- **Trazer a `F2` junto no V0a:** ela ainda não foi mergeada; traria código sem revisão final.
+- **V0 a partir de `sandbox/ata-ia-assinatura`:** faltaria a `A1`, e outro sync seria necessário no meio da fila.
+- **Usar `v11` na V3:** colide com o número reservado ao rollback da `A1`.
+- **Corrigir a rolagem em 320 px numa fatia própria:** são duas linhas de `app.css`, na mesma tela e no mesmo teste da V8.
+- **Subir o limite do CI de novo como primeira saída:** resolve o estouro, mas não a espera. Fica como segunda opção.
 - **Uma fatia por item, em paralelo:** quase todos dividem `app.css`, `index.html`, `app.js` e `views.js`. Seriam 30 merges com conflito.
 - **Uma fatia só para tudo:** revisão impossível e rollback de tudo ou nada.
 - **Dividir `app.css` por tela para ganhar paralelo:** muda a cascata inteira antes do visual e aumenta o risco sem ganho para quem usa.
@@ -992,12 +1150,12 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 
 **Atalho, sem reverter fatia:** um PR de uma linha em `preferences.js` que deixa de pôr `data-glass="on"`, com cache novo. O app inteiro fica opaco e o resto do visual continua.
 
-**Por fatia:** `git revert -m 1 --no-edit <merge da fatia>` e depois o próximo número de cache livre, no `sw.js` e no teste. Nunca voltar ao número antigo. A fila sai na ordem inversa: reverter uma fatia do meio exige reverter antes as que vieram depois dela.
+**Por fatia:** `git revert -m 1 --no-edit <merge da fatia>` e depois o próximo número de cache livre, no `sw.js` e no teste. Sempre maior que o último já usado, nunca o antigo e nunca o `v11` (seção 2.3). A fila sai na ordem inversa: reverter uma fatia do meio exige reverter antes as que vieram depois dela.
 
 | Fatia | Reverter antes | O que volta |
 | --- | --- | --- |
 | V0a | V0 e V1 a V17 | A sandbox volta a ter só documentos |
-| V0 | V3 a V17 | A sandbox volta ao V0a, com V1 e V2 |
+| V0 | V3 a V17 | A sandbox volta ao V0a, com V1 e V2, e o cache volta a `v8`: num aparelho que já abriu o app desta sandbox, o mesmo PR sobe um número novo, acima do último usado |
 | V1 | V4 a V17 | Sai a regra e os três arquivos novos; tela igual |
 | V2 | V4 a V17 | Sai o harness visual; nenhum efeito no app |
 | V3 | V4 a V17 | O `<style>` volta para o HTML |
@@ -1018,28 +1176,31 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 
 - V1 e V2 não mudaram a tela: não pedem cache novo.
 - Refazer um sync depois de reverter o V0a ou o V0 exige reverter o revert; o Git não traz de novo commits que já viu.
-- **Se este G3 parcial precisar parar no meio:** V0a, V1 e V2 podem ficar como estão. Nenhuma delas muda a tela.
+- **Se a fila precisar parar no meio:** toda fatia deixa o app inteiro e usável. Dá para parar depois de qualquer uma e levar ao G5 só o que entrou, com nova validação do Design Critic.
 - **Nenhum rollback apaga reunião, ata ou áudio.** Não há passo de banco. A chave `cras_reduce_transparency` que sobrar no aparelho não tem efeito.
 
 ## 8. Pontos de atenção
 
-1. **Este G3 é parcial.** Libera V0a, V1 e V2, por exceção do Maestro. O resto pede novo G3 (seção 2.1).
-2. **Tempo do CI:** folga de cerca de 2,5 min com a `F2`. Se V1 e V2 gastarem essa folga, o limite do job precisa de decisão antes da V4 (seção 2.2).
+1. **Este G3 libera 16 fatias de uma vez,** mas elas só abrem em ordem. Cada uma ainda passa por CI, QA, Revisor e merge do André.
+2. **Tempo do CI:** perto de 22 min depois do V0, com limite de 30. A divisão do job precisa do OK do André e deve entrar **antes da V8** (seção 2.2).
 3. **Regra do Dev na fila:** leitura adotada na seção 3; o Maestro pode trocar sem mudar o plano.
 4. **iPhone e Android:** existem para o teste, sem modelo informado. Se o Android não for intermediário, a medida de desempenho não representa o pior caso; anotar isso no resultado.
 5. **Nada do visual novo foi medido ainda.** Contraste é cálculo da spec; limites de desempenho são proposta aprovada no G2.
-6. **Origem do sync final** ainda sem definição, porque os ajustes têm sandbox própria (contrato do V0).
+6. **Frases novas da V16:** a crítica deu parte dos textos; o resto foi escrito aqui, na tabela da fatia. Três lugares continuam com "parear", e o motivo está na mesma fatia. Trocar `ai-text.js:47` exigiria nova versão do aviso de consentimento da #105, e quem já ligou a IA teria de confirmar de novo.
+7. **Se a origem andar antes do V0:** o V0 usa o SHA cravado. Commit novo em `sandbox/ajustes-avisos-ui` ou em `sandbox/ata-ia-assinatura` entra por outro sync, entre fatias.
 
-## 9. Para virar versão final e pedir o novo G3
+## 9. O que mudou do G3 parcial para esta versão
 
-**Já resolvido neste G3 parcial:** CI autorizado e ligado (PR #170) e exceção para V0a, V1 e V2.
+Os sete itens que faltavam, todos conferidos em `sandbox/ajustes-avisos-ui` @ `3005e6b7`:
 
-**Falta, depois da `F2` e dos ajustes mergeados.** O Arquiteto:
+| # | Item | Resultado |
+| --- | --- | --- |
+| 1 | Origem do V0 e previsão de conflitos | `3005e6b752a9bceaf8882a6581de3bcfb128e1af`. `git merge-tree` refeito: conflito só em `Docs/STATE.md` e `intent/BACKLOG.md` (seção 2.3) |
+| 2 | Linhas e nomes citados | `app.js`, `views.js`, `ai-settings.js`, `index.html`, `app.css` e `sw.js` relidos. Mudaram: `<style>` 16 a 214, `app.css:592` e `797`, `app.js:1936-1981`, `1983` e `2127`; `actionRow` é do editor (V10) |
+| 3 | Lista fechada 4.2 | Três testes novos na lista: `CACHE` (V3), `AL` (V16) e `AIM` (V17). `AVI`, `AIB` e `AIE` não mudam |
+| 4 | N0 e tabela de cache | N0 = `v10`; `v11` reservado ao rollback da `A1`; visual de `v12` a `v26` (seção 2.3) |
+| 5 | Tempo de CI | Medido e projetado até a V17 (seção 2.2) |
+| 6 | `Docs/STATE.md` e `intent/BACKLOG.md` | Atualizados neste PR, com `F2`, `Q2`, `A0` e `A1` mergeadas |
+| 7 | Aviso de G3 parcial, `spec-kit.yaml` e `locked_at` | Trocados. O kit guarda a liberação em `g3` |
 
-1. define a origem do V0, com branch e SHA, e repete a previsão de conflitos;
-2. relê `app.js`, `views.js`, `ai-settings.js`, `index.html`, `app.css` e `sw.js`, e corrige linhas e nomes citados;
-3. refaz a lista fechada 4.2 com os testes que a `F2` e os ajustes trouxerem;
-4. troca N0 pelo número real e refaz a tabela 2.3;
-5. registra o tempo de CI medido em V1 e V2;
-6. atualiza `Docs/STATE.md` e `intent/BACKLOG.md`;
-7. tira o aviso de G3 parcial, atualiza `partial_g3` e `locked_at` no `spec-kit.yaml` e pede o novo G3.
+Entraram também: a G6 endurecida na V4, a rolagem lateral em 320 px na V8, os textos da V16 e a matriz de paralelismo na seção 3.

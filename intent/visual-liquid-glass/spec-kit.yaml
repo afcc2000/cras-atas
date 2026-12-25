@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass (gate G3 PARCIAL). Libera so V0a, V1 e V2; ver partial_g3.
+# spec-kit.yaml: visual-liquid-glass (gate G3, plano final). Libera V0 e V3 a V17, uma por vez; ver g3.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'g3 parcial: so V0a, V1 e V2 liberadas; V0 e V3 a V17 bloqueadas ate novo G3 (plan.md, secoes 2.1 e 9)'
+status: 'g3 final: V0a, V1 e V2 mergeadas; V0 e V3 a V17 liberadas com a aprovacao deste PR, uma por vez'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -11,11 +11,12 @@ repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
 base_sha: f71acddf1fb7e2e59132b365e6fe509ba334c9fd
-code_read_at: {branch: sandbox/ata-ia-assinatura, sha: 2d24b1c37868993ef5bbd07107d977fdfab52e49, has: 'Onda 4, F1 e CI desta sandbox', missing: F2 e ajustes-avisos-ui}
+code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
+sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-24T13:18:00-03:00'
+locked_at: '2026-12-24T23:42:42-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -42,6 +43,7 @@ isolation_rules:
     - sandbox/confianca-e-ergonomia-ui
     - sandbox/demo-e-acabamento-ui
     - sandbox/ata-ia-assinatura
+    - sandbox/ajustes-avisos-ui
     - release/hierarquia-ata-ui
     - release/confianca-e-ergonomia-ui
   autonomous_sandbox_branch: sandbox/visual-liquid-glass
@@ -54,24 +56,27 @@ isolation_rules:
     - Zero segredos, credenciais, IPs privados ou hostnames de tailnet
     - Sem captura de tela no repositorio
   agents_never: [usar o banco real, tocar em main, mudar arquivo fora da lista da fatia, aprovar ou mergear PR]
-partial_g3:
-  approves: [V0a, V1, V2]
-  blocked: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, VF]
-  exception:
-    granted_by: Maestro
-    granted_on: '2026-12-24'
-    spec_rules_waived: ['nenhuma fatia comeca antes', 'um sync so']
-    scope: 'um sync antecipado (V0a) com 2d24b1c37868993ef5bbd07107d977fdfab52e49 e, a partir dele, V1 e V2; para o resto as duas regras continuam'
-    basis: 'nenhum arquivo em comum com a F2 @ e9eb1a076cfbe1b4765ab579e044ead28f9a264b nem com o plano dos ajustes (PR #168)'
-    recheck: 'antes do PR de V1 e V2: git diff --name-only 2d24b1c3...origin/feat/ata-ia-assinatura-f2; arquivo da propria fatia na lista = parar e avisar o Maestro'
-  unlock_requires_all:
-    - 'F2 (#105, PR #159) mergeada'
-    - 'ajustes de avisos (#133, #147, #148) mergeados'
-    - plano final relido sobre o codigo que tem os dois (plan.md, secao 9)
-    - novo G3 aprovado por @afcc2000
+g3:
+  approves: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]
+  merged:
+    - {slice: V0a, pr: 174, merge: bec26063}
+    - {slice: V2, pr: 177, merge: f0d2919c612e25ddd4bfca927f26c658e366f3d0}
+    - {slice: V1, pr: 182, merge: 20f9ba03d6832e0878e2768149216496979496a1}
+  requirements_met:
+    - {what: 'F2 (#105)', pr: 159, merge: b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed}
+    - {what: 'ajustes de avisos, A0', pr: 184, merge: f395c579f81a5216d880984e8b0fa26a0994cd13}
+    - {what: 'ajustes de avisos, A1 (#133, #147, #148)', pr: 189, merge: 3005e6b752a9bceaf8882a6581de3bcfb128e1af}
+    - {what: 'plano relido sobre o codigo que tem os dois', evidence: 'plan.md, secao 9'}
+  still_required:
+    - novo G3 aprovado por @afcc2000 (este PR)
     - para V3 em diante, V0 mergeado com CI verde
     - para V4 em diante, V1 e V2 reconferidas em cima do V0
-  until_unlocked: ninguem abre branch de V0 nem de V3 a V17
+  until_approved: ninguem abre branch de V0 nem de V3 a V17
+  partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
+  rehearsal:
+    what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
+    results: {collected: 1506, static_all: passou, frontend_unit: 217 passaram, VB_AL_W4B: 25 passaram, AIB: 19 passaram}
+    limits: local e parcial; nao substitui o CI nem a reconferencia do V0
   recheck_v1_v2_after_v0:
     - suite completa e testes de navegador da F2 e dos ajustes verdes
     - GR verde sobre o index.html novo, inclusive com dialogo nascido nos ajustes
@@ -80,14 +85,21 @@ partial_g3:
     - tempo total do CI anotado
 pr_check_order: [CI verde, QA, Revisor, merge por @afcc2000]
 ci:
-  status: ligado; autorizado por @afcc2000 em 24/12/2026 (PR 170); chega pelo V0a
+  status: ligado (PR 170); esta sandbox ainda tem 15 min e passa a ter 30 com o V0 (PR 183)
   edited_by_this_plan: false
-  job_limit_minutes: 15
-  measured_minutes: {base_2d24b1c3: 8, f2_e9eb1a07: 12.5}
-  budget: V1 e V2 juntas somam ate 2 min; total acima de 13 min = anotar no PR e avisar o Maestro
+  job_limit_minutes: 30
+  measured_minutes: {base_2d24b1c3: 8.8, v1_e_v2_20f9ba03: 8.0, f2_e_q2_09b08df5: 16.3, a1_d51193c6: 20.2}
+  estimate_minutes:
+    basis: 10 s por roteiro novo de navegador; runner lento soma 15%
+    normal_runner: {V0: 22, V4: 23, V7: 25, V8: 26, V10: 27, V14: 29, V17: 30}
+    slow_runner: {V0: 25, V4: 27, V7: 29, V8: 30, V10: 31, V14: 33, V17: 35}
+  budget: cada PR anota o tempo; acima de 25 min, avisar o Maestro na hora
+  proposal: 'antes da V8, o Release divide o job em dois paralelos (unidade, estatico e higiene; navegador), em PR proprio e com OK de @afcc2000; o job verify continua existindo, com o mesmo nome, e so fica verde quando os dois passam'
+  never: cortar, pular ou encurtar teste para caber
 external_dependencies:
-  - {id: F2, what: 'fatia F2 do plano da #105 mergeada', blocks: V0 e V3 a V17}
-  - {id: AJUSTES, what: 'ajustes-avisos-ui (#133, #147, #148) mergeados', blocks: V0 e V3 a V17}
+  - {id: F2, what: 'fatia F2 do plano da #105 mergeada', status: 'cumprida, PR 159'}
+  - {id: AJUSTES, what: 'ajustes-avisos-ui (#133, #147, #148) mergeados', status: 'cumprida, PRs 184 e 189'}
+  - {id: CI-SPLIT, what: 'decisao de @afcc2000 sobre dividir o job do CI', blocks: 'nenhuma fatia; precisa sair antes da V8'}
 waves:
   - wave: 0
     slices: [V0a]
@@ -128,7 +140,7 @@ waves:
   - wave: final
     slices: [VF]
 critical_path: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, VF]
-max_parallel_slices: 2
+max_parallel_slices: 1
 queue:
   slices: [V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]
   rule: uma aberta por vez; mesmo Dev em cada trecho; troca so com a fila vazia
@@ -144,10 +156,10 @@ queue:
 service_worker_cache:
   file: frontend/sw.js
   constant: CACHE_NAME
-  n0: valor depois do sync final (V0); previsto v10 (v8 hoje e no V0a, v9 na F2, v10 no plano dos ajustes)
-  by_slice: {V0a: v8 herdado, V0: N0, V1: sem mudanca, V2: sem mudanca, V3: N0+1, V4: N0+2, V5: N0+3, V6: N0+4, V7: N0+5, V8: N0+6, V9: N0+7, V10: N0+8, V11: N0+9, V12: N0+10, V13: N0+11, V14: N0+12, V15: N0+13, V16: N0+14,
-    V17: N0+15}
-  rule: numero usado nunca volta, nem depois de rollback
+  n0: v10, lido na origem
+  reserved: {v11: rollback da A1 (ajustes-avisos-ui); o visual nunca usa}
+  by_slice: {V0a: v8 herdado, V0: v10 herdado, V1: sem mudanca, V2: sem mudanca, V3: v12, V4: v13, V5: v14, V6: v15, V7: v16, V8: v17, V9: v18, V10: v19, V11: v20, V12: v21, V13: v22, V14: v23, V15: v24, V16: v25, V17: v26}
+  rule: numero usado nunca volta, nem depois de rollback; rollback usa o proximo numero maior que o ultimo usado, nunca v11
 testable_invariants:
   - Vidro so em nav.tab-bar, dialog, editor-sticky-bar e audio-player
   - 'Sem JavaScript, sem suporte, com preferencia do sistema ou com a opcao do app: tudo opaco'
@@ -156,6 +168,7 @@ testable_invariants:
   - Gravacao nunca comeca sem a marca de consentimento
   - Texto copiado e exportado igual byte a byte
   - ai-text.js nao muda
+  - CACHE_NAME nunca e v11 nesta linha
 standard_test_commands:
   - uv run ruff check backend tests
   - uv run pytest tests/unit tests/integration -m "not ml_e2e" -v
@@ -167,6 +180,7 @@ slices:
     name: Sync antecipado, sem a F2
     wave: 0
     released: true
+    status: mergeada, PR 174
     dev_profile: padrão
     suggested_dev: Dev-2
     risk: baixo
@@ -198,37 +212,41 @@ slices:
   - id: V0
     name: Sync final, com a F2 e os ajustes
     wave: 2
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
-    depends_on: [V0a, 'merge da F2 (#105)', merge de ajustes-avisos-ui, novo G3]
+    depends_on: [V0a, V1, V2, novo G3]
     touches_f2_or_ajustes_files: true
     branch: integ/visual-ata-ia-sync-<data>
-    cache_version: N0, herdado (previsto v10)
+    cache_version: v10, herdado (N0)
     covers_dcs: []
     covers_cas: []
     files:
-      - {path: Docs/STATE.md, action: alterado, responsibility: 'União das duas versões, sem apagar bloco'}
-      - {path: intent/BACKLOG.md, action: alterado, responsibility: 'União das duas versões, sem apagar linha'}
+      - {path: Docs/STATE.md, action: alterado, responsibility: 'Conflito: fica a versão desta sandbox, que já tem as linhas da origem'}
+      - {path: intent/BACKLOG.md, action: alterado, responsibility: 'Conflito: fica a versão desta sandbox, que já tem as linhas da origem'}
     contract:
-      - 'Origem a definir no plano final, com branch e SHA (<origem>). Precisa ter a F2 e os ajustes: sandbox/ajustes-avisos-ui, que recebe a F2 pelo sync dela, ou sandbox/ata-ia-assinatura se os ajustes voltarem para lá.'
-      - 'Antes: git fetch origin; git merge-base --is-ancestor <sha> <origem> sai com 0 para três SHAs: 2d24b1c3, o merge da F2 e o merge dos ajustes. Se um deles não sair com 0, o sync espera.'
-      - 'Fazer: branch a partir de origin/sandbox/visual-liquid-glass; git merge --no-ff <origem>. PR próprio, sem código do visual.'
-      - 'Conflitos previstos: só Docs/STATE.md e intent/BACKLOG.md. Resolver por união. Conflito em qualquer outro arquivo: parar e avisar o Maestro.'
-      - 'Prova de que nada se perdeu: o mesmo git diff do V0a, contra <origem>, tirando também os 9 arquivos da V1 e os 3 da V2 que já estiverem mergeados. Sai vazio.'
-      - 'Anotar no PR: SHA do head (base da V3) e N0, o número que está em CACHE_NAME de frontend/sw.js.'
-      - 'V1 ou V2 ainda aberta nessa hora: trazer a sandbox nova por merge, sem rebase, e reconferir por partial_g3.recheck_v1_v2_after_v0.'
+      - 'Antes: git fetch origin. Depois, git merge-base --is-ancestor <sha> 3005e6b752a9bceaf8882a6581de3bcfb128e1af sai com 0 para três SHAs: 2d24b1c37868993ef5bbd07107d977fdfab52e49 (base do V0a), b5ccefdd03ae2a9ade742f312d5923e7cf6e78ed (F2) e 09b08df5111bf1a6c29f8c4a5cdc126ed9b715a7 (Q2 e limite do CI).'
+      - 'Fazer: branch a partir de origin/sandbox/visual-liquid-glass; git merge --no-ff 3005e6b752a9bceaf8882a6581de3bcfb128e1af. Usar o SHA, não o nome da branch. Se a branch da origem já tiver commit novo, não puxar: avisar o Maestro e seguir com o SHA cravado. PR próprio, sem código do visual.'
+      - 'Conflito em qualquer arquivo que não seja os dois acima: git merge --abort e devolver ao Maestro com a lista de arquivos.'
+      - 'Resolver os dois com git checkout --ours Docs/STATE.md intent/BACKLOG.md. Depois, só trocar em Docs/STATE.md as colunas da linha visual-liquid-glass que mudam com o próprio V0.'
+      - 'Prova dos documentos: toda entrada do "Histórico recente" e toda linha de tabela que existe na origem existe também no resultado, com o mesmo texto ou com texto mais novo. Nenhum slug aparece duas vezes. O PR traz a conferência.'
+      - 'Prova de que nada se perdeu no código. Sai vazio: git diff 3005e6b752a9bceaf8882a6581de3bcfb128e1af HEAD -- . '':!Docs/STATE.md'' '':!intent/BACKLOG.md'' '':!intent/visual-liquid-glass'' '':!Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md'' '':!scripts/verify-frontend-static.ps1'' '':!frontend/css/glass.css'' '':!frontend/css/tokens.css'' '':!frontend/js/preferences.js'' '':!frontend/js/viewport.js'' '':!tests/unit/test_frontend_glass_rule.py'' '':!tests/unit/test_frontend_preferences.py'' '':!tests/unit/test_frontend_wave3_progress.py'' '':!tests/unit/test_frontend_static_and_contracts.py'' '':!tests/integration/browser_harness.py'' '':!tests/integration/visual_data.py'' '':!tests/integration/test_frontend_visual_browser.py'''
+      - 'Prova do outro lado: git diff 20f9ba03d6832e0878e2768149216496979496a1 HEAD -- só com esses 12 arquivos sai vazio.'
+      - 'Anotar no PR: SHA do head (base da V3), CACHE_NAME (precisa ser cras-atas-shell-v10), timeout-minutes: 30 em ci.yml, total de testes (esperado: 1.506) e tempo do job.'
+      - 'Reconferir V1 e V2 pela lista da seção 2.1, no mesmo PR.'
     new_tests: []
     allowed_test_changes: {exhaustive: true, changes: []}
     browser_check: Abrir Gravar, Histórico, Reunião, Ajustes e Privacidade na base unida; tela igual à da origem.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V3 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: nenhum numero novo, effect: 'A sandbox volta ao V0a, com V1 e V2', data: 'nenhuma reuniao, ata
+    rollback: {requires_reverted_first: V3 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'numero de cache novo, acima do ultimo usado, no mesmo PR', effect: 'A sandbox volta ao V0a, com V1 e V2; o cache voltaria a v8, por isso o numero novo', data: 'nenhuma reuniao, ata
         ou audio e apagado'}
   - id: V1
     name: Regra e camada de vidro, ainda desligadas
     wave: 1
     released: true
+    status: mergeada, PR 182
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -292,6 +310,7 @@ slices:
     name: Harness visual e dados fictícios
     wave: 1
     released: true
+    status: mergeada, PR 177
     dev_profile: padrão
     suggested_dev: Dev-2
     risk: baixo
@@ -317,7 +336,7 @@ slices:
         (45%). Só nomes inventados, os mesmos já usados nos testes da Onda 4.'
       - 'Ajudantes do VB: tamanho e posição; contraste pelo valor computado sobre branco e preto puros; volta completa de Tab com o elemento focado inteiro e visível; troca de media.mediaText por all; deleteRule
         do @supports; os dois estados de movimento reduzido.'
-      - 'Janelas: 320x640, 375x812, 1265x800, 640x400 e 195x422. Um navegador por roteiro, com várias medidas dentro dele, para caber nos 15 min do CI. Sem navegador no CI é falha, não teste pulado.'
+      - 'Janelas: 320x640, 375x812, 1265x800, 640x400 e 195x422. Um navegador por roteiro, com várias medidas dentro dele, para caber no limite do CI. Sem navegador no CI é falha, não teste pulado.'
       - Sem Playwright, Selenium, Node ou outra dependência. Sem captura de tela no repositório.
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_helpers_measure_contrast_focus_and_media
@@ -331,18 +350,19 @@ slices:
   - id: V3
     name: Estilos saem do HTML
     wave: 3
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
     depends_on: [V0]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v3
-    cache_version: N0+1 (v11)
+    cache_version: v12
     covers_dcs: []
     covers_cas: []
     files:
-      - {path: frontend/index.html, action: alterado, responsibility: Sai o bloco <style> (hoje linhas 16 a 213)}
+      - {path: frontend/index.html, action: alterado, responsibility: 'Sai o bloco <style> (linhas 16 a 214)'}
       - {path: frontend/css/app.css, action: alterado, responsibility: 'Recebe as regras de tela, na mesma ordem, no fim'}
       - {path: frontend/css/print.css, action: alterado, responsibility: 'Recebe o @media print, no fim'}
       - {path: frontend/sw.js, action: alterado, responsibility: Número do cache}
@@ -355,7 +375,8 @@ slices:
       - 'Cascata: hoje o <style> vem depois de app.css e print.css. As regras de tela vão para o fim do app.css; o @media print vai para o fim do print.css.'
       - 'Risco real: uma regra sem mídia que hoje vence o print.css passa a perder dele. Comparar o estilo computado de todos os elementos, antes e depois, em tela e com as regras de impressão ativas, nas
         rotas e nos seis diálogos. Diferença = ajustar a ordem, não o valor.'
-      - 'O roteiro dessa comparação é descartável: fica fora do commit, e o PR traz o total de elementos comparados e zero diferença. O VB é da V2, na mesma leva, e não é tocado aqui.'
+      - 'O roteiro dessa comparação é descartável: fica fora do commit, e o PR traz o total de elementos comparados e zero diferença. O VB não é tocado aqui.'
+      - 'CACHE: a docstring ganha "v11 reservado ao rollback da A1; visual = v12 a v26", e test_shell_cache_never_reuses_an_older_or_reserved_number ganha assert number != 11. É a trava que impede colisão com o rollback da A1; as fatias seguintes só trocam EXPECTED_CACHE_NAME.'
       - 'Cuidado: app.css não pode ganhar uma regra solta .btn-row > button {, e audio-player-slot só aparece dentro do primeiro @media screen {. Dois testes atuais vigiam isso.'
     new_tests: []
     allowed_test_changes:
@@ -367,23 +388,25 @@ slices:
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_offline_hints_are_visible_and_linked', change: Dois trechos de CSS passam a ser lidos de app.css, guarantee_kept: Dica visível e ligada
             ao botão}
         - {test: 'tests/unit/test_frontend_wave4_example_speakers.py::test_example_has_no_jargon', change: 'overflow-wrap: anywhere lido de app.css', guarantee_kept: Texto longo quebra na tela}
+        - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_cache_never_reuses_an_older_or_reserved_number', change: Só acrescenta number != 11 e a reserva na docstring, guarantee_kept: 'Garantia mais forte: nenhum número velho, nem o do rollback da A1'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: 'Cinco rotas e seis diálogos em 375 e 1265 px, mais visualização de impressão de curta: igual à base.'
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V4 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: O <style> volta para o HTML,
+    rollback: {requires_reverted_first: V4 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: O <style> volta para o HTML,
       data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V4
     name: Vidro ligado, com todas as alternativas opacas
     wave: 4
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V1, V2, V3]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v4
-    cache_version: N0+2 (v12)
+    cache_version: v13
     covers_dcs: [DC-02, DC-03, DC-04]
     covers_cas: [CA-DC01.1, CA-DC02.1, CA-DC03.1, CA-DC04.1, CA-DC04.2, CA-DC04.3, CA-DC32.3]
     files:
@@ -398,9 +421,9 @@ slices:
       - {path: frontend/js/preferences.js, action: alterado, responsibility: Só se a ligação pedir}
       - {path: frontend/js/viewport.js, action: alterado, responsibility: Só se a ligação pedir}
       - {path: frontend/sw.js, action: alterado, responsibility: Três arquivos novos na lista e número}
-      - {path: scripts/verify-frontend-static.ps1, action: alterado, responsibility: G1 a G13 passam a valer em shell e all}
+      - {path: scripts/verify-frontend-static.ps1, action: alterado, responsibility: 'G1 a G13 passam a valer em shell e all; G6 endurecida para seletor composto'}
       - {path: Docs/PRIVACY.md, action: alterado, responsibility: Lista a chave cras_reduce_transparency}
-      - {path: tests/unit/test_frontend_glass_rule.py, action: alterado, responsibility: Sai o _wire(); test_wired_copy_passes_every_rule vira test_frontend_passes_every_rule}
+      - {path: tests/unit/test_frontend_glass_rule.py, action: alterado, responsibility: 'Sai o _wire(); test_wired_copy_passes_every_rule vira test_frontend_passes_every_rule; mutantes de seletor composto'}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas da camada}
       - {path: tests/unit/test_frontend_wave4_example_speakers.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_player.py, action: alterado, responsibility: Lista fechada}
@@ -408,6 +431,7 @@ slices:
       - {path: tests/unit/test_frontend_ai_settings.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Lista e número}
     contract:
+      - 'G6 endurecida (Nit da V1, PR #182). Hoje Invoke-GlassRule só enxerga em print.css o seletor que termina exatamente em .glass, .glass-dark ou .glass-sheet. Seletor composto, como .glass.x, .audio-player.glass, #id.glass, .glass[open] ou :is(.glass, .x), passa sem ser visto e pode devolver vidro ao papel. A V4 fecha isso antes de ligar as classes: Olhar o último composto de cada seletor, isto é, o que vem depois do último combinador fora de parênteses. Se ele cita uma das três classes como nome inteiro, em qualquer ordem, com outra classe, id, atributo ou pseudo, inclusive dentro de :is() ou :where(), a regra vale para ele. Dentro de :not() não conta. Separar a lista de seletores por vírgula fora de parênteses. Hoje a separação corta :is(.glass, .x) ao meio. Seletor composto que mexe em fundo, desfoque ou sombra só pode escrever valor de papel: fundo opaco da lista que a G6 já aceita e none em backdrop-filter, -webkit-backdrop-filter e box-shadow. Seletor composto não conta como o reset obrigatório. A anulação universal de cada uma das três classes continua exigida. Mensagem: G6: css/print.css: seletor composto de .glass devolve vidro ou sombra na impressao. Mutantes novos em GR::test_each_defect_fails_with_its_rule, todos reprovados com G6: .glass.x com background: var(--glass-light) !important; .audio-player.glass com box-shadow diferente de none; :is(.glass, .x) com desfoque; reset escrito só em seletor composto. Um caso que passa: composto com #FFFFFF e none, além do reset universal.'
       - 'Ordem das folhas: tokens.css, app.css, glass.css, print.css. A permissão data-glass="on" só é posta por preferences.js: sem JavaScript, tudo fica opaco.'
       - 'Superfícies, lista fechada: nav.tab-bar com glass-dark; os seis <dialog> com glass-sheet; editor-sticky-bar e audio-player com glass, na mesma string da classe atual. Nada em card, lista ou aviso.'
       - 'Os botões ganham raio de 28 px, os cards 24 px e os campos 14 px por token. Placeholder: color: var(--fg-muted) (#43494F) e opacity: 1.'
@@ -435,23 +459,24 @@ slices:
         - {test: 'tests/unit/test_frontend_wave2_layout.py::test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar', change: String da classe ganha glass, guarantee_kept: 'Cancelar, salvar e status
             na barra'}
         - {test: 'tests/unit/test_frontend_ai_settings.py::test_settings_view_is_accessible', change: ai-consent-dialog ganha glass-sheet, guarantee_kept: Nome e estrutura da tela}
-        - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: 'Lista passa de 20 para 23 arquivos, mais o que a F2 e os ajustes trouxerem; número da fatia',
+        - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: 'Lista passa de 20 para 23 arquivos; número da fatia',
           guarantee_kept: Todo arquivo do app na lista}
     browser_check: Vidro visível sobre fundo claro e escuro; opção liga, recarrega e continua ligada; servidor real sem erro de CSP no console.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V5 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: 'App volta a ser todo opaco,
+    rollback: {requires_reverted_first: V5 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'App volta a ser todo opaco,
         com raios antigos', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V5
     name: Ícones e quatro tipos de botão
     wave: 5
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: médio
     depends_on: [V4]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v5
-    cache_version: N0+3 (v13)
+    cache_version: v14
     covers_dcs: [DC-13, DC-10]
     covers_cas: [CA-DC10.1, CA-DC10.2, CA-DC10.3, CA-DC10.4, CA-DC13.1, CA-DC13.2, CA-DC13.3]
     files:
@@ -473,7 +498,7 @@ slices:
         leem continuam iguais.'
       - setButtonLabel(button, text, { icon }) troca só .btn-label e o <use>. Substitui textContent em btnRetryConnection, btnPause, no botão do player e nos botões do confirmWithDialog. textContent direto
         apaga o ícone.
-      - Rótulo curto no celular ("Copiar", "Editar") fica visível, e o resto do nome vai num <span> escondido só visualmente. O nome acessível continua completo.
+      - 'Rótulo curto no celular ("Copiar", "Editar") fica visível, e o resto do nome vai num <span> escondido só visualmente. O nome acessível continua completo. O textContent do botão também: "Editar" mais " ata" escondido dá "Editar ata". W4B, AL e AIB acham o botão por esse texto, então ícone não leva texto. Vale também na V9 e na V10.'
       - 'Alturas: .btn-primary 56 px, secundário 48 px com fundo rgba(15, 17, 19, .08) e sem borda, discreto 44 px. A regra base button, .button-link, .btn-secondary vira o secundário. Exceções: "Buscar"
         44, "Salvar ata" 48, "Tentar de novo" do banner 44, tocar e pausar 44.'
       - 'A partir de 769 px: largura pelo texto, de 160 a 320 px, à direita em formulário. Desabilitado: #43494F sobre o fundo secundário, opacity: 1. Contraste alto: borda de 1 px.'
@@ -493,19 +518,20 @@ slices:
             conferidos juntos}
     browser_check: Todos os botões das cinco rotas e dos seis diálogos em 375 e 1265 px. Pausar, continuar, tocar e tentar de novo mantêm o ícone.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V6 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: 'Botões voltam ao desenho
+    rollback: {requires_reverted_first: V6 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Botões voltam ao desenho
         anterior, só texto', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V6
     name: Etiquetas de status, cards e acordeões
     wave: 6
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: médio
     depends_on: [V5]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v6
-    cache_version: N0+4 (v14)
+    cache_version: v15
     covers_dcs: [DC-14, DC-11]
     covers_cas: [CA-DC11.1, CA-DC11.2, CA-DC11.3, CA-DC11.4, CA-DC14.1, CA-DC14.2, CA-DC14.3, CA-DC14.4, CA-DC14.5]
     files:
@@ -541,19 +567,20 @@ slices:
             conferidos juntos}
     browser_check: Histórico com os cinco estados, também em tons de cinza; acordeões por teclado.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V7 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Etiquetas e acordeões voltam
+    rollback: {requires_reverted_first: V7 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Etiquetas e acordeões voltam
         ao desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V7
     name: Títulos, foco, movimento e rodapé
     wave: 7
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: médio
     depends_on: [V6]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v7
-    cache_version: N0+5 (v15)
+    cache_version: v16
     covers_dcs: [DC-07, DC-15, DC-16, DC-08]
     covers_cas: [CA-DC07.1, CA-DC07.2, CA-DC07.3, CA-DC08.1, CA-DC08.2, CA-DC08.3, CA-DC15.1, CA-DC15.2, CA-DC16.1, CA-DC16.2, CA-DC16.3]
     files:
@@ -570,7 +597,7 @@ slices:
         estão. Nenhum nível pulado, em nenhuma rota.'
       - 'Só o título com tabindex="-1" recebe outline: none. A regra geral :focus-visible (2 px, recuo de 4 px) não muda e continua checada no script.'
       - Diálogo e aba entram em 240 ms; toque reduz a 0,98 em 140 ms. Só opacity e transform. Com movimento reduzido, a regra atual de app.css cobre os componentes novos, com duração de até 0,01 ms.
-      - 'Rodapé: some até 768 px; no desktop, uma linha de 40 px, #43494F, com link para Privacidade. A frase que sai do rodapé precisa estar em Privacidade no mesmo PR.'
+      - 'Rodapé: some até 768 px; no desktop, uma linha de 40 px, #43494F, com link para Privacidade. #site-footer-text fica como está, porque AIM fixa o parágrafo e o app troca o texto dele com a IA ligada: o link entra como irmão, fora do parágrafo. A frase que sai do rodapé precisa estar em Privacidade no mesmo PR.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_heading_sizes_levels_and_names_on_every_route
       - tests/integration/test_frontend_visual_browser.py::test_heading_focus_is_silent_and_controls_keep_the_ring
@@ -583,24 +610,25 @@ slices:
             conferidos juntos}
     browser_check: 'Trocar de rota por teclado: título sem moldura, controles com anel. Conferir o tamanho da Cormorant na tela.'
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V8 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: 'Títulos, foco e rodapé voltam
+    rollback: {requires_reverted_first: V8 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Títulos, foco e rodapé voltam
         ao anterior', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V8
     name: Navegação e teclado do celular
     wave: 8
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V7]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v8
-    cache_version: N0+6 (v16)
+    cache_version: v17
     covers_dcs: [DC-06]
     covers_cas: [CA-DC06.1, CA-DC06.2, CA-DC06.3, CA-DC06.4, CA-DC06.5, CA-DC06.6, CA-DC32.1]
     files:
       - {path: frontend/index.html, action: alterado, responsibility: Ícone e rótulo nas abas; cabeçalho}
-      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cápsula embaixo, barra no topo, recuos'}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cápsula embaixo, barra no topo, recuos; sai o min-width: 320px'}
       - {path: frontend/css/glass.css, action: alterado, responsibility: Vidro escuro só na barra}
       - {path: frontend/js/app.js, action: alterado, responsibility: speechSpace() desconta a barra}
       - {path: frontend/js/viewport.js, action: alterado, responsibility: Só se a medida real pedir}
@@ -619,6 +647,7 @@ slices:
       - 'Aba ativa: cápsula #F2F5F7, texto #0F1113 e aria-current. Anel de foco #F2F5F7. Em contraste alto, a ativa também fica sublinhada.'
       - 'No celular, com data-editing ou data-keyboard="open", a barra some com visibility: hidden: sai da tela e do Tab. Abaixo de 480 px de altura ou 320 px de largura, ela fica no fluxo e opaca, por
         media query.'
+      - 'Rolagem lateral em 320 px (achado fora da A1, entra aqui). Tirar min-width: 320px de html e de body (app.css:10 e :20). Com a barra de rolagem clássica do desktop, a janela de 320 px só tem 305 px livres, e o piso de 320 força a página a rolar de lado. Nenhum teste atual fixa esse valor. VB::test_navigation_fits_and_keeps_its_place mede em 320 px com a barra clássica visível, sem o atalho scrollbarWidth = "none" que AL usa, e exige scrollWidth ≤ clientWidth nas cinco rotas.'
       - speechSpace() em app.js passa a descontar a cápsula no celular e a barra no desktop. É o que mantém a fala tocada visível.
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place
@@ -639,19 +668,20 @@ slices:
             conferidos juntos}
     browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V9 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: 'Abas voltam ao topo, no
+    rollback: {requires_reverted_first: V9 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Abas voltam ao topo, no
         fluxo', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V9
     name: Diálogos, exclusão e impressão
     wave: 9
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V8]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v9
-    cache_version: N0+7 (v17)
+    cache_version: v18
     covers_dcs: [DC-12, DC-19, DC-09]
     covers_cas: [CA-DC09.1, CA-DC09.2, CA-DC09.3, CA-DC12.1, CA-DC12.2, CA-DC12.3, CA-DC12.4, CA-DC19.1, CA-DC19.2, CA-DC19.3]
     files:
@@ -667,8 +697,8 @@ slices:
     contract:
       - 'Seis diálogos: consent-dialog, confirm-dialog, pair-dialog, connection-dialog, ai-consent-dialog e example-dialog. Altura até 90dvh, rolagem só no miolo, título e botões sempre visíveis.'
       - 'HTML: "Cancelar" e depois o principal. Desktop na mesma ordem. Celular: column-reverse, folha colada embaixo, 32 px só nos cantos de cima, recuo com área segura. ::backdrop a 0,48, sem desfoque.'
-      - 'confirmWithDialog(dialog, { title, message, confirmLabel, tone = "default", cancelLabel, opener }). Com tone: "danger": .btn-danger (#9E2F1B com #F2F5F7), lixeira e foco inicial em "Cancelar".
-        Ao fechar, classe, ícone e rótulo voltam ao padrão.'
+      - 'confirmWithDialog(dialog, { title, message, confirmLabel, tone = "default", cancelLabel, opener }). Com tone: "danger": .btn-danger (#9E2F1B com #F2F5F7), lixeira e foco inicial em "Cancelar". Ao fechar, classe, ícone e rótulo voltam ao padrão. Os outros parâmetros já existem (views.js:1330); a fatia só acrescenta tone.'
+      - 'consent-dialog: nenhum <button> antes de #consent-ai-notice, nem no cabeçalho. AIM exige o aviso da IA depois de #consent-text e antes do primeiro botão.'
       - Só handleDelete usa vermelho. replaceMinutesPrompt e o que a F2 acrescentou não usam. Esc e a volta do foco para quem abriu não mudam.
       - 'Papel: fundo branco, texto preto, raio 0, sem sombra e sem desfoque. A reunião curta e a longa imprimem o mesmo texto de hoje.'
     new_tests:
@@ -685,23 +715,24 @@ slices:
             conferidos juntos}
     browser_check: Abrir os seis em 320 e 1265 px; excluir com dado fictício; confirmar substituição de ata sem vermelho; PDF de curta e longa, com e sem transcrição.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V10 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: 'Diálogos, botão de exclusão
+    rollback: {requires_reverted_first: V10 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Diálogos, botão de exclusão
         e impressão voltam ao anterior', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V10
     name: Reunião pronta e lista de ações
     wave: 10
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
     depends_on: [V9]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v10
-    cache_version: N0+8 (v18)
+    cache_version: v19
     covers_dcs: [DC-18, DC-29]
     covers_cas: [CA-DC18.1, CA-DC18.2, CA-DC18.3, CA-DC18.4, CA-DC18.5, CA-DC29.1, CA-DC29.2, CA-DC29.3]
     files:
-      - {path: frontend/js/views.js, action: alterado, responsibility: 'deliveryActionsBar, actionRow, timeLink'}
+      - {path: frontend/js/views.js, action: alterado, responsibility: 'deliveryActionsBar, timeLink e a lista de ações dentro de minutesArticle'}
       - {path: frontend/css/app.css, action: alterado, responsibility: Linhas de ação e botão de tempo}
       - {path: frontend/css/print.css, action: alterado, responsibility: '"Mais" fora do papel'}
       - {path: frontend/js/app.js, action: alterado, responsibility: Etiqueta "Com transcrição"}
@@ -716,6 +747,7 @@ slices:
       - '"Mais" é um <details> com id, para readMeetingUi guardar o estado. Dentro: "Baixar arquivo de texto", "Imprimir / PDF" e "Incluir a transcrição". Etiqueta "Com transcrição" junto do botão quando
         a caixa estiver marcada.'
       - 'Ação em três linhas: o texto, "Responsável: Lia" e "Prazo: até sexta-feira"; tempo como botão ▶ 01:11 de 44 px, sem parênteses, preso à última palavra para nunca ficar sozinho numa linha.'
+      - 'actionRow (views.js:1047) é a linha do editor e não muda aqui. A ação lida nasce dentro de minutesArticle (views.js:972).'
       - Só a tela muda. O texto copiado e o arquivo vêm de /export, no servidor. A frase impressa atual, com (em 01:11), fica num elemento .print-only.
       - 'Os literais que o e2e procura continuam: "Compartilhar", "Copiar texto", text: "Editar ata", "Baixar arquivo de texto", "Imprimir / PDF" e className: "delivery-actions-bar".'
     new_tests:
@@ -737,19 +769,20 @@ slices:
             conferidos juntos}
     browser_check: curta e longa em 375 e 1265 px; copiar, baixar e imprimir com e sem transcrição.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V11 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Barra com cinco botões e
+    rollback: {requires_reverted_first: V11 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Barra com cinco botões e
         ação em uma frase, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V11
     name: Editor de ata
     wave: 11
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
     depends_on: [V10]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v11
-    cache_version: N0+9 (v19)
+    cache_version: v20
     covers_dcs: [DC-24]
     covers_cas: [CA-DC24.1, CA-DC24.2, CA-DC24.3]
     files:
@@ -778,19 +811,20 @@ slices:
             conferidos juntos}
     browser_check: Editar longa em 320 e 375 px; simular teclado com --keyboard-inset.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V12 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Barra do editor volta à
+    rollback: {requires_reverted_first: V12 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Barra do editor volta à
         altura anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V12
     name: Histórico e busca
     wave: 12
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
     depends_on: [V11]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v12
-    cache_version: N0+10 (v20)
+    cache_version: v21
     covers_dcs: [DC-28, DC-20, DC-35]
     covers_cas: [CA-DC20.1, CA-DC20.2, CA-DC20.3, CA-DC20.4, CA-DC20.5, CA-DC28.1, CA-DC28.2, CA-DC28.3, CA-DC28.4, CA-DC35.1, CA-DC35.2]
     files:
@@ -826,19 +860,20 @@ slices:
             conferidos juntos}
     browser_check: 'historico-23 em 375 px: carregar mais, buscar, limpar, excluir uma e a última do mês.'
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V13 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Lista e busca voltam ao
+    rollback: {requires_reverted_first: V13 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Lista e busca voltam ao
         desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V13
     name: Processando, falha e sem fala
     wave: 13
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
     depends_on: [V12]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v13
-    cache_version: N0+11 (v21)
+    cache_version: v22
     covers_dcs: [DC-33, DC-34]
     covers_cas: [CA-DC33.1, CA-DC33.2, CA-DC33.3, CA-DC34.1, CA-DC34.2, CA-DC34.3, CA-DC34.4]
     files:
@@ -868,19 +903,20 @@ slices:
             conferidos juntos}
     browser_check: processando, falha e sem-fala em 375 e 1265 px.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V14 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Card de processamento e
+    rollback: {requires_reverted_first: V14 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Card de processamento e
         falha voltam ao anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V14
     name: Player e nomes dos falantes
     wave: 14
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V13]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v14
-    cache_version: N0+12 (v22)
+    cache_version: v23
     covers_dcs: [DC-30, DC-31]
     covers_cas: [CA-DC30.1, CA-DC30.2, CA-DC30.3, CA-DC30.4, CA-DC30.5, CA-DC31.1, CA-DC31.2, CA-DC31.3, CA-DC31.4]
     files:
@@ -927,19 +963,20 @@ slices:
             conferidos juntos}
     browser_check: 'longa: tocar, arrastar, setas, erro de áudio; nomear os 3 falantes com a transcrição fechada; Edge e Firefox.'
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V15 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Volta o controle da Onda
+    rollback: {requires_reverted_first: V15 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Volta o controle da Onda
         3 e a lista de falantes sem "Ouvir", data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V15
     name: Gravar, gravando e aviso de gravação
     wave: 15
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V14]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v15
-    cache_version: N0+13 (v23)
+    cache_version: v24
     covers_dcs: [DC-27, DC-26, DC-23]
     covers_cas:
       - CA-DC23.1
@@ -972,6 +1009,7 @@ slices:
       - 'Gravando: bloco opaco #07080A, raio 32 px, tempo em 56 px com tabular-nums, ponto e "Gravando" sempre juntos. "Encerrar e enviar" principal, "Pausar" secundário, "Descartar gravação" discreta e
         a 24 px ou mais das outras.'
       - 'Importar: sem arquivo, só formatos e "Escolher arquivo de áudio". Com arquivo, nome, título, participantes e "Enviar arquivo". Trocar o arquivo não apaga o que foi digitado. Mesmo número de passos.'
+      - '#import-ai-notice não é campo: com a IA ligada, continua visível mesmo sem arquivo, depois do </details> e antes de #btn-import. AIM fixa o lugar e AIB espera o texto.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock
       - tests/integration/test_frontend_visual_browser.py::test_recording_block_is_opaque_and_steady
@@ -988,19 +1026,20 @@ slices:
             conferidos juntos}
     browser_check: Gravar com áudio fictício do harness, pausar, descartar, encerrar; aviso com e sem a linha da IA.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V16 e V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Volta a tela anterior; a
+    rollback: {requires_reverted_first: V16 e V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Volta a tela anterior; a
         trava de consentimento é a mesma nas duas versões, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V16
     name: Conexão, pareamento e aviso sem conexão
     wave: 16
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V15]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v16
-    cache_version: N0+14 (v24)
+    cache_version: v25
     covers_dcs: [DC-21, DC-22, DC-25]
     covers_cas:
       - CA-DC21.1
@@ -1017,13 +1056,14 @@ slices:
       - CA-DC25.4
     files:
       - {path: frontend/index.html, action: alterado, responsibility: Textos e botões dos dois diálogos e do banner}
-      - {path: frontend/js/app.js, action: alterado, responsibility: Mensagens em app.js; mostrar e esconder o código}
+      - {path: frontend/js/app.js, action: alterado, responsibility: 'Mensagens de text_changes; mostrar e esconder o código'}
       - {path: frontend/css/app.css, action: alterado, responsibility: Banner baixo e erro do campo}
       - {path: Docs/ACESSO-MOBILE.md, action: alterado, responsibility: Nomes novos das telas}
       - {path: Docs/PRIVACY.md, action: alterado, responsibility: Nome novo do botão "Voltar ao padrão"}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
       - {path: tests/unit/test_frontend_wave3_capture.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/integration/test_frontend_alerts_browser.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - Só texto e aparência. Rotas /auth/*, cookie, código, limite de tentativas e localStorage["cras_api_base"] não mudam.
@@ -1033,9 +1073,35 @@ slices:
         do campo, por aria-describedby.'
       - 'Banner: "Sem conexão com o PC", "Veja se o PC está ligado e com o cras.atas aberto.", "Tentar de novo" e "Ajustar conexão". Até 150 px, opaco, role="alert". A etiqueta do topo muda junto. A regra
         de foco da Onda 3 fica.'
-      - 'Trocar também em app.js: "Aparelho pareado com o PC.", "Digite o código de pareamento.", "Código incorreto. Confira o código exibido no terminal do PC.", "Mesma origem (padrão)" e "Usando a mesma
-        origem desta página." Nada visível com "origem", "tailnet", "Tailscale", "parear", "terminal" ou Docs/.'
+      - 'Textos que mudam, um a um. Linhas da origem 3005e6b7. O que a crítica não escreveu está aqui, e aprovar este G3 aprova estas frases. Lista em text_changes. Copiar sem mudar palavra.'
+      - 'index.html:233, 517, 518 e 540 recebem os textos dos três itens acima (Banner, Pareamento e Conexão).'
+      - 'Nada visível nesses fluxos com "origem", "tailnet", "Tailscale", "parear", "terminal" ou Docs/. Três exceções, que esta fatia não toca: ai-text.js:47 ("Celulares pareados também usam a sua conta. Pareie só aparelhos seus."), texto do aviso de consentimento da #105, guardado por hash e por versão; ai-text.js:107 ("Pareie este aparelho com o PC para ver o estado da ata com IA."), porque a spec proíbe o visual de tocar em ai-text.js; e mensagem que vem pronta do servidor, porque backend/ não muda. A linha "Acesso" de views.js:349 muda na V17, que já é dona desse trecho.'
+      - 'O aviso "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo." é da A1 e fica como está.'
       - O código não vai para log, URL, localStorage nem captura.
+    text_changes:
+      - {where: 'app.js:338', from: 'Este aparelho precisa ser pareado com o PC para continuar.', to: 'Este aparelho precisa ser conectado ao PC para continuar.'}
+      - {where: 'app.js:398', from: 'Digite o código de pareamento.', to: 'Digite o código que aparece no PC.'}
+      - {where: 'app.js:408 e 988', from: 'Aparelho pareado com o PC.', to: 'Aparelho conectado ao PC.'}
+      - {where: 'app.js:413', from: 'Código incorreto. Confira o código exibido no terminal do PC.', to: 'Código incorreto. Confira o código que aparece no PC, na janela do cras.atas.'}
+      - {where: 'app.js:757 e index.html:536', from: 'Mesma origem (padrão)', to: 'este computador (padrão)'}
+      - {where: 'app.js:802', from: 'Informe o endereço do PC ou use “Usar mesma origem (padrão)”.', to: 'Informe o endereço do PC ou use “Voltar ao padrão”.'}
+      - {where: 'app.js:840', from: '…e se o celular está no Tailscale ou no mesmo Wi-Fi.', to: '…e se o celular está na mesma rede do PC.'}
+      - {where: 'app.js:868', from: 'Usando a mesma origem desta página.', to: 'Usando este computador (padrão).'}
+      - {where: 'app.js:912', from: '…Informe o endereço do Tailscale ou do Wi-Fi.', to: '…Informe o endereço que o celular usa para abrir o app.'}
+      - {where: 'app.js:927', from: 'QR code de pareamento do celular', to: 'QR code para conectar o celular'}
+      - {where: 'app.js:942', from: '…(ou em um aparelho já pareado).', to: '…(ou em um aparelho já conectado).'}
+      - {where: 'app.js:992', from: 'Link de pareamento expirado ou já usado. Gere um novo QR code no PC.', to: 'Link de conexão expirado ou já usado. Gere um novo QR code no PC.'}
+      - {where: 'app.js:999', from: 'Não foi possível parear este aparelho.', to: 'Não foi possível conectar este aparelho.'}
+      - {where: 'app.js:1017', from: 'Este aparelho já está pareado com o PC.', to: 'Este aparelho já está conectado ao PC.'}
+      - {where: 'app.js:1113', from: 'Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC.', to: 'Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela do cras.atas.'}
+      - {where: 'index.html:245', from: '…pelo endereço HTTPS do Tailscale Serve ou use…', to: '…pelo endereço HTTPS do PC ou use…'}
+      - {where: 'index.html:399', from: '…abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia Docs/ACESSO-MOBILE.md.', to: '…abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC.'}
+      - {where: 'index.html:406 e 539 (texto de exemplo)', from: 'https://<seu-pc>.<sua-tailnet>.ts.net', to: 'https://endereco-do-pc'}
+      - {where: 'index.html:407', from: 'Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco…', to: 'Use o endereço que o celular usa para abrir o app. Em branco…'}
+      - {where: 'index.html:409', from: 'Mostrar QR code para parear celular', to: 'Mostrar QR code para conectar celular'}
+      - {where: 'index.html:519', from: 'Código de pareamento', to: 'Código'}
+      - {where: 'index.html:524', from: 'Parear', to: 'Conectar'}
+      - {where: 'index.html:547', from: 'Usar mesma origem (padrão)', to: 'Voltar ao padrão'}
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_connection_dialog_uses_plain_words
       - tests/integration/test_frontend_visual_browser.py::test_pairing_dialog_explains_and_shows_the_code
@@ -1044,28 +1110,30 @@ slices:
       exhaustive: true
       changes:
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_offline_hints_are_visible_and_linked', change: Só se a marcação do banner pedir, guarantee_kept: Dica visível e ligada ao botão}
+        - {test: 'tests/integration/test_frontend_alerts_browser.py::test_pairing_link_only_confirms_with_the_server', change: 'Três frases: EXPIRED, "Aparelho conectado ao PC." e "Este aparelho já está conectado ao PC."', guarantee_kept: O link só confirma depois de o servidor responder; mesmos quatro casos}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: Derrubar e voltar o servidor simulado; código errado, código certo e endereço inválido.
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: V17, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Voltam os textos anteriores; aparelhos
+    rollback: {requires_reverted_first: V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Voltam os textos anteriores; aparelhos
         conectados continuam conectados, data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V17
     name: Ajustes, Privacidade e varredura final
     wave: 17
-    released: false
+    released: true
+    status: liberada, na ordem
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
     depends_on: [V16]
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v17
-    cache_version: N0+15 (v25)
+    cache_version: v26
     covers_dcs: [DC-32, DC-36]
     covers_cas: [CA-DC32.2, CA-DC32.4, CA-DC32.5, CA-DC32.6, CA-DC36.1, CA-DC36.2, CA-DC36.3, CA-DC36.4]
     files:
       - {path: frontend/index.html, action: alterado, responsibility: Três seções em Ajustes; cards em Privacidade}
-      - {path: frontend/js/views.js, action: alterado, responsibility: renderPrivacyRuntime e origem da ata}
+      - {path: frontend/js/views.js, action: alterado, responsibility: 'renderPrivacyRuntime; origem da ata vai de minutesArticle para meetingHeader'}
       - {path: frontend/js/app.js, action: alterado, responsibility: Conexão dentro de Ajustes}
       - {path: frontend/js/ai-settings.js, action: alterado, responsibility: Aviso da IA em card opaco}
       - {path: frontend/css/app.css, action: alterado, responsibility: Cards e seções}
@@ -1073,11 +1141,14 @@ slices:
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas e varredura final}
       - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_ai_settings.py, action: alterado, responsibility: Lista fechada}
+      - {path: tests/unit/test_frontend_ai_minutes.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - 'Mesma rota configuracoes e mesmo rótulo "Ajustes". Três seções, nesta ordem: Aparência, Conexão e Ata com IA.'
-      - 'Aviso de envio à IA em card opaco dentro da folha, confirmação desmarcada ao abrir. ai-text.js não muda: os textos são guardados por hash. Origem da ata em texto, junto da data.'
-      - Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2.
+      - 'Aviso de envio à IA em card opaco dentro da folha, confirmação desmarcada ao abrir. ai-text.js não muda: os textos são guardados por hash.'
+      - 'Origem da ata junto da data: mover só o parágrafo className: "minutes-origin screen-only", text: minutesOriginText(minutes) de minutesArticle (views.js:972) para meetingHeader (views.js:655), logo abaixo de .meeting-meta-compact. Mesma classe, mesmo texto, uma vez só na tela. O aviso MINUTES_CHECK_NOTICE, com o seu if (isAiWrittenMinutes(minutes)), fica no artigo.'
+      - 'Linha "Acesso" de renderPrivacyRuntime (views.js:349): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".'
+      - 'Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. #privacy-intro e #ai-settings-intro continuam no HTML com o texto atual, porque AIM e AIS os leem.'
       - 'Quatro cards curtos, e "Situação deste servidor" vira "Detalhes técnicos", fechado. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
         em Privacidade.'
       - 'Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.'
@@ -1092,11 +1163,12 @@ slices:
       changes:
         - {test: 'tests/unit/test_frontend_wave2_safety.py::test_privacy_runtime_uses_plain_labels', change: Rótulos e unidade em GB, guarantee_kept: Linguagem clara e nenhum dado a menos}
         - {test: 'tests/unit/test_frontend_ai_settings.py::test_settings_view_is_accessible', change: Três seções, guarantee_kept: 'Nomes, títulos e estrutura acessível'}
+        - {test: 'tests/unit/test_frontend_ai_minutes.py::test_engine_labels', change: A linha da origem passa a ser lida em meetingHeader; o resto continua lido em minutesArticle, guarantee_kept: 'Origem certa da ata na tela, uma vez, e aviso de conferência só em ata da IA'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: nada, command: git revert -m 1 --no-edit <merge da fatia>, then: proximo numero de cache livre em frontend/sw.js e no teste, effect: Ajustes e Privacidade voltam
+    rollback: {requires_reverted_first: nada, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Ajustes e Privacidade voltam
         ao desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
 rollback:
   fastest: 'PR de uma linha: preferences.js deixa de por data-glass=''on'', com cache novo; o app fica todo opaco'
@@ -1105,8 +1177,8 @@ rollback:
 acceptance_defaults: {command: uv run pytest <tests do criterio> -v, expected: 'Exit 0, zero falha e nenhum skip. Criterio com ''manual'' pede tambem o registro da pessoa no G4.', before_implementing: rodar
     o teste novo sobre o codigo antigo e registrar que falha}
 acceptance_criteria:
-  - {id: AC-DC01.1, ca: CA-DC01.1, dc: DC-01, rf: RF-01, slice: V4, description: G1 a G13 passam no frontend/, tests: ['tests/unit/test_frontend_glass_rule.py::test_frontend_passes_every_rule']}
-  - {id: AC-DC01.2, ca: CA-DC01.2, dc: DC-01, rf: RF-01, slice: V1, description: 22 mutantes falham com o código certo; o 23 passa, tests: ['tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule',
+  - {id: AC-DC01.1, ca: CA-DC01.1, dc: DC-01, rf: RF-01, slice: V4, description: 'G1 a G13 passam no frontend/, com a G6 endurecida', tests: ['tests/unit/test_frontend_glass_rule.py::test_frontend_passes_every_rule']}
+  - {id: AC-DC01.2, ca: CA-DC01.2, dc: DC-01, rf: RF-01, slice: V1, description: '22 mutantes falham com o código certo; o 23 passa. A V4 soma os mutantes de seletor composto', tests: ['tests/unit/test_frontend_glass_rule.py::test_each_defect_fails_with_its_rule',
       'tests/unit/test_frontend_glass_rule.py::test_comment_is_not_a_false_positive']}
   - {id: AC-DC01.3, ca: CA-DC01.3, dc: DC-01, rf: RF-01, slice: V1, description: Vetos atuais sobre app.css continuam, tests: ['tests/unit/test_frontend_glass_rule.py::test_wave_vetoes_and_focus_rule_stay']}
   - {id: AC-DC02.1, ca: CA-DC02.1, dc: DC-02, rf: RF-02, slice: V4, description: 'Botão 28, card 24 e campo 14 px computados', tests: ['tests/integration/test_frontend_visual_browser.py::test_tokens_reach_buttons_cards_and_fields']}
@@ -1120,7 +1192,7 @@ acceptance_criteria:
   - {id: AC-DC05, ca: DC-05 (Onda 4), dc: DC-05, rf: RF-28, slice: V2, description: Tres fontes locais carregadas e marca em Cinzel Decorative, tests: ['tests/unit/test_frontend_fonts.py::test_font_faces_are_local_and_within_budget',
       'tests/unit/test_frontend_fonts.py::test_licenses_and_hashes_match_readme', 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', 'tests/integration/test_frontend_visual_browser.py::test_fonts_are_local_and_brand_uses_cinzel'],
     evidence: 'Três @font-face locais (frontend/css/tokens.css:2-26), marca com var(--f-logo) (frontend/css/app.css:124-130), arquivos em frontend/fonts/ e no cache (frontend/sw.js:22-24)'}
-  - {id: AC-DC06.1, ca: CA-DC06.1, dc: DC-06, rf: RF-06, slice: V8, description: 'Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place']}
+  - {id: AC-DC06.1, ca: CA-DC06.1, dc: DC-06, rf: RF-06, slice: V8, description: 'Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral, também com barra de rolagem clássica', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place']}
   - {id: AC-DC06.2, ca: CA-DC06.2, dc: DC-06, rf: RF-06, slice: V8, description: Último controle de cada rota inteiro acima da barra, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
   - {id: AC-DC06.3, ca: CA-DC06.3, dc: DC-06, rf: RF-06, slice: V8, description: Volta completa de Tab sem foco escondido, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
   - {id: AC-DC06.4, ca: CA-DC06.4, dc: DC-06, rf: RF-06, slice: V8, description: 'Com editor ou teclado, a barra sai da tela e do Tab', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_leaves_when_editing_or_typing',
