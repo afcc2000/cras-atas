@@ -100,8 +100,9 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   managedByEnv: "Definido no arquivo de configuração do PC.",
   consentOutdated: "O aviso da ata com IA mudou. Recarregue o app para ler o aviso novo antes de ligar.",
   staleOffline: "Sem conexão com o PC. Este é o último estado lido; as ações voltam com a conexão.",
-  notFound: "A ata com IA ainda não existe neste servidor. As atas continuam sendo escritas no PC.",
-  loadFailed: "Não foi possível ler o estado da ata com IA. As atas continuam sendo escritas no PC. Abra esta aba de novo mais tarde.",
+  // F2 (review do PR #131): sem prometer ata no PC, que é falso com o serviço do `.env`.
+  notFound: "A ata com IA ainda não existe neste servidor.",
+  loadFailed: "Não foi possível ler o estado da ata com IA. Abra esta aba de novo mais tarde.",
   offline: "Sem conexão com o PC. Conecte para ver o estado da ata com IA.",
   notPaired: "Pareie este aparelho com o PC para ver o estado da ata com IA.",
   actionOffline: "Sem conexão com o PC. Nada foi alterado; tente de novo com a conexão.",
@@ -134,4 +135,117 @@ export function aiStatusText(code) {
 
 export function aiHttpErrorText(code) {
   return Object.hasOwn(AI_HTTP_ERROR_TEXT, code) ? AI_HTTP_ERROR_TEXT[code] : AI_SETTINGS_TEXT.actionFailed;
+}
+
+// --- Tela da ata (F2, §4.9: T1 a T6) ----------------------------------------------------------
+
+// Motor da ata lido de `/health` (`minutes_provider`). Só `claude` e `chatgpt` contam como IA
+// ligada: qualquer outro valor, inclusive o serviço do `.env`, é IA desligada para estes textos.
+export function aiMinutesProvider(id) {
+  return AI_PROVIDER_ORDER.includes(id) ? AI_PROVIDERS[id] : null;
+}
+
+// T1: gravação, importar, gerar de novo e reprocessar.
+export function aiSendNotice(provider) {
+  return `O texto desta reunião será enviado à ${provider.company} para escrever a ata.`;
+}
+
+// T2 e T3: de onde veio a ata. A tela nunca mostra o texto de erro do servidor, só o código.
+export const MINUTES_ORIGIN_LOCAL = "Gerada no PC";
+export const MINUTES_ORIGIN_EXTERNAL = "Gerada por um serviço externo configurado no PC";
+export const MINUTES_EDITED_SUFFIX = ", editada por você";
+
+function lowerFirst(text) {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+export function aiFailureText(provider, code) {
+  const who = provider ? `O ${provider.name}` : "A IA";
+  return `${who} não respondeu: ${lowerFirst(aiStatusText(code))}`;
+}
+
+export function minutesOriginText(minutes) {
+  if (!minutes) {
+    return "";
+  }
+  const edited = minutes.is_edited ? MINUTES_EDITED_SUFFIX : "";
+  const ai = aiMinutesProvider(minutes.provider);
+  if (ai) {
+    return `Gerada por ${ai.name}${edited}`;
+  }
+  if (minutes.provider === "openai_compatible") {
+    return `${MINUTES_ORIGIN_EXTERNAL}${edited}`;
+  }
+  const requested = aiMinutesProvider(minutes.requested_provider);
+  if (requested && minutes.fallback_reason) {
+    return `${MINUTES_ORIGIN_LOCAL}${edited}. ${aiFailureText(requested, minutes.fallback_reason)}`;
+  }
+  return `${MINUTES_ORIGIN_LOCAL}${edited}`;
+}
+
+// T4: em toda ata escrita por IA (Claude, ChatGPT ou o serviço do `.env`).
+export const MINUTES_CHECK_NOTICE = "Confira com a transcrição antes de compartilhar.";
+
+export function isAiWrittenMinutes(minutes) {
+  return Boolean(minutes) && Boolean(minutes.provider) && minutes.provider !== "local_extractive";
+}
+
+// T5: diálogo forte de gerar de novo com a IA ligada.
+export function aiReplaceEditedText(provider) {
+  return `Seu texto será substituído por uma ata nova do ${provider.name}. Se a IA falhar, seu texto fica como está.`;
+}
+
+// T6: gerar de novo sem a IA, na seção "Gerar a ata de novo".
+export const AI_LOCAL_ENGINE_LABEL = "Gerar com o motor local";
+
+// Fim da mensagem simples da Onda 4 (`replaceMinutesPrompt`, em app.js). Um teste confere que a
+// frase existe lá: se mudar, a troca abaixo deixa de acontecer e o teste avisa.
+export const ONDA4_REPLACED_ENDING = "A ata atual será substituída e não dá para recuperá-la.";
+export const AI_KEEPS_CURRENT_ENDING = "Se a IA falhar, a ata atual fica como está.";
+export const LOCAL_ENGINE_ENDING = "A ata será refeita neste PC.";
+export const KEPT_MINUTES_ENDING = "A ata atual ficou como está.";
+// IA falhou com o editor aberto e a ata salva (local, sem edição) foi refeita no PC: o texto
+// digitado continua no editor, como prometido pelo T5.
+export const EDITOR_KEPT_ENDING = "O texto que você digitou continua no editor.";
+
+// Completa a mensagem do diálogo decidido por `replaceMinutesPrompt` (§4.9). Pura: sem `prompt`
+// ou com a IA desligada devolve o próprio `prompt`; nos outros casos troca só `message`.
+export function completeReplacePrompt(prompt, { type, engine = "active", provider = null, minutes = null } = {}) {
+  const ai = aiMinutesProvider(provider);
+  if (!prompt || !ai) {
+    return prompt;
+  }
+  let message;
+  if (type === "regenerate" && engine === "local") {
+    message = `${prompt.message} ${LOCAL_ENGINE_ENDING}`;
+  } else if (type === "regenerate" && prompt.strong) {
+    message = `${aiReplaceEditedText(ai)} ${aiSendNotice(ai)}`;
+  } else if (type === "regenerate" && isAiWrittenMinutes(minutes)) {
+    message = `${prompt.message.replace(ONDA4_REPLACED_ENDING, AI_KEEPS_CURRENT_ENDING)} ${aiSendNotice(ai)}`;
+  } else {
+    message = `${prompt.message} ${aiSendNotice(ai)}`;
+  }
+  return { ...prompt, message };
+}
+
+// Resposta `kept`: a IA falhou e a ata atual (de IA ou editada) não mudou.
+export function keptMinutesText(provider, code) {
+  return code ? `${aiFailureText(provider, code)} ${KEPT_MINUTES_ENDING}` : KEPT_MINUTES_ENDING;
+}
+
+export function regeneratedWithEditorText(minutes) {
+  return `${regeneratedText(minutes)} ${EDITOR_KEPT_ENDING}`;
+}
+
+// Aviso depois de gerar de novo. Com a ata local e sem falha, o texto é o de antes.
+export function regeneratedText(minutes) {
+  const ai = aiMinutesProvider(minutes && minutes.provider);
+  if (ai) {
+    return `Ata gerada novamente pelo ${ai.name}.`;
+  }
+  const requested = aiMinutesProvider(minutes && minutes.requested_provider);
+  if (requested && minutes.fallback_reason) {
+    return `Ata gerada novamente no PC. ${aiFailureText(requested, minutes.fallback_reason)}`;
+  }
+  return "Ata gerada novamente.";
 }
