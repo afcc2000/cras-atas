@@ -666,6 +666,7 @@ def test_glass_falls_back_to_opaque(browser: Path) -> None:
         assert result[feature]["slot"] == 1, feature
     assert result["removed"] >= 1
     assert_all_opaque(result["noSupport"])
+    assert result["noSupport"]["slot"] == 1
 
 
 OPTION_JS = r"""

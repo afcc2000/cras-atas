@@ -506,6 +506,26 @@ def _mutants() -> list[tuple[str, str, object]]:
             ),
         ),
         (
+            "escaped quote before second selector control",
+            "PASS",
+            append(
+                "css/print.css",
+                r'@media print { .example-dialog[data-note="a\"b"], '
+                '.glass-sheet[aria-labelledby="consent-heading"] '
+                '{ background: #FFFFFF !important; } }',
+            ),
+        ),
+        (
+            "escaped quote before second selector violation",
+            "G6",
+            append(
+                "css/print.css",
+                r'@media print { .example-dialog[data-note="a\"b"], '
+                '.glass-sheet[aria-labelledby="consent-heading"] '
+                '{ background: transparent !important; } }',
+            ),
+        ),
+        (
             "print compound with attribute",
             "G6",
             append(
