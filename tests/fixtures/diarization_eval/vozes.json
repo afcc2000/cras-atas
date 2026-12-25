@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "voices": [
+    {
+      "id": "maria",
+      "engine": "sapi",
+      "name": "Microsoft Maria Desktop",
+      "gender": "F",
+      "origin": "Windows, SAPI (voz pt-BR instalada)",
+      "license": "Uso local do Windows; áudio não versionado"
+    },
+    {
+      "id": "daniel",
+      "engine": "onecore",
+      "name": "Microsoft Daniel",
+      "gender": "M",
+      "origin": "Windows, OneCore (WinRT, voz pt-BR instalada)",
+      "license": "Uso local do Windows; áudio não versionado"
+    },
+    {
+      "id": "cadu",
+      "engine": "piper",
+      "package": "vits-piper-pt_BR-cadu-medium",
+      "model": "pt_BR-cadu-medium.onnx",
+      "gender": null,
+      "origin": "Piper pt_BR, release tts-models do sherpa-onnx",
+      "license": "Dataset CC0; repositório de vozes MIT"
+    },
+    {
+      "id": "faber",
+      "engine": "piper",
+      "package": "vits-piper-pt_BR-faber-medium",
+      "model": "pt_BR-faber-medium.onnx",
+      "gender": null,
+      "origin": "Piper pt_BR, release tts-models do sherpa-onnx",
+      "license": "Dataset CC0; repositório de vozes MIT"
+    },
+    {
+      "id": "jeff",
+      "engine": "piper",
+      "package": "vits-piper-pt_BR-jeff-medium",
+      "model": "pt_BR-jeff-medium.onnx",
+      "gender": null,
+      "origin": "Piper pt_BR, release tts-models do sherpa-onnx",
+      "license": "Dataset CC0; repositório de vozes MIT"
+    },
+    {
+      "id": "edresson",
+      "engine": "piper",
+      "package": "vits-piper-pt_BR-edresson-low",
+      "model": "pt_BR-edresson-low.onnx",
+      "gender": null,
+      "origin": "Piper pt_BR, release tts-models do sherpa-onnx",
+      "license": "Dataset CC BY 4.0 (atribuição), base rdh CC0; repositório de vozes MIT"
+    },
+    {
+      "id": "supertonic-0",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 0,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-1",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 1,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-2",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 2,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-3",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 3,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-4",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 4,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-5",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 5,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-6",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 6,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-7",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 7,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-8",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 8,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    },
+    {
+      "id": "supertonic-9",
+      "engine": "supertonic",
+      "package": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+      "sid": 9,
+      "gender": null,
+      "origin": "Supertonic 3 (release tts-models do sherpa-onnx), lang=pt, variante não declarada",
+      "license": "Pesos BigScience OpenRAIL-M (restrições de uso a repassar); código MIT"
+    }
+  ]
+}
