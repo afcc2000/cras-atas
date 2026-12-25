@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Cras Atas",
   "short_name": "Cras Atas",
-  "description": "Atas de reuniões presenciais, com dados mantidos localmente.",
+  "description": "Grave ou importe reuniões presenciais em português e transforme a gravação em uma ata editável.",
   "lang": "pt-BR",
   "dir": "ltr",
   "start_url": "/",

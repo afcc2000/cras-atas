@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import { createAiSettings } from "./ai-settings.js";
 import {
   AI_SETTINGS_TEXT,
+  aiFailureText,
   aiHttpErrorText,
   aiMinutesProvider,
   aiSendNotice,
@@ -273,6 +274,60 @@ function clearAlert() {
   dom.alert.textContent = "";
   dom.alert.dataset.source = "";
   dom.alert.hidden = true;
+}
+
+// Com um diálogo modal aberto, a página atrás dele fica inerte: o aviso espera ele fechar.
+function showMeetingAlert(message) {
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog) {
+    dialog.addEventListener("close", () => showMeetingAlert(message), { once: true });
+    return;
+  }
+  showAlert(message);
+}
+
+const quotedTitle = (title) => `“${title || "Reunião sem título"}”`;
+
+// Resultado negativo de um pedido cuja reunião pode já ter saído da tela: o aviso diz o nome
+// dela e nunca repete o texto do servidor, que fala em "esta reunião" (#133).
+function meetingFailureText(action, title, error) {
+  const name = quotedTitle(title);
+  const regenerate = action === "regenerate";
+  if (error.code === "minutes_edited") {
+    return `A ata da reunião ${name} não foi trocada: ela foi editada em outro aparelho ou em outra aba. Se quiser trocar mesmo assim, peça de novo na tela dessa reunião.`;
+  }
+  if (error.code === "already_processing") {
+    return regenerate
+      ? `A ata da reunião ${name} não foi gerada: a reunião ainda está em processamento.`
+      : `A reunião ${name} já está em processamento.`;
+  }
+  if (error.code === "ai_busy") {
+    return `A ata da reunião ${name} não foi gerada: a IA já está em uso. Tente de novo em instantes.`;
+  }
+  if (error.code === "minutes_changed") {
+    return `A reunião ${name} mudou enquanto a ata era gerada. Nada foi substituído.`;
+  }
+  if (isNetworkError(error)) {
+    const unknown = regenerate
+      ? `se a ata da reunião ${name} foi gerada`
+      : `se a reunião ${name} foi reprocessada`;
+    return `A conexão caiu. Não deu para saber ${unknown}. Abra essa reunião para conferir.`;
+  }
+  let complement = "Abra essa reunião e tente de novo.";
+  if (error.status === 401 || error.status === 429) {
+    complement = errorMessage(error);
+  } else if (error.status === 404) {
+    complement = "Essa reunião não está mais no PC.";
+  }
+  const failed = regenerate
+    ? `A ata da reunião ${name} não foi gerada.`
+    : `A reunião ${name} não foi reprocessada.`;
+  return `${failed} ${complement}`;
+}
+
+function meetingKeptText(title, code) {
+  const ending = `A ata da reunião ${quotedTitle(title)} ficou como está.`;
+  return code ? `${aiFailureText(aiProvider(), code)} ${ending}` : ending;
 }
 
 function errorMessage(error, fallback = "Algo deu errado. Tente novamente.") {
@@ -956,8 +1011,8 @@ async function pairWithTicket(ticket) {
     await ensurePaired();
     return;
   }
-  await ensurePaired({ quiet: true });
-  if (state.paired && !dom.alert.hidden && dom.alert.dataset.source === "pair-ticket") {
+  const confirmed = await ensurePaired({ quiet: true });
+  if (confirmed && !dom.alert.hidden && dom.alert.dataset.source === "pair-ticket") {
     clearAlert();
     announce("Este aparelho já está pareado com o PC.");
   }
@@ -1032,8 +1087,10 @@ function bindAsrSelect(select, hint) {
 // que já está na tela (usado após um ticket de QR recusado).
 async function ensurePaired({ quiet = false } = {}) {
   if (!state.health || !state.health.auth_required) {
-    return;
+    return false;
   }
+  // `true` só quando o servidor confirmou a sessão agora (#147): `state.paired` pode ser antigo.
+  let confirmed = false;
   try {
     if (quiet) {
       await api.listMeetings({ limit: 1 });
@@ -1042,6 +1099,7 @@ async function ensurePaired({ quiet = false } = {}) {
       await callApi(() => api.listMeetings({ limit: 1 }));
     }
     state.paired = true;
+    confirmed = true;
   } catch (error) {
     if (quiet) {
       if (!isAbort(error)) {
@@ -1056,6 +1114,7 @@ async function ensurePaired({ quiet = false } = {}) {
     }
   }
   refreshAuthUi();
+  return confirmed;
 }
 
 // --- Rotas -----------------------------------------------------------------------------------
@@ -1974,9 +2033,13 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
     state.detail = null;
     await loadMeeting(meeting.id, { focus: true });
   } catch (error) {
-    showAlert(error.code === "already_processing"
-      ? "Esta reunião já está em processamento."
-      : errorMessage(error, "Não foi possível reprocessar."));
+    if (!isCurrentMeeting(meeting.id)) {
+      showMeetingAlert(meetingFailureText("reprocess", meeting.title, error));
+    } else {
+      showAlert(error.code === "already_processing"
+        ? "Esta reunião já está em processamento."
+        : errorMessage(error, "Não foi possível reprocessar."));
+    }
     if (button.isConnected) {
       button.disabled = false;
     }
@@ -2071,6 +2134,9 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
   if (!(await ensureHealth()) || !state.detail || state.detail.meeting.id !== meetingId) {
     return;
   }
+  // Lidos antes do diálogo: voltar no navegador com ele aberto esvazia `state.detail`.
+  const { title } = state.detail.meeting;
+  let before = state.detail.minutes;
   const completion = () => ({
     type: "regenerate",
     engine,
@@ -2096,7 +2162,6 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     return;
   }
   button.disabled = true;
-  let before = state.detail.minutes;
   try {
     let result;
     try {
@@ -2107,8 +2172,10 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
         throw error;
       }
       button.disabled = false;
-      // Outra reunião na tela: nada de diálogo forte sobre ela; o pedido fica como não feito.
-      if (!isCurrentMeeting(meetingId)) {
+      // Outra reunião ou outro diálogo na tela: nada de diálogo forte por cima; o pedido fica como
+      // não feito, e o aviso diz de qual reunião era.
+      if (!isCurrentMeeting(meetingId) || !state.detail || document.querySelector("dialog[open]")) {
+        showMeetingAlert(meetingFailureText("regenerate", title, error));
         return;
       }
       const elsewhere = completeReplacePrompt(replaceMinutesPrompt({ type: "regenerate", editedElsewhere: true }, state.detail), completion());
@@ -2130,9 +2197,14 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
         // A comparação usa a ata da tela, como antes.
       }
       if (!isCurrentMeeting(meetingId)) {
+        showMeetingAlert(meetingFailureText("regenerate", title, error));
         return;
       }
       result = await callApi(() => api.regenerateMinutes(meetingId, { force: true, engine }));
+    }
+    if (result.outcome === "kept" && !isCurrentMeeting(meetingId)) {
+      showMeetingAlert(meetingKeptText(title, result.ai_error));
+      return;
     }
     if (!isCurrentMeeting(meetingId) || !state.detail) {
       return;
@@ -2157,6 +2229,11 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     if (isNetworkError(error)) {
       // A resposta se perdeu, mas o PC pode ter refeito a ata (§4.9): confere antes do erro.
       await recoverRegenerate(meetingId, before, error);
+      if (!isCurrentMeeting(meetingId)) {
+        showMeetingAlert(meetingFailureText("regenerate", title, error));
+      }
+    } else if (!isCurrentMeeting(meetingId)) {
+      showMeetingAlert(meetingFailureText("regenerate", title, error));
     } else if (error.code === "ai_busy" || error.code === "minutes_changed") {
       showAlert(aiHttpErrorText(error.code));
     } else {
