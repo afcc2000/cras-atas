@@ -1880,10 +1880,12 @@ function purgeMeetingState(meetingId) {
   if (state.seenPending === meetingId) {
     state.seenPending = null;
   }
+  if (isCurrentMeeting(meetingId)) {
+    document.documentElement.removeAttribute("data-editing");
+  }
   if (state.detail && state.detail.meeting.id === meetingId) {
     state.detail = null;
     state.editing = false;
-    document.documentElement.removeAttribute("data-editing");
     views.clear(dom.meetingView);
   }
   const history = state.history;
