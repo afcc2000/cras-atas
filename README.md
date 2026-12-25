@@ -2,7 +2,7 @@
 
 Aplicativo local para transcrever reuniões presenciais em português brasileiro, separar falantes e preparar atas editáveis. O padrão é processar os dados no próprio computador, sem GPU NVIDIA, CUDA ou conta de nuvem, e sem telemetria própria; a biblioteca ONNX Runtime, da Microsoft, tem telemetria que o app desativa só em parte ([detalhes](Docs/PRIVACY.md#telemetria-do-onnx-runtime)).
 
-> **Estado do projeto:** MVP em desenvolvimento. Alguns fluxos de interface e publicação como aplicativo ainda dependem de etapas posteriores. Não use gravações reais até revisar a tela de consentimento, os controles de acesso e a política de privacidade da versão que pretende executar.
+> **Estado do projeto:** prévia (pre-release) `v0.2.5-demo-e-acabamento-ui` publicada a partir da `main`; o produto continua em desenvolvimento e a publicação em loja de aplicativos depende de etapas posteriores. Revise a tela de consentimento, os controles de acesso e a política de privacidade da versão que pretende executar antes de usar gravações reais.
 
 ## Requisitos
 
