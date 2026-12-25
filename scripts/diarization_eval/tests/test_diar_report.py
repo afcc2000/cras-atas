@@ -4,9 +4,10 @@ import json
 
 import pytest
 from scripts.diarization_eval import __main__ as cli
-from scripts.diarization_eval import contracts, gates, report
+from scripts.diarization_eval import contracts, gates, integrity, report
 from scripts.diarization_eval.tests.test_diar_gates import (
     build_study,
+    gate,
     make_pass,
     published,
     set_score,
@@ -381,3 +382,31 @@ def test_cli_without_acal_reuses_a055_when_calibration_keeps_the_default(publish
     }
     assert cells["Acal"] == cells["A055"]
     assert "sem dado" not in "".join(cells["Acal"])
+
+
+def _real_model_record(asset):
+    """O registro que o `prepare` grava; o hash que assets.json não traz é fictício."""
+    installed = [inner.bytes for inner in asset.inner] or [asset.bytes]
+    return {
+        "id": asset.id,
+        "candidate": asset.candidate,
+        "url": asset.url,
+        "bytes": asset.bytes,
+        "installed_bytes": sum(installed),
+        "installed_files": len(installed),
+        "sha256": asset.sha256 or "0" * 64,
+        "author_hash": bool(asset.author_hash and (asset.sha256 or asset.git_blob)),
+        "license": asset.license,
+    }
+
+
+def test_real_study_assets_count_the_segmentation_for_b():
+    """Plano 4.7 e D7: B é segmentação mais TitaNet-Large, com os ativos de assets.json."""
+    study = build_study()
+    study["manifest"]["assets"] = [_real_model_record(a) for a in integrity.load_assets()]
+    ruler = gates.evaluate(**study)
+    assert gate(ruler, "B", "P3")["value"] == 108_363_937
+    assert (gate(ruler, "B", "P1")["value"], gate(ruler, "B", "P1")["limit"]) == (2, 2)
+    section = render(study).split("## Tempo, memória e download")[1].split("\n## ")[0]
+    (row,) = [line for line in section.splitlines() if line.startswith("| Bcal |")]
+    assert row.endswith("| 108363937 | 102945999 | 2 |")
