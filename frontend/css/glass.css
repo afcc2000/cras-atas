@@ -126,6 +126,14 @@ dialog #connection-status:not(:empty) {
   padding-block: 0;
 }
 
+@media screen and (max-width: 20rem) {
+  /* Com zoom, preserve a largura do texto para o erro não cobrir a fala focada. */
+  .audio-player.glass,
+  .audio-player .audio-player-error {
+    padding-inline: 0;
+  }
+}
+
 /* O token da faixa existe apenas quando o navegador suporta desfoque. */
 @media screen {
   :root[data-glass="on"] #audio-player-slot:has(.audio-player) {
