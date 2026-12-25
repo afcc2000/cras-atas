@@ -1,7 +1,7 @@
 """CA-DIAR-08: a régua da seção 4.9 do plano. Todos os dados aqui são fictícios."""
 
 import pytest
-from scripts.diarization_eval import gates
+from scripts.diarization_eval import contracts, gates
 
 # (gravação, vozes reais) das 9 gravações de medição.
 RECORDINGS = [
@@ -554,3 +554,65 @@ def test_output_follows_the_regua_file():
     assert all(set(row) == keys for row in result["gates"])
     # P1 a P6 e Q1 a Q5 contra A055, mais Q1 a Q5 contra Acal, para B e C.
     assert len(result["gates"]) == 2 * (11 + 5)
+
+
+def published(run):
+    """A execução fictícia no formato que a S1 grava (`RunResult.to_dict`)."""
+    spec = contracts.RunSpec(
+        stage=run["stage"],
+        candidate=run["candidate"],
+        variant=run["variant"],
+        param=run["param"],
+        recording=run["recording"],
+        repetition=run["repetition"],
+        threads=run["threads"],
+        expected_speakers=contracts.RECORDING_SPEAKERS[run["recording"]],
+        wav_sha256="1" * 64,
+        model_sha256="2" * 64,
+        engine_code_sha256="3" * 64,
+    )
+    return contracts.RunResult(
+        spec=spec,
+        key=spec.key(),
+        status=run["status"],
+        reason=run["reason"] or "",
+        turns=[],
+        t_load_s=run["t_load_s"],
+        t_proc_s=run["t_proc_s"],
+        memory=contracts.Memory(peak_working_set=run["peak_working_set"]),
+        cpu_idle_before=90.0,
+        ac_power=True,
+        power_plan="plano fictício",
+        first_of_session=False,
+        versions={},
+        started_at_utc="2026-12-24T00:00:00Z",
+        window="janela-ficticia",
+        dry_run=run["dry_run"],
+        attempt=run["attempt"],
+        failure_kind=run["failure_kind"],
+        provider=run["provider"],
+        network_attempts=run["network_attempts"],
+        windows_build=run["windows_build"],
+    ).to_dict()
+
+
+def test_optional_stage_never_counts():
+    """CA-DIAR-08: a régua sai igual com e sem a E7, com execuções no formato da S1."""
+    study = build_study()
+    study["runs"] = [published(run) for run in study["runs"]]
+    without = gates.evaluate(**study)
+    assert gate(without, "B", "P5")["value"] == 90.0
+    assert gate(without, "B", "P4")["value"] == 1_000_000_000
+
+    heavy = {"stage": "E7", "t_proc_s": 9_000.0, "peak_working_set": 9_000_000_000}
+    blocked = {"status": "falhou", "reason": "falha", "failure_kind": "windows_block"}
+    for variant in VARIANTS:
+        for threads in (1, 8):
+            for recording in ("med-2a", "ram-60"):
+                study["runs"].append(
+                    published(_execution(variant, recording, 2, threads=threads, **heavy))
+                )
+        for recording in ("ram-120", "estresse-10"):
+            study["runs"].append(published(_execution(variant, recording, 1, **heavy)))
+        study["runs"].append(published(_execution(variant, "med-3a", 1, **heavy, **blocked)))
+    assert gates.evaluate(**study) == without
