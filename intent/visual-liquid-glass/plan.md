@@ -4,6 +4,10 @@
 >
 > **Emenda de 25/12/2026, para novo G3:** a lista fechada da seção 4.2 ganha as linhas de `GR` (`tests/unit/test_frontend_glass_rule.py`) na V3, na V4 e, se preciso, na V13. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `a56d7cccbbc000c45a3519af900642bb1b28c6df`.
 >
+> **Segunda emenda de 25/12/2026, para novo G3:** a mesma lista ganha `W3T::test_print_keeps_times_as_text` na V4, porque ele fixa a string de classe do player que a V4 muda. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `b432baff6980c0f608ccdc864362e3cc0a442dc9`.
+>
+> **Terceira emenda de 25/12/2026, para novo G3:** varredura da V5 à V17 contra todos os arquivos de `tests/`. A mesma lista ganha sete linhas (cinco testes novos) e detalha duas (V5, V6, V13 e V14), e a seção 4.2 ganha a tabela dos textos que ficam como estão. `E2E` passa a mudar em uma frase, na V13. Nenhum requisito muda. Lida no mesmo SHA da segunda.
+>
 > `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. Nada mais trava a fila além da ordem dela.
 
 | Campo | Valor |
@@ -31,7 +35,7 @@
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
 | Testes novos | 62, em 3 arquivos: 11 já entraram com V1 e V2, 51 faltam |
-| Testes atuais que mudam | 49, em lista fechada (seção 4.2) |
+| Testes atuais que mudam | 54, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
 | Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
@@ -91,6 +95,7 @@
 | `tests/integration/test_frontend_alerts_browser.py` | alterado | V16 |
 | `tests/integration/test_frontend_visual_browser.py` | novo | V2, V4 a V17 |
 | `tests/integration/test_frontend_wave4_browser.py` | alterado | V8 |
+| `tests/integration/test_fullstack_e2e.py` | alterado | V13, uma frase |
 | `tests/integration/visual_data.py` | novo | V2 |
 | `tests/unit/test_frontend_ai_minutes.py` | alterado | V17 |
 | `tests/unit/test_frontend_ai_settings.py` | alterado | V4, V8, V17 |
@@ -99,16 +104,17 @@
 | `tests/unit/test_frontend_shell_cache.py` | alterado | V3 a V17 |
 | `tests/unit/test_frontend_static_and_contracts.py` | alterado | V1 |
 | `tests/unit/test_frontend_wave2_css.py` | alterado | V5, V6, V9 a V12 |
-| `tests/unit/test_frontend_wave2_layout.py` | alterado | V3, V4, V10, V11 |
-| `tests/unit/test_frontend_wave2_safety.py` | alterado | V12, V13, V15, V17 |
+| `tests/unit/test_frontend_wave2_layout.py` | alterado | V3, V4, V10, V11, V14 |
+| `tests/unit/test_frontend_wave2_safety.py` | alterado | V6, V12, V13, V15, V17 |
 | `tests/unit/test_frontend_wave3_capture.py` | alterado | V3, V5, V14 a V16 |
 | `tests/unit/test_frontend_wave3_integration.py` | alterado | V11 |
-| `tests/unit/test_frontend_wave3_player.py` | alterado | V4, V14 |
+| `tests/unit/test_frontend_wave3_player.py` | alterado | V4, V5, V14 |
 | `tests/unit/test_frontend_wave3_progress.py` | alterado | V1, V6, V12, V13 |
-| `tests/unit/test_frontend_wave3_transcript.py` | alterado | V8, V10, V14 |
+| `tests/unit/test_frontend_wave3_transcript.py` | alterado | V4, V8, V10, V14 |
 | `tests/unit/test_frontend_wave4_example_speakers.py` | alterado | V3, V4 |
+| `tests/unit/test_frontend_wave4_finish.py` | alterado | V13 |
 
-**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `tests/integration/test_fullstack_e2e.py`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: a versão com 30 min chega pelo merge do V0, igual à da origem. `Docs/STATE.md` e `intent/BACKLOG.md` mudam neste PR e no V0, nunca numa fatia. O que o V0 traz de outras frentes (`F2`, `Q2`, `A0`, `A1`) não conta como arquivo desta lista.
+**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: a versão com 30 min chega pelo merge do V0, igual à da origem. `Docs/STATE.md` e `intent/BACKLOG.md` mudam neste PR e no V0, nunca numa fatia. O que o V0 traz de outras frentes (`F2`, `Q2`, `A0`, `A1`) não conta como arquivo desta lista.
 
 ## 2. Ordem do trabalho
 
@@ -494,7 +500,7 @@ DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: `v13`. Branch `feat/vis
 | `tests/unit/test_frontend_glass_rule.py` | alterado | Sai o `_wire()`; `test_wired_copy_passes_every_rule` vira `test_frontend_passes_every_rule`; mutantes de seletor composto; o resto, só o que está em 4.2 |
 | `tests/integration/test_frontend_visual_browser.py` | alterado | Provas da camada |
 | `tests/unit/test_frontend_shell_cache.py` | alterado | Lista e número |
-| Testes: `W4S`, `W3P`, `W2L`, `AIS` | alterado | Os outros, só o que está em 4.2 |
+| Testes: `W4S`, `W3P`, `W3T`, `W2L`, `AIS` | alterado | Os outros, só o que está em 4.2 |
 
 - **G6 endurecida (Nit da V1, PR #182).** Hoje `Invoke-GlassRule` só enxerga em `print.css` o seletor que termina exatamente em `.glass`, `.glass-dark` ou `.glass-sheet`. Seletor composto, como `.glass.x`, `.audio-player.glass`, `#id.glass`, `.glass[open]` ou `:is(.glass, .x)`, passa sem ser visto e pode devolver vidro ao papel. A V4 fecha isso **antes** de ligar as classes:
   - Olhar o último composto de cada seletor, isto é, o que vem depois do último combinador fora de parênteses. Se ele cita uma das três classes como nome inteiro, em qualquer ordem, com outra classe, id, atributo ou pseudo, inclusive dentro de `:is()` ou `:where()`, a regra vale para ele. Dentro de `:not()` não conta.
@@ -527,7 +533,7 @@ DC-13, DC-10. Dev-1 (sênior), risco médio, cache: `v14`. Branch `feat/visual-v
 | `frontend/js/player.js` | alterado | Tocar e pausar com ícone |
 | `frontend/css/print.css` | alterado | Ícone não imprime |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W3C`, `W2C`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W3C`, `W2C`, `W3P`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - Um só `<svg aria-hidden="true" focusable="false">` no início do `<body>` com os `<symbol>`: `i-gravar`, `i-historico`, `i-privacidade`, `i-ajustes`, `i-compartilhar`, `i-copiar`, `i-editar`, `i-mais`, `i-lixeira`, `i-tocar`, `i-pausar`, `i-seta`, `i-aviso`, `i-ok`, `i-lupa`, `i-limpar`. Desenho próprio, 24 px, traço 1,75, `currentColor`, sem gradiente. Uso: `<use href="#i-nome">`.
 - `icon(name)` usa `createElementNS`, com `aria-hidden="true"` e `focusable="false"`. `el()` aceita `icon` e `short`; com eles, `text` vai para `<span class="btn-label">`. Assim os literais `text: "…"` que os testes leem continuam iguais.
@@ -550,7 +556,7 @@ DC-14, DC-11. Dev-1 (sênior), risco médio, cache: `v15`. Branch `feat/visual-v
 | `frontend/index.html` | alterado | Seta nos acordeões do HTML |
 | `frontend/css/print.css` | alterado | Etiqueta sem fundo no papel |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W2C`, `W3G`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W2C`, `W2S`, `W3G`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - `statusTag(kind, { className, text })` devolve `<span>` com ícone e texto, 28 px de altura, letra de 14 px, raio total. Não é botão, não recebe foco e não tem cursor de clique.
 - Cinco estados, par único de ícone e texto: pronta (`i-ok`), processando (ponto), falhou (`i-aviso`), sem fala (`i-gravar`) e "nova" (`i-historico`). **Os textos atuais de `statusLabel` não mudam.** Vermelho só em "Falhou".
@@ -698,11 +704,11 @@ DC-33, DC-34. Dev-3 (padrão), risco médio, cache: `v22`. Branch `feat/visual-v
 | `frontend/css/app.css` | alterado | Percentual, barra e aviso |
 | `frontend/js/app.js` | alterado | Só se o anúncio de etapa pedir |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W2S`, `W3G`, `CACHE`; `GR` só se 4.2 pedir | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W2S`, `W3G`, `W4F`, `E2E`, `CACHE`; `GR` só se 4.2 pedir | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - Percentual em 40 px só quando existir; etapa ao lado; barra de 12 px com pontas redondas; "Voltar ao histórico" continua. A região anunciada fala só a troca de etapa.
 - Falha: aviso único com ícone sobre `#F2F5F7`, texto `#9E2F1B`. O título da tela não repete a frase. Textos: "Não foi possível transcrever o áudio.", "Não encontramos fala neste áudio." e "O áudio continua guardado no PC."
-- `return "Nenhuma fala detectada";` continua em `statusLabel`, porque o e2e e a lista usam. Só o card muda. **Não mexer em `TRANSCRIPTION_ERROR_TEXTS`.**
+- `return "Nenhuma fala detectada";` continua em `statusLabel`, porque o e2e e a lista usam. Só o card muda: dentro de `renderProcessingCard` a frase passa a ser a nova, uma vez, e `W2S` e `E2E` acompanham (4.2). **Não mexer em `TRANSCRIPTION_ERROR_TEXTS`.**
 - Botões atuais ficam, com os literais `text: "Processar novamente"` e `text: "Gravar ou importar outro áudio"`.
 - **Testes novos:** `VB::test_processing_shows_percentage_and_announces_stage_only`, `VB::test_failure_is_said_once_with_its_actions`.
 - **Conferir no navegador:** `processando`, `falha` e `sem-fala` em 375 e 1265 px.
@@ -719,7 +725,7 @@ DC-30, DC-31. Dev-1 (sênior), risco alto, cache: `v23`. Branch `feat/visual-v14
 | `frontend/css/app.css` | alterado | Trilho, ponto e linha do falante |
 | `frontend/css/glass.css` | alterado | Player abaixo da barra no desktop |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W3P`, `W3T`, `W3C`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W3P`, `W3T`, `W3C`, `W2L`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - É **troca sem regressão**: o player já arrasta hoje. `role="slider"` vira `<input type="range" min="0" step="1" aria-label="Posição do áudio">` com `aria-valuetext` em minutos e segundos.
 - Linha: tocar ou pausar (44 px), trilho, tempo. 64 px de altura e no máximo 72 sem erro. Trilho 6 px, ponto 20 px, alvo 44 px.
@@ -848,6 +854,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V3 | `GR::test_each_defect_fails_with_its_rule` | Só o caso "filter in inline css": em vez de escrever dentro do `<style>` que saiu, a cópia ganha um `<style>` com desfoque antes de `</head>` | CSS embutido no HTML com desfoque continua reprovado com `G1` |
 | V4 | `W4S::test_speaker_choice_markup` | Sombra interna vira `outline` | Escolha visível sem depender de cor |
 | V4 | `W3P::test_player_slider_is_accessible` | String da classe ganha `glass` | Nome, valor e teclado do controle |
+| V4 | `W3T::test_print_keeps_times_as_text` | Só a string da classe: `"audio-player screen-only"` vira `"audio-player glass screen-only"` | Player só na tela, `print.css` sem citar `audio-player` e tempo impresso como texto |
 | V4 | `W2L::test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar` | String da classe ganha `glass` | Cancelar, salvar e status na barra |
 | V4 | `AIS::test_settings_view_is_accessible` | `ai-consent-dialog` ganha `glass-sheet` | Nome e estrutura da tela |
 | V4 | `CACHE::test_shell_has_fonts_and_expected_cache` | Lista passa de 20 para 23 arquivos; número da fatia | Todo arquivo do app na lista |
@@ -857,8 +864,10 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V4 | `GR::test_critique_tokens_and_twelve_colors` | Só os dois últimos `assert`: `--radius-control: 28px;` e `--radius-surface: 24px;` | 12 cores e os outros tokens idênticos; raios conferidos com o valor novo |
 | V5 | `W3C::test_import_is_first_and_primary_and_record_is_outlined` | A busca aceita ícone antes do rótulo; `btn-record` ganha `btn-secondary` | Importar primeiro e principal; gravar contornado |
 | V5 | `W2C::test_support_editor_and_destructive_actions_preserve_accessibility_contracts` | Só se a regra do botão discreto mudar de lugar | Alvo de 44 px, foco e cor da ação destrutiva |
+| V5 | `W3P::test_player_module_is_isolated_and_wired_only_by_app` | Só a lista de nomes do import: `import { el, formatClock, setButtonLabel } from "./views.js";` | Único import do player continua `./views.js`; player ligado só por `app.js` |
 | V6 | `W2C::test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy` | Regra de `.meeting-ready-badge` | Classe semântica e hierarquia |
-| V6 | `W2C::test_support_editor_and_destructive_actions_preserve_accessibility_contracts` | `.support-card > summary` sobe de 44 para 56 px | Alvo mínimo de 44 px |
+| V6 | `W2C::test_support_editor_and_destructive_actions_preserve_accessibility_contracts` | `.support-card > summary` sobe de 44 para 56 px; o fundo de `.support-card` passa de `var(--bg-ice)` para `var(--bg-snow)` | Alvo mínimo de 44 px; card opaco, com a mesma borda |
+| V6 | `W2S::test_engine_selectors_live_inside_closed_advanced_options` | Só a última linha: a contagem procura `"<summary>Opções avançadas de transcrição"`, sem o `</summary>`, porque a seta entra depois do texto | Duas escolhas técnicas, com o mesmo nome e fechadas |
 | V6 | `W3G::test_history_unseen_badges_are_textual` | A marca "nova" vira etiqueta com ícone | Estado escrito em texto |
 | V8 | `AIS::test_settings_route_is_named_ajustes_on_screen` | O link passa a ter ícone antes do rótulo | Rota atual com o nome "Ajustes" |
 | V8 | `W3T::test_player_sticks_to_the_top_of_the_transcript_on_screen` | `top` no desktop desconta a barra | Player fixo só na tela e só na transcrição |
@@ -877,10 +886,14 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V12 | `W2S::test_history_delete_is_tertiary_and_keeps_accessible_name` | Marcação da linha | Exclusão discreta, confirmada e com nome |
 | V12 | `W2C::test_support_editor_and_destructive_actions_preserve_accessibility_contracts` | Posição do "Excluir" | Alvo de 44 px |
 | V12 | `W3G::test_history_unseen_badges_are_textual` | Lugar da etiqueta "nova" na linha | Estado escrito em texto |
-| V13 | `W2S::test_processing_card_preserves_wave1_no_speech_markers` | Frase do card | Aviso próprio e saída para a pessoa |
+| V13 | `W2S::test_processing_card_preserves_wave1_no_speech_markers` | Só a frase do card: `"Nenhuma fala detectada"` vira `"Não encontramos fala neste áudio."` | Aviso próprio e saída para a pessoa |
+| V13 | `E2E::test_fullstack_wave1_contracts_and_no_speech_recovery` | A mesma troca, só na lista de textos do card. A linha de `return "Nenhuma fala detectada";` não muda | Sem fala tem aviso próprio no app servido, com os quatro caminhos de saída |
+| V13 | `W2S::test_processing_card_cohere_fallback_uses_plain_language` | Só o começo da frase: "O áudio original continua guardado no PC." vira "O áudio continua guardado no PC." | Linguagem clara e as duas saídas |
+| V13 | `W4F::test_error_text_comes_from_code` | `AUDIO_KEPT_HINT` vira `'"O áudio continua guardado no PC."'`; a frase reserva "Não foi possível processar este áudio." vira "Não foi possível transcrever o áudio." | Texto escolhido pelo código do erro; a dica não repete a mensagem |
 | V13 | `W3G::test_eta_is_announced_only_on_state_change` | Só acrescenta a etapa | Não anunciar cada ponto percentual |
 | V13 | `GR::test_each_defect_fails_with_its_rule` | Só se `className: "card"` sair de `renderProcessingCard`: o caso "glass on generated card" procura o texto novo | Vidro em card gerado por JS continua reprovado com `G8` |
 | V14 | `W3P::test_player_module_is_isolated_and_wired_only_by_app` | `onPlaybackChange` na interface | Player isolado, ligado só por `app.js` |
+| V14 | `W3P::test_show_error_retry_and_disabled_state` | Só o trecho do `tabindex`: `slider.setAttribute("tabindex", …)` vira `slider.disabled = disabled;` | Controle travado de verdade e fora do Tab; `aria-disabled` e `aria-describedby` ficam |
 | V14 | `W3P::test_player_slider_is_accessible` | `role="slider"` vira `range` | Nome, valor lido e teclado |
 | V14 | `W3P::test_slider_ignores_keys_with_modifiers` | Elemento do evento | Atalho do sistema não move o áudio |
 | V14 | `W3P::test_drag_ends_on_stop_meeting_change_and_released_button` | Eventos do `range` | Arraste nunca fica preso |
@@ -890,6 +903,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V14 | `W3T::test_single_delegated_click_listener` | Aceita `data-play-from` do falante | Um só ouvinte de clique |
 | V14 | `W3T::test_player_sticks_to_the_top_of_the_transcript_on_screen` | Altura nova na conta | Player fixo só na transcrição |
 | V14 | `W3C::test_reconnect_keeps_open_details_and_unsaved_speaker_names` | Só acrescenta o estado de "Salvar nomes" | Nomes e acordeões preservados |
+| V14 | `W2L::test_render_meeting_main_puts_minutes_first_then_three_closed_accordions` | Só a chamada: `speakersForm(detail.speakers, detail.segments, handlers)`, porque "Ouvir" e a primeira frase vêm dos trechos | Ata primeiro e três acordeões fechados, na mesma ordem |
 | V15 | `W3C::test_submit_is_disabled_without_file_and_explains` | Campos escondidos sem arquivo | Enviar travado e explicado |
 | V15 | `W3C::test_consent_start_and_retry_upload_lock_offline` | Segunda explicação no botão | Trava de consentimento e de conexão |
 | V15 | `W3C::test_advanced_options_auto_open_once_per_form_cycle` | Abre também o `<details>` de fora | Abre uma vez por ciclo |
@@ -901,7 +915,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V17 | `AIM::test_engine_labels` | A linha da origem passa a ser lida em `meetingHeader`; o resto continua lido em `minutesArticle` | Origem certa da ata na tela, uma vez, e aviso de conferência só em ata da IA |
 | V3, V5 a V17 | `CACHE::test_shell_has_fonts_and_expected_cache` | Só o número da fatia, em `EXPECTED_CACHE_NAME` | Lista de arquivos e número conferidos juntos |
 
-**Não mudam em nenhuma fatia:** `E2E`, `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM` e `AL` muda só um teste cada um, o da tabela.
+**Não mudam em nenhuma fatia:** `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM`, `AL`, `W4F` e `E2E` muda só um teste cada um, o da tabela. Em `E2E` é uma frase; o resto do arquivo não muda.
 
 **`GR`, caso a caso (emenda de 25/12/2026).** O teste estraga uma cópia do `frontend/` procurando um texto. Quando a fatia tira ou muda esse texto, o defeito não entra na cópia e o caso fica vermelho sem haver defeito no app.
 
@@ -918,6 +932,14 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
   Usar o `_replace` que já existe no arquivo, e não `.replace` solto: se a âncora sumir, ele diz qual. Nome do caso, código esperado (`G1`), `_wire()`, os outros casos e a regra em `verify-frontend-static.ps1` não mudam.
 - **V4, os 10 casos do reset de impressão:** "missing print reset", "print background translucent" e os outros oito com "print reset" no nome. Hoje procuram o texto que `_wire()` cola no fim do `print.css`. Sem `_wire()`, o ajudante `_print_reset` acha a regra real pela lista de seletores `.glass, .glass-dark, .glass-sheet`, e não pelo texto das declarações. Ele falha se não achar exatamente uma, tira essa regra da cópia e põe a versão defeituosa no lugar. `print.css` guarda as três classes numa regra só. Assim a V9 pode acrescentar raio ali sem mexer em `GR`.
 - **V13, "glass on generated card".** Procura `className: "card"` em `views.js`, texto que só existe em `renderProcessingCard`. O caminho normal é a V13 manter essa string, e `GR` não muda.
+
+**`W3T` na V4 (segunda emenda de 25/12/2026).** `player.js` tem uma string de classe só, fixada em dois testes: `W3P::test_player_slider_is_accessible` e `W3T::test_print_keeps_times_as_text`. Os dois trocam o mesmo trecho. Em `W3T`, só esta linha muda:
+
+```python
+assert 'className: "audio-player glass screen-only"' in PLAYER_JS
+```
+
+A linha seguinte, `assert "audio-player" not in PRINT_CSS`, e o resto do teste ficam iguais. Por isso o reset de impressão da V4 cita `.glass`, nunca `.audio-player`. Na V10 o teste muda de novo, em outro trecho.
 
 **Textos que ficam como estão, porque `GR` depende deles.** Se uma fatia precisar mudar um, ela para e devolve ao Maestro:
 
@@ -939,6 +961,24 @@ Nas outras fatias, `GR` não muda.
 | `AL` e `AIB` | `textContent` completo dos botões: "Gerar ata novamente", "Editar ata", "Copiar texto", "Excluir definitivamente" | V5, V9, V10 |
 | `AVI` | Frases de `Docs/PRIVACY.md` sobre o modelo de voz, descrição do app e README | V4, V16 |
 
+**Textos que ficam como estão, por causa dos outros testes (terceira emenda).** O contrato da 4.1 cabe sem mexer neles. Se não couber, a fatia para e devolve ao Maestro:
+
+| Fatia | O que não muda | Teste |
+| --- | --- | --- |
+| V5, V10 | As chamadas `exportButton("Copiar texto", "copy"`, `exportButton("Baixar arquivo de texto", "download"` e `exportButton("Imprimir / PDF", "print"`. Ícone e rótulo curto são escolhidos dentro de `exportButton`, pela ação | `W2L`, `W3I` |
+| V5, V9 | `Ver exemplo de ata</button>` no fim de `btn-example`; `<button type="button" id="btn-example-close">Fechar exemplo</button>`, sem ícone nem classe; `<p class="example-badge">Exemplo</p>` colado no `<h2 id="example-heading"`; `<button type="submit" id="ai-consent-confirm" class="btn-primary" disabled>` | `W4S`, `AIS` |
+| V6 | `.main-content .delivery-surface` com a borda, o raio e os recuos de hoje: ela não é `.card`. O fundo `var(--bg-ice)` de `#audio-player-slot` | `W2C`, `W3T` |
+| V7 | A assinatura de `supportCard`, `focusElement($("speakers-heading"));` e os textos "Participantes (n) · Renomear falantes". O `<h2 id="speakers-heading">` nasce dentro do `<summary>`, em `renderMeetingMain` | `W2L` |
+| V9 | `cancelLabel = "Cancelar", opener = null }` no fim da assinatura de `confirmWithDialog`: `tone` entra antes. `openDialog(dialog, { focus: cancel });` | `W4R` |
+| V9 | No `print.css`: a linha `.tab-bar, .notice, .health-status, #processamento { display: none !important; }`, `.screen-only,`, `button,` e `span.print-only`. Regra nova entra ao lado | `W2L`, `W3T` |
+| V10 | Nada de `print-only` em `minutesArticle` no trecho de "Ações e próximos passos": a frase impressa nasce numa função auxiliar. As duas chamadas de `evidenceNote(item.evidence_segment_ids, segmentIndex)` | `W2L`, `W3T` |
+| V12 | `className: badge ? "history-item history-item-unseen" : "history-item",`, `className: "btn-tertiary-danger"` e a dica `history-offline-hint` em `view-historico` | `W3G`, `W2S`, `W3C` |
+| V13 | Em `renderProcessingCard`: a assinatura, `className: "notice"`, `role: "status"`, `href: "#/gravar"`, `text: "Excluir definitivamente"` e a ordem tempo restante, barra, `processing-eta`, dica da etapa | `E2E`, `W2S`, `W3G`, `W4F` |
+| V14 | `onMediaError: (meetingId, source) => handlePlayerMediaError(meetingId, source),`: `onPlaybackChange` entra ao lado. `speakersForm` sem a classe `card` e com `text: "Salvar nomes"` | `W3T`, `W4P`, `W2L`, `W3C` |
+| V15 | `<div id="importar" class="card" tabindex="-1">`; `<fieldset id="import-speakers" class="speaker-choice"`; `import-advanced-options` filho direto de `import-form`. Quem esconde campos usa uma caixa sem `id` | `W3C`, `W4S`, `W2S` |
+
+V8, V11, V16 e V17 não têm texto fixado além do que já está na 4.2 e nas tabelas acima.
+
 ### 4.3 Siglas dos testes
 
 | Sigla | Arquivo |
@@ -956,6 +996,8 @@ Nas outras fatias, `GR` não muda.
 | `W3I` | `tests/unit/test_frontend_wave3_integration.py` |
 | `W4S` | `tests/unit/test_frontend_wave4_example_speakers.py` |
 | `W4R` | `tests/unit/test_frontend_wave4_replace_minutes.py` |
+| `W4F` | `tests/unit/test_frontend_wave4_finish.py` |
+| `W4P` | `tests/unit/test_frontend_wave4_player.py` |
 | `W4B` | `tests/integration/test_frontend_wave4_browser.py` |
 | `CACHE` | `tests/unit/test_frontend_shell_cache.py` |
 | `STATIC` | `tests/unit/test_frontend_static_and_contracts.py` |
