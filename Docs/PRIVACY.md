@@ -47,6 +47,8 @@ O servidor escuta em `127.0.0.1` por padrão. Para acesso pelo celular, o caminh
 
 O ONNX Runtime é a biblioteca da Microsoft que executa parte dos modelos de fala: o filtro de silêncio do motor padrão (`faster-whisper`), o motor Cohere e a separação de vozes. As versões oficiais vêm com a telemetria [ligada por padrão](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md).
 
+Apesar de o documento dizer que as releases oficiais para Windows usam o SDK 1DS, o pacote Python instalado não traz o coletor 1DS.
+
 **O que o aplicativo faz**, nos dois motores de fala:
 
 - define `ORT_DISABLE_TELEMETRY=1` antes de carregar a biblioteca;
@@ -68,7 +70,7 @@ Essas conclusões vêm da documentação, do código-fonte e de busca por texto 
 - **Origens diferentes (CORS):** `CRAS_CORS_ORIGINS` vem vazio, o que mantém CORS desligado. Se necessário, o operador pode autorizar origens HTTP ou HTTPS exatas, sem curinga. Isso permite que o navegador faça chamadas entre origens autorizadas, mas não autentica usuários nem cifra HTTP. Prefira a mesma origem HTTPS do Tailscale. No Safari do iPhone, cookies podem ser bloqueados em uma configuração cross-origin; o app pode voltar a pedir o código. Essa configuração não foi validada em aparelho físico.
 - **Endereço da API:** quando configurado pelo usuário, `localStorage["cras_api_base"]` guarda somente a URL-base escolhida para a API. Não guarda o código de pareamento, o ticket, áudio, transcrição, ata ou dados de participantes. A opção **Usar mesma origem (padrão)** remove a URL customizada.
 
-No modo local padrão, a equipe mantenedora não recebe os dados tratados. Com a ata com IA ligada também não: o texto vai do PC para o provedor escolhido, pela conta de quem ligou. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria. O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
+No modo local padrão, a equipe mantenedora não recebe os dados tratados. Com a ata com IA ligada também não: o texto vai do PC para o provedor escolhido, pela conta de quem ligou. O aplicativo não foi projetado para enviar dados a serviços de publicidade, analytics ou telemetria própria. A biblioteca ONNX Runtime tem telemetria da Microsoft, [desativada só em parte](#telemetria-do-onnx-runtime). O Service Worker deve guardar somente arquivos estáticos do app, não respostas de API, gravações ou atas.
 
 ### Ata com IA (opcional): Claude ou ChatGPT
 
