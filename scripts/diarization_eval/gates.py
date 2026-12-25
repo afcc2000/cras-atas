@@ -37,6 +37,10 @@ OPTIONAL_STAGE = "E7"
 P2_STAGES = ("E4", "E5", "E6")
 WINDOWS_11_BUILD = 22000
 REDUCED_RECORDING = "med-6b"
+FULL_RECORDING = "med-8"
+MEASUREMENT_SIZE = len(FIXED_RECORDINGS) + 1
+MEASUREMENT_SET = "medicao"
+REHEARSAL_SET = "ensaio"
 
 DOWNLOAD_MAX = 150_000_000
 RAM_MAX = 1_500_000_000
@@ -75,6 +79,11 @@ class Study:
     # variante -> (mediana de t_load_s, acréscimo de RAM) da gravação longa
     long_extra: dict[str, tuple]
 
+    @property
+    def full(self) -> bool:
+        """As 9 de medição; o rascunho do ensaio tem só a gravação dele."""
+        return len(self.recordings) == MEASUREMENT_SIZE
+
 
 def _br(value: Fraction, places: int = 4) -> str:
     return f"{float(value):.{places}f}".replace(".", ",")
@@ -92,18 +101,57 @@ def flat_run(run: Mapping) -> dict:
     return {**run, **run.get("spec", {}), **(run.get("memory") or {})}
 
 
-def is_main_run(run: Mapping) -> bool:
-    """Fora fica a E7 inteira (pela etapa, plano 4.3), além de 1 thread e dos opcionais."""
-    return (
+def is_main_run(run: Mapping, draft: bool = False) -> bool:
+    """Fora fica a E7 inteira (pela etapa, plano 4.3), além de 1 thread e dos opcionais.
+
+    Fora do rascunho, a medição precisa ser de verdade e da etapa certa (plano 4.6):
+    a `ram-60` vem da E6 e as outras da E5. O rascunho aceita o ensaio.
+    """
+    recording = run.get("recording")
+    main = (
         run.get("stage") != OPTIONAL_STAGE
         and run.get("threads") == THREADS
-        and run.get("recording") not in OPTIONAL_RECORDINGS
+        and recording not in OPTIONAL_RECORDINGS
     )
+    if draft or not main:
+        return main
+    stage = "E6" if recording == LONG_RECORDING else "E5"
+    return run.get("dry_run") is False and run.get("stage") == stage
 
 
-def measurement_recordings(manifest: Mapping) -> tuple[str, ...]:
-    reduced = any(r["id"] == REDUCED_RECORDING for r in manifest["recordings"])
-    return (*FIXED_RECORDINGS, REDUCED_RECORDING if reduced else "med-8")
+def rehearsal_runs(runs: Iterable[Mapping]) -> list[Mapping]:
+    """Execuções `ok` de ensaio em lugar de medição: não contam, mas explicam a falta."""
+    return [
+        r
+        for r in runs
+        if r["status"] == "ok" and r.get("dry_run") is not False and is_main_run(r, draft=True)
+    ]
+
+
+def _repetition(row: Mapping) -> tuple:
+    return (row["variant"], row["recording"], row.get("repetition"))
+
+
+def measurement_recordings(manifest: Mapping, draft: bool = False) -> tuple[str, ...]:
+    """As gravações de `set: medicao`; no rascunho do ensaio, as do ensaio."""
+    entries = manifest["recordings"]
+    if draft:
+        rehearsal = tuple(r["id"] for r in entries if r.get("set") == REHEARSAL_SET)
+        if rehearsal:
+            return rehearsal
+    # O contrato exige `set`; num dicionário sem ele, vale o id.
+    known = (*FIXED_RECORDINGS, FULL_RECORDING, REDUCED_RECORDING)
+    declared = {
+        r["id"]
+        for r in entries
+        if r.get("set", MEASUREMENT_SET if r["id"] in known else None) == MEASUREMENT_SET
+    }
+    last = REDUCED_RECORDING if REDUCED_RECORDING in declared else FULL_RECORDING
+    study = (*FIXED_RECORDINGS, last)
+    if not draft and declared != set(study):
+        found = ", ".join(sorted(declared)) or "nenhuma"
+        raise ValueError(f"gravações de medição do manifesto não são as do estudo: {found}")
+    return study
 
 
 def band_of(speakers: int) -> str:
@@ -115,9 +163,18 @@ def band_summary(rows: Mapping[str, Mapping], key: str) -> tuple[dict, Fraction 
     grouped: dict[str, list] = {}
     for row in rows.values():
         grouped.setdefault(band_of(row["speakers_true"]), []).append(row[key])
-    bands = {b: sum(grouped[b]) / len(grouped[b]) for b in BANDS if b in grouped}
+    bands = {
+        b: sum(grouped[b]) / len(grouped[b])
+        for b in BANDS
+        if b in grouped and None not in grouped[b]
+    }
     macro = sum(bands.values()) / len(BANDS) if len(bands) == len(BANDS) else None
     return bands, macro
+
+
+def _median(values: Iterable[Fraction]) -> Fraction | None:
+    values = list(values)
+    return median(values) if values else None
 
 
 def collect(
@@ -129,10 +186,13 @@ def collect(
     draft: bool = False,
 ) -> Study:
     """Junta os arquivos por rodada e gravação. Com `draft`, aceita estudo incompleto."""
-    recordings = measurement_recordings(manifest)
+    recordings = measurement_recordings(manifest, draft)
     needed = 1 if draft else REPETITIONS
     runs = [flat_run(r) for r in runs]
-    ok_runs = [r for r in runs if r["status"] == "ok" and is_main_run(r)]
+    ok_runs = [r for r in runs if r["status"] == "ok" and is_main_run(r, draft)]
+
+    rehearsed = set() if draft else {_repetition(r) for r in rehearsal_runs(runs)}
+    rehearsed -= {_repetition(r) for r in ok_runs}
 
     quality = {}
     times = {}
@@ -144,16 +204,26 @@ def collect(
         firsts[variant], loads[variant], peaks[variant] = {}, {}, {}
         for recording in recordings:
             rows = [
-                r for r in scores["runs"] if (r["variant"], r["recording"]) == (variant, recording)
+                r
+                for r in scores["runs"]
+                if (r["variant"], r["recording"]) == (variant, recording)
+                and _repetition(r) not in rehearsed
             ]
             if len(rows) >= needed:
-                stats = {k: median(exact(r[k]) for r in rows if k in r) for k in QUALITY_KEYS}
-                stats["speaker_error"] = median(
-                    Fraction(abs(r["speakers_found"] - r["speakers_true"])) for r in rows
+                # A pontuação do ensaio não tem acertos nem falantes: ficam sem dado.
+                stats = {k: _median(exact(r[k]) for r in rows if k in r) for k in QUALITY_KEYS}
+                stats["speaker_error"] = _median(
+                    Fraction(abs(r["speakers_found"] - r["speakers_true"]))
+                    for r in rows
+                    if "speakers_found" in r
                 )
-                stats["speakers_true"] = rows[0]["speakers_true"]
+                stats["speakers_true"] = rows[0].get(
+                    "speakers_true", contracts.RECORDING_SPEAKERS.get(recording)
+                )
                 stats["total_s"] = median(exact(r.get("total_s", 0)) for r in rows)
-                stats["speakers_found"] = median(exact(r["speakers_found"]) for r in rows)
+                stats["speakers_found"] = _median(
+                    exact(r["speakers_found"]) for r in rows if "speakers_found" in r
+                )
                 stats["der_range"] = (
                     min(exact(r["der"]) for r in rows),
                     max(exact(r["der"]) for r in rows),
@@ -239,9 +309,15 @@ def evaluate(
     if not draft:
         # Só a falha que ficou sem resultado explica dado faltando.
         pending = [
-            r for r in runs if r["status"] != "ok" and r["key"] not in ok_keys and is_main_run(r)
+            r
+            for r in runs
+            if r["status"] != "ok"
+            and r["key"] not in ok_keys
+            and r.get("dry_run") is False
+            and is_main_run(r, draft=True)  # falha de qualquer etapa de E4 a E6 explica a falta
         ]
-        _require_complete(study, {r["candidate"] for r in pending})
+        rehearsed = {(r["variant"], r["recording"]) for r in rehearsal_runs(runs)}
+        _require_complete(study, pending, rehearsed)
     declared = declared_facts(declarations)
 
     rows = []
@@ -250,7 +326,9 @@ def evaluate(
         assets = [a for a in manifest["assets"] if candidate in candidates_of(a)]
         rows += [
             _license_gate(candidate, facts, assets),
-            _operation_gate(candidate, facts, [r for r in runs if r["candidate"] == candidate]),
+            _operation_gate(
+                candidate, facts, [r for r in runs if r["candidate"] == candidate], draft
+            ),
             _download_gate(candidate, manifest["assets"], assets),
             _ram_gate(candidate, study, variant),
             _time_gate(candidate, study, variant),
@@ -259,6 +337,8 @@ def evaluate(
         for reference in ("A055", "Acal"):
             rows += _quality_gates(candidate, study, variant, reference)
 
+    if not draft:
+        _note_rehearsal(rows, {r["variant"] for r in rehearsal_runs(runs)})
     recommendation, highlights = _recommend(rows, study)
     return {
         "schema": 1,
@@ -267,6 +347,16 @@ def evaluate(
         "recommendation": recommendation,
         "highlights": highlights,
     }
+
+
+def _note_rehearsal(rows: list[dict], variants: set) -> None:
+    """Diz por que a porta ficou sem número quando havia só execução de ensaio."""
+    for row in rows:
+        used = {CANDIDATE_VARIANT[row["candidate"]]}
+        if row["gate"] == "P5" or row["gate"].startswith("Q"):
+            used.add(row["reference"])
+        if row["value"] is None and used & variants:
+            row["note"] += "; há execução de ensaio (dry_run), que não conta"
 
 
 def declared_facts(declarations: Mapping) -> dict[str, dict[str, Mapping]]:
@@ -308,11 +398,14 @@ def candidates_of(asset: Mapping) -> tuple:
     return (value,) if isinstance(value, str) else tuple(value)
 
 
-def _require_complete(study: Study, failed_candidates: set) -> None:
+def _require_complete(study: Study, pending: list[Mapping], rehearsed: set) -> None:
     """Dado faltando sem falha registrada é erro de entrada, não reprovação."""
     for variant in VARIANTS:
-        candidate = variant[0]
-        if variant != "A055" and candidate in failed_candidates:
+        # A falha da Acal não explica o que falta na referência.
+        if any(
+            r["candidate"] == variant[0] and not (variant == "A055" and r["variant"] == "Acal")
+            for r in pending
+        ):
             continue
         missing = [
             r
@@ -321,6 +414,7 @@ def _require_complete(study: Study, failed_candidates: set) -> None:
         ]
         if variant not in study.long and variant != "Acal":
             missing.append(LONG_RECORDING)
+        missing = [r for r in missing if (variant, r) not in rehearsed]
         if missing:
             raise ValueError(f"estudo incompleto em {variant}: {', '.join(missing)}")
 
@@ -352,18 +446,20 @@ def _license_gate(candidate, facts, assets) -> dict:
     if unchecked := sorted(a["id"] for a in assets if not a.get("sha256")):
         notes.append(f"sem SHA-256 conferido: {', '.join(unchecked)}")
     passed = not notes and bool(assets)
+    if not assets:
+        notes.append("sem arquivos do candidato")
     if missing := sorted(a["id"] for a in assets if not a.get("author_hash")):
         notes.append(f"sem hash do autor: {', '.join(missing)}")
     return _row(candidate, "P1", checked, len(assets), passed, "; ".join(notes))
 
 
-def _operation_gate(candidate, facts, runs) -> dict:
+def _operation_gate(candidate, facts, runs, draft) -> dict:
     """Fatos medidos e declarados, mais a regra das falhas, sobre E4 a E6.
 
     O valor é o número de falhas que reprovam.
     """
     mine = [r for r in runs if r["stage"] in P2_STAGES]
-    done = [r for r in mine if r["status"] == "ok"]
+    done = [r for r in mine if r["status"] == "ok" and (draft or r.get("dry_run") is False)]
     notes = _declared_notes("P2", facts)
     if not done:
         notes.append("sem execução ok em E4 a E6 para medir")
@@ -399,6 +495,8 @@ def _download_gate(candidate, all_assets, assets) -> dict:
     total = sum(a["bytes"] for a in assets)
     with_a = sum(a["bytes"] for a in all_assets if {"A", candidate}.intersection(candidates_of(a)))
     note = f"instalado ao lado de A: {with_a} bytes (informação)"
+    if not assets:
+        note = f"sem arquivos do candidato; {note}"
     return _row(candidate, "P3", total, DOWNLOAD_MAX, assets and total <= DOWNLOAD_MAX, note)
 
 
@@ -418,7 +516,7 @@ def _ram_gate(candidate, study, variant) -> dict:
 
 def _complete_times(study, variant) -> dict | None:
     times = study.times[variant]
-    return times if all(r in times for r in study.recordings) else None
+    return times if study.full and all(r in times for r in study.recordings) else None
 
 
 def _time_gate(candidate, study, variant) -> dict:
@@ -457,7 +555,7 @@ def _rtf_gate(candidate, study, variant) -> dict:
 def _quality_gates(candidate, study, variant, reference) -> list[dict]:
     mine, base = study.quality[variant], study.quality[reference]
     note = "Acal usa o padrão: é a própria A055" if study.acal_is_a055 else ""
-    if not all(r in mine and r in base for r in study.recordings):
+    if not study.full or not all(r in mine and r in base for r in study.recordings):
         return [
             _row(candidate, g, None, None, False, "sem dados das 9 gravações", reference)
             for g in ("Q1", "Q2", "Q3", "Q4", "Q5")
@@ -546,8 +644,8 @@ def _recommend(rows: list[dict], study: Study) -> tuple[str, list[str]]:
     for candidate in CANDIDATE_VARIANT:
         if failed_gates(candidate) == {"P5"}:
             highlights.append(
-                f"{candidate} reprova só na P5 (tempo acima de 2x a A055), com RTF dentro do "
-                "limite. Decisão de @afcc2000."
+                f"{candidate} reprova só na P5 nas portas contra A055 (tempo acima de 2x a "
+                "A055), com RTF dentro do limite. Decisão de @afcc2000."
             )
     return recommendation, highlights
 

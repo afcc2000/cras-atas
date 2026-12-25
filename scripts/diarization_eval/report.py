@@ -110,7 +110,7 @@ def render_report(
     out = ["# Avaliação de diarização (separação de vozes): relatório", ""]
     if not final:
         out += ["> **RASCUNHO:** dados incompletos ou de ensaio. Não serve para decidir.", ""]
-    out += _warnings(study, ruler, official_count, runs)
+    out += _warnings(study, ruler, official_count, runs, not final)
     out += _recommendation(ruler)
     out += _ruler(ruler)
     out += _declared(declared)
@@ -149,7 +149,7 @@ def _table(header: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
     return [*lines, ""]
 
 
-def _all_first(study, runs) -> list[str]:
+def _all_first(study, runs, draft) -> list[str]:
     """Gravações em que todas as repetições são marcadas como primeira da sessão."""
     found = []
     for variant in gates.VARIANTS:
@@ -159,28 +159,28 @@ def _all_first(study, runs) -> list[str]:
                 for r in runs
                 if (r["variant"], r["recording"]) == (variant, recording)
                 and r["status"] == "ok"
-                and gates.is_main_run(r)
+                and gates.is_main_run(r, draft)
             ]
             if len(mine) >= gates.REPETITIONS and all(r.get("first_of_session") for r in mine):
                 found.append(f"{recording} ({variant})")
     return found
 
 
-def _warnings(study, ruler, official_count, runs) -> list[str]:
+def _warnings(study, ruler, official_count, runs, draft) -> list[str]:
     out = ["## Leia antes", ""]
     out += [f"- **Destaque:** {text}" for text in ruler["highlights"]]
     out.append(
         "- Resultados em áudio sintético: não prometem o desempenho no áudio real do produto."
     )
     speakers = [row["speakers_true"] for table in study.quality.values() for row in table.values()]
-    if speakers and max(speakers) < 7:
+    if study.full and speakers and max(speakers) < 7:
         out.append("- Faltaram vozes distintas: a faixa 5-8 virou 5-6; 7 e 8 não foram medidas.")
     if official_count == "crosscheck":
         out.append(
             "- **Desvio declarado:** a conta oficial é a da conferência (`crosscheck.py`), que "
             "deixa de ser independente; o QA confere uma amostra à mão."
         )
-    if first := _all_first(study, runs):
+    if first := _all_first(study, runs, draft):
         out.append(
             "- As 3 repetições foram a primeira execução da sessão, então a mediana do tempo "
             f"também é de primeira execução: {', '.join(first)}."
@@ -345,7 +345,7 @@ def _recordings(study, scores) -> list[str]:
 
 def _micro_der(table, recordings) -> Fraction | None:
     """Mediana da DER de cada gravação, com o tempo de fala como peso; sem dado, nulo."""
-    if not all(r in table for r in recordings):
+    if len(recordings) != gates.MEASUREMENT_SIZE or not all(r in table for r in recordings):
         return None
     total = sum(table[r]["total_s"] for r in recordings)
     if not total:
@@ -412,7 +412,7 @@ def _cost(study, manifest) -> list[str]:
     rows = []
     for variant in gates.VARIANTS:
         times = study.times[variant]
-        complete = all(r in times for r in study.recordings)
+        complete = study.full and all(r in times for r in study.recordings)
         total = sum(times[r][0] for r in study.recordings) if complete else None
         worst = (
             max(times[r][0] / study.durations[r] for r in study.recordings) if complete else None
