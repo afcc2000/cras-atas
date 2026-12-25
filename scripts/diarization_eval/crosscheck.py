@@ -12,6 +12,7 @@ import json
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
@@ -285,7 +286,7 @@ def _by_band(values: Mapping[str, float], voices: Mapping[str, int]) -> dict[str
     for name, value in values.items():
         count = voices[name]
         bands.setdefault("5-8" if 5 <= count <= 8 else str(count), []).append(value)
-    return {band: fmean(found) for band, found in bands.items()}
+    return {band: None if None in found else fmean(found) for band, found in bands.items()}
 
 
 def band_means(values: Mapping[str, float], voices: Mapping[str, int]) -> tuple[dict, float]:
@@ -420,6 +421,7 @@ def read_turns(path: Path, expected_sha256: str) -> tuple[list[tuple], Check]:
 
 SECONDS_TOLERANCE = 1e-6
 RATIO_TOLERANCE = 1e-9
+REPETITIONS = 3  # menos que isso, a gravação de medição fica sem dado
 QUALITY = ("der", "jer", "word_accuracy", "turn_accuracy", "speaker_error")
 SECONDS_FIELDS = ("miss", "false_alarm", "confusion", "total_s")
 PERCENT_FIELDS = (
@@ -587,94 +589,111 @@ def _measure(study: _Study, run, turns) -> dict:
     }
 
 
-def _quality(study: _Study, by_recording: Mapping[str, Mapping]) -> dict:
-    """Faixas, macro e micro das gravações de medição dadas (mediana das repetições)."""
+def _quality(by_recording: Mapping[str, Mapping | None]) -> dict:
+    """Faixas, macro e micro das gravações de medição dadas; `None` é gravação sem dado."""
     voices = {name: contracts.RECORDING_SPEAKERS[name] for name in by_recording}
     per_metric = {
-        metric: _by_band({n: row[metric] for n, row in by_recording.items()}, voices)
+        metric: _by_band({n: row and row[metric] for n, row in by_recording.items()}, voices)
         for metric in QUALITY
     }
     bands = {
-        band: {metric: per_metric[metric][band] for metric in QUALITY}
-        for band in per_metric["der"]
+        band: {metric: per_metric[metric][band] for metric in QUALITY} for band in per_metric["der"]
     }
     full = len(bands) == len(contracts.BANDS)
-    total = sum(row["total_s"] for row in by_recording.values())
+    rows = list(by_recording.values())
+    total = sum(row["total_s"] for row in rows) if None not in rows else 0
     return {
         "bands": bands,
-        "macro": {m: fmean(per_metric[m].values()) if full else None for m in QUALITY},
-        # ponderada pelo tempo: os componentes (medianas por gravação) somados sobre a fala total
-        "micro": (
-            100
-            * sum(
-                row["miss"] + row["false_alarm"] + row["confusion"]
-                for row in by_recording.values()
-            )
-            / total
-            if total
-            else None
-        ),
+        "macro": {
+            metric: fmean(found.values()) if full and None not in found.values() else None
+            for metric, found in per_metric.items()
+        },
+        # a mediana da DER de cada gravação, ponderada pelo tempo de fala do gabarito
+        "micro": sum(row["der"] * row["total_s"] for row in rows) / total if total else None,
     }
 
 
 def _summary(study: _Study, rows: Sequence[tuple]) -> dict:
-    """Agregados de uma rodada; `rows` são `(execução, contas)` com 8 threads."""
-    grouped: dict[str, list] = {}
+    """Agregados de uma rodada (4.6); `rows` são `(execução, contas)` com 8 threads."""
+    measured = [
+        name
+        for name, entry in study.recordings.items()
+        if entry["set"] == "medicao" and name != contracts.RAM_RECORDING
+    ]
+    # as de medição entram só pela E5 e aparecem sempre; `ram-60` entra só pela E6
+    grouped: dict[str, list] = {name: [] for name in measured}
     for run, values in rows:
-        grouped.setdefault(run.spec.recording, []).append((run, values))
+        name, stage = run.spec.recording, run.spec.stage
+        if (stage == "E5" and name in measured) or (
+            stage == "E6" and name == contracts.RAM_RECORDING
+        ):
+            grouped.setdefault(name, []).append((run, values))
+    # sem as 3 repetições, a gravação de medição fica sem dado
+    complete = {
+        name: found
+        for name, found in grouped.items()
+        if name not in measured or len({run.spec.repetition for run, _ in found}) == REPETITIONS
+    }
     middle = {
         name: {
             key: median(values[key] for _, values in found)
             for key in found[0][1]
             if key != "mapping"
         }
-        for name, found in grouped.items()
+        for name, found in complete.items()
     }
-    measured = {n: v for n, v in middle.items() if n in contracts.RECORDING_SPEAKERS
-                and study.recordings[n]["set"] == "medicao"}
-    shared = {n for n in measured if (study.recordings[n]["supertonic_share"] or 0) > 0}
-    durations = {name: study.recordings[name]["duration"] for name in grouped}
-    times = time_summary(
-        [(run.spec.recording, run.t_load_s, run.t_proc_s) for run, _ in rows], durations
+    time = medians(
+        {
+            name: [run.t_load_s + run.t_proc_s for run, _ in found]
+            for name, found in complete.items()
+        }
     )
-    first = {}
-    for run, _ in rows:
-        if run.first_of_session:
-            first.setdefault(run.spec.recording, run.t_load_s + run.t_proc_s)
-    ders = {name: [values["der"] for _, values in found] for name, found in grouped.items()}
+    first: dict[str, float] = {}
+    marked = [run for found in grouped.values() for run, _ in found if run.first_of_session]
+    for run in sorted(marked, key=lambda run: datetime.fromisoformat(run.started_at_utc)):
+        first.setdefault(run.spec.recording, run.t_load_s + run.t_proc_s)
+    by_name = {name: middle.get(name) for name in measured}
+    shared = {n for n in measured if (study.recordings[n]["supertonic_share"] or 0) > 0}
     return {
-        **_quality(study, measured),
-        "with_supertonic": _quality(study, {n: v for n, v in measured.items() if n in shared}),
-        "without_supertonic": _quality(
-            study, {n: v for n, v in measured.items() if n not in shared}
-        ),
+        **_quality(by_name),
+        "with_supertonic": _quality({n: v for n, v in by_name.items() if n in shared}),
+        "without_supertonic": _quality({n: v for n, v in by_name.items() if n not in shared}),
         "time": {
             "recordings": {
-                name: {"median_s": value, "first_s": first.get(name)}
-                for name, value in times.by_recording.items()
+                name: {"median_s": time.get(name), "first_s": first.get(name)} for name in grouped
             },
-            "sum_s": sum(times.by_recording[name] for name in measured),
+            "sum_s": sum(time[n] for n in measured) if set(measured) <= set(time) else None,
         },
-        "rtf": {name: value / durations[name] for name, value in times.by_recording.items()},
+        "rtf": {
+            name: time[name] / study.recordings[name]["duration"] if name in time else None
+            for name in grouped
+        },
         "ram": {
             name: max(
-                (run.memory.peak_working_set for run, _ in found
-                 if run.memory.peak_working_set is not None),
+                (
+                    run.memory.peak_working_set
+                    for run, _ in complete.get(name, [])
+                    if run.memory.peak_working_set is not None
+                ),
                 default=None,
             )
-            for name, found in grouped.items()
+            for name in grouped
         },
         "repetitions": {
-            name: {
-                "count": len(found),
-                "der_median": median(found),
-                "der_range": max(found) - min(found),
-            }
-            for name, found in ders.items()
+            name: _repetitions([values["der"] for _, values in found], name in complete)
+            for name, found in grouped.items()
         },
         "der_outside_measurement": {
             name: values["der"] for name, values in middle.items() if name not in measured
         },
+    }
+
+
+def _repetitions(ders: Sequence[float], complete: bool) -> dict:
+    return {
+        "count": len(ders),
+        "der_median": median(ders) if complete else None,
+        "der_range": max(ders) - min(ders) if complete else None,
     }
 
 
@@ -745,9 +764,7 @@ def _check_scores(study: _Study, runs: Sequence[tuple], official: Mapping) -> No
         for key in PERCENT_FIELDS:
             study.checks.append(compare_percent(f"{name}.{key}", row[key], values[key]))
         for key in SECONDS_FIELDS:
-            study.checks.append(
-                _compare(f"{name}.{key}", row[key], values[key], SECONDS_TOLERANCE)
-            )
+            study.checks.append(_compare(f"{name}.{key}", row[key], values[key], SECONDS_TOLERANCE))
         for key in COUNT_FIELDS:
             study.checks.append(compare_exact(f"{name}.{key}", row[key], values[key]))
         study.checks.append(compare_mapping(f"{name}.mapping", row["mapping"], values["mapping"]))
