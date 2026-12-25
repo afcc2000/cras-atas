@@ -6,6 +6,7 @@ import pytest
 from scripts.diarization_eval import __main__ as cli
 from scripts.diarization_eval import contracts, gates, integrity, report
 from scripts.diarization_eval.tests.test_diar_gates import (
+    _execution,
     build_study,
     gate,
     make_pass,
@@ -641,3 +642,95 @@ def test_cli_gates_refuses_true_fact_without_source(publish_study, capsys):
     assert cli.main(["gates"]) == 2
     assert "sem fonte: B.commercial_license" in capsys.readouterr().err
     assert not (folder / "regua.json").exists()
+
+
+def rehearsal_study():
+    """O que o ensaio entrega (`rehearsal._conclude`): 1 gravação, 1 repetição, dry_run."""
+    runs = []
+    for variant, candidate in (("A055", "A"), ("Bcal", "B"), ("Ccal", "C"), ("cal", "B")):
+        run = _execution(
+            "Bcal" if variant == "cal" else variant,
+            "ensaio-2",
+            1,
+            stage="ensaio",
+            dry_run=True,
+        )
+        data = published({**run, "variant": variant, "candidate": candidate})
+        runs.append({**data, **data["spec"]})
+    scores = [
+        # os campos de `score.score_recording`: sem acertos nem falantes
+        {
+            "variant": variant,
+            "recording": "ensaio-2",
+            "repetition": 1,
+            "der": 12.34,
+            "miss": 1.0,
+            "false_alarm": 2.0,
+            "confusion": 3.0,
+            "total_s": 40.0,
+            "der_no_collar": 13.0,
+            "der_skip_overlap": 11.0,
+            "jer": 14.0,
+        }
+        for variant in ("A055", "Bcal", "Ccal")
+    ]
+    unknown = {"value": None, "evidence": [], "filled_by": "ensaio", "checked_by": None}
+    facts = ("commercial_license", "no_account_or_token", "no_new_telemetry")
+    return {
+        "manifest": {
+            "schema": 1,
+            "inputs": {},
+            "assets": [],
+            "voices": [],
+            "recordings": [
+                {
+                    "id": "ensaio-2",
+                    "set": "ensaio",
+                    "voices": ["V01", "V02"],
+                    "duration": 45.0,
+                    "overlap": 0.0,
+                    "supertonic_share": 0.0,
+                }
+            ],
+        },
+        "calibration": {
+            "schema": 1,
+            "inputs": {},
+            "candidates": {name: {"chosen": "0.55"} for name in contracts.CANDIDATES},
+        },
+        "scores": {"schema": 1, "inputs": {}, "runs": scores, "summary": {}},
+        "runs": runs,
+        "declarations": {
+            "candidates": {
+                name: {fact: {**unknown, "date": ""} for fact in facts}
+                for name in contracts.CANDIDATES
+            }
+        },
+    }
+
+
+def test_rehearsal_draft_shows_the_numbers_of_the_rehearsal_recording():
+    study = rehearsal_study()
+    ruler = gates.evaluate(**study, draft=True)
+    text = report.render_report(**study, ruler=ruler, check=CHECK_OK, final=False)
+
+    section = text.split("## Resultado por gravação")[1].split("\n## ")[0]
+    assert "med-2a" not in section
+    (row,) = [x for x in section.splitlines() if x.startswith("| ensaio-2 | 2 | A055 |")]
+    assert "| 12,34 |" in row and "| 10,00 |" in row
+    for name in ("P5", "P6", "Q1", "Q2", "Q3", "Q4", "Q5"):
+        found = gate(ruler, "B", name)
+        assert (found["passed"], found["value"]) == (False, None), name
+        assert "sem dados das 9 gravações" in found["note"]
+    cost = text.split("## Tempo, memória e download")[1].split("\n## ")[0]
+    assert "| A055 | sem dado | sem dado |" in cost
+    assert "virou 5-6" not in text
+
+
+def test_cli_missing_a055_without_failure_exits_2(publish_study, capsys):
+    documents = published_documents()
+    rows = documents["pontuacao.json"]["runs"]
+    rows[:] = [r for r in rows if (r["variant"], r["recording"]) != ("A055", "med-8")]
+    publish_study(documents)
+    assert cli.main(["gates"]) == 2
+    assert "A055: med-8" in capsys.readouterr().err

@@ -632,3 +632,127 @@ def test_true_fact_without_source_is_refused(evidence):
     for value in (False, None):
         fact["value"] = value
         assert gate(gates.evaluate(**study), "C", "P2")["passed"] is False
+
+
+def _fail(study, variant, recording, **extra):
+    """Tira as execuções e a pontuação e registra uma falha que ficou sem execução ok."""
+    study["runs"] = [
+        r for r in study["runs"] if (r["variant"], r["recording"]) != (variant, recording)
+    ]
+    study["scores"]["runs"] = [
+        r
+        for r in study["scores"]["runs"]
+        if (r["variant"], r["recording"]) != (variant, recording)
+    ]
+    stage = "E6" if recording == "ram-60" else "E5"
+    failure = {"status": "falhou", "reason": "falha fictícia", "failure_kind": "crash"}
+    study["runs"].append(
+        _execution(variant, recording, 1, stage=stage, key="sem-ok", **failure, **extra)
+    )
+
+
+def test_dry_run_execution_never_counts_outside_the_draft():
+    study = build_study()
+    for run in study["runs"]:
+        if run["variant"] == "Bcal":
+            run["dry_run"] = True
+    failure = {"status": "falhou", "reason": "falha fictícia", "failure_kind": "crash"}
+    study["runs"].append(_execution("Bcal", "med-2a", 1, key="sem-ok", **failure))
+    result = gates.evaluate(**study)
+    assert "sem execução ok em E4 a E6" in gate(result, "B", "P2")["note"]
+    for name in ("P2", "P4", "P5", "P6"):
+        assert gate(result, "B", name)["passed"] is False, name
+    for name in ("P4", "P5", "P6"):
+        assert gate(result, "B", name)["value"] is None, name
+
+
+@pytest.mark.parametrize(("recording", "stage"), [("med-2a", "E4"), ("ram-60", "E5")])
+def test_only_the_measurement_stage_fills_a_recording(recording, stage):
+    study = build_study()
+    for run in study["runs"]:
+        if (run["variant"], run["recording"]) == ("Bcal", recording):
+            run["stage"] = stage
+    with pytest.raises(ValueError, match=f"Bcal.*{recording}"):
+        gates.evaluate(**study)
+
+
+@pytest.mark.parametrize(
+    ("recording", "names"),
+    [("med-2a", ("P5", "P6", "Q1", "Q2", "Q3", "Q4", "Q5")), ("ram-60", ("P4",))],
+)
+def test_ok_rehearsal_execution_fills_no_gate(recording, names):
+    study = build_study()
+    make_pass(study, "Bcal")
+    for run in study["runs"]:
+        if (run["variant"], run["recording"]) == ("Bcal", recording):
+            run["dry_run"] = True
+    result = gates.evaluate(**study)
+    for name in names:
+        row = gate(result, "B", name)
+        assert (row["passed"], row["value"]) == (False, None), name
+        assert "dry_run" in row["note"], name
+
+
+@pytest.mark.parametrize("recording", ["med-2a", "ram-60"])
+def test_registered_failure_of_a055_still_writes_the_ruler(recording):
+    study = build_study()
+    make_pass(study, "Bcal")
+    _fail(study, "A055", recording)
+    result = gates.evaluate(**study)
+    if recording == "ram-60":
+        return  # nenhuma porta de B ou C usa a ram-60 da referência nesta faixa
+    for name in ("P5", "Q1", "Q2", "Q3", "Q4", "Q5"):
+        row = gate(result, "B", name)
+        assert (row["passed"], row["value"]) == (False, None), name
+        assert "sem dados das 9 gravações" in row["note"]
+    assert result["recommendation"] == KEEP
+
+
+@pytest.mark.parametrize("recording", ["med-2a", "ram-60"])
+def test_missing_a055_without_failure_is_still_refused(recording):
+    study = build_study()
+    study["runs"] = [
+        r for r in study["runs"] if (r["variant"], r["recording"]) != ("A055", recording)
+    ]
+    # uma falha da Acal não explica o que falta na referência
+    failure = {"status": "falhou", "reason": "falha fictícia", "failure_kind": "crash"}
+    study["runs"].append(_execution("Acal", "med-2b", 1, key="sem-ok", **failure))
+    with pytest.raises(ValueError, match=f"A055.*{recording}"):
+        gates.evaluate(**study)
+
+
+def _with_sets(study):
+    for entry in study["manifest"]["recordings"]:
+        entry["set"] = "ram" if entry["id"] == "ram-60" else "medicao"
+    return study["manifest"]["recordings"]
+
+
+@pytest.mark.parametrize("spoil", ["falta", "sobra"])
+def test_measurement_set_comes_from_the_manifest(spoil):
+    study = build_study()
+    recordings = _with_sets(study)
+    gates.evaluate(**study)
+    if spoil == "falta":
+        recordings[0]["set"] = "calibracao"
+    else:
+        recordings.append({"id": "med-6b", "set": "medicao", "duration": 360.0, "voices": 6})
+    with pytest.raises(ValueError, match="gravações de medição"):
+        gates.evaluate(**study)
+
+
+def test_candidate_without_files_says_why_p1_and_p3_fail():
+    study = build_study()
+    study["manifest"]["assets"] = []
+    result = gates.evaluate(**study)
+    for name in ("P1", "P3"):
+        row = gate(result, "B", name)
+        assert row["passed"] is False
+        assert "sem arquivos do candidato" in row["note"], name
+
+
+def test_p5_highlight_says_it_is_against_a055():
+    study = build_study()
+    make_pass(study, "Bcal")
+    _p5(study, 20.01)
+    (text,) = [t for t in gates.evaluate(**study)["highlights"] if "só na P5" in t]
+    assert "contra A055" in text
