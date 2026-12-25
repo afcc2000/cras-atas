@@ -288,7 +288,10 @@ def test_settings_view_is_accessible() -> None:
     assert '"aria-label": label' in AI_SETTINGS
     assert '`ai-provider-${item.id}-name`, tabindex: "-1"' in AI_SETTINGS
     assert "focusElement(dom.settingsHeading);" in APP_JS
-    assert '<dialog id="ai-consent-dialog" class="ai-consent-dialog" aria-labelledby=' in INDEX
+    assert (
+        '<dialog id="ai-consent-dialog" class="ai-consent-dialog glass-sheet" aria-labelledby='
+        in INDEX
+    )
     assert '<label class="check-row" for="ai-consent-training">' in INDEX
     # Alvos de 44px: links do aviso e abas no celular.
     assert re.search(r"\.ai-notice-link \{[^}]*min-height: var\(--target-min\);", APP_CSS)

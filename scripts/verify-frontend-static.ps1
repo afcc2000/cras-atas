@@ -952,6 +952,14 @@ if ($Stage -eq "all") {
     }
 }
 
+# Regra de vidro da ADR-0014 (G1 a G13): vale em shell e em all desde a V4.
+try {
+    Invoke-GlassRule
+}
+catch {
+    Assert-Check $false ("G0: falha ao ler o frontend (linha {0}): {1}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
+}
+
 if ($failures.Count -gt 0) {
     Write-Error ("Falha: {0} de {1} verificações. {2}" -f $failures.Count, $checks, ($failures -join " | "))
     exit 1

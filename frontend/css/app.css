@@ -585,11 +585,13 @@ time {
 }
 
 .audio-meter-fill {
-  width: 0;
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: var(--ink-on-dark);
-  transition: width 120ms linear;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 120ms linear;
 }
 
 .audio-meter-unavailable {
@@ -791,10 +793,11 @@ time {
   accent-color: var(--ink-dark);
 }
 
-/* Borda de 1 px vira 3 px sem mexer no tamanho do alvo (sombra interna de 2 px). */
+/* Borda de 1 px vira 3 px sem mexer no tamanho do alvo (contorno interno de 2 px). */
 .speaker-option:has(input:checked) {
   border-color: var(--ink-dark);
-  box-shadow: inset 0 0 0 2px var(--ink-dark);
+  outline: 2px solid var(--ink-dark);
+  outline-offset: -3px;
 }
 
 .speaker-exact label {
@@ -1011,11 +1014,12 @@ input[type="text"], input[type="search"], input[type="password"], input[type="nu
   width: 100%;
   min-height: var(--target-primary);
   border: var(--border-width) solid var(--ink-muted-light);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-field);
   padding: var(--space-2) var(--space-3);
   background: var(--bg-snow);
   color: var(--ink-dark);
 }
+input::placeholder, textarea::placeholder { color: var(--ink-muted-light); opacity: 1; }
 textarea { min-height: 7rem; resize: vertical; line-height: var(--line-body); }
 label { display: block; margin: var(--space-4) 0 var(--space-1); color: var(--ink-dark); font-weight: 500; }
 /* Seletor de arquivo 100% PT-BR (#41): o input nativo fica oculto e é acionado pelo botão. */
@@ -1089,7 +1093,7 @@ legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
 .notice.is-error { border-color: var(--state-recording-light); color: var(--state-recording-light); }
 .notice p:last-child { margin-bottom: 0; }
 
-.card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-6) var(--space-4); background: var(--bg-ice); }
+.card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-6) var(--space-4); background: var(--bg-ice); box-shadow: var(--shadow-card); }
 .card.is-highlighted { border: 2px solid var(--ink-dark); }
 /* Reprocessar com outro motor: <details> discreto, alvo de toque de 44px. */
 details.card summary { display: flex; min-height: var(--target-min); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }

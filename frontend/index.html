@@ -12,6 +12,7 @@
   <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/print.css">
 </head>
 <body>
@@ -23,7 +24,7 @@
     <span id="health-hint" class="visually-hidden">Abre as configurações de conexão com o PC.</span>
   </header>
 
-  <nav class="tab-bar" aria-label="Seções do aplicativo">
+  <nav class="tab-bar glass-dark" aria-label="Seções do aplicativo">
     <a href="#/gravar" data-tab="gravar">Gravar</a>
     <a href="#/historico" data-tab="historico">Histórico</a>
     <a href="#/privacidade" data-tab="privacidade">Privacidade</a>
@@ -227,6 +228,14 @@
 
     <section id="view-configuracoes" data-view="configuracoes" aria-labelledby="settings-heading" hidden>
       <h2 id="settings-heading" tabindex="-1">Ajustes</h2>
+      <section id="appearance-settings" class="card" aria-labelledby="appearance-settings-heading">
+        <h3 id="appearance-settings-heading">Aparência</h3>
+        <label class="check-row" for="reduce-transparency">
+          <input id="reduce-transparency" type="checkbox" aria-describedby="reduce-transparency-hint">
+          <span>Reduzir transparência</span>
+        </label>
+        <p id="reduce-transparency-hint" class="field-hint">Deixa barras e janelas opacas neste aparelho.</p>
+      </section>
       <section id="ai-settings" class="card" aria-labelledby="ai-settings-heading">
         <h3 id="ai-settings-heading">Ata com IA</h3>
         <p id="ai-settings-intro"></p>
@@ -242,7 +251,7 @@
     <p id="site-footer-text">Processamento local no seu PC · Exclusão definitiva disponível no Histórico</p>
   </footer>
 
-  <dialog id="consent-dialog" aria-labelledby="consent-heading" aria-describedby="consent-text">
+  <dialog id="consent-dialog" class="glass-sheet" aria-labelledby="consent-heading" aria-describedby="consent-text">
     <form id="consent-form" novalidate>
       <h2 id="consent-heading">Aviso de gravação</h2>
       <p id="consent-text">Antes de gravar, avise todas as pessoas presentes que a reunião será gravada para gerar a ata. O microfone só será ativado depois da sua confirmação.</p>
@@ -304,7 +313,7 @@
     </form>
   </dialog>
 
-  <dialog id="confirm-dialog" aria-labelledby="confirm-heading" aria-describedby="confirm-message">
+  <dialog id="confirm-dialog" class="glass-sheet" aria-labelledby="confirm-heading" aria-describedby="confirm-message">
     <h2 id="confirm-heading" data-confirm-title>Confirmar</h2>
     <p id="confirm-message" data-confirm-message></p>
     <div class="btn-row">
@@ -313,7 +322,7 @@
     </div>
   </dialog>
 
-  <dialog id="pair-dialog" aria-labelledby="pair-heading" aria-describedby="pair-text">
+  <dialog id="pair-dialog" class="glass-sheet" aria-labelledby="pair-heading" aria-describedby="pair-text">
     <form id="pair-form" novalidate>
       <h2 id="pair-heading">Parear este aparelho</h2>
       <p id="pair-text">Este servidor exige o código de pareamento exibido no terminal do PC ao iniciar o cras.atas.</p>
@@ -327,7 +336,7 @@
     </form>
   </dialog>
 
-  <dialog id="connection-dialog" aria-labelledby="connection-heading">
+  <dialog id="connection-dialog" class="glass-sheet" aria-labelledby="connection-heading">
     <form id="connection-form" novalidate>
       <h2 id="connection-heading">Conexão com o PC</h2>
       <dl class="meta-list">
@@ -350,7 +359,7 @@
     </form>
   </dialog>
 
-  <dialog id="ai-consent-dialog" class="ai-consent-dialog" aria-labelledby="ai-consent-heading">
+  <dialog id="ai-consent-dialog" class="ai-consent-dialog glass-sheet" aria-labelledby="ai-consent-heading">
     <form id="ai-consent-form" novalidate>
       <h2 id="ai-consent-heading"></h2>
       <ul id="ai-consent-items" class="ai-notice-list"></ul>
@@ -368,7 +377,7 @@
   </dialog>
 
   <!-- Exemplo de ata (#29, RF-01): conteúdo fixo e fictício, sem rede, sem rota e sem ações. -->
-  <dialog id="example-dialog" class="example-dialog" aria-labelledby="example-heading">
+  <dialog id="example-dialog" class="example-dialog glass-sheet" aria-labelledby="example-heading">
     <p class="example-badge">Exemplo</p>
     <h2 id="example-heading" tabindex="-1">Exemplo de ata</h2>
     <p class="example-note">Esta ata é inventada: pessoas, empresa e decisões são fictícias. A ata da sua reunião segue este formato, com o que foi dito nela.</p>

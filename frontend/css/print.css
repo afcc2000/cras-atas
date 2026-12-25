@@ -117,6 +117,20 @@
   }
 }
 
+/* Papel sem vidro nem sombra. O reset das três classes de vidro fica numa regra só. */
+@media print {
+  .glass, .glass-dark, .glass-sheet {
+    background: #FFFFFF !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+
+  .card {
+    box-shadow: none !important;
+  }
+}
+
 @media print {
   .tab-bar, .notice, .health-status, #processamento { display: none !important; }
 }

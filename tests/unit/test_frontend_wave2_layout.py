@@ -265,7 +265,7 @@ def test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar():
     editor = _function_source(VIEWS_JS, "function minutesEditor(")
     _assert_in_order(editor, (
         "actionsSet,",
-        'el("div", { className: "editor-sticky-bar", attrs: { id: "editor-sticky-bar" } }, [',
+        'el("div", { className: "editor-sticky-bar glass", attrs: { id: "editor-sticky-bar" } }, [',
         'el("div", { className: "btn-row" }, [',
         'text: "Cancelar edição"',
         'attrs: { type: "button", id: "btn-cancel-edit" }',

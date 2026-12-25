@@ -1,6 +1,5 @@
 /*
  * Camada de vidro (DC-01). Única folha do app que pode ter desfoque de fundo.
- * A V1 só cria as superfícies: nenhuma página carrega este arquivo até a V4.
  * A ordem dos quatro blocos é conferida por scripts/verify-frontend-static.ps1 -Stage glass.
  */
 
@@ -97,5 +96,60 @@
   :root[data-glass="on"] .glass-dark,
   :root[data-glass="on"] .glass-sheet {
     border: 1px solid CanvasText;
+  }
+}
+
+/* Superfícies (V4): só forma e espaço. Fundo, desfoque e sombra continuam nos blocos acima. */
+.editor-sticky-bar.glass {
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+}
+
+.audio-player.glass {
+  padding: var(--space-3);
+  border-radius: var(--radius-surface);
+}
+
+/* Erro nunca fica direto no vidro: caixa opaca no player e nos diálogos. */
+.audio-player-error,
+dialog [role="alert"]:not(:empty),
+dialog #connection-status:not(:empty) {
+  border-radius: var(--radius-field);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-snow);
+  color: var(--ink-dark);
+}
+
+/*
+ * Com o vidro valendo, a faixa do player fixo deixa o conteúdo passar por trás. O suporte a
+ * desfoque vem implícito: todo navegador que entende :has() também desfoca.
+ */
+@media screen {
+  :root[data-glass="on"] #audio-player-slot:has(.audio-player) {
+    background: transparent;
+  }
+}
+
+/* Sem vidro valendo, a faixa volta ao fundo que app.css já dá. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-glass="on"] #audio-player-slot:has(.audio-player) {
+    background: var(--bg-ice);
+  }
+}
+
+/*
+ * Em edição seriam três superfícies: o player volta a ser opaco, em qualquer largura, porque a
+ * barra de abas ainda fica na tela no celular. A V8 a esconde e restringe esta regra ao desktop.
+ */
+@media screen {
+  :root[data-glass="on"][data-editing] .audio-player {
+    background: var(--bg-snow);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  :root[data-glass="on"][data-editing] #audio-player-slot:has(.audio-player) {
+    background: var(--bg-ice);
   }
 }

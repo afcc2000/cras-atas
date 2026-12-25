@@ -15,6 +15,8 @@ import {
   regeneratedWithEditorText,
 } from "./ai-text.js";
 import { createMeetingPlayer } from "./player.js";
+import { initPreferences, setReduceTransparency } from "./preferences.js";
+import { initViewport } from "./viewport.js";
 import {
   copyMinutesToClipboard,
   shareMinutes,
@@ -139,6 +141,7 @@ const dom = {
   audioMeterWrap: $("audio-meter-wrap"),
   audioMeter: $("audio-meter"),
   audioMeterFill: $("audio-meter-fill"),
+  reduceTransparency: $("reduce-transparency"),
   audioMeterUnavailable: $("audio-meter-unavailable"),
   audioSilence: $("audio-silence-alert"),
   captureSecondary: $("capture-secondary"),
@@ -1155,6 +1158,7 @@ function leaveMeeting() {
   stopPolling();
   state.detail = null;
   state.editing = false;
+  document.documentElement.removeAttribute("data-editing");
   state.seenPending = null;
   views.clear(dom.meetingView);
   // Fora da tela da reunião, quem acompanha uma reunião ativa é o observador (RF-07).
@@ -1619,6 +1623,8 @@ function renderCurrentMeeting() {
     includeTranscript: state.includeTranscript,
     health: state.health,
   });
+  // glass.css usa a marca para nunca ter três superfícies de vidro ao mesmo tempo.
+  document.documentElement.toggleAttribute("data-editing", state.editing);
   mountPlayer(detail);
   // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
   applyConnectivityLock();
@@ -2694,7 +2700,7 @@ function updateRecorderUi() {
 }
 
 function resetAudioMeter() {
-  dom.audioMeterFill.style.width = "0%";
+  dom.audioMeterFill.style.transform = "scaleX(0)";
   dom.audioMeter.setAttribute("aria-valuenow", "0");
   dom.audioMeter.setAttribute("aria-valuetext", "Sem som");
   if (dom.audioSilence.textContent) {
@@ -2721,7 +2727,7 @@ function renderAudioLevel(detail) {
   dom.audioMeterUnavailable.hidden = true;
   dom.audioMeterWrap.hidden = !capturing;
   const percent = Math.max(0, Math.min(100, Math.round(Number(detail.percent) || 0)));
-  dom.audioMeterFill.style.width = `${percent}%`;
+  dom.audioMeterFill.style.transform = `scaleX(${percent / 100})`;
   dom.audioMeter.setAttribute("aria-valuenow", String(percent));
   dom.audioMeter.setAttribute("aria-valuetext", detail.isSilent ? "Sem som" : `Nível ${percent} de 100`);
   const silenceText = detail.isSilent ? "Sem captação de áudio — verifique o microfone" : "";
@@ -3104,6 +3110,15 @@ function registerServiceWorker() {
   });
 }
 
+// Liga a opção "Reduzir transparência" (que dá a permissão do vidro) e a leitura do teclado.
+function bindAppearance() {
+  dom.reduceTransparency.checked = initPreferences();
+  dom.reduceTransparency.addEventListener("change", () => {
+    setReduceTransparency(dom.reduceTransparency.checked);
+  });
+  initViewport();
+}
+
 async function init() {
   // Primeiro de tudo: tira o ticket do QR da barra de endereço (RF-M03).
   const pairTicket = takePairTicketFromUrl();
@@ -3111,6 +3126,7 @@ async function init() {
     dom.secureAlert.hidden = false;
     dom.importCard.classList.add("is-highlighted");
   }
+  bindAppearance();
   bindShell();
   bindOpenMeetingMessages();
   bindConnection();
