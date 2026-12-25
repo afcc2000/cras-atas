@@ -583,3 +583,59 @@ def test_interrupted_copy_from_app_cache_is_redone(
     )
     assert integrity.asset_path(cache, asset).read_bytes() == weights
     assert leftovers(cache.root) == []
+
+
+def _toy_model_assets(tmp_path: Path) -> tuple[list[integrity.Asset], FakeServer]:
+    """Os três modelos de A e B de assets.json, com bytes de brinquedo no lugar dos pesos."""
+    import dataclasses
+
+    inner = b"segmentacao de brinquedo"
+    archive = make_archive(tmp_path / "fonte.tar.bz2", [regular("seg/model.int8.onnx", inner)])
+    contents = {"A-segmentation": archive, "A-embedding": b"small", "B-embedding": b"large"}
+    real = {asset.id: asset for asset in integrity.load_assets()}
+    assets = []
+    for asset_id, data in contents.items():
+        changes: dict[str, Any] = {"bytes": len(data), "sha256": sha256(data)}
+        if asset_id == "A-segmentation":
+            changes["inner"] = (
+                integrity.InnerFile("seg/model.int8.onnx", len(inner), sha256(inner)),
+            )
+        if asset_id == "A-embedding":
+            changes["app_cache_path"] = None  # sem o cache do app: baixa do servidor falso
+        assets.append(dataclasses.replace(real[asset_id], **changes))
+    return assets, FakeServer({asset.url: contents[asset.id] for asset in assets})
+
+
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [("B", ["A-segmentation", "B-embedding"]), ("A", ["A-segmentation", "A-embedding"])],
+)
+def test_verify_remote_checks_every_model_the_candidate_uses(
+    tmp_path: Path, candidate: str, expected: list[str]
+) -> None:
+    assets, server = _toy_model_assets(tmp_path)
+    cache = contracts.open_cache()
+    manifest = tmp_path / "manifesto.json"
+    integrity.prepare(cache, assets, manifest_path=manifest, opener=server)
+    server.requests.clear()
+
+    integrity.verify_remote(cache, assets, candidate, manifest_path=manifest, opener=server)
+
+    urls = {asset.id: asset.url for asset in assets}
+    assert server.urls == [urls[asset_id] for asset_id in expected]
+    assert leftovers(cache.root) == []
+
+
+def test_prepared_manifest_lists_who_uses_the_segmentation(tmp_path: Path) -> None:
+    assets, server = _toy_model_assets(tmp_path)
+    manifest = tmp_path / "manifesto.json"
+
+    integrity.prepare(contracts.open_cache(), assets, manifest_path=manifest, opener=server)
+
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    contracts.validate_result("manifesto", document)
+    assert [(entry["id"], entry["candidate"]) for entry in document["assets"]] == [
+        ("A-segmentation", ["A", "B"]),
+        ("A-embedding", "A"),
+        ("B-embedding", "B"),
+    ]
