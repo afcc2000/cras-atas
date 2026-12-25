@@ -634,18 +634,18 @@ def _recommend(rows: list[dict], study: Study) -> tuple[str, list[str]]:
         highlights.append(
             f"só a A calibrada melhora: DER macro de {_br(calibrated, 2)}% na Acal contra "
             f"{_br(base, 2)}% na A055, {_br(base - calibrated, 2)} pp a menos. A recomendação "
-            "da régua não muda; decisão à parte de @afcc2000."
+            "da régua não muda; decisão à parte de André."
         )
     if c_passes and failed_gates("C", "Acal"):
         highlights.append(
             "C passa contra A055 e não contra Acal. A recomendação da régua não muda; decisão "
-            "à parte de @afcc2000."
+            "à parte de André."
         )
     for candidate in CANDIDATE_VARIANT:
         if failed_gates(candidate) == {"P5"}:
             highlights.append(
                 f"{candidate} reprova só na P5 nas portas contra A055 (tempo acima de 2x a "
-                "A055), com RTF dentro do limite. Decisão de @afcc2000."
+                "A055), com RTF dentro do limite. Decisão de André."
             )
     return recommendation, highlights
 
