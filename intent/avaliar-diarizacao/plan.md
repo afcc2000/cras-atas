@@ -322,6 +322,67 @@ Saídas: 0 ok; 1 falha inesperada; 2 uso ou pré-condição; 3 integridade; 4 ja
 | 9, trecho além do fim do WAV (0 a 8 s) | V01 0–5 | s2 0–5 e 7–8,2; s10 0–5 e 7–8,1 | s10 = V01, porque 8,1 vem antes de 8,2; JER 18,1818% |
 | 10, trechos iguais (0 a 8 s) | V01 0–5 | s2 0–5; s10 0–5 | s2 = V01, pelo número inteiro; DER 100%; JER 0% |
 
+**Resumos (`summary`), iguais para `score.py` e `crosscheck.py`:**
+
+- **Uma entrada por rodada** com execução na E5: `A055`, `Acal`, `Bcal`, `Ccal`. Com a calibração de A em 0,55, `Acal` não roda nem aparece, e onde este plano pede `Acal` vale `A055`.
+- **O que entra:** execuções `ok` com `dry_run: false`. Qualidade e tempo, só da E5; `ram-60`, só da E6. Nada da E4 nem da E7.
+- **Ordem da conta, para toda medida:** primeiro o número de cada execução; depois a **mediana das repetições** da gravação; só então soma ou média entre gravações. Mediana de dois valores é a média deles.
+- **Falta de dado:** gravação sem nenhuma execução `ok` deixa nulo todo valor que depende dela (faixa, macro, micro, grupo, soma). Nunca se faz a média ou a soma só do que sobrou. Nulo não passa em porta nenhuma, com o motivo na nota.
+
+| Valor | Regra única |
+| --- | --- |
+| `bands` | por medida (DER, JER, acertos por palavra e por turno, erro do número de falantes): média simples das gravações da faixa, cada uma pela mediana das repetições. A faixa sai do número real de vozes; 5 ou mais é a última |
+| `macro` | média simples das 4 faixas, nunca das 9 gravações |
+| `micro` | só DER: soma de DER × `total_s` das 9 gravações ÷ soma de `total_s`. O peso é o tempo de fala do gabarito (o denominador da DER), não a duração do WAV |
+| `with_supertonic`, `without_supertonic` | média simples das gravações com `supertonic_share` acima de 0 e das com 0, sem passar por faixa. Grupo vazio é nulo. O relatório lista as gravações de cada grupo, porque eles também diferem no número de vozes |
+| `der_outside_measurement` | DER de `ram-60`, mediana se houver mais de uma repetição. Fora de faixa, macro, micro e grupos |
+| tempo de uma execução | `t_load_s + t_proc_s`, somados **antes** da mediana |
+| `sum_s` (P5) | soma, nas 9 gravações, da mediana do tempo |
+| `first_s` | tempo da execução da E5 com `first_of_session` verdadeiro; se houver mais de uma, a de menor `started_at_utc`; sem nenhuma, nulo. É a aproximação de cache frio, só informação. Ela **continua** na mediana das repetições |
+| `rtf` (P6) | por gravação: mediana do tempo ÷ duração do WAV no manifesto. Entram as 9 de medição e `ram-60`, esta identificada à parte. O "pior" é o maior das 9; `ram-60` só concorre na faixa 5–6 (4.9) |
+| `ram` (P4) | só `ram-60`: o **maior** `peak_working_set` entre as execuções `ok`, porque pico não se suaviza. O acréscimo é esse pico menos o `base_audio` da mesma execução. `ram-60` não roda com `Acal`: nulo |
+| amplitude da DER | maior menos menor DER das repetições da mesma gravação; o relatório mostra quando não for zero |
+
+- **Comparação na conferência:** porcentagens até 0,01 ponto; tempo, RTF e erro médio de falantes até 0,000001; RAM e contagens exatas; nulo só é igual a nulo.
+
+**Caso 11, resumos, feito à mão e obrigatório nas duas contas.** Uma rodada, 9 gravações com 3 repetições na E5 e `ram-60` na E6, montadas assim:
+
+- **Referência:** na gravação com `n` vozes, a voz `i` (de 0 a `n` − 1) fala de `20i` a `20i + 10,5` s, em uma fala só. Duração do WAV: 200 s; `ram-60`: 400 s. Com o collar, sobram 10 s por voz, então `total_s` = 10`n`.
+- **Hipótese:** para uma DER de `d`%, a voz `i` tem um rótulo próprio de `20i` a `20i + 10,25 − d/10` s. Só há miss, e a JER é igual à DER.
+- **Rótulos extras:** `x` rótulos novos, um por voz a partir da primeira, de `20i + 10,3` a `20i + 10,7` s. Ficam dentro do collar: não mudam a DER, mas contam em `speakers_found`.
+- **Palavras:** duas por voz, de `20i + 1` a `20i + 2` e de `20i + 10,3` a `20i + 10,7` s. A segunda é erro onde há rótulo extra.
+
+| Gravação | `n` | `d` nas repetições 1, 2, 3 | `x` nas repetições | Carga + processamento, em s | Supertonic |
+| --- | ---: | --- | --- | --- | --- |
+| `med-2a` | 2 | 4, 10, 40 | 0 | 5+7, 1+17, 10+10 | não |
+| `med-2b` | 2 | 20 | 0 | 1+9 | não |
+| `med-3a` | 3 | 10 | 0 | 1+9 | não |
+| `med-3b` | 3 | 30 | 0 | 1+9 | não |
+| `med-4a` | 4 | 5 | 0, 1, 4 | 1+9 | não |
+| `med-4b` | 4 | 15 | 0 | 1+9 | sim |
+| `med-5` | 5 | 20 | 0 | 1+9 | sim |
+| `med-6` | 6 | 10 | 0 | 1+9 | não |
+| `med-8` | 8 | 30 | 3 | 2+38, 2+68, 2+58 | sim |
+| `ram-60` | 8 | 50, 50, 20 | 0 | 4+156, 4+116, 4+176 | não |
+
+Um valor só vale para as três repetições. `first_of_session` é verdadeiro em `med-2a`, repetições 1 e 3, com a 1 mais cedo. Em `ram-60`, `peak_working_set` 1.100, 1.490 e 1.200 milhões de bytes, com `base_audio` 100, 200 e 100 milhões; em `med-8`, pico de 2.000 milhões.
+
+| Valor | Esperado | O que daria com a leitura errada |
+| --- | --- | --- |
+| DER por faixa (2, 3, 4, 5–8) | 15, 20, 10 e 20% | faixa 2 com média das repetições: 19% |
+| DER macro | 16,25% | média das 9 gravações: 16,6667% |
+| DER micro | 17,8378% (66 s ÷ 370 s) | peso pela duração: 16,6667%; só a repetição 1: 17,5135%; as três somadas: 18,2703% |
+| Com e sem Supertonic (DER) | 21,6667% e 14,1667% | passando por faixa: 20% e 12,5% |
+| Erro de falantes | faixas 0; 0; 0,5; 1. Macro 0,375 | média das 9: 0,4444 |
+| Acerto por palavra | faixas 100; 100; 93,75; 93,75. Macro 96,875% | média das 9: 96,5278% |
+| Acerto por turno | 100% em tudo | |
+| `sum_s` | 148 s | média das repetições: 143,3333; mediana da carga mais mediana do processamento: 145; mediana das somas por repetição: 150; só a repetição 1: 122 |
+| `first_s` | 12 s | mediana da gravação: 18; a mais lenta: 20; soma da repetição 1: 122 |
+| RTF | `med-2a` 0,09; `med-8` 0,3 (o pior); as outras 0,05; `ram-60` 0,4, à parte | `ram-60` como pior: 0,4; maior repetição: 0,35; sem a carga: 0,29 |
+| RAM | 1.490.000.000 bytes; acréscimo 1.290.000.000 | mediana: 1.200.000.000; com `med-8`: 2.000.000.000 |
+| DER fora da medição | 50% | média: 40% |
+| Amplitude da DER | 36 pontos em `med-2a` | |
+
 ### 4.7. Motores, palavras e rótulos
 
 - **A e B:** `SherpaOnnxDiarizer` do app, sem alteração, `min_duration_on=0.3`, `min_duration_off=0.5`, 8 threads. `t_load_s` inclui a criação preguiçosa do motor, forçada antes do relógio de `t_proc_s`.
