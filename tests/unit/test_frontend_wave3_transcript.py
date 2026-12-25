@@ -303,7 +303,7 @@ def test_print_keeps_times_as_text() -> None:
                                  "span.print-only {", "display: inline !important;"))
     assert re.search(r"\.print-only \{\s*display: none;\s*\}", APP_CSS)
     # O player é só de tela.
-    assert 'className: "audio-player screen-only"' in PLAYER_JS
+    assert 'className: "audio-player glass screen-only"' in PLAYER_JS
     assert "audio-player" not in PRINT_CSS
 
 
