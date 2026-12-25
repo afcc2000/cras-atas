@@ -13,7 +13,7 @@
 // - `stop()` solta o arquivo (pause, remove a fonte, recarrega vazio) antes de excluir a
 //   reunião, sair da tela ou desconectar.
 
-import { el, formatClock } from "./views.js";
+import { el, formatClock, setButtonLabel } from "./views.js";
 
 const SEEK_STEP_SEC = 5;
 const SEEK_PAGE_SEC = 30;
@@ -73,7 +73,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
 
   const toggleButton = el("button", {
     className: "audio-player-toggle",
-    text: PLAY_LABEL,
+    text: PLAY_LABEL, icon: "tocar",
     attrs: { type: "button" },
     on: { click: () => toggle() },
   });
@@ -157,7 +157,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   }
 
   function setPlayingLabel(playing) {
-    toggleButton.textContent = playing ? PAUSE_LABEL : PLAY_LABEL;
+    setButtonLabel(toggleButton, playing ? PAUSE_LABEL : PLAY_LABEL, { icon: playing ? "pausar" : "tocar" });
   }
 
   function render() {

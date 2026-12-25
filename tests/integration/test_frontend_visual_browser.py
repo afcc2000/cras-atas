@@ -954,3 +954,105 @@ def test_blur_and_surface_limits(browser: Path) -> None:
         else:
             assert item["glass"] == ["editor-bar", "tab-bar"], item
             assert item["player"] == {"alpha": 1, "backdrop": "none", "shadow": "none"}, item
+
+
+# V5 mede os controles com as folhas reais no iframe do app.
+BUTTON_PROBE = r"""
+async function dangerProbe(doc, disabled) {
+  const dialog = doc.createElement("dialog");
+  const button = doc.createElement("button");
+  button.className = "btn-danger";
+  button.dataset.confirmOk = "";
+  button.textContent = "Confirmar";
+  button.disabled = disabled;
+  dialog.append(button);
+  doc.body.append(dialog);
+  try {
+    dialog.showModal();
+    await settle(doc);
+    const css = styleOf(button);
+    const surface = parseColor(styleOf(dialog).backgroundColor);
+    const background = blend(parseColor(css.backgroundColor), surface);
+    return {height: box(button).height, color: css.color, background: css.backgroundColor,
+      contrast: ratio(parseColor(css.color), background), opacity: css.opacity};
+  } finally {
+    dialog.close();
+    dialog.remove();
+  }
+}
+"""
+
+
+def test_button_heights_widths_and_single_primary(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, BUTTON_PROBE + r"""
+const out = [];
+for (const width of [375, 1265]) {
+  await openApp("#/gravar", {width, height: 812});
+  const doc = appDocument();
+  const tile = doc.querySelector(".capture-tile");
+  const record = box(doc.querySelector("#btn-record"));
+  out.push({record, primary: box(doc.querySelector("#btn-import-audio")).height,
+    count: [...tile.querySelectorAll(".btn-primary")].filter(b => b.getClientRects().length).length,
+    danger: await dangerProbe(doc, false)});
+}
+return out;
+""")
+    for entry in result:
+        assert entry["count"] == 1
+        assert entry["record"]["height"] == 48
+        assert entry["primary"] == 56
+        danger = entry["danger"]
+        assert danger["height"] == 56
+        assert danger["background"] == "rgb(158, 47, 27)"
+        assert danger["color"] == "rgb(242, 245, 247)"
+        assert round(danger["contrast"], 2) == 6.67
+    assert 160 <= result[1]["record"]["width"] <= 320
+
+
+def test_disabled_buttons_keep_contrast(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, BUTTON_PROBE + r"""
+await openApp("#/gravar", {width: 375, height: 812});
+return dangerProbe(appDocument(), true);
+""")
+    assert result["height"] == 56
+    assert result["opacity"] == "1"
+    assert result["color"] == "rgb(67, 73, 79)"
+    assert result["contrast"] >= 4.5
+
+
+def test_icons_are_local_named_and_share_one_style(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(r"""
+const doc = await openReading(MOBILE);
+const toggle = doc.querySelector(".audio-player-toggle");
+const saved = toggle.querySelector("svg");
+const views = await import("/js/views.js");
+const states = [];
+for (const [text, icon] of [["Pausar", "pausar"], ["Tocar", "tocar"]]) {
+  views.setButtonLabel(toggle, text, {icon});
+  states.push([toggle.textContent, saved === toggle.querySelector("svg"),
+    saved.querySelector("use").getAttribute("href")]);
+}
+const icons = [...doc.querySelectorAll("button .ui-icon, a .ui-icon")];
+const symbols = [...doc.querySelectorAll("symbol")].map(s => s.id);
+return {states, symbols, icons: icons.map(node => {
+  const css = styleOf(node), href = node.querySelector("use").getAttribute("href");
+  const control = node.closest("button,a");
+  return {local: href.startsWith("#i-") && !!doc.getElementById(href.slice(1)),
+    hidden: node.getAttribute("aria-hidden"), focus: node.getAttribute("focusable"),
+    name: (control.getAttribute("aria-label") || control.textContent).trim(),
+    size: [css.width, css.height], stroke: css.stroke === css.color, weight: css.strokeWidth};
+})};
+"""))
+    names = "gravar historico privacidade ajustes compartilhar copiar editar mais lixeira"
+    names += " tocar pausar seta aviso ok lupa limpar"
+    assert sorted(result["symbols"]) == sorted(f"i-{name}" for name in names.split())
+    assert result["states"] == [["Pausar", True, "#i-pausar"], ["Tocar", True, "#i-tocar"]]
+    assert result["icons"]
+    for icon in result["icons"]:
+        assert icon["local"] and icon["name"]
+        assert (icon["hidden"], icon["focus"]) == ("true", "false")
+        assert icon["size"] == ["24px", "24px"]
+        assert icon["stroke"] and icon["weight"] == "1.75px"

@@ -54,6 +54,39 @@ const SOURCE_LABELS = {
   upload: "Arquivo importado",
 };
 
+export function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "ui-icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+
+export function setButtonLabel(button, text, { icon: name, short } = {}) {
+  let label = button.querySelector(".btn-label");
+  if (!label) {
+    label = document.createElement("span");
+    label.className = "btn-label";
+    button.append(label);
+  }
+  if (name) {
+    const use = button.querySelector(".ui-icon use");
+    if (use) use.setAttribute("href", "#i-" + name);
+    else button.prepend(icon(name));
+  }
+  label.textContent = short || text;
+  if (short) {
+    const suffix = document.createElement("span");
+    suffix.className = "btn-label-suffix";
+    suffix.textContent = text.slice(short.length);
+    label.append(suffix);
+  }
+}
+
 export function el(tag, options = {}, children = []) {
   const node = document.createElement(tag);
   const { className, text, attrs, dataset, props, on } = options;
@@ -61,7 +94,8 @@ export function el(tag, options = {}, children = []) {
     node.className = className;
   }
   if (text !== undefined && text !== null) {
-    node.textContent = String(text);
+    if (options.icon || options.short) setButtonLabel(node, String(text), options);
+    else node.textContent = String(text);
   }
   for (const [name, value] of Object.entries(attrs || {})) {
     if (value === false || value === null || value === undefined) {
@@ -392,7 +426,7 @@ export function renderHistoryItem(meeting, { onDelete }) {
     ]),
     // Ação destrutiva discreta: terciária, sem competir com o link da reunião (RF-05, #44).
     el("button", {
-      className: "btn-tertiary-danger",
+      className: "btn-tertiary-danger", icon: "lixeira",
       text: "Excluir",
       attrs: { type: "button", "aria-label": `Excluir definitivamente: ${meeting.title || "reunião"}` },
       dataset: { requiresServer: "" },
@@ -611,7 +645,7 @@ export function renderProcessingCard(
   card.append(el("div", { className: "danger-footer" }, [
     el("span", { className: "field-hint", text: "Apaga áudio e dados do PC." }),
     el("button", {
-      className: "btn-tertiary-danger",
+      className: "btn-tertiary-danger", icon: "lixeira",
       text: "Excluir definitivamente",
       attrs: { type: "button" },
       dataset: { requiresServer: "" },
@@ -907,7 +941,7 @@ export function renderMeetingMain(
   advanced.push(el("div", { className: "danger-footer" }, [
     el("span", { className: "field-hint", text: "Apaga áudio, transcrição e ata do PC, sem lixeira." }),
     el("button", {
-      className: "btn-tertiary-danger",
+      className: "btn-tertiary-danger", icon: "lixeira",
       text: "Excluir definitivamente",
       attrs: { type: "button" },
       dataset: { requiresServer: "" },
@@ -1200,6 +1234,8 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   const exportButton = (label, action, className = "") => el("button", {
     className,
     text: label,
+    icon: { share: "compartilhar", copy: "copiar" }[action],
+    short: action === "copy" ? "Copiar" : undefined,
     attrs: { type: "button", "data-export-action": action },
     dataset: { requiresServer: action === "print" ? undefined : "" },
     on: { click: (event) => handlers.onExport(action, { status, button: event.currentTarget }) },
@@ -1217,7 +1253,7 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
       exportButton("Compartilhar", "share", canNativeShare ? "btn-primary btn-primary-mobile" : "btn-primary-mobile"),
       exportButton("Copiar texto", "copy", canNativeShare ? "" : "btn-primary-desktop-fallback"),
       el("button", {
-        text: "Editar ata",
+        text: "Editar ata", icon: "editar", short: "Editar",
         attrs: { type: "button" },
         on: { click: () => handlers.onEditMinutes() },
       }),
@@ -1339,8 +1375,8 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
   const cancel = dialog.querySelector("[data-confirm-cancel]");
   titleNode.textContent = title;
   messageNode.textContent = message;
-  ok.textContent = confirmLabel;
-  cancel.textContent = cancelLabel;
+  setButtonLabel(ok, confirmLabel);
+  setButtonLabel(cancel, cancelLabel);
 
   return new Promise((resolve) => {
     let settled = false;

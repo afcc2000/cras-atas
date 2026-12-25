@@ -720,12 +720,12 @@ function syncImportLock() {
 // "Tentar de novo": refaz /health e recarrega a tela atual sem recarregar a página (#43).
 async function retryConnection({ announceFailure = true } = {}) {
   dom.btnRetryConnection.disabled = true;
-  dom.btnRetryConnection.textContent = "Conectando…";
+  views.setButtonLabel(dom.btnRetryConnection, "Conectando…", { icon: "seta" });
   try {
     await refreshHealth();
   } finally {
     dom.btnRetryConnection.disabled = false;
-    dom.btnRetryConnection.textContent = "Tentar de novo";
+    views.setButtonLabel(dom.btnRetryConnection, "Tentar de novo", { icon: "seta" });
   }
   if (isOffline()) {
     if (announceFailure) {
@@ -2680,7 +2680,9 @@ function updateRecorderUi() {
   // "Importar áudio" é decidido em updateCaptureVisibility, chamada no fim desta função.
   dom.btnRecord.hidden = capturing || recState === "stopping";
   dom.btnPause.hidden = !capturing;
-  dom.btnPause.textContent = recState === "paused" ? "Retomar" : "Pausar";
+  views.setButtonLabel(dom.btnPause, recState === "paused" ? "Retomar" : "Pausar", {
+    icon: recState === "paused" ? "tocar" : "pausar",
+  });
   dom.btnStop.hidden = !capturing;
   // "Descartar gravação" fica numa linha própria, discreta, longe de Pausar/Parar (#44).
   dom.captureSecondary.hidden = !capturing;
@@ -3123,6 +3125,7 @@ function bindAppearance() {
 }
 
 async function init() {
+  document.querySelector('[data-tab="configuracoes"]').prepend(views.icon("ajustes"));
   // Primeiro de tudo: tira o ticket do QR da barra de endereço (RF-M03).
   const pairTicket = takePairTicketFromUrl();
   if (!window.isSecureContext) {

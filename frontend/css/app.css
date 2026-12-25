@@ -143,7 +143,7 @@ dialog :focus-visible,
 
 .capture-tile button,
 .capture-action {
-  min-height: var(--target-primary);
+  min-height: 48px;
 }
 
 .main-content {
@@ -988,9 +988,12 @@ h1, h2 { margin: 0 0 var(--space-3); }
 h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-size: 1.0625rem; font-weight: 500; }
 p { margin: 0 0 var(--space-3); }
 
-button, .button-link {
+button, .button-link, .btn-secondary {
   display: inline-flex;
-  min-height: var(--target-primary);
+  min-height: 48px;
+  border: 0;
+  background: rgba(15, 17, 19, .08);
+  color: var(--ink-dark);
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
@@ -1160,4 +1163,43 @@ dialog h2 { font-size: 1.5rem; }
 
 @media (min-width: 720px) {
   .card { padding: var(--space-6); }
+}
+
+.icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ui-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.btn-primary, .btn-danger, .capture-tile .btn-primary { min-height: 56px; }
+.btn-danger { background: var(--state-recording-light); color: var(--ink-on-dark); }
+.capture-tile .btn-secondary { align-self: center; background: transparent; border: 1px solid currentColor; }
+.capture-tile button:not(.btn-primary):enabled { color: var(--ink-on-dark); }
+.btn-tertiary, .btn-tertiary-danger { min-height: 44px; background: transparent; }
+.audio-player-toggle, #btn-retry-connection, #history-search button[type="submit"] { min-height: 44px; }
+.editor-sticky-bar .btn-primary { min-height: 48px; }
+button:disabled, .capture-tile button:disabled {
+  color: var(--ink-muted-light);
+  background: rgba(15, 17, 19, .08);
+  opacity: 1;
+}
+.capture-tile button:disabled { background-color: var(--bg-ice); }
+@media (prefers-contrast: more), (forced-colors: active) {
+  button, .button-link { border: 1px solid currentColor; }
+}
+@media (max-width: 768px) {
+  .btn-label-suffix { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}
+@media (min-width: 769px) {
+  button, .button-link { max-width: 320px; }
+  button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .health-trigger),
+  .button-link { min-width: min(160px, 100%); }
+  form .btn-row { justify-content: flex-end; }
+  form > button { display: flex; margin-inline-start: auto; }
+  form .btn-row > button { flex: 0 1 auto; }
 }
