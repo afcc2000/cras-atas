@@ -942,3 +942,56 @@ def test_missing_run_gives_null_summary(tmp_path, monkeypatch):
     expected["rtf"]["med-3a"] = expected["ram"]["med-3a"] = None
     expected["repetitions"]["med-3a"] = {"count": 2, "der_median": None, "der_range": None}
     assert _summary_differences(tmp_path, expected) == []
+
+
+# Plano 4.6: trecho com fim <= início não é fala e sai antes de tudo.
+EMPTY_SPANS = [(5, 5), (6, 5)]  # duração zero e negativa
+
+
+@pytest.mark.parametrize(("start", "end"), EMPTY_SPANS)
+def test_empty_reference_turn_is_not_scored_by_turn(start, end):
+    turns = [(0, 4, "V01"), (4, 8, "V02"), (start, end, "V03")]
+    result = cc.turn_accuracy(turns, [(0, 4, 0), (4, 8, 1)], {0: "V01", 1: "V02"})
+    assert result == cc.Hits(correct=2, scored=2)
+
+
+@pytest.mark.parametrize(("start", "end"), EMPTY_SPANS)
+def test_empty_spans_change_no_other_count(start, end):
+    reference = [(0, 4, "V01"), (4, 8, "V02")]
+    hypothesis = [(0, 4, 0), (4, 8, 1)]
+    with_reference = [*reference, (start, end, "V03")]
+    with_hypothesis = [*hypothesis, (start, end, 2)]
+    clean = cc.score(reference, hypothesis, duration=8)
+    assert cc.score(with_reference, with_hypothesis, duration=8) == clean
+    words = [(1, 2), (4.5, 5.5), (6, 7)]
+    labels = cc.label_words(with_hypothesis, words)
+    assert labels == cc.label_words(hypothesis, words)
+    by_word = cc.word_accuracy(with_reference, words, labels, clean.mapping)
+    assert by_word == cc.Hits(correct=3, scored=3)
+    assert cc.speaker_counts(with_hypothesis, labels) == (2, 2)
+    assert cc.turn_accuracy(reference, with_hypothesis, clean.mapping) == cc.Hits(2, 2)
+
+
+def test_command_ignores_empty_spans_in_reference_and_hypothesis(study):
+    # Os números feitos à mão não mudam, nem speakers_true e speakers_found.
+    def add_reference(document):
+        document["turns"] += [{"voice": "V03", "start": a, "end": b} for a, b in EMPTY_SPANS]
+
+    def add_hypothesis(document):
+        for run in document["runs"]:
+            run["turns"] += [[5, 5, 2]]  # o contrato da execução recusa fim < início
+
+    reference = study / "gabaritos" / "med-2a.json"
+    _edit(reference, add_reference)
+    digest = contracts.text_sha256(reference.read_bytes())
+
+    def new_hash(manifest):
+        for entry in manifest["recordings"]:
+            if entry["id"] == "med-2a":
+                entry["turns_sha256"] = digest
+
+    _edit(study / "manifesto.json", new_hash)
+    _edit(study / "execucoes" / "E5-A.json", add_hypothesis)
+    code = cli.main(["crosscheck"])
+    assert _conference(study)[1] == []
+    assert code == contracts.ExitCode.OK
