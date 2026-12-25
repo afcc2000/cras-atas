@@ -4,6 +4,8 @@
 >
 > **Emenda de 25/12/2026, para novo G3:** a lista fechada da seção 4.2 ganha as linhas de `GR` (`tests/unit/test_frontend_glass_rule.py`) na V3, na V4 e, se preciso, na V13. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `a56d7cccbbc000c45a3519af900642bb1b28c6df`.
 >
+> **Segunda emenda de 25/12/2026, para novo G3:** a mesma lista ganha `W3T::test_print_keeps_times_as_text` na V4, porque ele fixa a string de classe do player que a V4 muda. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `b432baff6980c0f608ccdc864362e3cc0a442dc9`.
+>
 > `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. Nada mais trava a fila além da ordem dela.
 
 | Campo | Valor |
@@ -31,7 +33,7 @@
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
 | Testes novos | 62, em 3 arquivos: 11 já entraram com V1 e V2, 51 faltam |
-| Testes atuais que mudam | 49, em lista fechada (seção 4.2) |
+| Testes atuais que mudam | 49, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
 | Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
@@ -105,7 +107,7 @@
 | `tests/unit/test_frontend_wave3_integration.py` | alterado | V11 |
 | `tests/unit/test_frontend_wave3_player.py` | alterado | V4, V14 |
 | `tests/unit/test_frontend_wave3_progress.py` | alterado | V1, V6, V12, V13 |
-| `tests/unit/test_frontend_wave3_transcript.py` | alterado | V8, V10, V14 |
+| `tests/unit/test_frontend_wave3_transcript.py` | alterado | V4, V8, V10, V14 |
 | `tests/unit/test_frontend_wave4_example_speakers.py` | alterado | V3, V4 |
 
 **Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `tests/integration/test_fullstack_e2e.py`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: a versão com 30 min chega pelo merge do V0, igual à da origem. `Docs/STATE.md` e `intent/BACKLOG.md` mudam neste PR e no V0, nunca numa fatia. O que o V0 traz de outras frentes (`F2`, `Q2`, `A0`, `A1`) não conta como arquivo desta lista.
@@ -494,7 +496,7 @@ DC-02, DC-03, DC-04. Dev-1 (sênior), risco alto, cache: `v13`. Branch `feat/vis
 | `tests/unit/test_frontend_glass_rule.py` | alterado | Sai o `_wire()`; `test_wired_copy_passes_every_rule` vira `test_frontend_passes_every_rule`; mutantes de seletor composto; o resto, só o que está em 4.2 |
 | `tests/integration/test_frontend_visual_browser.py` | alterado | Provas da camada |
 | `tests/unit/test_frontend_shell_cache.py` | alterado | Lista e número |
-| Testes: `W4S`, `W3P`, `W2L`, `AIS` | alterado | Os outros, só o que está em 4.2 |
+| Testes: `W4S`, `W3P`, `W3T`, `W2L`, `AIS` | alterado | Os outros, só o que está em 4.2 |
 
 - **G6 endurecida (Nit da V1, PR #182).** Hoje `Invoke-GlassRule` só enxerga em `print.css` o seletor que termina exatamente em `.glass`, `.glass-dark` ou `.glass-sheet`. Seletor composto, como `.glass.x`, `.audio-player.glass`, `#id.glass`, `.glass[open]` ou `:is(.glass, .x)`, passa sem ser visto e pode devolver vidro ao papel. A V4 fecha isso **antes** de ligar as classes:
   - Olhar o último composto de cada seletor, isto é, o que vem depois do último combinador fora de parênteses. Se ele cita uma das três classes como nome inteiro, em qualquer ordem, com outra classe, id, atributo ou pseudo, inclusive dentro de `:is()` ou `:where()`, a regra vale para ele. Dentro de `:not()` não conta.
@@ -848,6 +850,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V3 | `GR::test_each_defect_fails_with_its_rule` | Só o caso "filter in inline css": em vez de escrever dentro do `<style>` que saiu, a cópia ganha um `<style>` com desfoque antes de `</head>` | CSS embutido no HTML com desfoque continua reprovado com `G1` |
 | V4 | `W4S::test_speaker_choice_markup` | Sombra interna vira `outline` | Escolha visível sem depender de cor |
 | V4 | `W3P::test_player_slider_is_accessible` | String da classe ganha `glass` | Nome, valor e teclado do controle |
+| V4 | `W3T::test_print_keeps_times_as_text` | Só a string da classe: `"audio-player screen-only"` vira `"audio-player glass screen-only"` | Player só na tela, `print.css` sem citar `audio-player` e tempo impresso como texto |
 | V4 | `W2L::test_minutes_editor_groups_cancel_save_and_status_in_sticky_bar` | String da classe ganha `glass` | Cancelar, salvar e status na barra |
 | V4 | `AIS::test_settings_view_is_accessible` | `ai-consent-dialog` ganha `glass-sheet` | Nome e estrutura da tela |
 | V4 | `CACHE::test_shell_has_fonts_and_expected_cache` | Lista passa de 20 para 23 arquivos; número da fatia | Todo arquivo do app na lista |
@@ -918,6 +921,14 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
   Usar o `_replace` que já existe no arquivo, e não `.replace` solto: se a âncora sumir, ele diz qual. Nome do caso, código esperado (`G1`), `_wire()`, os outros casos e a regra em `verify-frontend-static.ps1` não mudam.
 - **V4, os 10 casos do reset de impressão:** "missing print reset", "print background translucent" e os outros oito com "print reset" no nome. Hoje procuram o texto que `_wire()` cola no fim do `print.css`. Sem `_wire()`, o ajudante `_print_reset` acha a regra real pela lista de seletores `.glass, .glass-dark, .glass-sheet`, e não pelo texto das declarações. Ele falha se não achar exatamente uma, tira essa regra da cópia e põe a versão defeituosa no lugar. `print.css` guarda as três classes numa regra só. Assim a V9 pode acrescentar raio ali sem mexer em `GR`.
 - **V13, "glass on generated card".** Procura `className: "card"` em `views.js`, texto que só existe em `renderProcessingCard`. O caminho normal é a V13 manter essa string, e `GR` não muda.
+
+**`W3T` na V4 (segunda emenda de 25/12/2026).** `player.js` tem uma string de classe só, fixada em dois testes: `W3P::test_player_slider_is_accessible` e `W3T::test_print_keeps_times_as_text`. Os dois trocam o mesmo trecho. Em `W3T`, só esta linha muda:
+
+```python
+assert 'className: "audio-player glass screen-only"' in PLAYER_JS
+```
+
+A linha seguinte, `assert "audio-player" not in PRINT_CSS`, e o resto do teste ficam iguais. Por isso o reset de impressão da V4 cita `.glass`, nunca `.audio-player`. Na V10 o teste muda de novo, em outro trecho.
 
 **Textos que ficam como estão, porque `GR` depende deles.** Se uma fatia precisar mudar um, ela para e devolve ao Maestro:
 
