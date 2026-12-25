@@ -747,3 +747,198 @@ def test_missing_and_invalid_files_have_their_own_exit_codes(study):
     (study / "pontuacao.json").unlink()
     assert cli.main(["crosscheck"]) == contracts.ExitCode.USAGE
     assert not (study / "conferencia.json").exists()
+
+
+# --- Resumos: casos 11 e 12 da seção 4.6 (Emenda 5), com os números digitados da tabela ------
+
+QUIET = (0, 0, 0)  # sem rótulos extras nas três repetições
+NINE_S = ((1, 9),) * 3
+# gravação: vozes, DER (%) e rótulos extras por repetição, (carga, processamento), Supertonic
+CASE_11 = {
+    "med-2a": (2, (4, 10, 0), QUIET, ((10, 10), (1, 17), (5, 7)), False),
+    "med-2b": (2, (20,) * 3, QUIET, NINE_S, False),
+    "med-3a": (3, (10,) * 3, QUIET, NINE_S, False),
+    "med-3b": (3, (30,) * 3, QUIET, NINE_S, False),
+    "med-4a": (4, (5,) * 3, (0, 1, 4), NINE_S, False),
+    "med-4b": (4, (15,) * 3, QUIET, NINE_S, True),
+    "med-5": (5, (20,) * 3, QUIET, NINE_S, True),
+    "med-6": (6, (10,) * 3, QUIET, NINE_S, False),
+    "med-8": (8, (30,) * 3, (3, 3, 3), ((2, 38), (2, 68), (2, 58)), True),
+    "ram-60": (8, (50, 50, 20), QUIET, ((4, 156), (4, 116), (4, 176)), False),
+}
+# a repetição 3 começou antes da 2
+STARTED = ("2026-01-01T00:01:00Z", "2026-01-01T00:03:00Z", "2026-01-01T00:02:00Z")
+RAM_60 = ((1_100, 100), (1_490, 200), (1_200, 100))  # pico e linha de base, em milhões
+MILLION = 1_000_000
+
+
+def _case_11_turns(name, voices, der, extras) -> tuple[list, list]:
+    """Turnos da hipótese e rótulo esperado de cada palavra de uma repetição."""
+    turns = [[20 * i, round(20 * i + 10.25 - der / 10, 4), i] for i in range(voices)]
+    turns += [[20 * i + 10.3, 20 * i + 10.7, voices + i] for i in range(extras)]
+    labels = [who for i in range(voices) for who in (i, voices + i if i < extras else i)]
+    return turns, labels
+
+
+def _publish_case_11(folder: Path, monkeypatch, *, missing=()) -> None:
+    monkeypatch.setattr(contracts, "RESULTS_DIR", folder)
+    recordings, measured, ram = [], [], []
+    for name, (voices, ders, extras, seconds, supertonic) in CASE_11.items():
+        reference = [
+            {"voice": f"V{i + 1:02}", "start": 20 * i, "end": 20 * i + 10.5} for i in range(voices)
+        ]
+        digest = _publish(
+            folder,
+            f"gabaritos/{name}.json",
+            recording=name,
+            wav_sha256=HEX,
+            script_sha256=HEX,
+            turns=reference,
+        )
+        recordings.append(
+            {
+                "id": name,
+                "set": "ram" if name == "ram-60" else "medicao",
+                "voices": voices,
+                "duration": 400.0 if name == "ram-60" else 200.0,
+                "overlap": 0.0,
+                "supertonic_share": 0.5 if supertonic else 0.0,
+                "wav_sha256": HEX,
+                "rttm_sha256": HEX,
+                "turns_sha256": digest,
+                "script_sha256": HEX,
+            }
+        )
+        words = [
+            {"start": 20 * i + a, "end": 20 * i + b, "text": "um", "segment": 0}
+            for i in range(voices)
+            for a, b in ((1, 2), (10.3, 10.7))
+        ]
+        _publish(folder, f"palavras/{name}.json", recording=name, words=words)
+        for index in range(3):
+            if (name, index + 1) in missing:
+                continue
+            turns, labels = _case_11_turns(name, voices, ders[index], extras[index])
+            if (name, index) == ("med-2a", 2):
+                turns.append([100, 108, 0])  # 8 s de alarme falso: DER 40%, JER 22,2222%
+            peak, base = 500, None
+            if name == "med-8":
+                peak = 2_000
+            if name == "ram-60":
+                peak, base = RAM_60[index]
+            row = _run(
+                "E6" if name == "ram-60" else "E5",
+                name,
+                turns,
+                repetition=index + 1,
+                seconds=seconds[index],
+                peak=peak * MILLION,
+                first=name == "med-2a" and index > 0,
+                **({} if name == "ram-60" else {"word_labels": labels}),
+            )
+            row["started_at_utc"] = STARTED[index]
+            row["memory"]["base_audio"] = base and base * MILLION
+            (ram if name == "ram-60" else measured).append(row)
+    _publish(folder, "manifesto.json", assets=[], voices=[], recordings=recordings)
+    _publish(folder, "execucoes/E5-A.json", stage="E5", candidate="A", runs=measured)
+    _publish(folder, "execucoes/E6-A.json", stage="E6", candidate="A", runs=ram)
+    _publish(folder, "calibracao.json", candidates={})
+
+
+def _bands(der, word, error) -> dict:
+    """Uma linha por faixa; a JER é igual à DER e o acerto por turno é 100%."""
+    return {
+        band: {
+            "der": der[band],
+            "jer": der[band],
+            "word_accuracy": word[band],
+            "turn_accuracy": None if der[band] is None else 100,
+            "speaker_error": error[band],
+        }
+        for band in der
+    }
+
+
+def _macro(der, word, error) -> dict:
+    return _bands({"": der}, {"": word}, {"": error})[""]
+
+
+def _case_11_summary() -> dict:
+    steady = tuple(f"med-{n}" for n in ("2b", "3a", "3b", "4a", "4b", "5", "6"))
+    ders = {"med-2a": 10, "med-2b": 20, "med-3a": 10, "med-3b": 30, "med-4a": 5}
+    ders |= {"med-4b": 15, "med-5": 20, "med-6": 10, "med-8": 30, "ram-60": 50}
+    time = {name: {"median_s": 10, "first_s": None} for name in steady}
+    time |= {
+        "med-2a": {"median_s": 18, "first_s": 12},
+        "med-8": {"median_s": 60, "first_s": None},
+        "ram-60": {"median_s": 160, "first_s": None},
+    }
+    repetitions = {
+        name: {"count": 3, "der_median": der, "der_range": 0} for name, der in ders.items()
+    }
+    repetitions["med-2a"]["der_range"] = 36
+    repetitions["ram-60"]["der_range"] = 30
+    ram = dict.fromkeys(ders, 500 * MILLION)
+    ram |= {"med-8": 2_000 * MILLION, "ram-60": 1_490 * MILLION}
+    return {
+        "bands": _bands(
+            {"2": 15, "3": 20, "4": 10, "5-8": 20},
+            {"2": 100, "3": 100, "4": 93.75, "5-8": 93.75},
+            {"2": 0, "3": 0, "4": 0.5, "5-8": 1},
+        ),
+        "macro": _macro(16.25, 96.875, 0.375),
+        "micro": 100 * 66 / 370,
+        "with_supertonic": {
+            "bands": _bands(
+                {"4": 15, "5-8": 25},
+                {"4": 100, "5-8": 90.625},
+                {"4": 0, "5-8": 1.5},
+            ),
+            "macro": _macro(None, None, None) | {"turn_accuracy": None},
+            "micro": 100 * 40 / 170,
+        },
+        "without_supertonic": {
+            "bands": _bands(
+                {"2": 15, "3": 20, "4": 5, "5-8": 10},
+                {"2": 100, "3": 100, "4": 87.5, "5-8": 100},
+                {"2": 0, "3": 0, "4": 1, "5-8": 0},
+            ),
+            "macro": _macro(12.5, 96.875, 0.25),
+            "micro": 13,
+        },
+        "time": {"recordings": time, "sum_s": 148},
+        "rtf": dict.fromkeys(ders, 0.05) | {"med-2a": 0.09, "med-8": 0.3, "ram-60": 0.4},
+        "ram": ram,
+        "repetitions": repetitions,
+        "der_outside_measurement": {"ram-60": 50},
+    }
+
+
+def _summary_differences(folder: Path, expected: dict) -> list[str]:
+    """Confere o resumo digitado; só `runs` pode diferir, porque vai vazio."""
+    _publish(folder, "pontuacao.json", runs=[], summary={"A055": expected})
+    assert cli.main(["crosscheck"]) == contracts.ExitCode.FAILURE
+    document, failed = _conference(folder)
+    assert any(item["item"].startswith("summary.A055.") for item in document["items"])
+    found = {item["item"]: item["checked"] for item in document["items"]}
+    return [f"{item}: calculado {found[item]}" for item in failed if item != "runs"]
+
+
+def test_summary_hand_case(tmp_path, monkeypatch):
+    _publish_case_11(tmp_path, monkeypatch)
+    assert _summary_differences(tmp_path, _case_11_summary()) == []
+
+
+def test_missing_run_gives_null_summary(tmp_path, monkeypatch):
+    # Caso 12: o caso 11 sem a repetição 3 de med-3a.
+    _publish_case_11(tmp_path, monkeypatch, missing={("med-3a", 3)})
+    expected = _case_11_summary()
+    for group in (expected, expected["without_supertonic"]):
+        group["bands"]["3"] = dict.fromkeys(group["bands"]["3"])
+        group["macro"] = dict.fromkeys(group["macro"])
+        group["micro"] = None
+    expected["time"]["sum_s"] = None
+    expected["time"]["recordings"]["med-3a"]["median_s"] = None
+    expected["rtf"]["med-3a"] = expected["ram"]["med-3a"] = None
+    expected["repetitions"]["med-3a"] = {"count": 2, "der_median": None, "der_range": None}
+    assert _summary_differences(tmp_path, expected) == []
