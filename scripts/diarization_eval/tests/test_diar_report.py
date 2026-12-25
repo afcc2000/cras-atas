@@ -144,7 +144,7 @@ def test_missing_voice_matrix_is_said_and_given_matrix_is_shown():
     assert "| V01 | V02 | 0,9700 |" in text
 
 
-def test_reduced_band_and_crosscheck_as_official_are_declared():
+def test_reduced_band_is_declared():
     assert "virou 5-6" not in render()
     study = build_study()
     for row in study["scores"]["runs"]:
@@ -155,8 +155,6 @@ def test_reduced_band_and_crosscheck_as_official_are_declared():
             run["recording"] = "med-6b"
     study["manifest"]["recordings"][8] = {"id": "med-6b", "duration": 360.0, "voices": 6}
     assert "a faixa 5-8 virou 5-6" in render(study)
-    text = render(official_count="crosscheck")
-    assert text.index("conta oficial é a da conferência") < text.index("## Recomendação")
 
 
 def test_report_lists_failures_and_disk():

@@ -83,7 +83,6 @@ def render_report(
     check: Mapping,
     declarations: Mapping,
     voice_check: Mapping | None = None,
-    official_count: str = "scoring",
     final: bool = True,
 ) -> str:
     """O relatório final recusa ensaio, conferência reprovada e fato sem conferência do QA."""
@@ -110,7 +109,7 @@ def render_report(
     out = ["# Avaliação de diarização (separação de vozes): relatório", ""]
     if not final:
         out += ["> **RASCUNHO:** dados incompletos ou de ensaio. Não serve para decidir.", ""]
-    out += _warnings(study, ruler, official_count, runs, not final)
+    out += _warnings(study, ruler, runs, not final)
     out += _recommendation(ruler)
     out += _ruler(ruler)
     out += _declared(declared)
@@ -166,7 +165,7 @@ def _all_first(study, runs, draft) -> list[str]:
     return found
 
 
-def _warnings(study, ruler, official_count, runs, draft) -> list[str]:
+def _warnings(study, ruler, runs, draft) -> list[str]:
     out = ["## Leia antes", ""]
     out += [f"- **Destaque:** {text}" for text in ruler["highlights"]]
     out.append(
@@ -175,11 +174,6 @@ def _warnings(study, ruler, official_count, runs, draft) -> list[str]:
     speakers = [row["speakers_true"] for table in study.quality.values() for row in table.values()]
     if study.full and speakers and max(speakers) < 7:
         out.append("- Faltaram vozes distintas: a faixa 5-8 virou 5-6; 7 e 8 não foram medidas.")
-    if official_count == "crosscheck":
-        out.append(
-            "- **Desvio declarado:** a conta oficial é a da conferência (`crosscheck.py`), que "
-            "deixa de ser independente; o QA confere uma amostra à mão."
-        )
     if first := _all_first(study, runs, draft):
         out.append(
             "- As 3 repetições foram a primeira execução da sessão, então a mediana do tempo "
