@@ -7,12 +7,13 @@ confere a recusa, que vem antes de qualquer leitura ou escrita.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
 from scripts.diarization_eval import __main__ as cli
-from scripts.diarization_eval import cleanup, contracts
+from scripts.diarization_eval import cleanup, contracts, runner
 
 
 def make_dir_link(link: Path, target: Path) -> None:
@@ -216,3 +217,109 @@ def test_runner_lock_blocks_the_clean(study_cache: Path) -> None:
     (cache.root / contracts.LOCK_FILENAME).write_text("1234", encoding="utf-8")
     assert cli.main(["clean", "--apply"]) == 2
     assert cache.sub("models").exists()
+
+
+# --- `clean --apply` segura a trava do estudo enquanto apaga ---------------------------------
+
+
+def lock_owner(cache: contracts.StudyCache) -> str | None:
+    lock = cache.root / contracts.LOCK_FILENAME
+    return lock.read_text(encoding="ascii") if lock.exists() else None
+
+
+def watch_removals(monkeypatch: pytest.MonkeyPatch, probe) -> None:
+    """Chama `probe` antes de cada remoção real."""
+    original = cleanup.remove_entry
+
+    def remove(path: Path) -> None:
+        probe()
+        original(path)
+
+    monkeypatch.setattr(cleanup, "remove_entry", remove)
+
+
+def test_a_runner_cannot_start_while_the_clean_removes(
+    app_models: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache, _ = fill_cache()
+    attempts: list[str] = []
+
+    def start_a_runner() -> None:
+        try:
+            with runner.study_lock(cache):
+                attempts.append("entrou")
+        except contracts.UsageError:
+            attempts.append("recusado")
+
+    watch_removals(monkeypatch, start_a_runner)
+
+    assert cli.main(["clean", "--apply"]) == 0
+    assert attempts == ["recusado"] * len(contracts.CACHE_SUBDIRS)
+    assert lock_owner(cache) is None
+
+
+def test_lock_taken_after_the_check_stops_the_clean(
+    study_cache: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cache, _ = fill_cache()
+    before = snapshot(study_cache)
+    original = contracts.refusal_reason
+
+    def another_runner_starts(path: Path):  # depois de `clean` já ter olhado a trava
+        (cache.root / contracts.LOCK_FILENAME).write_text(str(os.getpid()), encoding="ascii")
+        return original(path)
+
+    monkeypatch.setattr(contracts, "open_cache", lambda **_kwargs: cache)
+    monkeypatch.setattr(contracts, "refusal_reason", another_runner_starts)
+
+    assert cli.main(["clean", "--apply"]) == contracts.ExitCode.USAGE
+
+    assert "runner.lock" in capsys.readouterr().err
+    assert lock_owner(cache) == str(os.getpid())  # a trava do outro fica
+    (cache.root / contracts.LOCK_FILENAME).unlink()
+    assert snapshot(study_cache) == before
+
+
+def test_lock_is_released_when_a_removal_fails(
+    app_models: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache, _ = fill_cache()
+    owners: list[str | None] = []
+
+    def fail() -> None:
+        owners.append(lock_owner(cache))
+        raise OSError("arquivo em uso")
+
+    watch_removals(monkeypatch, fail)
+
+    with pytest.raises(OSError, match="arquivo em uso"):
+        cleanup.clean(apply=True)
+
+    assert owners == [str(os.getpid())]
+    assert lock_owner(cache) is None
+
+
+def test_clean_keeps_a_pending_stop(app_models: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache, _ = fill_cache()
+    stop = cache.root / contracts.STOP_FILENAME
+    stop.touch()
+    owners: list[str | None] = []
+    watch_removals(monkeypatch, lambda: owners.append(lock_owner(cache)))
+
+    assert cli.main(["clean", "--apply"]) == 0
+
+    assert owners == [str(os.getpid())] * len(contracts.CACHE_SUBDIRS)
+    assert stop.exists()
+    assert lock_owner(cache) is None
+
+
+def test_simulation_does_not_take_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache, _ = fill_cache()
+    monkeypatch.setattr(runner, "study_lock", lambda *_a, **_k: pytest.fail("pegou a trava"))
+    stop = cache.root / contracts.STOP_FILENAME
+    stop.touch()
+
+    assert cli.main(["clean"]) == 0
+
+    assert lock_owner(cache) is None
+    assert stop.exists()

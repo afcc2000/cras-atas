@@ -95,22 +95,29 @@ def clean(*, apply: bool = False) -> int:
     reason = contracts.refusal_reason(cache.root)
     if reason:
         raise contracts.UsageError(f"pasta recusada: {reason}")
-    app_root = contracts.app_models_root().resolve()
-    before = _snapshot_app_models(app_root)
-    print("Limpeza real" if apply else "Simulação de limpeza; use --apply para apagar:")
-    total = 0
-    for name in contracts.CACHE_SUBDIRS:
-        path = cache.sub(name)
-        size, links = _walk_bytes(path)
-        total += size
-        print(f"{name}: {size} bytes" + (f"; links ignorados: {len(links)}" if links else ""))
-        if apply:
-            remove_entry(path)
-    print(f"Total: {total} bytes")
-    after = _snapshot_app_models(app_root)
-    if before != after:
-        raise contracts.IntegrityError("o cache de modelos do app mudou durante a limpeza")
-    return 0
+    lock = contextlib.nullcontext()  # a simulação só lê: não cria nem apaga a trava
+    if apply:
+        from scripts.diarization_eval import runner  # import tardio: só a remoção usa a trava
+
+        # Segura `runner.lock` até o fim, também em erro; `honor_stop=False` não toca o `STOP`.
+        lock = runner.study_lock(cache, honor_stop=False)
+    with lock:
+        app_root = contracts.app_models_root().resolve()
+        before = _snapshot_app_models(app_root)
+        print("Limpeza real" if apply else "Simulação de limpeza; use --apply para apagar:")
+        total = 0
+        for name in contracts.CACHE_SUBDIRS:
+            path = cache.sub(name)
+            size, links = _walk_bytes(path)
+            total += size
+            print(f"{name}: {size} bytes" + (f"; links ignorados: {len(links)}" if links else ""))
+            if apply:
+                remove_entry(path)
+        print(f"Total: {total} bytes")
+        after = _snapshot_app_models(app_root)
+        if before != after:
+            raise contracts.IntegrityError("o cache de modelos do app mudou durante a limpeza")
+        return 0
 
 
 def cmd_clean(args: object) -> int:
