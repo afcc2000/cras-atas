@@ -324,7 +324,9 @@ def _bands(study, scores) -> list[str]:
             row = [variant, *(_num(bands.get(b)) for b in gates.BANDS)]
             row.append(_num(macro if complete else None))
             if key == "der":
-                row.append(_num(_micro_der(scores, variant, study.recordings)))
+                # sem `Acal` na fila (calibrada no padrão), a conta é a da própria A055
+                source = "A055" if variant == "Acal" and study.acal_is_a055 else variant
+                row.append(_num(_micro_der(scores, source, study.recordings)))
             rows.append(row)
         header = ["Rodada", *gates.BANDS, "Macro"] + (["Micro"] if key == "der" else [])
         out += [f"### {title}", "", *_table(header, rows)]
