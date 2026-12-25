@@ -661,3 +661,23 @@ def test_app_models_root_matches_the_app(app_models: Path) -> None:
 
 def test_offline_environment_after_e0() -> None:
     assert contracts.OFFLINE_ENV == {"HF_HUB_OFFLINE": "1", "ORT_DISABLE_TELEMETRY": "1"}
+
+
+def test_declarations_need_value_and_source() -> None:
+    """CA-DIAR-08: fato declarado sem valor ou sem fonte é recusado."""
+    valid = _valid_documents()["declaracoes"]
+    contracts.validate_result("declaracoes", valid)
+    for candidate, facts in valid["candidates"].items():
+        for fact, declared in facts.items():
+            for field in ("value", "evidence", "filled_by", "checked_by", "date"):
+                broken = _valid_documents()["declaracoes"]
+                broken["candidates"][candidate][fact] = {
+                    key: value for key, value in declared.items() if key != field
+                }
+                expected = rf"candidates\.{candidate}\.{fact} sem o campo {field}"
+                with pytest.raises(ValueError, match=expected):
+                    contracts.validate_result("declaracoes", broken)
+            broken = _valid_documents()["declaracoes"]
+            del broken["candidates"][candidate][fact]
+            with pytest.raises(ValueError, match=f"sem o campo {fact}"):
+                contracts.validate_result("declaracoes", broken)

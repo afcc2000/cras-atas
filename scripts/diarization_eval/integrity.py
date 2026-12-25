@@ -377,7 +377,11 @@ def verify_remote(
     opener: Opener | None = None,
 ) -> None:
     pinned = _manifest_hashes(manifest_path)
-    selected = [asset for asset in assets if asset.candidate == candidate]
+    selected = []
+    for asset in assets:
+        owners = [asset.candidate] if isinstance(asset.candidate, str) else asset.candidate
+        if candidate in owners:
+            selected.append(asset)
     if not selected or any(asset.id not in pinned for asset in selected):
         raise contracts.UsageError("hash fixado no manifesto é necessário antes da verificação")
     for asset in selected:
