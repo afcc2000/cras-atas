@@ -100,10 +100,51 @@ function ConvertTo-CssKey {
     return ($Text -replace '\s+', '').ToLowerInvariant()
 }
 
+# Corta o seletor só fora de parênteses, colchetes e aspas: ":is(.a, .b)" é um seletor, não dois.
+function Split-CssSelector {
+    param([AllowEmptyString()][string]$Selector, [Parameter(Mandatory = $true)][string]$Separators)
+
+    $pieces = New-Object System.Collections.Generic.List[string]
+    $piece = New-Object System.Text.StringBuilder
+    $depth = 0
+    $quote = $null
+    foreach ($char in $Selector.ToCharArray()) {
+        $text = [string]$char
+        if ($quote) {
+            if ($text -eq $quote) { $quote = $null }
+        }
+        elseif ($text -eq '"' -or $text -eq "'") { $quote = $text }
+        elseif ($text -eq "(" -or $text -eq "[") { $depth++ }
+        elseif ($text -eq ")" -or $text -eq "]") { $depth-- }
+        elseif ($depth -eq 0 -and $text -match $Separators) {
+            $pieces.Add($piece.ToString())
+            [void]$piece.Clear()
+            continue
+        }
+        [void]$piece.Append($char)
+    }
+    $pieces.Add($piece.ToString())
+    return @($pieces | Where-Object { $_.Trim() })
+}
+
 function Get-SelectorPart {
     param([AllowEmptyString()][string]$Selector)
 
-    return @($Selector -split ',' | ForEach-Object { ConvertTo-CssLine $_ } | Where-Object { $_ })
+    return @(Split-CssSelector $Selector ',' | ForEach-Object { ConvertTo-CssLine $_ })
+}
+
+# Diz se o último composto do seletor cita a classe sem ser só ela (.x.y, .y.x, .x[a], :is(.x, .y)).
+# O que está em :not(), em atributo ou em aspas não conta.
+function Test-CompoundSelector {
+    param([AllowEmptyString()][string]$Selector, [Parameter(Mandatory = $true)][string]$ClassName)
+
+    $compound = [string](@(Split-CssSelector $Selector '[\s>+~]') | Select-Object -Last 1)
+    if ($compound -ceq ".$ClassName") {
+        return $false
+    }
+    $named = $compound -replace '"[^"]*"|''[^'']*''', '' -replace '\[[^\]]*\]', ''
+    $named = $named -replace ':not\((?>[^()]+|\((?<d>)|\)(?<-d>))*(?(d)(?!))\)', ''
+    return $named -cmatch ('\.' + [regex]::Escape($ClassName) + '(?![\w-])')
 }
 
 # Lê o CSS por chaves: cada declaração guarda arquivo, seletor, pilha de blocos (@supports,
@@ -485,6 +526,7 @@ function Invoke-GlassRule {
     }
     $printBackgrounds = @("var(--bg-snow)", "var(--bg-void)", "#ffffff", "#fff", "white", "rgb(255,255,255)")
     $printDecls = @($decls | Where-Object { $_.File -eq "css/print.css" })
+    $printProps = @("background", "background-color", "-webkit-backdrop-filter", "backdrop-filter", "box-shadow")
     foreach ($name in $opaque.Keys) {
         $classPattern = '(^|[\s>+~])\.' + [regex]::Escape($name) + '$'
         $coverPattern = '^(?:(?=[h:\[])(?:html)?(?::root)?(?:\[data-glass="on"\])?\s+)?(?:body\s+)?\.' + [regex]::Escape($name) + '$'
@@ -492,7 +534,15 @@ function Invoke-GlassRule {
         $outOfPrint = $false
         $losing = $false
         $notCovering = $false
+        $compoundGlass = $false
         foreach ($d in $printDecls) {
+            # Seletor composto só pode escrever valor de papel, e nunca conta como o reset.
+            if ($d.Prop -in $printProps -and @(Get-SelectorPart $d.Selector | Where-Object { Test-CompoundSelector $_ $name }).Count -gt 0) {
+                $paper = if ($d.Prop -in @("background", "background-color")) { (ConvertTo-CssKey $d.Value) -in $printBackgrounds } else { $d.Value -eq "none" }
+                if (-not $paper) {
+                    $compoundGlass = $true
+                }
+            }
             $matching = @(Get-SelectorPart $d.Selector | Where-Object { $_ -cmatch $classPattern })
             if ($matching.Count -eq 0) {
                 continue
@@ -501,7 +551,7 @@ function Invoke-GlassRule {
                 ($_ -replace '\[data-glass=(?:''on''|on)\]', '[data-glass="on"]') -cmatch $coverPattern
             })
             if ($parts.Count -eq 0) {
-                if ($d.Prop -in @("background", "background-color", "-webkit-backdrop-filter", "backdrop-filter", "box-shadow")) {
+                if ($d.Prop -in $printProps) {
                     $notCovering = $true
                 }
                 continue
@@ -518,6 +568,9 @@ function Invoke-GlassRule {
                 continue
             }
             $mine += $d
+        }
+        if ($compoundGlass) {
+            $problems.Add("css/print.css: seletor composto de .$name devolve vidro ou sombra na impressao")
         }
         if ($outOfPrint) {
             $problems.Add("css/print.css: regra de .$name em bloco que nao e @media print")

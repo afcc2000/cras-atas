@@ -523,6 +523,66 @@ def _mutants() -> list[tuple[str, str, object]]:
                 "<div style=backdrop-filter:blur(2px)></div>\n</body>",
             ),
         ),
+        # Seletor composto na impressão (Nit da V1, PR #182).
+        (
+            "print compound translucent background",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { .glass.x { background: var(--glass-light) !important; } }",
+            ),
+        ),
+        (
+            "print compound shadow",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { .audio-player.glass { box-shadow: 0 0 4px #07080A !important; } }",
+            ),
+        ),
+        (
+            "print compound blur inside is",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { :is(.glass, .x) { backdrop-filter: blur(2px) !important; } }",
+            ),
+        ),
+        (
+            "print compound with attribute",
+            "G6",
+            append(
+                "css/print.css",
+                "@media print { .glass-sheet[open] { background: transparent !important; } }",
+            ),
+        ),
+        (
+            "print reset only in compound selectors",
+            "G6",
+            _print_reset(
+                lambda rule: rule.replace(
+                    ".glass, .glass-dark, .glass-sheet", ".glass.x, .glass-dark.x, .glass-sheet.x"
+                )
+            ),
+        ),
+        (
+            "print compound with paper values",
+            "PASS",
+            append(
+                "css/print.css",
+                "@media print { .glass.x { background: #FFFFFF !important; "
+                "-webkit-backdrop-filter: none !important; backdrop-filter: none !important; "
+                "box-shadow: none !important; } }",
+            ),
+        ),
+        (
+            "print rule that excludes glass",
+            "PASS",
+            append(
+                "css/print.css",
+                "@media print { .notice:not(.glass) { background: var(--bg-ice) !important; } }",
+            ),
+        ),
     ]
     return cases
 
