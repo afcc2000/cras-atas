@@ -279,8 +279,16 @@ def declared_facts(declarations: Mapping) -> dict[str, dict[str, Mapping]]:
             fact = candidates.get(candidate, {}).get(key, {})
             if "value" not in fact or not (fact["value"] is None or type(fact["value"]) is bool):
                 raise ValueError(f"declaração ausente: {candidate}.{key}")
+            if fact["value"] is True and not _has_source(fact.get("evidence")):
+                raise ValueError(f"declaração sem fonte: {candidate}.{key}")
             facts[candidate][key] = fact
     return facts
+
+
+def _has_source(evidence: object) -> bool:
+    return isinstance(evidence, list) and any(
+        isinstance(text, str) and text.strip() for text in evidence
+    )
 
 
 def _total(run: Mapping) -> Fraction:
