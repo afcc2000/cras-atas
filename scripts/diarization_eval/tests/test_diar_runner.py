@@ -19,7 +19,15 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
-from scripts.diarization_eval import contracts, integrity, pc_state, runner, words
+from scripts.diarization_eval import (
+    contracts,
+    integrity,
+    pc_state,
+    publish,
+    rehearsal,
+    runner,
+    words,
+)
 
 ENGINE = '''
 import os
@@ -303,6 +311,143 @@ def test_stop_ends_the_real_worker(monkeypatch: pytest.MonkeyPatch, factory: str
     assert queue.worker_pids
     assert not any(runner.process_alive(pid) for pid in queue.worker_pids)
     assert _saved(cache) == []
+
+
+def test_stop_created_before_the_lock_starts_nothing_and_the_same_command_resumes(
+    monkeypatch: pytest.MonkeyPatch, factory: str
+) -> None:
+    cache, manifest = study(monkeypatch)
+    stop = cache.root / contracts.STOP_FILENAME
+    stop.touch()
+    queue = _runner(cache, manifest, factory)
+
+    with pytest.raises(contracts.StopRequested), runner.study_lock(cache):
+        queue.run(TASKS)
+
+    assert queue.worker_pids == [] and _saved(cache) == []
+    assert not stop.exists()  # parada atendida: o arquivo é consumido
+    assert not (cache.root / contracts.LOCK_FILENAME).exists()
+    with runner.study_lock(cache):
+        assert [item.status for item in queue.run(TASKS)] == ["ok", "ok"]
+
+
+def test_resume_after_a_stop_in_the_middle_of_a_run(
+    monkeypatch: pytest.MonkeyPatch, factory: str
+) -> None:
+    cache, manifest = study(monkeypatch)
+    stop = cache.root / contracts.STOP_FILENAME
+    monkeypatch.setenv("FAKE_ENGINE", "hang")
+    stopped = _runner(cache, manifest, factory, on_started=stop.touch)
+
+    with pytest.raises(contracts.StopRequested), runner.study_lock(cache):
+        stopped.run(TASKS)
+
+    assert not stop.exists() and _saved(cache) == []
+    assert stopped.worker_pids
+    assert not any(runner.process_alive(pid) for pid in stopped.worker_pids)
+    monkeypatch.setenv("FAKE_ENGINE", "ok")
+    with runner.study_lock(cache):
+        assert [item.status for item in _runner(cache, manifest, factory).run(TASKS)] == ["ok"] * 2
+
+
+@pytest.mark.parametrize("command", ["calibrate", "measure", "ram", "extras", "words", "rehearsal"])
+def test_stop_created_while_a_command_starts_is_honored(
+    command: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache, manifest = study(monkeypatch)
+    stop = cache.root / contracts.STOP_FILENAME
+    started: list[str] = []
+
+    def startup(*_args, **_kwargs):
+        stop.touch()  # o pedido chega entre a subida do comando e a trava
+        return cache, runner.Window.parse("J1", "2999-01-01T00:00:00")
+
+    monkeypatch.setattr(contracts, "RESULTS_DIR", manifest.parent)
+    monkeypatch.setattr(runner, "open_window", startup)
+    monkeypatch.setattr(contracts, "open_cache", lambda *_a, **_k: startup()[0])
+    monkeypatch.setattr(runner, "chosen_params", lambda _dir: dict.fromkeys("ABC", "0.55"))
+    monkeypatch.setattr(runner, "_study_runner", lambda *_a: _runner(cache, manifest, "x:y"))
+    monkeypatch.setattr(runner.Runner, "run", lambda *_a: started.append("fila") or [])
+    monkeypatch.setattr(runner, "calibrate", lambda *_a: started.append("grade") or 0)
+    monkeypatch.setattr(runner, "measurement_recordings", lambda _m: started.append("asr") or ())
+    monkeypatch.setattr(rehearsal, "default_tools", lambda: None)
+    monkeypatch.setattr(rehearsal, "rehearse", lambda *_a: started.append("ensaio"))
+    commands = {
+        "calibrate": runner.cmd_calibrate,
+        "measure": runner.cmd_measure,
+        "ram": runner.cmd_ram,
+        "extras": runner.cmd_extras,
+        "words": words.cmd_words,
+        "rehearsal": rehearsal.cmd_rehearsal,
+    }
+    monkeypatch.setattr(runner, "extra_tasks", lambda *_a: [])
+    monkeypatch.setattr(runner, "measure_tasks", lambda *_a: [])
+
+    with pytest.raises(contracts.StopRequested) as stopped:
+        commands[command](Namespace(repetition=1, retry_failed=False))
+
+    assert stopped.value.exit_code == contracts.ExitCode.STOPPED
+    assert started == [] and not stop.exists()
+    assert not (cache.root / contracts.LOCK_FILENAME).exists()
+
+
+def test_publish_keeps_a_pending_stop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache, manifest = study(monkeypatch)
+    stop = cache.root / contracts.STOP_FILENAME
+    stop.touch()
+    monkeypatch.setattr(contracts, "RESULTS_DIR", manifest.parent)
+
+    assert publish.cmd_publish(Namespace()) == 0
+
+    assert stop.exists()
+
+
+def test_lock_release_leaves_another_runners_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache, _ = study(monkeypatch)
+    lock = cache.root / contracts.LOCK_FILENAME
+    with runner.study_lock(cache):
+        lock.write_text("1")  # o ensaio soltou a trava e outro runner a pegou
+
+    assert lock.read_text() == "1"
+
+
+def test_stop_during_calibration_scoring_is_honored(
+    monkeypatch: pytest.MonkeyPatch, factory: str
+) -> None:
+    cache, manifest = study(monkeypatch, contracts.CALIBRATION_RECORDINGS)
+    monkeypatch.setattr(
+        contracts,
+        "GRIDS",
+        {name: contracts.Grid(50, 50, 5, 50) for name in contracts.CANDIDATES},
+    )
+    queue = _runner(cache, manifest, factory)
+
+    def score_and_ask_to_stop(_cache) -> dict:
+        (cache.root / contracts.STOP_FILENAME).touch()
+        return {}
+
+    with pytest.raises(contracts.StopRequested):
+        runner.calibrate(queue, manifest.parent, score=score_and_ask_to_stop)
+
+
+def test_stop_during_transcription_discards_the_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cache, manifest = study(monkeypatch)
+    stop = cache.root / contracts.STOP_FILENAME
+    window = runner.Window.parse("J1", "2999-01-01T00:00:00")
+    monkeypatch.setattr(contracts, "RESULTS_DIR", manifest.parent)
+    monkeypatch.setattr(runner, "open_window", lambda _args: (cache, window))
+    monkeypatch.setattr(runner, "measurement_recordings", lambda _manifest: ("med-2a",))
+    monkeypatch.setattr(pc_state, "check", pc_ready)
+    monkeypatch.setattr(words, "create_transcriber", lambda: lambda _s: stop.touch() or [])
+
+    with pytest.raises(contracts.StopRequested):
+        words.cmd_words(Namespace())
+
+    assert not (manifest.parent / "palavras").exists() and not stop.exists()
 
 
 def test_lock_keeps_runners_apart(monkeypatch: pytest.MonkeyPatch) -> None:

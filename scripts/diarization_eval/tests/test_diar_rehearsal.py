@@ -62,3 +62,32 @@ def test_rehearsal_runs_every_step(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     with pytest.raises(contracts.UsageError):
         publish.publish(folder / "runs", tmp_path / "publicado", stages=("ensaio",))
     runner.require_rehearsal(cache)
+
+
+def test_stop_asked_during_scoring_is_not_swallowed_by_the_deliberate_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache, _ = fakes.study(monkeypatch, ())
+    factory = fakes.install_engine(tmp_path, monkeypatch)
+    monkeypatch.setattr(contracts, "RESULTS_DIR", tmp_path / "publicado")
+    stop = cache.root / contracts.STOP_FILENAME
+
+    def corpus(_cache, folder: Path) -> dict:
+        digest = fakes.write_wav(folder / "wav" / "ensaio-2.wav")
+        return fakes.recording_entry("ensaio-2", digest)
+
+    tools = rehearsal.Tools(
+        speak=lambda *_args: ([0], 16_000),
+        corpus=corpus,
+        transcribe=lambda _wav: [],
+        score=lambda _cache, _folder: stop.touch(),
+        conclude=lambda _folder: None,
+        clean=lambda: pytest.fail("a parada pedida tinha de interromper o ensaio"),
+    )
+    make_runner = partial(runner.Runner, **fakes.runner_options(factory))
+
+    with pytest.raises(contracts.StopRequested), runner.study_lock(cache):
+        rehearsal.rehearse(cache, tools, make_runner, log=lambda _line: None)
+
+    assert not stop.exists()
+    assert not (cache.sub("rehearsal") / runner.REHEARSAL_DONE).exists()
