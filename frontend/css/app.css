@@ -1178,6 +1178,7 @@ dialog h2 { font-size: 1.5rem; }
 }
 .btn-primary, .btn-danger, .capture-tile .btn-primary { min-height: 56px; }
 .btn-danger { background: var(--state-recording-light); color: var(--ink-on-dark); }
+.capture-tile #btn-example,
 .capture-tile .btn-secondary { align-self: center; background: transparent; border: 1px solid currentColor; }
 .capture-tile button:not(.btn-primary):enabled { color: var(--ink-on-dark); }
 .btn-tertiary, .btn-tertiary-danger { min-height: 44px; background: transparent; }

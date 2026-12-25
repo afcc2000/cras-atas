@@ -3125,7 +3125,6 @@ function bindAppearance() {
 }
 
 async function init() {
-  document.querySelector('[data-tab="configuracoes"]').prepend(views.icon("ajustes"));
   // Primeiro de tudo: tira o ticket do QR da barra de endereço (RF-M03).
   const pairTicket = takePairTicketFromUrl();
   if (!window.isSecureContext) {
