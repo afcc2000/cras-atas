@@ -4,7 +4,7 @@ import json
 
 import pytest
 from scripts.diarization_eval import __main__ as cli
-from scripts.diarization_eval import contracts, gates, integrity, report
+from scripts.diarization_eval import contracts, gates, integrity, rehearsal, report
 from scripts.diarization_eval.tests.test_diar_gates import (
     _execution,
     build_study,
@@ -732,3 +732,40 @@ def test_cli_missing_a055_without_failure_exits_2(publish_study, capsys):
     publish_study(documents)
     assert cli.main(["gates"]) == 2
     assert "A055: med-8" in capsys.readouterr().err
+
+
+def test_rehearsal_conclude_runs_with_the_real_crosscheck(tmp_path):
+    """Conferência (S6), régua e rascunho (S7) no formato que o ensaio grava."""
+    study = rehearsal_study()
+    (tmp_path / "gabaritos").mkdir()
+    (tmp_path / "gabaritos" / "ensaio-2.rttm").write_text(
+        "SPEAKER ensaio-2 1 0.000 20.000 <NA> <NA> V01 <NA> <NA>\n"
+        "SPEAKER ensaio-2 1 20.000 20.000 <NA> <NA> V02 <NA> <NA>\n",
+        encoding="utf-8",
+    )
+    # À mão: o collar de ±0,25 s deixa 39 s de fala; faltam 36 s a 39,75 s.
+    der = 100 * 3.75 / 39
+    for row in study["scores"]["runs"]:
+        row["der"] = der
+    for name, key in (("manifesto", "manifest"), ("pontuacao", "scores"),
+                      ("calibracao", "calibration")):
+        (tmp_path / f"{name}.json").write_text(json.dumps(study[key]), encoding="utf-8")
+    fields = contracts.RUN_RESULT_FIELDS + contracts.RUN_RESULT_OPTIONAL_FIELDS
+    (tmp_path / "runs" / "ensaio").mkdir(parents=True)
+    for number, run in enumerate(study["runs"]):
+        data = {key: value for key, value in run.items() if key in fields}
+        data["turns"] = [[0.0, 20.0, "0"], [20.0, 36.0, "1"]]
+        path = tmp_path / "runs" / "ensaio" / f"{number}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    rehearsal._conclude(tmp_path)
+
+    check = json.loads((tmp_path / "conferencia.json").read_text(encoding="utf-8"))
+    assert [item["ok"] for item in check["items"]] == [True, True, True]
+    assert json.loads((tmp_path / "regua.json").read_text(encoding="utf-8"))["gates"]
+    text = (tmp_path / "relatorio.md").read_text(encoding="utf-8")
+    assert "RASCUNHO" in text
+    (line,) = [x for x in text.splitlines() if x.startswith("| ensaio-2 | 2 | A055 |")]
+    cells = [cell.strip() for cell in line.split("|")[1:-1]]
+    # DER, tempo, RTF e pico de RAM
+    assert [cells[3], cells[11], cells[13], cells[15]] == ["9,62", "10,00", "0,2222", "1000000000"]
