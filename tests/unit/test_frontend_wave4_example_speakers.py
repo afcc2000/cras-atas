@@ -362,7 +362,7 @@ def test_example_has_no_jargon() -> None:
     # Sem rolagem lateral no celular: o texto quebra dentro do diálogo.
     assert "overflow-wrap: anywhere;" in _css_rule(".example-minutes h4")
     # O resto do exemplo (p, li, h2, h3) quebra pela regra geral do shell.
-    assert "h1, h2, h3, p, li, label, a, dd, dt { overflow-wrap: anywhere; }" in INDEX_HTML
+    assert "h1, h2, h3, p, li, label, a, dd, dt { overflow-wrap: anywhere; }" in APP_CSS
 
 
 # --- CA-37.1 -------------------------------------------------------------------------------

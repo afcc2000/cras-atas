@@ -51,9 +51,9 @@ def _assert_in_order(source: str, markers: tuple[str, ...]) -> None:
 
 
 def _inline_print_block() -> str:
-    style = re.search(r"<style>(.*?)</style>", INDEX_HTML, re.S)
-    assert style is not None
-    block = re.search(r"@media print\s*\{(.*?)\n    \}", style.group(1), re.S)
+    # Bloco que saiu do `index.html` (V3): o último `@media print` do fim do print.css.
+    last = PRINT_CSS[PRINT_CSS.rindex("@media print"):]
+    block = re.fullmatch(r"@media print\s*\{(.*?)\n\}\s*", last, re.S)
     assert block is not None
     return block.group(1)
 
