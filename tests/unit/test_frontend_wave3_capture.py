@@ -346,9 +346,9 @@ def test_offline_hints_are_visible_and_linked():
     assert 'advanced.unshift(offlineHint("advanced-offline-hint"));' in advanced
 
     # Vazio = oculto; offline, o texto aparece com contraste de superfície.
-    assert ".offline-action-hint:empty { display: none; }" in INDEX_HTML
+    assert ".offline-action-hint:empty { display: none; }" in APP_CSS
     assert re.search(r"\.offline-action-hint\s*\{[^}]*color:\s*var\(--ink-muted-light\)", APP_CSS)
-    assert ".capture-tile .offline-action-hint { color: var(--ink-muted-dark); }" in INDEX_HTML
+    assert ".capture-tile .offline-action-hint { color: var(--ink-muted-dark); }" in APP_CSS
 
     # app.js escreve o texto em todas as dicas e liga cada botão à dica do próprio grupo.
     assert f'const OFFLINE_CAPTURE_HINT = "{CAPTURE_HINT}";' in APP_JS

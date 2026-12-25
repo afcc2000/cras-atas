@@ -116,3 +116,7 @@
     break-inside: auto;
   }
 }
+
+@media print {
+  .tab-bar, .notice, .health-status, #processamento { display: none !important; }
+}
