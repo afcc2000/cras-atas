@@ -156,8 +156,12 @@ async function runCase(spec) {
   }
   await quiet();
   dialogAfterResponse = dialog.open;
+  // Barra sobreposta, como no celular: a do desktop tira 15 px (html tem min-width: 320px).
+  if (spec.overlayScrollbar) doc.documentElement.style.scrollbarWidth = "none";
   overflow = doc.documentElement.scrollWidth > doc.documentElement.clientWidth;
   return {
+    alertSize: (({ scrollWidth, clientWidth }) => ({ scrollWidth, clientWidth }))(
+      doc.getElementById("app-alert")),
     name: spec.name, title: title(), hash: win.location.hash, alert: alert(),
     editor: doc.getElementById("edit-summary")?.value ?? null,
     posts, failures, beforeClose, dialogKept, dialogAfterResponse, overflow,
@@ -355,3 +359,20 @@ def test_pairing_link_only_confirms_with_the_server(
     health = {**ai_health(None), "auth_required": True}
     cases = [{"name": result["name"], "health": health} for result in expected]
     assert _run(browser, viewport, PAIRING, cases) == expected
+
+
+def test_long_title_without_spaces_fits_320px(browser: Path) -> None:
+    title = ("arquivo_ficticio_" * 12)[:200]
+    cases = [
+        _case("server", f"A ata da reunião “{title}” não foi gerada. {RETRY}", status=500),
+        _case("kept", "O Claude não respondeu: o limite de uso da conta foi atingido. "
+              f"A ata da reunião “{title}” ficou como está."),
+    ]
+    for case in cases:
+        case["config"]["meetings"][0] = meeting_detail(A, title=title)
+        case["overlayScrollbar"] = True
+    viewport = {"width": 320, "height": 568}
+    for case, result in zip(cases, _run(browser, viewport, ACTIONS, cases), strict=True):
+        _assert_action(result, case["notice"])
+        size = result["alertSize"]
+        assert size["clientWidth"] > 0 and size["scrollWidth"] <= size["clientWidth"], result
