@@ -2095,6 +2095,9 @@ async function handleDelete(meeting, opener) {
     title: "Excluir definitivamente?",
     message: `“${title}” será apagada do PC: áudio, transcrição e ata. Não há lixeira e não é possível desfazer.`,
     confirmLabel: "Excluir definitivamente",
+    // DC-19: só aqui o confirmar fica vermelho, com a lixeira; o foco inicial segue em "Cancelar".
+    tone: "danger",
+    opener,
   });
   if (!confirmed) {
     return;

@@ -1382,6 +1382,7 @@ KEY_STEP = "tecla:"
 DEVTOOLS_KEYS = {
     "Enter": {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"},
     "Space": {"key": " ", "code": "Space", "windowsVirtualKeyCode": 32, "text": " "},
+    "Escape": {"key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27},
 }
 KEYS_EXPECTED = [
     {"key": "Enter", "trusted": True, "focused": True, "open": True},
@@ -2138,12 +2139,20 @@ class _RealInput(_Keyboard):
                     continue
                 label = steps[seen]
                 seen += 1
-                if not label.startswith(("tecla:", "clique:")):
+                if not label.startswith(("tecla:", "clique:", "toque:")):
                     continue
                 if devtools is None:
                     devtools = _DevTools(_page_socket(self.port))
                     devtools.call("Emulation.setFocusEmulationEnabled", enabled=True)
                 parts = label.split(":")
+                if parts[0] == "toque":
+                    point = {"x": float(parts[3]), "y": float(parts[4])}
+                    devtools.call("Emulation.setTouchEmulationEnabled", enabled=True)
+                    devtools.call("Input.dispatchTouchEvent", type="touchStart",
+                                  touchPoints=[point])
+                    devtools.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                    self.sent.append("toque")
+                    continue
                 if parts[0] == "clique":
                     x, y = float(parts[3]), float(parts[4])
                     devtools.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
@@ -2821,3 +2830,581 @@ def test_keyboard_inset_math(browser: Path) -> None:
     assert result["open"] == {"visibility": "hidden", "padding": "0px", "scroll": "auto",
                               "inset": "336px"}
     assert result["closed"] == shown
+
+
+# --- V9: diálogos, exclusão definitiva e impressão (DC-12, DC-19, DC-09) ------------------------
+
+DIALOGS_JS = r"""
+const MEETING = __MEETING__;
+const ID = MEETING.meeting.id;
+const AI_ON = 'button[data-ai-action="on"][data-ai-provider="claude"]';
+// Uma regra de diálogo no celular cita a área segura de baixo (iPhone).
+let safeArea = false;
+let keyCount = 0;
+async function pressEscape(doc) {
+  keyCount += 1;
+  let trusted = false;
+  const arrived = new Promise((resolve, reject) => {
+    const down = (event) => { if (event.key === "Escape") trusted = event.isTrusted; };
+    const up = (event) => {
+      if (event.key !== "Escape") return;
+      cleanup();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("o Esc não chegou ao app"));
+    }, 10000);
+    function cleanup() {
+      clearTimeout(timer);
+      doc.removeEventListener("keydown", down, true);
+      doc.removeEventListener("keyup", up, true);
+    }
+    doc.addEventListener("keydown", down, true);
+    doc.addEventListener("keyup", up, true);
+  });
+  await step(`__KEY_STEP__Escape:${keyCount}`);
+  await arrived;
+  return trusted;
+}
+function readSheet(doc, dialog) {
+  const win = doc.defaultView;
+  const s = styleOf(dialog);
+  const back = win.getComputedStyle(dialog, "::backdrop");
+  const body = dialog.querySelector(".dialog-body");
+  const actions = dialog.querySelector(".dialog-actions");
+  const row = actions && actions.querySelector(":scope > .btn-row");
+  const buttons = row ? [...row.querySelectorAll(":scope > button")].map((node) => ({
+    text: node.textContent.trim(), primary: node.matches(".btn-primary, .btn-danger"),
+    ...box(node)})) : [];
+  return {modal: dialog.matches(":modal"), box: box(dialog), maxHeight: s.maxHeight,
+    radius: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius,
+      s.borderBottomLeftRadius],
+    backdrop: back.backgroundColor, backdropFilter: back.backdropFilter,
+    body: Boolean(body), overflowY: body ? styleOf(body).overflowY : null,
+    titleInBody: Boolean(body && body.querySelector("h2")),
+    actionsInBody: Boolean(body && actions && body.contains(actions)),
+    rowBox: row ? box(row) : null, buttons, direction: row ? styleOf(row).flexDirection : null,
+    window: {width: doc.documentElement.clientWidth, height: win.innerHeight}};
+}
+async function probe(doc, name, dialog, cancel, isOpener) {
+  await waitFor(() => dialog.open, `${name} aberto`);
+  // A entrada (DC-16) sobe 8 px; mede depois dela, mesmo com a máquina ocupada.
+  await Promise.allSettled(dialog.getAnimations().map((item) => item.finished));
+  await settle(doc);
+  const found = readSheet(doc, dialog);
+  const body = dialog.querySelector(".dialog-body");
+  const title = dialog.querySelector("h2");
+  const actions = dialog.querySelector(".dialog-actions");
+  found.tall = null;
+  if (body && actions) {
+    // Conteúdo bem maior que a janela: só o corpo rola; título e botões ficam na tela.
+    const spacer = doc.createElement("div");
+    spacer.style.height = "3000px";
+    body.append(spacer);
+    await settle(doc);
+    const before = {title: box(title), actions: box(actions)};
+    body.scrollTop = 1000;
+    dialog.scrollTop = 1000;
+    await settle(doc);
+    found.tall = {dialog: box(dialog), before, after: {title: box(title), actions: box(actions)},
+      bodyScroll: body.scrollTop, dialogScroll: dialog.scrollTop};
+    spacer.remove();
+    body.scrollTop = 0;
+    await settle(doc);
+  }
+  if (closeWithEscape) found.escape = await pressEscape(doc);
+  else cancel.click();
+  await waitFor(() => !dialog.open, `${name} fechado`);
+  await sleep(120);
+  await settle(doc);
+  const active = doc.activeElement;
+  return {name, ...found, closed: !dialog.open, focus: Boolean(active && isOpener(active)),
+    active: active ? describe(active) : null};
+}
+async function openWith(doc, opener) {
+  opener.focus();
+  await settle(doc);
+  opener.click();
+}
+let closeWithEscape;
+const out = {};
+for (const [width, height] of [[320, 640], [1265, 800]]) {
+  for (closeWithEscape of [false, true]) {
+    const items = [];
+    // Gravar: consentimento, exemplo e conexão (o banner offline aberto à mão).
+    await configure({meetings: [MEETING]});
+    let win = await openApp("#/gravar", {width, height});
+    let doc = appDocument();
+    win.focus();
+    if (!safeArea) {
+      walkRules(doc, (rule) => {
+        if (rule.constructor.name === "CSSMediaRule"
+          && rule.media.mediaText.includes("max-width: 768px")) {
+          for (const inner of rule.cssRules) {
+            if (inner.selectorText === "dialog"
+              && inner.cssText.includes("safe-area-inset-bottom")) {
+              safeArea = true;
+            }
+          }
+        }
+      });
+    }
+    const record = await waitFor(() => {
+      const node = doc.getElementById("btn-record");
+      return node && !node.disabled ? node : null;
+    }, "botão de gravar");
+    await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"),
+      "/health");
+    class FakeRecorder extends win.EventTarget {
+      constructor() { super(); this.mimeType = "audio/webm"; this.state = "inactive"; }
+      static isTypeSupported(type) { return type.startsWith("audio/webm"); }
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; this.dispatchEvent(new win.Event("stop")); }
+    }
+    Object.defineProperty(win, "MediaRecorder", {configurable: true, writable: true,
+      value: FakeRecorder});
+    Object.defineProperty(win.navigator, "mediaDevices", {configurable: true, value: {
+      getUserMedia: async () => new win.MediaStream()}});
+    await openWith(doc, record);
+    items.push(await probe(doc, "consent", doc.getElementById("consent-dialog"),
+      doc.getElementById("consent-cancel"), (node) => node === record));
+    const example = doc.getElementById("btn-example");
+    await openWith(doc, example);
+    items.push(await probe(doc, "example", doc.getElementById("example-dialog"),
+      doc.getElementById("btn-example-close"), (node) => node === example));
+    const banner = doc.getElementById("offline-banner");
+    banner.hidden = false;
+    const connection = doc.getElementById("btn-open-connection");
+    await openWith(doc, connection);
+    items.push(await probe(doc, "connection", doc.getElementById("connection-dialog"),
+      doc.getElementById("connection-cancel"), (node) => node === connection));
+    banner.hidden = true;
+    // Reunião: o pedido de exclusão definitiva.
+    await configure({meetings: [MEETING]});
+    win = await openApp(`#/reuniao/${ID}`, {width, height});
+    doc = appDocument();
+    const advanced = await waitFor(() => doc.getElementById("opcoes-avancadas-reuniao"), "opções");
+    advanced.open = true;
+    const remove = await waitFor(() => doc.querySelector(".danger-footer .btn-tertiary-danger"),
+      "excluir");
+    await openWith(doc, remove);
+    items.push(await probe(doc, "confirm", doc.getElementById("confirm-dialog"),
+      doc.querySelector("[data-confirm-cancel]"), (node) => node === remove));
+    // Histórico: o 401 da busca abre o pareamento.
+    await configure({meetings: [MEETING]});
+    win = await openApp("#/historico", {width, height});
+    doc = appDocument();
+    const search = await waitFor(() => doc.querySelector('#history-search button[type="submit"]'),
+      "busca");
+    await waitFor(async () => (await apiRequests()).some((item) => item.path === "/meetings"),
+      "lista carregada");
+    await sleep(150);
+    await configure({meetings: [MEETING], failures: [{method: "GET", path: "/meetings",
+      status: 401, code: "unauthorized", message: "Pareie o aparelho."}]});
+    await openWith(doc, search);
+    items.push(await probe(doc, "pair", doc.getElementById("pair-dialog"),
+      doc.getElementById("pair-cancel"), (node) => node === search));
+    // Ajustes: o aviso antes de ligar a IA (o botão pode ser redesenhado: vale o seletor).
+    await configure({meetings: [MEETING]});
+    win = await openApp("#/configuracoes", {width, height});
+    doc = appDocument();
+    const turnOn = await waitFor(() => doc.querySelector(AI_ON), "ligar a IA");
+    await openWith(doc, turnOn);
+    items.push(await probe(doc, "ai-consent", doc.getElementById("ai-consent-dialog"),
+      doc.getElementById("ai-consent-cancel"), (node) => node.matches(AI_ON)));
+    out[width] ??= [];
+    out[width].push(items);
+  }
+}
+return {safeArea, windows: out};
+"""
+
+DIALOG_NAMES = ["consent", "example", "connection", "confirm", "pair", "ai-consent"]
+DIALOG_BACKDROP = "rgba(7, 8, 10, 0.48)"
+
+
+def _assert_dialog(width: int, item: dict[str, Any]) -> None:
+    where = f"{width}px {item['name']}"
+    win = item["window"]
+    frame = item["box"]
+    assert item["modal"] and item["closed"], (where, item)
+    assert item["focus"], (where, "foco não voltou ao botão que abriu", item["active"])
+    assert (item["backdrop"], item["backdropFilter"]) == (DIALOG_BACKDROP, "none"), where
+    assert item["body"] and item["overflowY"] == "auto", (where, item)
+    assert not item["titleInBody"] and not item["actionsInBody"], (where, item)
+    assert abs(float(item["maxHeight"].removesuffix("px")) - 0.9 * win["height"]) <= 1, where
+    tall = item["tall"]
+    assert tall is not None, where
+    # Mais alto que a janela: o diálogo para em 90dvh e só o corpo rola.
+    assert tall["dialog"]["height"] <= 0.9 * win["height"] + 1, (where, tall)
+    assert tall["bodyScroll"] > 0 and tall["dialogScroll"] == 0, (where, tall)
+    assert tall["after"] == tall["before"], (where, "título ou botões andaram", tall)
+    title, actions = tall["after"]["title"], tall["after"]["actions"]
+    assert title["y"] >= tall["dialog"]["y"] - 0.5 and title["y"] >= -0.5, (where, tall)
+    assert actions["bottom"] <= tall["dialog"]["bottom"] + 0.5, (where, tall)
+    assert actions["bottom"] <= win["height"] + 0.5, (where, tall)
+    buttons = item["buttons"]
+    if item["name"] == "example":
+        assert [button["text"] for button in buttons] == ["Fechar exemplo"], where
+        cancel, primary = buttons[0], None
+    else:
+        assert len(buttons) == 2, (where, buttons)
+        cancel, primary = buttons
+        # Ordem no DOM e no Tab: Cancelar (ou Fechar/Agora não) e depois o primário.
+        assert not cancel["primary"] and primary["primary"], (where, buttons)
+    assert abs(cancel["height"] - 48) <= 0.5, (where, cancel)
+    if primary is not None:
+        assert abs(primary["height"] - 56) <= 0.5, (where, primary)
+    if width > 768:
+        assert item["radius"] == ["32px"] * 4, (where, item["radius"])
+        assert abs(frame["x"] + frame["width"] / 2 - win["width"] / 2) <= 1, (where, frame)
+        assert abs(frame["y"] + frame["height"] / 2 - win["height"] / 2) <= 1, (where, frame)
+        assert item["direction"] == "row", where
+        if primary is not None:
+            # Lado a lado: Cancelar à esquerda, centros na mesma linha.
+            assert cancel["right"] <= primary["x"] + 0.5, (where, buttons)
+            assert abs((cancel["y"] + cancel["height"] / 2)
+                       - (primary["y"] + primary["height"] / 2)) <= 1, (where, buttons)
+    else:
+        assert item["radius"] == ["32px", "32px", "0px", "0px"], (where, item["radius"])
+        assert abs(frame["bottom"] - win["height"]) <= 1, (where, "folha solta do pé", frame)
+        assert abs(frame["x"]) <= 1 and abs(frame["width"] - win["width"]) <= 1, (where, frame)
+        assert item["direction"] == "column-reverse", where
+        row = item["rowBox"]
+        for button in buttons:
+            assert abs(button["width"] - row["width"]) <= 1, (where, button, row)
+        if primary is not None:
+            assert primary["bottom"] <= cancel["y"] + 0.5, (where, "primário acima", buttons)
+
+
+def test_six_dialogs_fit_order_and_return_focus(browser: Path) -> None:
+    """DC-12: 90dvh com só o corpo rolando, Cancelar → primário, folha no celular, foco volta."""
+    script = (DIALOGS_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__KEY_STEP__", KEY_STEP))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script, timeout=180,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    assert keyboard.sent == ["Escape"] * 12
+    assert result["safeArea"], "nenhuma regra de diálogo no celular usa safe-area-inset-bottom"
+    assert sorted(result["windows"]) == ["1265", "320"]
+    for width, rounds in result["windows"].items():
+        assert len(rounds) == 2
+        for escape, items in zip((False, True), rounds, strict=True):
+            assert [item["name"] for item in items] == DIALOG_NAMES
+            for item in items:
+                assert item.get("escape", False) is escape, item["name"]
+                _assert_dialog(int(width), item)
+
+
+CONNECTION_GEOMETRY_JS = r"""
+await configure({meetings: []});
+await openApp("#/privacidade", {width: __WIDTH__, height: __HEIGHT__});
+const doc = appDocument();
+const opener = await waitFor(() => doc.getElementById("btn-privacy-connection"), "configurar");
+opener.focus();
+opener.click();
+const dialog = doc.getElementById("connection-dialog");
+const input = doc.getElementById("connection-url");
+await waitFor(() => dialog.open && doc.activeElement === input, "foco inicial no endereço");
+await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished));
+await settle(doc);
+const body = dialog.querySelector(".dialog-body");
+const result = {field: box(input), body: box(body), frame: box(dialog)};
+body.scrollTop = body.scrollHeight;
+await settle(doc);
+const reset = doc.getElementById("connection-reset");
+const rect = box(reset);
+const x = rect.x + rect.width / 2;
+const y = rect.y + rect.height / 2;
+result.reset = rect;
+result.scroll = body.scrollTop;
+result.hit = doc.elementFromPoint(x, y) === reset;
+if (__WIDTH__ === 667 && result.hit) {
+  let touch = false;
+  reset.addEventListener("touchend", (event) => { touch = event.isTrusted; }, {once: true});
+  const outer = frame.getBoundingClientRect();
+  await step(`toque:reset:1:${outer.x + frame.clientLeft + x}:${outer.y + frame.clientTop + y}`);
+  await waitFor(() => !dialog.open, "toque restaurou a origem e fechou o diálogo");
+  result.touch = touch;
+}
+return result;
+"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(667, 240), (195, 422)])
+def test_connection_controls_in_small_windows(browser: Path, width: int, height: int) -> None:
+    script = (CONNECTION_GEOMETRY_JS.replace("__WIDTH__", str(width))
+              .replace("__HEIGHT__", str(height)))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        pointer = _RealInput(harness, port)
+        pointer.start()
+        try:
+            result = run(harness, script, timeout=60,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            pointer.join(5)
+    assert pointer.error is None, pointer.error
+    frame, field, body = (result[key] for key in ("frame", "field", "body"))
+    if width == 195:
+        assert body["y"] <= field["y"] and field["bottom"] <= body["bottom"], result
+        assert field["x"] >= 0 and field["right"] <= width, result
+    else:
+        reset = result["reset"]
+        assert result["scroll"] > 0 and frame["y"] <= reset["y"] < reset["bottom"] <= height, result
+        assert result["hit"] and result["touch"] and pointer.sent == ["toque"], result
+
+
+DELETE_JS = r"""
+const MEETING = __MEETING__;
+const ID = MEETING.meeting.id;
+let keyCount = 0;
+async function press(doc, name) {
+  const key = name === "Space" ? " " : name;
+  keyCount += 1;
+  const seen = {trusted: false};
+  const arrived = new Promise((resolve, reject) => {
+    const down = (event) => { if (event.key === key) seen.trusted = event.isTrusted; };
+    const up = (event) => {
+      if (event.key !== key) return;
+      cleanup();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`a tecla ${name} não chegou ao app`));
+    }, 10000);
+    function cleanup() {
+      clearTimeout(timer);
+      doc.removeEventListener("keydown", down, true);
+      doc.removeEventListener("keyup", up, true);
+    }
+    doc.addEventListener("keydown", down, true);
+    doc.addEventListener("keyup", up, true);
+  });
+  await step(`__KEY_STEP__${name}:${keyCount}`);
+  await arrived;
+  await sleep(120);
+  await settle(doc);
+  return seen.trusted;
+}
+function okState(doc) {
+  const dialog = doc.getElementById("confirm-dialog");
+  const ok = dialog.querySelector("[data-confirm-ok]");
+  const cancel = dialog.querySelector("[data-confirm-cancel]");
+  const use = ok.querySelector(".ui-icon use");
+  return {open: dialog.open, danger: ok.classList.contains("btn-danger"),
+    primary: ok.classList.contains("btn-primary"), icon: use ? use.getAttribute("href") : null,
+    icons: ok.querySelectorAll(".ui-icon").length,
+    label: ok.querySelector(".btn-label").textContent.trim(),
+    background: styleOf(ok).backgroundColor, color: styleOf(ok).color,
+    height: Math.round(box(ok).height), cancelFocused: doc.activeElement === cancel,
+    title: dialog.querySelector("[data-confirm-title]").textContent.trim()};
+}
+const count = async (method, test) => (await apiRequests())
+  .filter((item) => item.method === method && test(item.path)).length;
+const out = {};
+for (const width of [375, 1265]) {
+  await configure({meetings: [MEETING]});
+  await openApp(`#/reuniao/${ID}`, {width, height: 812});
+  const doc = appDocument();
+  const dialog = doc.getElementById("confirm-dialog");
+  const advanced = await waitFor(() => doc.getElementById("opcoes-avancadas-reuniao"), "opções");
+  advanced.open = true;
+  const remove = await waitFor(() => doc.querySelector(".danger-footer .btn-tertiary-danger"),
+    "excluir");
+  const regenerate = await waitFor(() => [...advanced.querySelectorAll("button")]
+    .find((node) => node.textContent.trim() === "Gerar ata novamente"), "gerar ata novamente");
+  await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"),
+    "/health");
+  const openDelete = async () => {
+    remove.focus();
+    remove.click();
+    await waitFor(() => dialog.open, "pedido de exclusão");
+    await settle(doc);
+    return okState(doc);
+  };
+  const row = {};
+  row.danger = await openDelete();
+  row.enterTrusted = await press(doc, "Enter");
+  row.afterEnter = {...okState(doc), back: doc.activeElement === remove,
+    deletes: await count("DELETE", () => true)};
+  row.dangerAgain = await openDelete();
+  row.escapeTrusted = await press(doc, "Escape");
+  row.afterEscape = {...okState(doc), back: doc.activeElement === remove,
+    deletes: await count("DELETE", () => true)};
+  // O mesmo diálogo para substituir a ata: primário, sem vermelho nem lixeira.
+  await openDelete();
+  dialog.querySelector("[data-confirm-cancel]").click();
+  await waitFor(() => !dialog.open, "exclusão cancelada");
+  row.afterCancel = {...okState(doc), back: doc.activeElement === remove,
+    deletes: await count("DELETE", () => true)};
+  regenerate.focus();
+  regenerate.click();
+  await waitFor(() => dialog.open, "substituir a ata");
+  await settle(doc);
+  row.replace = okState(doc);
+  dialog.querySelector("[data-confirm-cancel]").click();
+  await waitFor(() => !dialog.open, "substituir cancelado");
+  await settle(doc);
+  row.afterReplace = {back: doc.activeElement === regenerate,
+    regenerates: await count("POST", (path) => path.includes("regenerate"))};
+  // Confirmar de verdade: um DELETE só, e o botão volta ao primário.
+  await openDelete();
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(async () => (await count("DELETE", () => true)) > 0, "DELETE");
+  await waitFor(() => !dialog.open, "diálogo fechado");
+  await sleep(200);
+  row.deleted = {...okState(doc),
+    deletes: (await apiRequests()).filter((item) => item.method === "DELETE")
+      .map((item) => item.path)};
+  out[width] = row;
+}
+return out;
+"""
+
+DANGER_STATE = {"open": True, "danger": True, "primary": False, "icon": "#i-lixeira",
+                "icons": 1, "label": "Excluir definitivamente", "background": RECORDING_RED,
+                "color": "rgb(242, 245, 247)", "height": 56, "cancelFocused": True,
+                "title": "Excluir definitivamente?"}
+RESET_STATE = {"open": False, "danger": False, "primary": True, "icon": "#i-ok", "icons": 1,
+               "label": "Confirmar"}
+
+
+def test_delete_confirmation_is_red_safe_and_resets(browser: Path) -> None:
+    """DC-19: só a exclusão é vermelha com a lixeira; Enter e Esc cancelam; tudo volta ao fechar."""
+    script = (DELETE_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__KEY_STEP__", KEY_STEP))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script, timeout=180,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    assert keyboard.sent == ["Enter", "Escape"] * 2
+    meeting_id = visual_data.curta()["meeting"]["id"]
+    assert sorted(result) == ["1265", "375"]
+    for width, row in result.items():
+        where = f"{width}px"
+        assert row["danger"] == DANGER_STATE, (where, row["danger"])
+        assert row["dangerAgain"] == DANGER_STATE, (where, row["dangerAgain"])
+        for key in ("afterEnter", "afterEscape", "afterCancel"):
+            found = row[key]
+            assert row["enterTrusted"] and row["escapeTrusted"], where
+            # Foco inicial em Cancelar: a tecla cancela, nada sai para o servidor.
+            assert {name: found[name] for name in RESET_STATE} == RESET_STATE, (where, key, found)
+            assert found["back"] and found["deletes"] == 0, (where, key, found)
+        replace = row["replace"]
+        assert (replace["label"], replace["primary"], replace["danger"]) == (
+            "Substituir ata", True, False), (where, replace)
+        assert replace["icon"] != "#i-lixeira" and replace["background"] != RECORDING_RED, (
+            where, replace)
+        assert row["afterReplace"] == {"back": True, "regenerates": 0}, (where, row)
+        deleted = row["deleted"]
+        assert deleted["deletes"] == [f"/meetings/{meeting_id}"], (where, deleted)
+        assert {name: deleted[name] for name in RESET_STATE} == RESET_STATE, (where, deleted)
+
+
+PRINT_JS = r"""
+const CASES = __CASES__;
+// Papel de verdade: as regras de impressão valem e as só de tela saem.
+function paper(doc) {
+  walkRules(doc, (rule) => {
+    if (rule.constructor.name !== "CSSMediaRule") return;
+    const text = rule.media.mediaText;
+    if (text.includes("print")) rule.media.mediaText = "all";
+    else if (text.includes("screen")) rule.media.mediaText = "not all";
+  });
+}
+const shown = (node) => node.checkVisibility({visibilityProperty: true, opacityProperty: true})
+  && node.getClientRects().length > 0;
+const out = [];
+for (const [name, meeting] of CASES) {
+  for (const transcript of [false, true]) {
+    await configure({meetings: [meeting]});
+    const win = await openApp(`#/reuniao/${meeting.meeting.id}`, {width: 800, height: 1000});
+    const doc = appDocument();
+    const check = await waitFor(() => doc.getElementById("include-transcript"),
+      "caixa da transcrição");
+    await waitFor(() => doc.getElementById("minutes-heading"), "ata");
+    if (check.checked !== transcript) check.click();
+    win.dispatchEvent(new win.Event("beforeprint"));
+    await settle(doc);
+    const holder = doc.querySelector(".main-content") || doc.body;
+    const probes = [];
+    for (const tag of ["p", "span", "div"]) {
+      const node = doc.createElement(tag);
+      node.className = "print-only";
+      node.hidden = true;
+      node.textContent = "sonda escondida";
+      holder.append(node);
+      probes.push(node);
+    }
+    paper(doc);
+    await settle(doc);
+    const bad = [];
+    const leaks = [];
+    for (const node of doc.body.querySelectorAll("*")) {
+      if (node.closest("[hidden]") && shown(node)) leaks.push(describe(node));
+      if (!shown(node)) continue;
+      const s = styleOf(node);
+      const problems = [];
+      if (!["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"].includes(s.backgroundColor)) {
+        problems.push(`fundo ${s.backgroundColor}`);
+      }
+      if (s.backgroundImage !== "none") problems.push(`imagem ${s.backgroundImage}`);
+      for (const corner of ["borderTopLeftRadius", "borderTopRightRadius",
+        "borderBottomRightRadius", "borderBottomLeftRadius"]) {
+        if (s[corner] !== "0px") problems.push(`raio ${s[corner]}`);
+      }
+      if (s.boxShadow !== "none") problems.push(`sombra ${s.boxShadow}`);
+      if (s.textShadow !== "none") problems.push(`sombra do texto ${s.textShadow}`);
+      if (s.backdropFilter !== "none") problems.push(`desfoque ${s.backdropFilter}`);
+      if (s.color !== "rgb(15, 17, 19)") problems.push(`texto ${s.color}`);
+      if (node.tagName === "DIALOG") problems.push("diálogo no papel");
+      if (problems.length) bad.push(`${describe(node)}: ${problems.join(", ")}`);
+    }
+    const transcriptText = [...doc.querySelectorAll("#apoio-transcricao .segment")].some(shown);
+    out.push({name, transcript, bad: bad.slice(0, 20), leaks: leaks.slice(0, 20),
+      probes: probes.map((node) => styleOf(node).display),
+      page: [styleOf(doc.documentElement).backgroundColor, styleOf(doc.body).backgroundColor,
+        styleOf(doc.body).color],
+      title: shown(doc.getElementById("minutes-heading")), transcriptText});
+  }
+}
+return out;
+"""
+
+
+def test_print_is_plain_white(browser: Path) -> None:
+    """DC-09: papel branco, texto escuro, sem raio, sombra nem desfoque; nada escondido vaza."""
+    cases = [["curta", visual_data.curta()], ["longa", visual_data.longa()]]
+    script = PRINT_JS.replace("__CASES__", json.dumps(cases))
+    with browser_harness(browser) as harness:
+        result = run(harness, script, timeout=180, extra_flags=(REDUCE_MOTION,))
+    assert [(item["name"], item["transcript"]) for item in result] == [
+        ("curta", False), ("curta", True), ("longa", False), ("longa", True)]
+    for item in result:
+        where = f"{item['name']} transcrição={item['transcript']}"
+        assert item["page"] == ["rgb(255, 255, 255)", "rgb(255, 255, 255)", INK_DARK], (
+            where, item["page"])
+        assert item["probes"] == ["none"] * 3, (where, item["probes"])
+        assert item["leaks"] == [], (where, item["leaks"])
+        assert item["bad"] == [], (where, item["bad"])
+        assert item["title"], where
+        assert item["transcriptText"] is item["transcript"], where

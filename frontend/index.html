@@ -276,84 +276,96 @@
   <dialog id="consent-dialog" class="glass-sheet" aria-labelledby="consent-heading" aria-describedby="consent-text">
     <form id="consent-form" novalidate>
       <h2 id="consent-heading">Aviso de gravação</h2>
-      <p id="consent-text">Antes de gravar, avise todas as pessoas presentes que a reunião será gravada para gerar a ata. O microfone só será ativado depois da sua confirmação.</p>
-      <p id="consent-ai-notice" class="field-hint" hidden></p>
-      <label for="consent-title">Título da reunião (opcional)</label>
-      <input id="consent-title" type="text" maxlength="200" autocomplete="off">
-      <fieldset id="consent-speakers" class="speaker-choice" aria-describedby="consent-speakers-hint">
-        <legend>Quantas pessoas falam? (opcional)</legend>
-        <div class="speaker-options">
-          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="1"><span>1</span></label>
-          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="2"><span>2</span></label>
-          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="3"><span>3</span></label>
-          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="4+"><span>4+</span></label>
-          <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="" checked><span>Não sei</span></label>
-        </div>
-        <div id="consent-speakers-exact-row" class="speaker-exact" hidden>
-          <label for="consent-speakers-exact">Número exato (opcional)</label>
-          <select id="consent-speakers-exact">
-            <option value="" selected>Não sei o número exato</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-            <option value="6">6</option>
-            <option value="7">7</option>
-            <option value="8">8</option>
-            <option value="9">9</option>
-            <option value="10">10</option>
-            <option value="11">11</option>
-            <option value="12">12</option>
-            <option value="13">13</option>
-            <option value="14">14</option>
-            <option value="15">15</option>
-            <option value="16">16</option>
-            <option value="17">17</option>
-            <option value="18">18</option>
-            <option value="19">19</option>
-            <option value="20">20</option>
+      <div class="dialog-body">
+        <p id="consent-text">Antes de gravar, avise todas as pessoas presentes que a reunião será gravada para gerar a ata. O microfone só será ativado depois da sua confirmação.</p>
+        <p id="consent-ai-notice" class="field-hint" hidden></p>
+        <label for="consent-title">Título da reunião (opcional)</label>
+        <input id="consent-title" type="text" maxlength="200" autocomplete="off">
+        <fieldset id="consent-speakers" class="speaker-choice" aria-describedby="consent-speakers-hint">
+          <legend>Quantas pessoas falam? (opcional)</legend>
+          <div class="speaker-options">
+            <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="1"><span>1</span></label>
+            <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="2"><span>2</span></label>
+            <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="3"><span>3</span></label>
+            <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="4+"><span>4+</span></label>
+            <label class="speaker-option"><input type="radio" name="consent-speakers-choice" value="" checked><span>Não sei</span></label>
+          </div>
+          <div id="consent-speakers-exact-row" class="speaker-exact" hidden>
+            <label for="consent-speakers-exact">Número exato (opcional)</label>
+            <select id="consent-speakers-exact">
+              <option value="" selected>Não sei o número exato</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+              <option value="9">9</option>
+              <option value="10">10</option>
+              <option value="11">11</option>
+              <option value="12">12</option>
+              <option value="13">13</option>
+              <option value="14">14</option>
+              <option value="15">15</option>
+              <option value="16">16</option>
+              <option value="17">17</option>
+              <option value="18">18</option>
+              <option value="19">19</option>
+              <option value="20">20</option>
+            </select>
+          </div>
+          <p id="consent-speakers-hint" class="field-hint">Ajuda a separar as vozes. Se não souber, o app conta sozinho.</p>
+        </fieldset>
+        <details id="consent-advanced-options" class="advanced-options">
+          <summary>Opções avançadas de transcrição<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg></summary>
+          <label for="consent-asr-provider">Modo de transcrição</label>
+          <select id="consent-asr-provider" name="asr_provider" aria-describedby="consent-asr-hint">
+            <option value="faster_whisper" selected>Padrão rápido (já pronto no PC)</option>
+            <option value="cohere_transcribe">Alternativo para português (baixa ~340 MB no 1º uso)</option>
           </select>
-        </div>
-        <p id="consent-speakers-hint" class="field-hint">Ajuda a separar as vozes. Se não souber, o app conta sozinho.</p>
-      </fieldset>
-      <details id="consent-advanced-options" class="advanced-options">
-        <summary>Opções avançadas de transcrição<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg></summary>
-        <label for="consent-asr-provider">Modo de transcrição</label>
-        <select id="consent-asr-provider" name="asr_provider" aria-describedby="consent-asr-hint">
-          <option value="faster_whisper" selected>Padrão rápido (já pronto no PC)</option>
-          <option value="cohere_transcribe">Alternativo para português (baixa ~340 MB no 1º uso)</option>
-        </select>
-        <p id="consent-asr-hint" class="field-hint">Pronto no PC · 100% local. Recomendado para a maioria das reuniões.</p>
-      </details>
-      <label class="check-row" for="consent-check">
-        <input id="consent-check" type="checkbox" required>
-        <span>Confirmo que todas as pessoas presentes foram avisadas sobre a gravação desta reunião.</span>
-      </label>
-      <div class="btn-row">
-        <button type="button" id="consent-cancel">Cancelar</button>
-        <button type="submit" id="consent-start" class="btn-primary" disabled>Iniciar gravação</button>
+          <p id="consent-asr-hint" class="field-hint">Pronto no PC · 100% local. Recomendado para a maioria das reuniões.</p>
+        </details>
+        <label class="check-row" for="consent-check">
+          <input id="consent-check" type="checkbox" required>
+          <span>Confirmo que todas as pessoas presentes foram avisadas sobre a gravação desta reunião.</span>
+        </label>
       </div>
-      <p id="consent-offline-hint" class="offline-action-hint"></p>
+      <div class="dialog-actions">
+        <div class="btn-row">
+          <button type="button" id="consent-cancel">Cancelar</button>
+          <button type="submit" id="consent-start" class="btn-primary" disabled>Iniciar gravação</button>
+        </div>
+        <p id="consent-offline-hint" class="offline-action-hint"></p>
+      </div>
     </form>
   </dialog>
 
   <dialog id="confirm-dialog" class="glass-sheet" aria-labelledby="confirm-heading" aria-describedby="confirm-message">
     <h2 id="confirm-heading" data-confirm-title>Confirmar</h2>
-    <p id="confirm-message" data-confirm-message></p>
-    <div class="btn-row">
-      <button type="button" data-confirm-cancel><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-limpar"></use></svg><span class="btn-label">Cancelar</span></button>
-      <button type="button" class="btn-primary" data-confirm-ok><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-ok"></use></svg><span class="btn-label">Confirmar</span></button>
+    <div class="dialog-body">
+      <p id="confirm-message" data-confirm-message></p>
+    </div>
+    <div class="dialog-actions">
+      <div class="btn-row">
+        <button type="button" data-confirm-cancel><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-limpar"></use></svg><span class="btn-label">Cancelar</span></button>
+        <button type="button" class="btn-primary" data-confirm-ok><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-ok"></use></svg><span class="btn-label">Confirmar</span></button>
+      </div>
     </div>
   </dialog>
 
   <dialog id="pair-dialog" class="glass-sheet" aria-labelledby="pair-heading" aria-describedby="pair-text">
     <form id="pair-form" novalidate>
       <h2 id="pair-heading">Parear este aparelho</h2>
-      <p id="pair-text">Este servidor exige o código de pareamento exibido no terminal do PC ao iniciar o cras.atas.</p>
-      <label for="pair-token">Código de pareamento</label>
-      <input id="pair-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="pair-error">
-      <p id="pair-error" class="field-hint" role="alert"></p>
-      <div class="btn-row">
-        <button type="button" id="pair-cancel">Cancelar</button>
-        <button type="submit" id="pair-submit" class="btn-primary">Parear</button>
+      <div class="dialog-body">
+        <p id="pair-text">Este servidor exige o código de pareamento exibido no terminal do PC ao iniciar o cras.atas.</p>
+        <label for="pair-token">Código de pareamento</label>
+        <input id="pair-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="pair-error">
+        <p id="pair-error" class="field-hint" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <div class="btn-row">
+          <button type="button" id="pair-cancel">Cancelar</button>
+          <button type="submit" id="pair-submit" class="btn-primary">Parear</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -361,22 +373,26 @@
   <dialog id="connection-dialog" class="glass-sheet" aria-labelledby="connection-heading">
     <form id="connection-form" novalidate>
       <h2 id="connection-heading">Conexão com o PC</h2>
-      <dl class="meta-list">
-        <dt>Este app</dt>
-        <dd id="connection-origin"></dd>
-        <dt>Servidor em uso</dt>
-        <dd id="connection-current">Mesma origem (padrão)</dd>
-      </dl>
-      <label for="connection-url">Endereço do PC</label>
-      <input id="connection-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="connection-hint connection-status">
-      <p id="connection-hint" class="field-hint">Só é preciso quando o app foi aberto por outro endereço. Veja o guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
-      <p id="connection-status" class="field-hint" role="status" aria-live="polite"></p>
-      <div class="btn-row">
-        <button type="button" id="connection-cancel">Fechar</button>
-        <button type="submit" id="connection-save" class="btn-primary">Testar e salvar</button>
+      <div class="dialog-body">
+        <dl class="meta-list">
+          <dt>Este app</dt>
+          <dd id="connection-origin"></dd>
+          <dt>Servidor em uso</dt>
+          <dd id="connection-current">Mesma origem (padrão)</dd>
+        </dl>
+        <label for="connection-url">Endereço do PC</label>
+        <input id="connection-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="connection-hint connection-status">
+        <p id="connection-hint" class="field-hint">Só é preciso quando o app foi aberto por outro endereço. Veja o guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+        <p id="connection-status" class="field-hint" role="status" aria-live="polite"></p>
       </div>
-      <div class="btn-row">
-        <button type="button" id="connection-reset">Usar mesma origem (padrão)</button>
+      <div class="dialog-actions">
+        <div class="btn-row">
+          <button type="button" id="connection-cancel">Fechar</button>
+          <button type="submit" id="connection-save" class="btn-primary">Testar e salvar</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="connection-reset">Usar mesma origem (padrão)</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -384,17 +400,21 @@
   <dialog id="ai-consent-dialog" class="ai-consent-dialog glass-sheet" aria-labelledby="ai-consent-heading">
     <form id="ai-consent-form" novalidate>
       <h2 id="ai-consent-heading"></h2>
-      <ul id="ai-consent-items" class="ai-notice-list"></ul>
-      <label class="check-row" for="ai-consent-training">
-        <input id="ai-consent-training" type="checkbox">
-        <span id="ai-consent-training-text"></span>
-      </label>
-      <p id="ai-consent-error" class="field-hint ai-consent-error" role="alert"></p>
-      <div class="btn-row">
-        <button type="button" id="ai-consent-cancel"></button>
-        <button type="submit" id="ai-consent-confirm" class="btn-primary" disabled></button>
+      <div class="dialog-body">
+        <ul id="ai-consent-items" class="ai-notice-list"></ul>
+        <label class="check-row" for="ai-consent-training">
+          <input id="ai-consent-training" type="checkbox">
+          <span id="ai-consent-training-text"></span>
+        </label>
+        <p id="ai-consent-error" class="field-hint ai-consent-error" role="alert"></p>
       </div>
-      <p id="ai-consent-offline-hint" class="offline-action-hint"></p>
+      <div class="dialog-actions">
+        <div class="btn-row">
+          <button type="button" id="ai-consent-cancel"></button>
+          <button type="submit" id="ai-consent-confirm" class="btn-primary" disabled></button>
+        </div>
+        <p id="ai-consent-offline-hint" class="offline-action-hint"></p>
+      </div>
     </form>
   </dialog>
 
@@ -402,41 +422,45 @@
   <dialog id="example-dialog" class="example-dialog glass-sheet" aria-labelledby="example-heading">
     <p class="example-badge">Exemplo</p>
     <h2 id="example-heading" tabindex="-1">Exemplo de ata</h2>
-    <p class="example-note">Esta ata é inventada: pessoas, empresa e decisões são fictícias. A ata da sua reunião segue este formato, com o que foi dito nela.</p>
-    <article class="example-minutes" aria-labelledby="example-meeting-title">
-      <h3 id="example-meeting-title">Planejamento da semana na Padaria Exemplo</h3>
-      <section>
-        <h4>Participantes</h4>
-        <ul>
-          <li>Ana</li>
-          <li>Bruno</li>
-          <li>Carla</li>
-        </ul>
-      </section>
-      <section>
-        <h4>Resumo executivo</h4>
-        <p>A equipe tratou da fila no balcão pela manhã e do prazo das encomendas. Bruno relatou que a fila cresce entre 7h e 9h. O grupo decidiu testar um segundo caixa nesse horário e definir um prazo mínimo para bolos.</p>
-      </section>
-      <section>
-        <h4>Tópicos e decisões</h4>
-        <ul>
-          <li><strong>Fila no balcão:</strong> abrir um segundo caixa das 7h às 9h, em teste por duas semanas.</li>
-          <li><strong>Encomendas:</strong> aceitar encomendas de bolo com pelo menos dois dias de antecedência.</li>
-          <li><strong>Cardápio:</strong> manter o cardápio atual até o fim do teste.</li>
-        </ul>
-      </section>
-      <section>
-        <h4>Ações e próximos passos</h4>
-        <ul>
-          <li>Montar a escala do segundo caixa. Responsável: Bruno. Prazo: sexta-feira.</li>
-          <li>Preparar o aviso sobre o prazo das encomendas. Responsável: Carla. Prazo: amanhã.</li>
-          <li>Apresentar o resultado do teste. Responsável: Ana. Prazo: daqui a duas semanas.</li>
-        </ul>
-      </section>
-    </article>
-    <p class="example-note">Em uma ata real, confira nomes, decisões e prazos antes de enviar.</p>
-    <div class="btn-row">
-      <button type="button" id="btn-example-close">Fechar exemplo</button>
+    <div class="dialog-body">
+      <p class="example-note">Esta ata é inventada: pessoas, empresa e decisões são fictícias. A ata da sua reunião segue este formato, com o que foi dito nela.</p>
+      <article class="example-minutes" aria-labelledby="example-meeting-title">
+        <h3 id="example-meeting-title">Planejamento da semana na Padaria Exemplo</h3>
+        <section>
+          <h4>Participantes</h4>
+          <ul>
+            <li>Ana</li>
+            <li>Bruno</li>
+            <li>Carla</li>
+          </ul>
+        </section>
+        <section>
+          <h4>Resumo executivo</h4>
+          <p>A equipe tratou da fila no balcão pela manhã e do prazo das encomendas. Bruno relatou que a fila cresce entre 7h e 9h. O grupo decidiu testar um segundo caixa nesse horário e definir um prazo mínimo para bolos.</p>
+        </section>
+        <section>
+          <h4>Tópicos e decisões</h4>
+          <ul>
+            <li><strong>Fila no balcão:</strong> abrir um segundo caixa das 7h às 9h, em teste por duas semanas.</li>
+            <li><strong>Encomendas:</strong> aceitar encomendas de bolo com pelo menos dois dias de antecedência.</li>
+            <li><strong>Cardápio:</strong> manter o cardápio atual até o fim do teste.</li>
+          </ul>
+        </section>
+        <section>
+          <h4>Ações e próximos passos</h4>
+          <ul>
+            <li>Montar a escala do segundo caixa. Responsável: Bruno. Prazo: sexta-feira.</li>
+            <li>Preparar o aviso sobre o prazo das encomendas. Responsável: Carla. Prazo: amanhã.</li>
+            <li>Apresentar o resultado do teste. Responsável: Ana. Prazo: daqui a duas semanas.</li>
+          </ul>
+        </section>
+      </article>
+      <p class="example-note">Em uma ata real, confira nomes, decisões e prazos antes de enviar.</p>
+    </div>
+    <div class="dialog-actions">
+      <div class="btn-row">
+        <button type="button" id="btn-example-close">Fechar exemplo</button>
+      </div>
     </div>
   </dialog>
 
