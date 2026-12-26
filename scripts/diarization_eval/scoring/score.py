@@ -425,6 +425,7 @@ def score_study(folder: Path) -> dict:
             "t_load_s": run.t_load_s,
             "t_proc_s": run.t_proc_s,
             "first_of_session": run.first_of_session,
+            "started_at_utc": run.started_at_utc,
             "memory": run.to_dict()["memory"],
             **metrics,
         })
