@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import itertools
 import json
 import os
 import socket
@@ -1562,3 +1563,479 @@ def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
             for state in (item["before"], item["opened"]):
                 assert float(state["duration"].removesuffix("s")) <= 0.00001, item
             assert item["opened"]["transform"] != "none", item
+
+
+# --- V7: títulos, foco, movimento e rodapé (DC-07, DC-15, DC-16, DC-08) -------------------------
+
+V7_HELPERS_JS = r"""
+const HEADINGS = "h1, h2, h3, h4, h5, h6";
+const visible = (node) => node.checkVisibility({visibilityProperty: true});
+function headingInfo(node) {
+  const css = styleOf(node);
+  const place = node.closest("dialog") ? "dialog" : node.closest("summary") ? "summary"
+    : node.closest(".card") || node.matches(".delivery-surface > h2, .minutes-editor h2")
+      ? "card" : "screen";
+  return {level: Number(node.tagName[1]), id: node.id, text: node.textContent.trim().slice(0, 60),
+    place, size: css.fontSize, family: css.fontFamily, style: css.fontStyle,
+    weight: css.fontWeight, lineHeight: css.lineHeight};
+}
+const headings = (root) => [...root.querySelectorAll(HEADINGS)].filter(visible).map(headingInfo);
+// Espera as animações finitas (entrada de aba e de diálogo) e as transições.
+async function still(doc) {
+  const finite = doc.getAnimations()
+    .filter((item) => item.effect && item.effect.getComputedTiming().endTime !== Infinity);
+  await Promise.allSettled(finite.map((item) => item.finished));
+  await settle(doc);
+}
+async function show(route, view, ready) {
+  const doc = appDocument();
+  appWindow().location.hash = route;
+  await waitFor(() => {
+    const node = doc.getElementById(view);
+    return node && !node.hidden ? node : null;
+  }, `tela ${route}`);
+  await waitFor(() => ready(doc), `conteúdo de ${route}`);
+  await still(doc);
+}
+"""
+
+HEADINGS_JS = r"""
+const MEETING = __MEETING__;
+const PROCESSING = __PROCESSING__;
+const out = {};
+for (const [width, height] of [[375, 812], [1265, 800]]) {
+  await step(`títulos ${width}`);
+  await configure({meetings: [MEETING, PROCESSING]});
+  await openApp("#/gravar", {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.getElementById("capture-title"), "gravar");
+  await doc.fonts.load('italic 500 40px "Cormorant Garamond"');
+  await doc.fonts.load('500 18px "Roboto Flex"');
+  await doc.fonts.ready;
+  await still(doc);
+  const routes = {gravar: headings(doc.body)};
+  await show("#/historico", "view-historico", (d) => d.querySelector(".history-link"));
+  routes.historico = headings(doc.body);
+  await show("#/privacidade", "view-privacidade", () => true);
+  routes.privacidade = headings(doc.body);
+  await show("#/configuracoes", "view-configuracoes", () => true);
+  routes.configuracoes = headings(doc.body);
+  await show(`#/reuniao/${MEETING.meeting.id}`, "view-reuniao",
+    (d) => d.getElementById("opcoes-avancadas-reuniao"));
+  const closed = headings(doc.body);
+  const supports = [...doc.querySelectorAll("details.support-card")];
+  supports.forEach((details) => { details.open = true; });
+  await settle(doc);
+  routes.reuniao = headings(doc.body);
+  const accordions = supports.map((details) => {
+    const summary = details.querySelector(":scope > summary");
+    const inside = (node) => Boolean(node) && summary.contains(node);
+    const titles = [...summary.querySelectorAll(HEADINGS)];
+    const content = [...details.children].filter((node) => node !== summary);
+    const repeated = content.flatMap((node) => [...node.querySelectorAll(HEADINGS)])
+      .filter(visible).map((node) => node.textContent.trim());
+    const named = [details, ...content.filter((node) => node.matches("form, section#transcricao"))];
+    const labelled = named.map((node) => {
+      const target = doc.getElementById(node.getAttribute("aria-labelledby"));
+      return {tag: node.tagName.toLowerCase(), inSummary: inside(target),
+        name: target ? target.textContent.trim() : null};
+    });
+    return {id: details.id, titles: titles.map((node) => [node.tagName.toLowerCase(), node.id,
+      node.textContent.trim()]), summaryText: summary.textContent.trim(), repeated, labelled};
+  });
+  const minutesText = styleOf(doc.querySelector(".minutes section p, .minutes section li"));
+  const body = {minutes: minutesText.fontSize,
+    privacy: styleOf(doc.getElementById("privacy-intro")).fontSize};
+  await show(`#/reuniao/${PROCESSING.meeting.id}`, "view-reuniao",
+    (d) => d.getElementById("processamento"));
+  routes.processando = headings(doc.body);
+  const dialog = doc.getElementById("consent-dialog");
+  dialog.showModal();
+  await still(doc);
+  const dialogHeadings = headings(dialog);
+  dialog.close();
+  const example = doc.getElementById("example-dialog");
+  example.showModal();
+  await still(doc);
+  const exampleHeadings = headings(example);
+  example.close();
+  out[width] = {routes, closed, accordions, body, dialog: dialogHeadings,
+    example: exampleHeadings};
+}
+return out;
+"""
+
+SCREEN_TITLES = {
+    "gravar": "capture-title",
+    "historico": "history-heading",
+    "privacidade": "privacy-heading",
+    "configuracoes": "settings-heading",
+}
+
+
+def _no_skipped_level(levels: list[int]) -> bool:
+    return bool(levels) and levels[0] <= 2 and all(
+        after <= before + 1 for before, after in itertools.pairwise(levels))
+
+
+def test_heading_sizes_levels_and_names_on_every_route(browser: Path) -> None:
+    script = (HEADINGS_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__PROCESSING__", json.dumps(visual_data.processando())))
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + script, timeout=90, extra_flags=(REDUCE_MOTION,))
+
+    for width, screen in (("375", "30px"), ("1265", "40px")):
+        found = result[width]
+        line = f"{float(screen.removesuffix('px')) * 1.12:g}px"
+        routes = found["routes"]
+        # DC-07.2: nenhum nível pulado, em nenhuma rota.
+        for name, items in routes.items():
+            assert _no_skipped_level([item["level"] for item in items]), (width, name, items)
+        assert _no_skipped_level([item["level"] for item in found["closed"]]), found["closed"]
+        # DC-07.1: título da tela em Cormorant itálica 500, 30/40 px e linha de 1,12.
+        titles = [next(item for item in routes[name] if item["id"] == ident)
+                  for name, ident in SCREEN_TITLES.items()]
+        titles.append(routes["reuniao"][0])
+        assert routes["reuniao"][0]["text"] == visual_data.curta()["meeting"]["title"]
+        for item in titles:
+            assert item["place"] == "screen", item
+            assert (item["size"], item["lineHeight"]) == (screen, line), item
+            assert item["family"].startswith('"Cormorant Garamond"'), item
+            assert (item["style"], item["weight"]) == ("italic", "500"), item
+        # Título em card, acordeão ou diálogo: 24 px. H3: Roboto Flex 500, 18 px.
+        everything = [item for items in routes.values() for item in items]
+        everything += found["dialog"] + found["example"]
+        inner = [item for item in everything if item["level"] <= 2 and item["place"] != "screen"]
+        assert {item["place"] for item in inner} == {"card", "summary", "dialog"}, inner
+        assert all(item["size"] == "24px" for item in inner), inner
+        h3 = [item for item in everything if item["level"] == 3]
+        assert len(h3) >= 8, h3
+        for item in h3:
+            assert (item["size"], item["weight"]) == ("18px", "500"), item
+            assert item["family"].startswith('"Roboto Flex"'), item
+        assert found["body"] == {"minutes": "17px", "privacy": "16px"}
+        # DC-07.3: título do acordeão no <summary>, sem repetir dentro, e seção com nome.
+        accordions = {item["id"]: item for item in found["accordions"]}
+        assert list(accordions) == [
+            "apoio-participantes", "apoio-transcricao", "opcoes-avancadas-reuniao"]
+        speakers = len(visual_data.curta()["speakers"])
+        assert accordions["apoio-participantes"]["titles"] == [
+            ["h2", "speakers-heading", f"Participantes ({speakers}) · Renomear falantes"]]
+        assert accordions["apoio-transcricao"]["titles"][0][:2] == ["h2", "transcript-heading"]
+        assert accordions["opcoes-avancadas-reuniao"]["titles"] == [
+            ["h2", "advanced-heading", "Opções avançadas da reunião"]]
+        for item in accordions.values():
+            title = item["titles"][0][2]
+            assert item["summaryText"] == title, item
+            first_word = title.split()[0]
+            assert not [text for text in item["repeated"] if first_word in text], item
+            assert item["labelled"][0] == {"tag": "details", "inSummary": True, "name": title}
+            assert all(entry["inSummary"] for entry in item["labelled"]), item
+        assert [entry["tag"] for entry in accordions["apoio-participantes"]["labelled"]] == [
+            "details", "form"]
+        assert "section" in [entry["tag"] for entry in accordions["apoio-transcricao"]["labelled"]]
+
+
+FOCUS_JS = r"""
+const MEETING = __MEETING__;
+let keyCount = 0;
+// Tecla de verdade pelo DevTools, como no teste dos acordeões.
+async function key(name) {
+  const doc = appDocument();
+  const value = {Tab: "Tab", Enter: "Enter"}[name];
+  keyCount += 1;
+  const arrived = new Promise((resolve, reject) => {
+    const up = (event) => {
+      if (event.key !== value || !event.isTrusted) return;
+      doc.removeEventListener("keyup", up, true);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => reject(new Error(`a tecla ${name} não chegou`)), 10000);
+    doc.addEventListener("keyup", up, true);
+  });
+  await step(`__KEY_STEP__${name}:${keyCount}`);
+  await arrived;
+  await still(doc);
+}
+function ring(node) {
+  const css = styleOf(node);
+  return {name: node.id || node.tagName.toLowerCase() + ":" + node.textContent.trim().slice(0, 30),
+    visible: node.matches(":focus-visible"), outline: css.outlineStyle, width: css.outlineWidth,
+    offset: css.outlineOffset, radius: css.borderTopLeftRadius,
+    focused: node.ownerDocument.activeElement === node};
+}
+const active = () => appDocument().activeElement;
+const out = {};
+for (const width of [375, 1265]) {
+  await configure({meetings: [MEETING]});
+  await openApp("#/gravar", {width, height: 812});
+  const doc = appDocument();
+  await waitFor(() => doc.getElementById("capture-title"), "gravar");
+  await still(doc);
+  const routes = [];
+  // Troca de rota pelo teclado: foca a aba, Enter, título com foco e sem moldura; Tab, anel.
+  for (const tab of ["historico", "privacidade", "configuracoes", "gravar"]) {
+    doc.querySelector(`.tab-bar a[data-tab="${tab}"]`).focus({focusVisible: true});
+    const link = ring(active());
+    await key("Enter");
+    await waitFor(() => !doc.getElementById(`view-${tab}`).hidden, `rota ${tab}`);
+    await still(doc);
+    const title = ring(active());
+    await key("Tab");
+    routes.push({tab, link, title, next: ring(active())});
+  }
+  // Histórico → reunião pela lista, com Enter.
+  appWindow().location.hash = "#/historico";
+  await waitFor(() => active().id === "history-heading", "tu{00ED}tulo do histu{00F3}rico");
+  await sleep(300);
+  const row = await waitFor(() => doc.querySelector(".history-link"), "lista");
+  await still(doc);
+  row.focus({focusVisible: true});
+  await key("Enter");
+  await waitFor(() => doc.getElementById("apoio-participantes"), "reuniu{00E3}o");
+  await still(doc);
+  const meetingTitle = ring(active());
+  // Summary: Tab de verdade a partir do controle anterior; anel com canto arredondado.
+  const summary = doc.querySelector("#apoio-participantes > summary");
+  const order = tabbables(doc);
+  order[order.indexOf(summary) - 1].focus({focusVisible: true});
+  await key("Tab");
+  const closedSummary = ring(active());
+  await key("Enter");
+  const openSummary = ring(active());
+  // Depois de renomear, o app foca o título do acordeão: sem moldura.
+  doc.getElementById("speakers-heading").focus();
+  await still(doc);
+  const speakers = ring(active());
+  out[width] = {routes, meetingTitle, closedSummary, openSummary, speakers};
+}
+return out;
+"""
+
+DEVTOOLS_KEYS["Tab"] = {"key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}
+
+FOCUS_TITLES = {"historico": "history-heading", "privacidade": "privacy-heading",
+                "configuracoes": "settings-heading", "gravar": "capture-title"}
+
+
+def test_heading_focus_is_silent_and_controls_keep_the_ring(browser: Path) -> None:
+    script = (FOCUS_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__KEY_STEP__", KEY_STEP))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, V7_HELPERS_JS + script, timeout=120,
+                         extra_flags=(FULL_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    # 2 larguras x (4 rotas x Enter e Tab + reunião + summary + Enter no summary).
+    assert keyboard.sent == (["Enter", "Tab"] * 4 + ["Enter", "Tab", "Enter"]) * 2
+
+    def has_ring(item: dict[str, Any]) -> bool:
+        return (item["focused"] and item["visible"] and item["outline"] == "solid"
+                and item["width"] == "2px" and item["offset"] == "4px")
+
+    for width in ("375", "1265"):
+        found = result[width]
+        for route in found["routes"]:
+            # DC-15.1: o título recebe o foco do teclado (é :focus-visible) e não tem moldura.
+            title = route["title"]
+            assert title["name"] == FOCUS_TITLES[route["tab"]], route
+            assert title["focused"] and title["visible"] and title["outline"] == "none", route
+            # DC-15.2: aba e o controle seguinte mantêm o anel de 2 px com recuo de 4 px.
+            assert has_ring(route["link"]) and has_ring(route["next"]), route
+            assert route["next"]["name"] != title["name"], route
+        meeting = found["meetingTitle"]
+        assert meeting["focused"] and meeting["outline"] == "none", meeting
+        speakers = found["speakers"]
+        assert speakers["name"] == "speakers-heading" and speakers["outline"] == "none", speakers
+        closed, opened = found["closedSummary"], found["openSummary"]
+        assert closed["name"].startswith("summary:Participantes"), closed
+        assert has_ring(closed) and has_ring(opened), found
+        assert closed["radius"] == "24px" and opened["radius"] == "24px", found
+
+
+MOTION_V7_JS = r"""
+const MEETING = __MEETING__;
+await configure({meetings: [MEETING]});
+await openApp(`#/reuniao/${MEETING.meeting.id}`, {width: 375, height: 812});
+const doc = appDocument();
+await waitFor(() => doc.getElementById("apoio-participantes"), "reunião");
+await still(doc);
+const ms = (text) => Math.max(...text.split(",").map((part) => {
+  const value = parseFloat(part);
+  return Math.round((part.trim().endsWith("ms") ? value : value * 1000) * 1000) / 1000;
+}));
+const animationOf = (node, pseudo) => {
+  const items = node.getAnimations({subtree: Boolean(pseudo)})
+    .filter((item) => item instanceof appWindow().CSSAnimation)
+    .filter((item) => !pseudo || item.effect.pseudoElement === pseudo);
+  return items.map((item) => ({name: item.animationName,
+    duration: Math.round(item.effect.getComputedTiming().duration * 1000) / 1000,
+    properties: [...new Set(item.effect.getKeyframes().flatMap((frame) => Object.keys(frame)
+      .filter((prop) => !["offset", "computedOffset", "easing", "composite"].includes(prop))))]
+      .sort()}));
+};
+const result = {};
+const arrow = doc.querySelector("#apoio-participantes > summary > .ui-icon");
+result.arrow = ms(styleOf(arrow).transitionDuration);
+// Aba: troca de rota pelo app.
+appWindow().location.hash = "#/privacidade";
+const view = await waitFor(() => {
+  const node = doc.getElementById("view-privacidade");
+  return node && !node.hidden ? node : null;
+}, "privacidade");
+result.tab = {className: view.classList.contains("view-enter"), animations: animationOf(view),
+  computed: ms(styleOf(view).animationDuration)};
+await still(doc);
+result.tabAfter = {className: view.classList.contains("view-enter"), hidden: view.hidden};
+// Diálogo.
+const dialog = doc.getElementById("consent-dialog");
+dialog.showModal();
+result.dialog = {animations: animationOf(dialog), computed: ms(styleOf(dialog).animationDuration),
+  open: dialog.open};
+await still(doc);
+dialog.close();
+// Toque: transição só de transform e a regra :active com escala 0,98.
+const button = doc.getElementById("btn-privacy-connection");
+const buttonCss = styleOf(button);
+const active = [];
+walkRules(doc, (rule) => {
+  if (rule.selectorText && /(^|,\s*)button:active/.test(rule.selectorText)) {
+    active.push([rule.style.transform, rule.style.transitionDuration]);
+  }
+});
+result.touch = {property: buttonCss.transitionProperty, duration: ms(buttonCss.transitionDuration),
+  active};
+// Seta do acordeão e gravação.
+const indicator = doc.getElementById("rec-indicator");
+indicator.classList.add("is-active");
+await settle(doc);
+const pulse = appWindow().getComputedStyle(indicator, "::before");
+result.recording = {name: pulse.animationName, duration: ms(pulse.animationDuration)};
+indicator.classList.remove("is-active");
+// Só opacity e transform: toda transição declarada e todo @keyframes das folhas do app.
+const transitions = [];
+const keyframes = [];
+walkRules(doc, (rule) => {
+  if (rule.constructor.name === "CSSKeyframesRule") {
+    for (const frame of rule.cssRules) {
+      keyframes.push([rule.name, [...frame.style]]);
+    }
+  } else if (rule.style && rule.style.transitionProperty) {
+    transitions.push([rule.selectorText, rule.style.transitionProperty]);
+  }
+});
+result.transitions = transitions;
+result.keyframes = keyframes;
+// Movimento reduzido: nenhum elemento passa de 0,01 ms (RNF-05).
+dialog.showModal();
+await settle(doc);
+const slow = [];
+for (const node of doc.querySelectorAll("*")) {
+  for (const pseudo of [null, "::before", "::after"]) {
+    const css = appWindow().getComputedStyle(node, pseudo);
+    const longest = Math.max(ms(css.transitionDuration), ms(css.animationDuration));
+    if (longest > 0.01) slow.push(`${node.tagName.toLowerCase()}#${node.id}${pseudo || ""}`);
+  }
+}
+dialog.close();
+result.slow = slow.slice(0, 20);
+result.reduced = appWindow().matchMedia("(prefers-reduced-motion: reduce)").matches;
+return result;
+"""
+
+
+def test_motion_is_short_and_off_when_reduced(browser: Path) -> None:
+    script = MOTION_V7_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+    with browser_harness(browser) as harness:
+        full = run(harness, V7_HELPERS_JS + script, timeout=90, extra_flags=(FULL_MOTION,))
+        reduced = run(harness, V7_HELPERS_JS + script, timeout=90,
+                      extra_flags=(REDUCE_MOTION,))
+
+    enter = {"name": "surface-enter", "duration": 240, "properties": ["opacity", "transform"]}
+    assert full["reduced"] is False and reduced["reduced"] is True
+    # DC-16.1 e .2: aba e diálogo entram em 240 ms, só com opacity e transform.
+    assert full["tab"] == {"className": True, "animations": [enter], "computed": 240}
+    assert full["tabAfter"] == {"className": False, "hidden": False}
+    assert full["dialog"] == {"animations": [enter], "computed": 240, "open": True}
+    # Toque: 0,98 em 140 ms, só transform.
+    assert full["touch"]["property"] == "transform" and full["touch"]["duration"] == 140
+    assert ["scale(0.98)", ""] in full["touch"]["active"]
+    assert full["arrow"] == 140
+    assert full["recording"]["name"] == "recording-pulse"
+    for selector, prop in full["transitions"]:
+        assert set(prop.replace(" ", "").split(",")) <= {"transform", "opacity", "none"}, selector
+    for name, props in full["keyframes"]:
+        assert set(props) <= {"transform", "opacity"}, name
+    # DC-16.3 e RNF-05: imediato com movimento reduzido, e tudo continua funcionando.
+    for name in ("tab", "dialog"):
+        assert reduced[name]["computed"] <= 0.01, reduced[name]
+        assert all(item["duration"] <= 0.01 for item in reduced[name]["animations"]), reduced
+    assert reduced["tabAfter"] == {"className": False, "hidden": False}
+    assert reduced["dialog"]["open"] is True
+    assert reduced["touch"]["duration"] <= 0.01 and reduced["arrow"] <= 0.01
+    assert reduced["recording"]["name"] == "none" or reduced["recording"]["duration"] <= 0.01
+    assert reduced["slow"] == []
+
+
+FOOTER_JS = r"""
+const out = {};
+for (const width of [360, 375, 390, 768, 769, 1265]) {
+  await openApp("#/gravar", {width, height: 800});
+  const doc = appDocument();
+  const footer = await waitFor(() => doc.querySelector(".site-footer"), "rodapé");
+  await doc.fonts.ready;
+  await still(doc);
+  const text = doc.getElementById("site-footer-text");
+  const link = footer.querySelector("a");
+  out[width] = {height: box(footer).height, display: styleOf(footer).display,
+    textHeight: box(text).height, lineHeight: parseFloat(styleOf(text).lineHeight),
+    textColor: styleOf(text).color, linkColor: link && styleOf(link).color,
+    link: link && {href: link.getAttribute("href"), text: link.textContent.trim(),
+      parent: link.parentElement === footer, insideText: text.contains(link),
+      top: box(link).y >= box(footer).y - 0.5,
+      bottom: box(link).bottom <= box(footer).bottom + 0.5},
+    footerText: text.textContent, overflow: text.scrollWidth - text.clientWidth};
+}
+// O link leva à Privacidade, que tem a informação que sai do rodapé no celular.
+const doc = appDocument();
+doc.querySelector(".site-footer a").click();
+const privacy = await waitFor(() => {
+  const node = doc.getElementById("view-privacidade");
+  return node && !node.hidden ? node : null;
+}, "privacidade");
+out.privacy = privacy.textContent.replace(/\s+/g, " ");
+out.hash = appWindow().location.hash;
+return out;
+"""
+
+
+def test_footer_only_on_desktop(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + FOOTER_JS, timeout=90, extra_flags=(REDUCE_MOTION,))
+
+    phrase = "Processamento local no seu PC · Exclusão definitiva disponível no Histórico"
+    # DC-08.1: some até 768 px.
+    for width in ("360", "375", "390", "768"):
+        assert result[width]["height"] == 0 and result[width]["display"] == "none", result[width]
+    # DC-08.2: no desktop, uma linha de 40 px, #43494F e link para Privacidade.
+    for width in ("769", "1265"):
+        found = result[width]
+        assert found["height"] == 40, found
+        assert found["textHeight"] <= found["lineHeight"] + 0.5, found
+        assert found["textColor"] == found["linkColor"] == "rgb(67, 73, 79)", found
+        assert found["link"] == {"href": "#/privacidade", "text": "Privacidade", "parent": True,
+                                 "insideText": False, "top": True, "bottom": True}, found
+        assert found["footerText"] == phrase
+    assert result["1265"]["overflow"] == 0
+    # DC-08.3: a informação do rodapé está em Privacidade.
+    assert result["hash"] == "#/privacidade"
+    privacy = result["privacy"]
+    assert "O cras.atas processa as reuniões no seu PC." in privacy
+    assert "A exclusão definitiva está sempre disponível no Histórico." in privacy

@@ -180,10 +180,18 @@ h1,
 h2 {
   color: var(--ink-dark);
   font-family: var(--f-display);
-  font-size: clamp(1.375rem, 5vw, 2rem);
+  font-size: 1.875rem;
   font-style: italic;
   font-weight: 500;
   line-height: var(--line-display);
+}
+
+/* Título da tela (DC-07.1): 30 px no celular, 40 px no desktop. */
+@media (min-width: 769px) {
+  h1,
+  h2 {
+    font-size: 2.5rem;
+  }
 }
 
 h3,
@@ -739,7 +747,7 @@ time {
 }
 
 .example-minutes h3 {
-  font-size: 1.25rem;
+  font-size: 1.125rem;
 }
 
 .example-minutes h4 {
@@ -985,7 +993,7 @@ body { overflow-x: hidden; }
 @media screen { body { display: flex; flex-direction: column; } .main-content { flex: 1 0 auto; } }
 h1, h2, h3, p, li, label, a, dd, dt { overflow-wrap: anywhere; }
 h1, h2 { margin: 0 0 var(--space-3); }
-h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-size: 1.0625rem; font-weight: 500; }
+h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-family: var(--f-body); font-size: 1.125rem; font-weight: 500; }
 p { margin: 0 0 var(--space-3); }
 
 button, .button-link, .btn-secondary {
@@ -1101,6 +1109,10 @@ summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary > .ui-icon { width: 20px; height: 20px; margin-left: auto; transition: transform var(--motion-fast); }
 details[open] > summary > .ui-icon { transform: rotate(90deg); }
+/* Anel do acordeão acompanha o canto do card (DC-15.2), com os mesmos 2 px e 4 px de recuo. */
+summary:focus-visible { border-radius: var(--radius-control); }
+details.card > summary:focus-visible { border-radius: var(--radius-surface); }
+details.card[open] > summary:focus-visible { border-radius: var(--radius-surface) var(--radius-surface) 0 0; }
 .card.is-highlighted { border: 2px solid var(--ink-dark); }
 /* Reprocessar com outro motor: <details> discreto, alvo de toque de 44px. */
 details.card summary { display: flex; min-height: var(--target-primary); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }
@@ -1161,9 +1173,51 @@ dialog {
   color: var(--ink-dark);
 }
 dialog::backdrop { background: rgba(7, 8, 10, 0.78); }
-dialog h2 { font-size: 1.5rem; }
+/* Título em card, acordeão ou diálogo (DC-07.1): 24 px. */
+.card h2,
+.delivery-surface > h2,
+.minutes-editor h2,
+dialog h2,
+summary h2 { font-size: 1.5rem; }
+summary h2 { min-width: 0; margin: 0; flex: 1 1 auto; }
 
-.site-footer p { margin: 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
+/* Ata em 17 px na tela (DC-07.1); o PDF segue o print.css. */
+@media screen { .minutes { font-size: 1.0625rem; } }
+
+/* Rodapé (DC-08): some até 768 px; no desktop, uma linha de 40 px com link para Privacidade. */
+.site-footer p,
+.site-footer a { margin: 0; color: var(--ink-muted-light); font-size: 0.9375rem; }
+.site-footer p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-footer a { display: inline-flex; min-height: 0; flex: none; align-self: stretch; align-items: center; }
+
+@media (max-width: 768px) {
+  .site-footer { display: none; }
+}
+
+@media (min-width: 769px) {
+  .site-footer { display: flex; height: 40px; align-items: center; justify-content: center; gap: var(--space-4); padding-block: 0; }
+}
+
+/* Movimento (DC-16): diálogo e aba entram em 240 ms; toque reduz a 0,98 em 140 ms. Só
+   opacity e transform. Com movimento reduzido, a regra de prefers-reduced-motion zera tudo. */
+@keyframes surface-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+dialog[open],
+.view-enter { animation: surface-enter var(--motion-base); }
+
+button,
+.button-link { transition: transform var(--motion-fast); }
+
+button:active,
+.button-link:active { transform: scale(0.98); }
+
+/* Foco programático no título da tela não desenha moldura (DC-15.1); controles mantêm o anel. */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus { outline: none; }
 
 @media (min-width: 720px) {
   .card { padding: var(--space-6); }
