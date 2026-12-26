@@ -2139,12 +2139,19 @@ class _RealInput(_Keyboard):
                     continue
                 label = steps[seen]
                 seen += 1
-                if not label.startswith(("tecla:", "clique:")):
+                if not label.startswith(("tecla:", "clique:", "toque:")):
                     continue
                 if devtools is None:
                     devtools = _DevTools(_page_socket(self.port))
                     devtools.call("Emulation.setFocusEmulationEnabled", enabled=True)
                 parts = label.split(":")
+                if parts[0] == "toque":
+                    point = {"x": float(parts[3]), "y": float(parts[4])}
+                    devtools.call("Emulation.setTouchEmulationEnabled", enabled=True)
+                    devtools.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
+                    devtools.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                    self.sent.append("toque")
+                    continue
                 if parts[0] == "clique":
                     x, y = float(parts[3]), float(parts[4])
                     devtools.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
@@ -2905,8 +2912,7 @@ async function probe(doc, name, dialog, cancel, isOpener) {
     body.scrollTop = 0;
     await settle(doc);
   }
-  // Em 320 fecha por Cancelar; em 1265, por um Esc de verdade (DevTools).
-  if (doc.defaultView.innerWidth > 768) found.escape = await pressEscape(doc);
+  if (closeWithEscape) found.escape = await pressEscape(doc);
   else cancel.click();
   await waitFor(() => !dialog.open, `${name} fechado`);
   await sleep(120);
@@ -2920,91 +2926,95 @@ async function openWith(doc, opener) {
   await settle(doc);
   opener.click();
 }
+let closeWithEscape;
 const out = {};
 for (const [width, height] of [[320, 640], [1265, 800]]) {
-  const items = [];
-  // Gravar: consentimento, exemplo e conexão (o banner offline aberto à mão).
-  await configure({meetings: [MEETING]});
-  let win = await openApp("#/gravar", {width, height});
-  let doc = appDocument();
-  win.focus();
-  if (!safeArea) {
-    walkRules(doc, (rule) => {
-      if (rule.constructor.name === "CSSMediaRule"
-        && rule.media.mediaText.includes("max-width: 768px")) {
-        for (const inner of rule.cssRules) {
-          if (inner.selectorText === "dialog"
-            && inner.cssText.includes("safe-area-inset-bottom")) {
-            safeArea = true;
+  for (closeWithEscape of [false, true]) {
+    const items = [];
+    // Gravar: consentimento, exemplo e conexão (o banner offline aberto à mão).
+    await configure({meetings: [MEETING]});
+    let win = await openApp("#/gravar", {width, height});
+    let doc = appDocument();
+    win.focus();
+    if (!safeArea) {
+      walkRules(doc, (rule) => {
+        if (rule.constructor.name === "CSSMediaRule"
+          && rule.media.mediaText.includes("max-width: 768px")) {
+          for (const inner of rule.cssRules) {
+            if (inner.selectorText === "dialog"
+              && inner.cssText.includes("safe-area-inset-bottom")) {
+              safeArea = true;
+            }
           }
         }
-      }
-    });
+      });
+    }
+    const record = await waitFor(() => {
+      const node = doc.getElementById("btn-record");
+      return node && !node.disabled ? node : null;
+    }, "botão de gravar");
+    await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"),
+      "/health");
+    class FakeRecorder extends win.EventTarget {
+      constructor() { super(); this.mimeType = "audio/webm"; this.state = "inactive"; }
+      static isTypeSupported(type) { return type.startsWith("audio/webm"); }
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; this.dispatchEvent(new win.Event("stop")); }
+    }
+    Object.defineProperty(win, "MediaRecorder", {configurable: true, writable: true,
+      value: FakeRecorder});
+    Object.defineProperty(win.navigator, "mediaDevices", {configurable: true, value: {
+      getUserMedia: async () => new win.MediaStream()}});
+    await openWith(doc, record);
+    items.push(await probe(doc, "consent", doc.getElementById("consent-dialog"),
+      doc.getElementById("consent-cancel"), (node) => node === record));
+    const example = doc.getElementById("btn-example");
+    await openWith(doc, example);
+    items.push(await probe(doc, "example", doc.getElementById("example-dialog"),
+      doc.getElementById("btn-example-close"), (node) => node === example));
+    const banner = doc.getElementById("offline-banner");
+    banner.hidden = false;
+    const connection = doc.getElementById("btn-open-connection");
+    await openWith(doc, connection);
+    items.push(await probe(doc, "connection", doc.getElementById("connection-dialog"),
+      doc.getElementById("connection-cancel"), (node) => node === connection));
+    banner.hidden = true;
+    // Reunião: o pedido de exclusão definitiva.
+    await configure({meetings: [MEETING]});
+    win = await openApp(`#/reuniao/${ID}`, {width, height});
+    doc = appDocument();
+    const advanced = await waitFor(() => doc.getElementById("opcoes-avancadas-reuniao"), "opções");
+    advanced.open = true;
+    const remove = await waitFor(() => doc.querySelector(".danger-footer .btn-tertiary-danger"),
+      "excluir");
+    await openWith(doc, remove);
+    items.push(await probe(doc, "confirm", doc.getElementById("confirm-dialog"),
+      doc.querySelector("[data-confirm-cancel]"), (node) => node === remove));
+    // Histórico: o 401 da busca abre o pareamento.
+    await configure({meetings: [MEETING]});
+    win = await openApp("#/historico", {width, height});
+    doc = appDocument();
+    const search = await waitFor(() => doc.querySelector('#history-search button[type="submit"]'),
+      "busca");
+    await waitFor(async () => (await apiRequests()).some((item) => item.path === "/meetings"),
+      "lista carregada");
+    await sleep(150);
+    await configure({meetings: [MEETING], failures: [{method: "GET", path: "/meetings",
+      status: 401, code: "unauthorized", message: "Pareie o aparelho."}]});
+    await openWith(doc, search);
+    items.push(await probe(doc, "pair", doc.getElementById("pair-dialog"),
+      doc.getElementById("pair-cancel"), (node) => node === search));
+    // Ajustes: o aviso antes de ligar a IA (o botão pode ser redesenhado: vale o seletor).
+    await configure({meetings: [MEETING]});
+    win = await openApp("#/configuracoes", {width, height});
+    doc = appDocument();
+    const turnOn = await waitFor(() => doc.querySelector(AI_ON), "ligar a IA");
+    await openWith(doc, turnOn);
+    items.push(await probe(doc, "ai-consent", doc.getElementById("ai-consent-dialog"),
+      doc.getElementById("ai-consent-cancel"), (node) => node.matches(AI_ON)));
+    out[width] ??= [];
+    out[width].push(items);
   }
-  const record = await waitFor(() => {
-    const node = doc.getElementById("btn-record");
-    return node && !node.disabled ? node : null;
-  }, "botão de gravar");
-  await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"),
-    "/health");
-  class FakeRecorder extends win.EventTarget {
-    constructor() { super(); this.mimeType = "audio/webm"; this.state = "inactive"; }
-    static isTypeSupported(type) { return type.startsWith("audio/webm"); }
-    start() { this.state = "recording"; }
-    stop() { this.state = "inactive"; this.dispatchEvent(new win.Event("stop")); }
-  }
-  Object.defineProperty(win, "MediaRecorder", {configurable: true, writable: true,
-    value: FakeRecorder});
-  Object.defineProperty(win.navigator, "mediaDevices", {configurable: true, value: {
-    getUserMedia: async () => new win.MediaStream()}});
-  await openWith(doc, record);
-  items.push(await probe(doc, "consent", doc.getElementById("consent-dialog"),
-    doc.getElementById("consent-cancel"), (node) => node === record));
-  const example = doc.getElementById("btn-example");
-  await openWith(doc, example);
-  items.push(await probe(doc, "example", doc.getElementById("example-dialog"),
-    doc.getElementById("btn-example-close"), (node) => node === example));
-  const banner = doc.getElementById("offline-banner");
-  banner.hidden = false;
-  const connection = doc.getElementById("btn-open-connection");
-  await openWith(doc, connection);
-  items.push(await probe(doc, "connection", doc.getElementById("connection-dialog"),
-    doc.getElementById("connection-cancel"), (node) => node === connection));
-  banner.hidden = true;
-  // Reunião: o pedido de exclusão definitiva.
-  await configure({meetings: [MEETING]});
-  win = await openApp(`#/reuniao/${ID}`, {width, height});
-  doc = appDocument();
-  const advanced = await waitFor(() => doc.getElementById("opcoes-avancadas-reuniao"), "opções");
-  advanced.open = true;
-  const remove = await waitFor(() => doc.querySelector(".danger-footer .btn-tertiary-danger"),
-    "excluir");
-  await openWith(doc, remove);
-  items.push(await probe(doc, "confirm", doc.getElementById("confirm-dialog"),
-    doc.querySelector("[data-confirm-cancel]"), (node) => node === remove));
-  // Histórico: o 401 da busca abre o pareamento.
-  await configure({meetings: [MEETING]});
-  win = await openApp("#/historico", {width, height});
-  doc = appDocument();
-  const search = await waitFor(() => doc.querySelector('#history-search button[type="submit"]'),
-    "busca");
-  await waitFor(async () => (await apiRequests()).some((item) => item.path === "/meetings"),
-    "lista carregada");
-  await sleep(150);
-  await configure({meetings: [MEETING], failures: [{method: "GET", path: "/meetings",
-    status: 401, code: "unauthorized", message: "Pareie o aparelho."}]});
-  await openWith(doc, search);
-  items.push(await probe(doc, "pair", doc.getElementById("pair-dialog"),
-    doc.getElementById("pair-cancel"), (node) => node === search));
-  // Ajustes: o aviso antes de ligar a IA (o botão pode ser redesenhado: vale o seletor).
-  await configure({meetings: [MEETING]});
-  win = await openApp("#/configuracoes", {width, height});
-  doc = appDocument();
-  const turnOn = await waitFor(() => doc.querySelector(AI_ON), "ligar a IA");
-  await openWith(doc, turnOn);
-  items.push(await probe(doc, "ai-consent", doc.getElementById("ai-consent-dialog"),
-    doc.getElementById("ai-consent-cancel"), (node) => node.matches(AI_ON)));
-  out[width] = items;
 }
 return {safeArea, windows: out};
 """
@@ -3082,18 +3092,75 @@ def test_six_dialogs_fit_order_and_return_focus(browser: Path) -> None:
             harness.done.set()
             keyboard.join(timeout=10)
     assert keyboard.error is None, keyboard.error
-    # Em 1265 os seis fecham por um Esc de verdade; em 320, por Cancelar.
-    assert keyboard.sent == ["Escape"] * 6
-    for item in result["windows"]["1265"]:
-        assert item.get("escape") is True, item["name"]
-    for item in result["windows"]["320"]:
-        assert "escape" not in item, item["name"]
+    assert keyboard.sent == ["Escape"] * 12
     assert result["safeArea"], "nenhuma regra de diálogo no celular usa safe-area-inset-bottom"
     assert sorted(result["windows"]) == ["1265", "320"]
-    for width, items in result["windows"].items():
-        assert [item["name"] for item in items] == DIALOG_NAMES
-        for item in items:
-            _assert_dialog(int(width), item)
+    for width, rounds in result["windows"].items():
+        assert len(rounds) == 2
+        for escape, items in zip((False, True), rounds, strict=True):
+            assert [item["name"] for item in items] == DIALOG_NAMES
+            for item in items:
+                assert item.get("escape", False) is escape, item["name"]
+                _assert_dialog(int(width), item)
+
+
+CONNECTION_GEOMETRY_JS = r"""
+await configure({meetings: []});
+await openApp("#/privacidade", {width: __WIDTH__, height: __HEIGHT__});
+const doc = appDocument();
+const opener = await waitFor(() => doc.getElementById("btn-privacy-connection"), "configurar");
+opener.focus();
+opener.click();
+const dialog = doc.getElementById("connection-dialog");
+const input = doc.getElementById("connection-url");
+await waitFor(() => dialog.open && doc.activeElement === input, "foco inicial no endereço");
+await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished));
+await settle(doc);
+const body = dialog.querySelector(".dialog-body");
+const result = {field: box(input), body: box(body), frame: box(dialog)};
+body.scrollTop = body.scrollHeight;
+await settle(doc);
+const reset = doc.getElementById("connection-reset");
+const rect = box(reset);
+const x = rect.x + rect.width / 2;
+const y = rect.y + rect.height / 2;
+result.reset = rect;
+result.scroll = body.scrollTop;
+result.hit = doc.elementFromPoint(x, y) === reset;
+if (__WIDTH__ === 667 && result.hit) {
+  let touch = false;
+  reset.addEventListener("touchend", (event) => { touch = event.isTrusted; }, {once: true});
+  const outer = frame.getBoundingClientRect();
+  await step(`toque:reset:1:${outer.x + frame.clientLeft + x}:${outer.y + frame.clientTop + y}`);
+  await waitFor(() => !dialog.open, "toque restaurou a origem e fechou o diálogo");
+  result.touch = touch;
+}
+return result;
+"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(667, 240), (195, 422)])
+def test_connection_controls_in_small_windows(browser: Path, width: int, height: int) -> None:
+    script = CONNECTION_GEOMETRY_JS.replace("__WIDTH__", str(width)).replace("__HEIGHT__", str(height))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        pointer = _RealInput(harness, port)
+        pointer.start()
+        try:
+            result = run(harness, script, timeout=60,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            pointer.join(5)
+    assert pointer.error is None, pointer.error
+    frame, field, body = (result[key] for key in ("frame", "field", "body"))
+    if width == 195:
+        assert body["y"] <= field["y"] and field["bottom"] <= body["bottom"], result
+        assert 0 <= field["x"] and field["right"] <= width, result
+    else:
+        reset = result["reset"]
+        assert result["scroll"] > 0 and frame["y"] <= reset["y"] < reset["bottom"] <= height, result
+        assert result["hit"] and result["touch"] and pointer.sent == ["toque"], result
 
 
 DELETE_JS = r"""
@@ -3178,6 +3245,8 @@ for (const width of [375, 1265]) {
   await openDelete();
   dialog.querySelector("[data-confirm-cancel]").click();
   await waitFor(() => !dialog.open, "exclusão cancelada");
+  row.afterCancel = {...okState(doc), back: doc.activeElement === remove,
+    deletes: await count("DELETE", () => true)};
   regenerate.focus();
   regenerate.click();
   await waitFor(() => dialog.open, "substituir a ata");
@@ -3232,7 +3301,7 @@ def test_delete_confirmation_is_red_safe_and_resets(browser: Path) -> None:
         where = f"{width}px"
         assert row["danger"] == DANGER_STATE, (where, row["danger"])
         assert row["dangerAgain"] == DANGER_STATE, (where, row["dangerAgain"])
-        for key in ("afterEnter", "afterEscape"):
+        for key in ("afterEnter", "afterEscape", "afterCancel"):
             found = row[key]
             assert row["enterTrusted"] and row["escapeTrusted"], where
             # Foco inicial em Cancelar: a tecla cancela, nada sai para o servidor.
