@@ -2,7 +2,7 @@
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto para V5/V9 após o merge da V4 (#206). V5 aguarda o merge da emenda.'
+status: 'G3 reaberto para a V8 após o merge da V7 (#213). V8 aguarda o merge da emenda.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-25T16:11:46-03:00'
+locked_at: '2026-12-26T04:31:43-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -79,7 +79,8 @@ g3:
     - {date: '2026-12-25', code_read_sha: b432baff6980c0f608ccdc864362e3cc0a442dc9, slices: [V5, V6, V13, V14], what: 'varredura da V5 a V17: sete linhas entram em allowed_test_changes (cinco testes novos) e duas ganham detalhe; test_fullstack_e2e.py muda uma frase na V13; textos que ficam como estao na secao 4.2 do plano; nenhum requisito muda', evidence: 'plan.md, secao 4.2',
       approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-25', code_read_sha: d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec, slices: [V5, V9], what: 'V5 cria e testa .btn-danger em diálogo simulado. V9 integra só na exclusão definitiva.', evidence: 'plan.md, 4.1, 4.2 e matriz DC-10/DC-19', approval: 'novo G3 por @afcc2000'}
-  until_approved: V5 reservada sem edição até o merge desta emenda
+    - {date: '2026-12-26', code_read_sha: b54d25dcab638b37790236c5b4024d85ee71526f, slices: [V8], what: 'allowed_test_changes da V8 ganha test_capture_tabs_preserve_wrapping_and_example_outline, criado na V5; nenhum requisito muda', evidence: 'plan.md, secao 4.2', approval: 'novo G3 por @afcc2000'}
+  until_approved: V8 reservada sem edição até o merge desta emenda
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -663,7 +664,7 @@ slices:
       - {path: frontend/js/app.js, action: alterado, responsibility: speechSpace() desconta a barra}
       - {path: frontend/js/viewport.js, action: alterado, responsibility: Só se a medida real pedir}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
-      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
+      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas e lista fechada}
       - {path: tests/unit/test_frontend_ai_settings.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_transcript.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/integration/test_frontend_wave4_browser.py, action: alterado, responsibility: Lista fechada}
@@ -694,6 +695,8 @@ slices:
         - {test: 'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start', change: Espaço livre desconta barra ou cápsula, guarantee_kept: Fala focada visível
             ou com o começo visível}
         - {test: 'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error', change: Mesmo desconto, guarantee_kept: Fala continua visível depois do erro}
+        - {test: 'tests/integration/test_frontend_visual_browser.py::test_capture_tabs_preserve_wrapping_and_example_outline', change: 'Só a parte das abas, com o trecho do plan.md 4.2: quatro ícones (visíveis até 768 px, escondidos a 1265 px) e os quatro rótulos completos, em uma linha e sem corte, a 360, 375, 390 e 1265 px',
+           guarantee_kept: 'Rótulos completos e legíveis; botão de exemplo com 48 px e borda 1px solid rgb(242, 245, 247), com as duas linhas sem mudança. 320 px segue em test_navigation_fits_and_keeps_its_place'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
     browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular.
