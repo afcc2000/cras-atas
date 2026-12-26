@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Lint, tests, frontend static checks, and repository hygiene
+  verify-unit-static:
+    name: Unit tests, lint, frontend static checks, and repository hygiene
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -42,8 +42,8 @@ jobs:
       - name: Run Ruff
         run: uv run ruff check backend tests
 
-      - name: Run unit and integration tests
-        run: uv run pytest tests/unit tests/integration -m "not ml_e2e" -v
+      - name: Run unit tests
+        run: uv run pytest tests/unit -m "not ml_e2e" -v
 
       - name: Verify frontend static files
         shell: powershell
@@ -52,3 +52,35 @@ jobs:
       - name: Audit public repository hygiene
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
+
+  verify-integration:
+    name: Integration and browser tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Run integration tests
+        run: uv run pytest tests/integration -m "not ml_e2e" -v
+
+  verify:
+    name: Lint, tests, frontend static checks, and repository hygiene
+    runs-on: windows-latest
+    timeout-minutes: 5
+    needs:
+      - verify-unit-static
+      - verify-integration
+    steps:
+      - name: Confirm parallel verification jobs passed
+        shell: powershell
+        run: Write-Host "Unit/static and integration/browser verification jobs passed."
