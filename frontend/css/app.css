@@ -7,7 +7,6 @@
 }
 
 html {
-  min-width: 320px;
   background: var(--bg-void);
   color: var(--ink-body);
   font-family: var(--f-body);
@@ -17,7 +16,6 @@ html {
 }
 
 body {
-  min-width: 320px;
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
@@ -481,7 +479,7 @@ time {
 @media screen {
   #audio-player-slot:has(.audio-player) {
     position: sticky;
-    top: 0;
+    top: var(--nav-top-space, 0px);
     z-index: 5;
     padding-top: max(var(--space-4), env(safe-area-inset-top));
     border-bottom: var(--border-width) solid var(--border-light);
@@ -498,6 +496,25 @@ time {
      foco. O teto em `vh` evita que, com zoom de 200%, a fala pare quase no rodapé da janela. */
   #apoio-transcricao:has(.audio-player) :is(.segment, .time-link) {
     scroll-margin-top: min(20rem, 60vh);
+  }
+
+  /* Janela estreita (V8, RNF-06, 195x422): sem piso de largura. Com o erro aberto, a linha de
+     controles rola para fora e o erro com "Tentar de novo" fica preso no topo; foco de teclado
+     num controle devolve o player inteiro. --player-controls = altura da linha de controles. */
+  @media (max-width: 319.98px) {
+    :root .main-content { padding-inline: var(--space-2); }
+    :root .site-header { flex-wrap: wrap; }
+    #apoio-transcricao > :not(summary) { padding: var(--space-2); }
+    #apoio-transcricao { --player-controls: 8rem; }
+    #audio-player-slot:has(.audio-player) { padding-top: var(--space-1); }
+    .audio-player-controls {
+      min-height: var(--player-controls);
+      align-content: flex-start;
+      gap: 0 var(--space-3);
+    }
+    #audio-player-slot:has(.audio-player-error:not([hidden])):not(:has(.audio-player-controls :focus-visible)) {
+      top: calc(-1 * var(--player-controls));
+    }
   }
 }
 
@@ -883,11 +900,8 @@ time {
   }
 
   :root .tab-bar a {
-    min-width: 0;
     padding-inline: var(--space-1);
     font-size: 0.875rem;
-    overflow-wrap: anywhere;
-    text-align: center;
   }
 }
 
@@ -1073,7 +1087,15 @@ legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
   font-weight: 500;
   text-decoration: none;
 }
-.tab-bar a[aria-current="page"] { border-color: var(--ink-on-dark); color: var(--ink-on-dark); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.4em; }
+.tab-bar a[aria-current="page"] { border-color: var(--ink-on-dark); background: var(--ink-on-dark); color: var(--ink-dark); text-decoration-thickness: 2px; text-underline-offset: 0.4em; }
+/* V8 (DC-06): ícone sobre o rótulo, que fica inteiro numa linha. No fluxo (janela baixa ou
+   estreita), as abas quebram em duas linhas da barra em vez de cortar o texto. */
+.tab-bar { flex-wrap: wrap; }
+.tab-bar a { min-width: max-content; flex-direction: column; gap: 2px; text-align: center; }
+.tab-bar .tab-label { white-space: nowrap; }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .tab-bar a[aria-current="page"] { text-decoration-line: underline; }
+}
 
 /* Captação (#07080A) com a única elevação permitida (.capture-tile). */
 .capture-tile h1 { margin-bottom: var(--space-2); }
@@ -1263,4 +1285,108 @@ button:disabled, .capture-tile button:disabled {
   form .btn-row { justify-content: flex-end; }
   form > button { display: flex; margin-inline-start: auto; }
   form .btn-row > button { flex: 0 1 auto; }
+}
+
+/* Navegação da V8 (DC-06, RF-06). Fora destas duas faixas (janela abaixo de 480 px de altura ou
+   de 320 px de largura) a barra fica no fluxo, logo abaixo do cabeçalho, como antes. */
+@media screen and (min-width: 320px) and (max-width: 768px) and (min-height: 480px) {
+  /* Celular: cabeçalho opaco de até 56 px, que rola com a página. */
+  .site-header {
+    min-height: 0;
+    flex-wrap: nowrap;
+    padding-block: max(var(--space-1), env(safe-area-inset-top)) var(--space-1);
+  }
+
+  /* Cápsula de 64 px. A 320 px com barra de rolagem clássica sobram 273 px: 2 px de recuo e
+     2 px entre abas deixam 65 px por aba para "Privacidade" (63,3 px a 12 px), sem borda. */
+  :root .tab-bar {
+    position: fixed;
+    z-index: 20;
+    right: max(var(--space-4), env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: max(var(--space-4), env(safe-area-inset-left));
+    height: 64px;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 32px;
+  }
+
+  :root .tab-bar a {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 29px;
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  :root:not([data-editing], [data-keyboard="open"]) { scroll-padding-bottom: 96px; }
+  :root:not([data-editing], [data-keyboard="open"]) body { padding-bottom: 104px; }
+
+  /* Editor ou teclado aberto: sai da tela, do Tab e da árvore de acessibilidade. */
+  :root[data-editing] .tab-bar,
+  :root[data-keyboard="open"] .tab-bar { visibility: hidden; }
+}
+
+@media screen and (min-width: 769px) and (min-height: 480px) {
+  /* Desktop: barra fixa no topo; marca e status ficam no cabeçalho, transparente e por cima. */
+  :root {
+    --nav-top-space: 64px;
+    --nav-edge: max(var(--space-4), calc((100% - var(--content-max)) / 2));
+    scroll-padding-top: 80px;
+  }
+
+  body { padding-top: 64px; }
+
+  .site-header {
+    position: fixed;
+    z-index: 21;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 64px;
+    min-height: 0;
+    flex-wrap: nowrap;
+    padding-block: 0;
+    padding-inline: var(--nav-edge);
+    border-bottom: 0;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .site-header > * { pointer-events: auto; }
+  .site-header .health-status { max-width: 14rem; font-size: 0.875rem; line-height: 1.25; }
+
+  :root .tab-bar {
+    position: fixed;
+    z-index: 20;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 64px;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding-block: 0;
+    padding-inline: calc(var(--nav-edge) + 7.5rem) calc(var(--nav-edge) + 14.5rem);
+    border-width: 0 0 var(--border-width);
+    border-radius: 0;
+  }
+
+  :root .tab-bar a {
+    min-height: var(--target-min);
+    flex: 0 1 auto;
+    padding-inline: var(--space-3);
+    border-color: transparent;
+    border-radius: 22px;
+    font-size: 0.9375rem;
+  }
+
+  /* "Texto 15 px em cápsula": o ícone fica no HTML, mas só aparece até 768 px. */
+  .tab-bar .ui-icon { display: none; }
+  .skip-link { z-index: 22; }
 }

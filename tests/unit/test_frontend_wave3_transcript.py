@@ -152,8 +152,14 @@ def test_player_sticks_to_the_top_of_the_transcript_on_screen() -> None:
     opener = "@media screen {"
     screen = _balanced(APP_CSS, APP_CSS.index(opener) + len(opener) - 1)
     slot = _css_rule(screen, "#audio-player-slot:has(.audio-player)")
-    for declaration in ("position: sticky;", "top: 0;", "background: var(--bg-ice);"):
+    for declaration in ("position: sticky;", "top: var(--nav-top-space, 0px);",
+                        "background: var(--bg-ice);"):
         assert declaration in slot, declaration
+    # V8: no desktop o player para logo abaixo da barra fixa de 64 px; no celular, no topo.
+    desktop = "@media screen and (min-width: 769px) and (min-height: 480px) {"
+    top_bar = _balanced(APP_CSS, APP_CSS.index(desktop) + len(desktop) - 1)
+    assert "--nav-top-space: 64px;" in top_bar
+    assert APP_CSS.count("--nav-top-space:") == 1
     # Fundo opaco: nada da fala aparece por trás do player.
     assert re.search(r"--bg-ice: #[0-9A-Fa-f]{6};", (FRONTEND / "css" / "tokens.css").read_text(
         encoding="utf-8"))
