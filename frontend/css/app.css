@@ -243,8 +243,9 @@ time {
   align-items: center;
   align-self: flex-start;
   gap: var(--space-1);
-  height: 28px;
-  padding: 0 var(--space-2);
+  min-height: 28px;
+  max-width: 100%;
+  padding: 2px var(--space-2);
   border: var(--border-width) solid var(--ink-dark);
   border-radius: var(--radius-pill);
   color: var(--ink-dark);
@@ -252,8 +253,9 @@ time {
   cursor: default;
 }
 .status-tag[data-status="failed"] { color: var(--state-recording-light); border-color: currentColor; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.status-tag .ui-icon { width: 16px; height: 16px; }
+.status-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.status-tag .ui-icon { flex-shrink: 0; width: 16px; height: 16px; }
+.meeting-ready-badge { margin-bottom: var(--space-3); }
 
 .meeting-meta-compact {
   margin: 0 0 var(--space-4);
@@ -1098,7 +1100,8 @@ legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary > .ui-icon { width: 20px; height: 20px; margin-left: auto; transition: transform var(--motion-fast); }
-details[open] > summary > .ui-icon { transform: rotate(90deg); }.card.is-highlighted { border: 2px solid var(--ink-dark); }
+details[open] > summary > .ui-icon { transform: rotate(90deg); }
+.card.is-highlighted { border: 2px solid var(--ink-dark); }
 /* Reprocessar com outro motor: <details> discreto, alvo de toque de 44px. */
 details.card summary { display: flex; min-height: var(--target-primary); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }
 details.card[open] summary { margin-bottom: var(--space-2); }

@@ -1135,7 +1135,8 @@ await configure({meetings: [MEETING]});
 await openApp(`#/reuniao/${MEETING.meeting.id}`, {width: 375, height: 812});
 const doc = appDocument();
 const badge = await waitFor(() => doc.querySelector(".meeting-ready-badge"), "etiqueta da ata");
-out.meeting = {classes: badge.className, ...tagInfo(badge)};
+out.meeting = {classes: badge.className, ...tagInfo(badge),
+  gap: box(badge.nextElementSibling).y - box(badge).bottom};
 return out;
 """
 
@@ -1183,6 +1184,8 @@ def test_status_tags_have_unique_icon_and_text(browser: Path) -> None:
     assert (meeting["kind"], meeting["marker"], meeting["text"]) == STATUS_EXPECTED[0]
     assert (meeting["height"], meeting["font"], meeting["cursor"]) == (28, "14px", "default")
     assert not meeting["focusable"]
+    # Como o <p> de antes: 12 px até a linha "data · duração · origem".
+    assert abs(meeting["gap"] - 12) < 1, meeting
 
     printed = result["print"]
     assert [row["kind"] for row in printed] == [kind for kind, _, _ in STATUS_EXPECTED]
@@ -1194,6 +1197,71 @@ def test_status_tags_have_unique_icon_and_text(browser: Path) -> None:
     assert RECORDING_RED not in (failed["color"], failed["border"]), failed
     processing = next(row for row in printed if row["kind"] == "processing")
     assert processing["marker"] == "none", processing
+
+
+LONG_TAG_JS = r"""
+const HISTORY = __HISTORY__;
+const LONG = __LONG__;
+// Caixa da etiqueta e caixas de cada linha do texto (Range), para ver se algo sai da pílula.
+const measure = (tag) => {
+  const doc = tag.ownerDocument;
+  // Só o nó de texto: o marcador (ícone ou ponto) não conta como linha.
+  const text = [...tag.childNodes].find((node) => node.nodeType === 3);
+  const range = doc.createRange();
+  range.selectNodeContents(text);
+  const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+  const outer = tag.getBoundingClientRect();
+  return {text: tag.textContent, height: outer.height, top: outer.top, bottom: outer.bottom,
+    left: outer.left, right: outer.right,
+    textTop: Math.min(...lines.map((rect) => rect.top)),
+    textBottom: Math.max(...lines.map((rect) => rect.bottom)),
+    textLeft: Math.min(...lines.map((rect) => rect.left)),
+    textRight: Math.max(...lines.map((rect) => rect.right)),
+    lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+    overflow: tag.scrollHeight > tag.clientHeight + 1 || tag.scrollWidth > tag.clientWidth + 1,
+    itemOverflow: tag.closest(".history-item").scrollWidth
+      > tag.closest(".history-item").clientWidth + 1};
+};
+const out = {};
+for (const width of [360, 375, 390, 1265]) {
+  await configure({meetings: HISTORY});
+  await openApp("#/historico", {width, height: 812});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelectorAll(".history-item").length >= 5, "histórico");
+  const tags = [...doc.querySelectorAll(".history-item .status-tag")].slice(0, 5);
+  out[width] = {long: measure(tags.find((tag) => tag.textContent === LONG)),
+    short: measure(tags[0]), page: doc.documentElement.scrollWidth
+      <= doc.documentElement.clientWidth};
+}
+return out;
+"""
+LONG_STAGE = "Preparando modelo de transcrição"
+
+
+def test_status_tag_grows_with_long_label(browser: Path) -> None:
+    # Rótulo real da primeira carga do modelo: o mais longo da etiqueta de processamento.
+    history = visual_data.historico_23()
+    history[2]["meeting"]["stage_label"] = LONG_STAGE
+    script = (LONG_TAG_JS.replace("__HISTORY__", json.dumps(history))
+              .replace("__LONG__", json.dumps(LONG_STAGE)))
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+
+    for width in ("360", "375", "390", "1265"):
+        long, short = result[width]["long"], result[width]["short"]
+        assert long["text"] == LONG_STAGE, long
+        # O texto inteiro cabe na pílula: nada passa da borda nem é cortado.
+        for start, end in (("top", "bottom"), ("left", "right")):
+            inner = (long["text" + start.title()], long["text" + end.title()])
+            assert inner[0] >= long[start] - 0.5 and inner[1] <= long[end] + 0.5, (width, long)
+        assert not long["overflow"] and not long["itemOverflow"], (width, long)
+        assert long["height"] >= 28, (width, long)
+        if long["lines"] > 1:
+            assert long["height"] > 28, (width, long)
+        # Em uma linha, a etiqueta continua com 28 px.
+        assert short["lines"] == 1 and short["height"] == 28, (width, short)
+        assert result[width]["page"], width
+    assert result["1265"]["long"]["lines"] == 1 and result["1265"]["long"]["height"] == 28
 
 
 ACCORDION_JS = r"""
@@ -1280,7 +1348,13 @@ for (const width of [360, 375, 390, 1265]) {
   doc = appDocument();
   const inner = await waitFor(() => doc.getElementById("import-advanced-options"), "importar");
   const plain = styleOf(doc.getElementById("importar"));
-  out[width] = {cards, inner: await probe(inner),
+  // As opções avançadas do consentimento, dentro do diálogo de verdade.
+  const consentDialog = doc.getElementById("consent-dialog");
+  consentDialog.showModal();
+  await settle(doc);
+  const consent = await probe(doc.getElementById("consent-advanced-options"));
+  consentDialog.close();
+  out[width] = {cards, inner: await probe(inner), consent,
     card: {padding: [plain.paddingTop, plain.paddingLeft], radius: plain.borderTopLeftRadius,
       background: plain.backgroundColor, shadow: plain.boxShadow}};
 }
@@ -1440,8 +1514,8 @@ def _accordion(browser: Path, flag: str) -> dict[str, Any]:
             harness.done.set()
             keyboard.join(timeout=10)
     assert keyboard.error is None, keyboard.error
-    # 4 larguras x 4 acordeões x (Enter, Enter, Espaço, Espaço), todas pelo DevTools.
-    assert keyboard.sent == ["Enter", "Enter", "Space", "Space"] * 16
+    # 4 larguras x 5 acordeões x (Enter, Enter, Espaço, Espaço), todas pelo DevTools.
+    assert keyboard.sent == ["Enter", "Enter", "Space", "Space"] * 20
     return result
 
 
@@ -1454,7 +1528,7 @@ def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
         cards = full[width]["cards"]
         assert [card["id"] for card in cards] == [
             "apoio-participantes", "apoio-transcricao", "opcoes-avancadas-reuniao"]
-        for item in [*cards, full[width]["inner"]]:
+        for item in [*cards, full[width]["inner"], full[width]["consent"]]:
             assert item["first"] and item["focusable"], item
             # Enter e Espaço de verdade, no <summary> focado: abrem e fecham.
             assert item["keys"] == KEYS_EXPECTED, item
@@ -1479,9 +1553,11 @@ def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
         assert plain["shadow"] != "none", plain
         # As opções internas continuam com 44 px.
         assert full[width]["inner"]["summaryHeight"] == 44
+        assert full[width]["consent"]["summaryHeight"] >= 44, full[width]["consent"]
 
     for width in ("360", "375", "390", "1265"):
-        for item in [*reduced[width]["cards"], reduced[width]["inner"]]:
+        for item in [*reduced[width]["cards"], reduced[width]["inner"],
+                     reduced[width]["consent"]]:
             assert item["keys"] == KEYS_EXPECTED, item
             for state in (item["before"], item["opened"]):
                 assert float(state["duration"].removesuffix("s")) <= 0.00001, item
