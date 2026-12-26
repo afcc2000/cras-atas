@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Sexta emenda de 26/12/2026, para novo G3.** G3 reaberto só para a V8, com reflexo num valor da V14. Sem o piso de 320 px, o player com erro não cabe em 195x422 e esconde a fala. Abaixo de 320 px, com o erro aberto, os controles rolam para fora e o erro fica preso no topo. Contrato, medidas e conta de `W4B` na seção 4.2. Nenhum requisito, arquivo, asserção ou teste entra ou sai da lista. Lida em `sandbox/visual-liquid-glass` @ `b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293` (#214). A V8 aguarda o merge desta emenda.
+> **Sétima emenda de 26/12/2026, G3 reaberto.** Decisão de André para #115 após o achado do #216 em `1ac06d98`. A V8 antecipa só o recolhimento de “Detalhes técnicos” da V17. Ordem, dados e critérios mantidos. Base `sandbox/visual-liquid-glass` @ `dcd20dd6f810570d0f47018b4975c75b76dee372`. A V8 aguarda G3 e merge.
+
+> **Sexta emenda de 26/12/2026, mergeada (#215).** G3 reaberto só para a V8, com reflexo num valor da V14. Sem o piso de 320 px, o player com erro não cabe em 195x422 e esconde a fala. Abaixo de 320 px, com o erro aberto, os controles rolam para fora e o erro fica preso no topo. Contrato, medidas e conta de `W4B` na seção 4.2. Nenhum requisito, arquivo, asserção ou teste entra ou sai da lista. Lida em `sandbox/visual-liquid-glass` @ `b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293` (#214). O contrato da janela estreita continua valendo.
 >
 > **Quinta emenda de 26/12/2026, já mergeada (#214).** G3 reaberto só para a V8. A lista fechada da seção 4.2 ganha `VB::test_capture_tabs_preserve_wrapping_and_example_outline`, criado na V5, que proíbe os ícones e a linha única que a DC-06 pede. Nenhum requisito, arquivo ou outra fatia muda. Lida em `sandbox/visual-liquid-glass` @ `b54d25dcab638b37790236c5b4024d85ee71526f` (V7, #213).
 >
@@ -295,7 +297,7 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V5** | Ícones e quatro tipos de botão (DC-13, DC-10) | `index.html`, `app.css`, `views.js`, `app.js`, `player.js`, `print.css` | V4 | liberada, na ordem | médio | Dev-1 (sênior) |
 | **V6** | Etiquetas de status, cards e acordeões (DC-14, DC-11) | `app.css`, `views.js`, `index.html`, `print.css` | V5 | liberada, na ordem | médio | Dev-1 (sênior) |
 | **V7** | Títulos, foco, movimento e rodapé (DC-07, DC-15, DC-16, DC-08) | `app.css`, `index.html`, `views.js`, `app.js` | V6 | liberada, na ordem | médio | Dev-1 (sênior) |
-| **V8** | Navegação e teclado do celular (DC-06) | `index.html`, `app.css`, `glass.css`, `app.js`, `viewport.js` | V7 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V8** | Navegação, teclado e recolhimento em Privacidade (DC-06 e parte de DC-36.2) | `index.html`, `app.css`, `glass.css`, `app.js`, `viewport.js` | V7 | aguarda novo G3 e merge | alto | Dev-1 (sênior) |
 | **V9** | Diálogos, exclusão e impressão (DC-12, DC-19, DC-09) | `index.html`, `app.css`, `print.css`, `views.js`, `app.js` | V8 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **V10** | Reunião pronta e lista de ações (DC-18, DC-29) | `views.js`, `app.css`, `print.css`, `app.js` | V9 | liberada, na ordem | médio | Dev-3 (padrão) |
 | **V11** | Editor de ata (DC-24) | `views.js`, `app.css` | V10 | liberada, na ordem | médio | Dev-3 (padrão) |
@@ -595,18 +597,19 @@ DC-07, DC-15, DC-16, DC-08. Dev-1 (sênior), risco médio, cache: `v16`. Branch 
 
 #### V8: Navegação e teclado do celular
 
-DC-06. Dev-1 (sênior), risco alto, cache: `v17`. Branch `feat/visual-v8`.
+DC-06 e apenas o recolhimento de CA-DC36.2. Dev-1 (sênior), risco alto, cache: `v17`. Branch `feat/visual-v8`.
 
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
-| `frontend/index.html` | alterado | Ícone e rótulo nas abas; cabeçalho |
-| `frontend/css/app.css` | alterado | Cápsula embaixo, barra no topo, recuos; sai o `min-width: 320px` |
+| `frontend/index.html` | alterado | Ícone e rótulo nas abas, cabeçalho e detalhes nativos em Privacidade |
+| `frontend/css/app.css` | alterado | Cápsula embaixo, barra no topo, recuos e título dos detalhes no celular. Sai o `min-width: 320px` |
 | `frontend/css/glass.css` | alterado | Vidro escuro só na barra |
 | `frontend/js/app.js` | alterado | `speechSpace()` desconta a barra |
 | `frontend/js/viewport.js` | alterado | Só se a medida real pedir |
 | `frontend/sw.js` | alterado | Número |
 | Testes: `VB`, `AIS`, `W3T`, `W4B`, `CACHE` | alterado | `VB` ganha os testes novos e muda um, o das abas (4.2); os outros, só o que está em 4.2 |
 
+- **Privacidade.** Aplicar o contrato “Detalhes técnicos na V8” da seção 4.2. A V17 mantém o componente e conclui DC-36.
 - Um só `<nav class="tab-bar glass-dark">`, no **mesmo ponto do HTML** de hoje. O CSS muda a posição; a ordem do Tab não muda.
 - Até 768 px: cápsula fixa de 64 px, 16 px das laterais, `bottom: max(12px, env(safe-area-inset-bottom))`, ícone de 24 px sobre rótulo de 12 px. Cabeçalho de até 56 px, opaco, que rola com a página. Recuo no fim da página de 104 px e `scroll-padding-bottom: 96px`.
 - A partir de 769 px: barra fixa no topo com 64 px e rótulo de 15 px. Marca e status ficam no `<header>`, transparente e por cima, sem bloquear cliques das abas. `scroll-padding-top: 80px`; o player fica logo abaixo da barra.
@@ -840,7 +843,7 @@ DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17
 - Origem da ata junto da data: mover **só** o parágrafo `className: "minutes-origin screen-only", text: minutesOriginText(minutes)` de `minutesArticle` (`views.js:972`) para `meetingHeader` (`views.js:655`), logo abaixo de `.meeting-meta-compact`. Mesma classe, mesmo texto, uma vez só na tela. O aviso `MINUTES_CHECK_NOTICE`, com o seu `if (isAiWrittenMinutes(minutes))`, **fica** no artigo.
 - Linha "Acesso" de `renderPrivacyRuntime` (`views.js:349`): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".
 - Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. `#privacy-intro` e `#ai-settings-intro` continuam no HTML com o texto atual, porque `AIM` e `AIS` os leem.
-- Quatro cards curtos, e "Situação deste servidor" vira "Detalhes técnicos", fechado. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua em Privacidade.
+- Quatro cards curtos. Manter “Detalhes técnicos” da V8 na mesma posição, fechado por padrão, com as provas da seção 4.2 nos dois estados. Só aqui entram os ajustes de conteúdo de DC-36, inclusive motor e nome do guia. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua em Privacidade.
 - Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.
 - Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.
 - **Testes novos:** `VB::test_settings_has_three_sections`, `VB::test_ai_consent_is_opaque_and_starts_unchecked`, `VB::test_privacy_opens_with_a_short_card`, `VB::test_final_sweep_scroll_contrast_target_and_focus`.
@@ -951,6 +954,17 @@ assert 'className: "audio-player glass screen-only"' in PLAYER_JS
 ```
 
 A linha seguinte, `assert "audio-player" not in PRINT_CSS`, e o resto do teste ficam iguais. Por isso o reset de impressão da V4 cita `.glass`, nunca `.audio-player`. Na V10 o teste muda de novo, em outro trecho.
+
+**Detalhes técnicos na V8 (sétima emenda, CA-DC06.2/.3).** Em `frontend/index.html`, substituir apenas o título “Situação deste servidor” e envolver o mesmo `dl#privacy-runtime.meta-list[aria-live=polite]` em `details` nativo sem `open`. Primeiro filho `summary` com nome “Detalhes técnicos” e seta decorativa da V6 (`#i-seta`). Preservar a hierarquia de títulos da V7. Ordem de leitura e Tab seguem o DOM, sem reordenação visual. Acesso pelo celular, Configurar endereço do PC e QR continuam antes dos detalhes. Desconectar permanece depois e fora deles. Preservar IDs, pares termo/valor, unidades, atualização mesmo fechado, pareamento e regra de visibilidade do QR e logout. Sem novo estado persistido ou JS para o componente.
+
+Em `frontend/css/app.css`, limitar ao `summary` desse bloco aberto, em tela até 768 px inclusive no zoom, `position: sticky` com `top: 6px` e fundo opaco do tema. Ele acompanha só o próprio bloco e deixa margem para o anel. Manter alvo ≥ 44 px e seta visível. Sem altura máxima, corte, rolagem interna, controle extra ou mudança no recuo da página. O conteúdo rola com a página e cada linha deve poder ser lida inteira abaixo do título. Com o fluxo simples o último controle sem logout sai pelo topo ao expandir. Inverter seções mudaria a ordem de leitura e de Tab.
+
+**Limite de testes.** Em `tests/integration/test_frontend_visual_browser.py` (VB) ampliar apenas as provas novas abaixo da própria V8. Nenhuma troca adicional nos 55 testes preexistentes da lista. `W2S::test_privacy_runtime_uses_plain_labels` continua exclusivo da V17. Sem editar fixtures compartilhadas, renderização ou testes de outras fatias.
+
+1. `test_last_control_and_focus_stay_clear_of_bars` mantém as cinco rotas em 320×640, 375×812 e 1265×800 com barra clássica. Esperar fontes e dados, rolar até o fim real (diferença ≤ 1 px) e medir antes de Tab, foco ou ajuste de scroll. Identificar o último controle visível e habilitado fora da navegação pela ordem real. Com cápsula exigir `0 ≤ y` **e** `bottom ≤ nav.top`, sem tolerância. No desktop manter os limites existentes abaixo da barra superior. Sem excluir `summary` ou acrescentar uma parada para passar.
+2. Em Privacidade repetir com dados normais e longos, com e sem logout, fechado inicialmente, aberto e fechado de novo. Em 320×640 com QR oculto exigir também `#btn-privacy-connection` inteiro no estado inicial e após fechar, independentemente do último controle. Sem logout, último = `summary`. Pareado com autenticação, último = `#btn-logout`. Aberto, o título também fica inteiro e cada termo e valor deve ser alcançável ao rolar. O botão de configuração anterior pode sair pelo topo durante a leitura, mas deve voltar inteiro ao receber foco. Conferir também o alcance do QR no PC quando disponível.
+3. Depois da geometria, manter o ciclo completo sem foco encoberto ou preso e anel de 2 px. Tab real até o título, Enter abre, Espaço fecha, foco visível no título em ambos. Tab segue para logout quando presente, Shift+Tab retorna. Conferir leitura, ordem, valores antes/depois de atualização e ausência de controles ocultos no Tab.
+4. `test_short_or_narrow_window_keeps_navigation_in_flow` repete a prova em 195×422 e 640×400 nas cinco rotas, barra opaca no fluxo, limites da janela no lugar da cápsula, sem rolagem lateral nem foco coberto. Preservar todas as provas do player. V17 roda novamente ambas as provas com os dados finais, além de `test_privacy_opens_with_a_short_card` e da varredura final. Se falhar, corrigir layout sem trocar o alvo do teste.
 
 **`VB` na V8 (quinta emenda de 26/12/2026).** `test_capture_tabs_preserve_wrapping_and_example_outline` nasceu na V5 e congela a barra **antes** da V8: nenhuma aba com ícone e "Privacidade" em duas linhas a 360, 375 e 390 px. O contrato da V8 (DC-06) pede o contrário. Só a V8 pode mudar este teste, uma vez, e só na parte das abas. Nome, quatro larguras (360, 375, 390 e 1265 px, altura 812) e rota ficam.
 
@@ -1172,7 +1186,7 @@ git diff --check
 |  |  | V4 |  | `.3` Sem JavaScript, nada translúcido | `VB::test_without_script_nothing_is_translucent` |
 | **DC-05** Fontes da marca | RF-28 | Onda 4; conferência na V2 | Três `@font-face` locais (`frontend/css/tokens.css:2-26`), marca com `var(--f-logo)` (`frontend/css/app.css:124-130`), arquivos em `frontend/fonts/` e no cache (`frontend/sw.js:22-24`) | Três fontes carregadas e marca em Cinzel | `FONT::test_font_faces_are_local_and_within_budget`, `FONT::test_licenses_and_hashes_match_readme`, `CACHE::test_shell_has_fonts_and_expected_cache`, `VB::test_fonts_are_local_and_brand_uses_cinzel` |
 | **DC-06** Navegação | RF-06 | V8 | `index.html`, `app.css`, `glass.css`, `viewport.js`, `app.js` | `.1` Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral, também com barra de rolagem clássica<br>`.6` `<nav>` no mesmo ponto do HTML | `VB::test_navigation_fits_and_keeps_its_place` |
-|  |  | V8 |  | `.2` Último controle de cada rota inteiro acima da barra<br>`.3` Volta completa de Tab sem foco escondido | `VB::test_last_control_and_focus_stay_clear_of_bars` |
+|  |  | V8 |  | `.2` Último controle inteiro nas cinco rotas, inclusive detalhes abertos e fechados. Medir também Configurar no estado inicial (4.2)<br>`.3` Volta completa de Tab sem foco escondido | `VB::test_last_control_and_focus_stay_clear_of_bars` |
 |  |  | V8 |  | `.4` Com editor ou teclado, a barra sai da tela e do Tab | `VB::test_navigation_leaves_when_editing_or_typing`, `VB::test_keyboard_inset_math`; H (`.4`): Teclado real no Android e no iPhone |
 |  |  | V8 |  | `.5` Janela baixa ou estreita: no fluxo e opaca | `VB::test_short_or_narrow_window_keeps_navigation_in_flow` |
 | **DC-07** Títulos | RF-07 | V7 | `app.css`, `index.html`, `views.js` | `.1` 30, 40, 24 e 18 px<br>`.2` Nenhum nível pulado<br>`.3` Acordeão sem título repetido, com `aria-labelledby` | `VB::test_heading_sizes_levels_and_names_on_every_route` |
@@ -1223,7 +1237,7 @@ git diff --check
 | **DC-33** Processando | RF-25 | V13 | `views.js`, `app.css` | `.1` "45%" em 40 px, etapa ao lado, barra 12 px<br>`.2` "Voltar ao histórico"<br>`.3` Só a etapa é anunciada | `VB::test_processing_shows_percentage_and_announces_stage_only`; H (`.3`): TalkBack e VoiceOver |
 | **DC-34** Falha e sem fala | RF-25 | V13 | `views.js`, `app.css` | `.1` Frase do problema uma vez<br>`.2` Textos do intent<br>`.3` Vermelho 6,67:1 sobre `#F2F5F7`<br>`.4` Botões atuais | `VB::test_failure_is_said_once_with_its_actions` |
 | **DC-35** Busca sem resultado | RF-22 | V12 | `app.js` | `.1` Texto e "Limpar busca"<br>`.2` Devolve as 23 e o foco | `VB::test_empty_search_can_be_cleared` |
-| **DC-36** Privacidade | RF-27 | V17 | `index.html`, `views.js` | `.1` Card de abertura inteiro em 375 px<br>`.2` Quatro cards; detalhes fechados; "366 GB livres"<br>`.4` Com IA, a frase de envio vem junto | `VB::test_privacy_opens_with_a_short_card` |
+| **DC-36** Privacidade | RF-27 | V17 | `index.html`, `views.js` | `.1` Card de abertura inteiro em 375 px<br>`.2` Quatro cards, preservar detalhes fechados da V8, "366 GB livres"<br>`.4` Com IA, a frase de envio vem junto | `VB::test_privacy_opens_with_a_short_card` |
 |  |  | V17 |  | `.3` Nenhuma informação perdida | H (`.3`): Lista antes e depois no PR |
 
 ### 5.2 RF-01 a RF-28
@@ -1256,7 +1270,7 @@ git diff --check
 | RF-24 | DC-21, DC-22, DC-25 | V16 |
 | RF-25 | DC-33, DC-34 | V13 |
 | RF-26 | DC-32 | V8, V17, V4 |
-| RF-27 | DC-36 | V17 |
+| RF-27 | DC-36 | V8 só recolhimento de .2, V17 conclui |
 | RF-28 | DC-05, DC-17 | Onda 4 |
 
 ### 5.3 Requisitos gerais, com medida
@@ -1368,7 +1382,7 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | V5 | V6 a V17 | Botões voltam ao desenho anterior, só texto |
 | V6 | V7 a V17 | Etiquetas e acordeões voltam ao desenho anterior |
 | V7 | V8 a V17 | Títulos, foco e rodapé voltam ao anterior |
-| V8 | V9 a V17 | Abas voltam ao topo, no fluxo |
+| V8 | V9 a V17 | Abas voltam ao topo, no fluxo e situação do servidor volta a ficar exposta |
 | V9 | V10 a V17 | Diálogos, botão de exclusão e impressão voltam ao anterior |
 | V10 | V11 a V17 | Barra com cinco botões e ação em uma frase |
 | V11 | V12 a V17 | Barra do editor volta à altura anterior |
@@ -1377,7 +1391,7 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | V14 | V15 a V17 | Volta o controle da Onda 3 e a lista de falantes sem "Ouvir" |
 | V15 | V16 e V17 | Volta a tela anterior; a trava de consentimento é a mesma nas duas versões |
 | V16 | V17 | Voltam os textos anteriores; aparelhos conectados continuam conectados |
-| V17 | nada | Ajustes e Privacidade voltam ao desenho anterior |
+| V17 | nada | Ajustes e Privacidade voltam ao desenho anterior com detalhes da V8 |
 
 - V1 e V2 não mudaram a tela: não pedem cache novo.
 - Refazer um sync depois de reverter o V0a ou o V0 exige reverter o revert; o Git não traz de novo commits que já viu.
