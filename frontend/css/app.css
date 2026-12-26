@@ -186,21 +186,6 @@ h2 {
   line-height: var(--line-display);
 }
 
-/* Título da tela (DC-07.1): 30 px no celular, 40 px no desktop. Só na tela: o PDF segue o print.css. */
-@media screen {
-  h1,
-  h2 {
-    font-size: 1.875rem;
-  }
-}
-
-@media screen and (min-width: 769px) {
-  h1,
-  h2 {
-    font-size: 2.5rem;
-  }
-}
-
 h3,
 p,
 label,
@@ -1181,6 +1166,9 @@ dialog {
   color: var(--ink-dark);
 }
 dialog::backdrop { background: rgba(7, 8, 10, 0.78); }
+/* Título da tela (DC-07.1): 30 px no celular, 40 px no desktop. Só na tela: o PDF segue o print.css. */
+@media screen { h1, h2 { font-size: 1.875rem; } }
+@media screen and (min-width: 769px) { h1, h2 { font-size: 2.5rem; } }
 dialog h2 { font-size: 1.5rem; }
 /* Título em card, acordeão ou diálogo (DC-07.1): 24 px na tela; o PDF segue o print.css. */
 @media screen {
