@@ -788,9 +788,9 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
 }
 
 function speakersForm(speakers, { onRename }) {
+  // O título "Participantes (n)" é o <h2 id="speakers-heading"> do <summary> (DC-07.3).
   const form = el("form", { attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
   form.append(
-    el("h2", { text: "Participantes", attrs: { id: "speakers-heading", tabindex: "-1" } }),
     el("p", { text: "Troque “Falante 1”, “Falante 2”… pelo nome ou função. A troca vale para toda a transcrição e para a ata." }),
   );
   if (speakers.length === 0) {
@@ -880,7 +880,8 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
   const section = el("section", {
     className: includeTranscript ? "transcript" : "transcript is-hidden",
     attrs: { "aria-labelledby": "transcript-heading", id: "transcricao" },
-  }, [el("h2", { text: "Transcrição", attrs: { id: "transcript-heading" } })]);
+    // Em tela o título é o do <summary> (DC-07.3); este só abre a transcrição no PDF.
+  }, [el("h2", { className: "print-only", text: "Transcrição" })]);
   if (segments.length === 0) {
     section.append(el("p", { text: EMPTY_SECTION_PLACEHOLDER }));
     return section;
@@ -907,7 +908,13 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
 
 function supportCard(id, summary, content, { className = "card support-card screen-only", open = false } = {}) {
   summary.append(icon("seta"));
-  return el("details", { className, attrs: { id }, props: { open } }, [summary, ...content]);
+  const card = el("details", { className, attrs: { id }, props: { open } }, [summary, ...content]);
+  // A seção do acordeão leva o nome do título que está no <summary> (DC-07.3).
+  const heading = summary.querySelector("h2[id]");
+  if (heading) {
+    card.setAttribute("aria-labelledby", heading.id);
+  }
+  return card;
 }
 
 // Tela da reunião em ordem real de DOM (RF-01, #38): cabeçalho compacto → ata (#entrega) →
@@ -972,22 +979,25 @@ export function renderMeetingMain(
   container.append(
     deliveryNode,
     el("div", { className: "support-section" }, [
-      supportCard("apoio-participantes", el("summary", {
+      // Título de cada acordeão no <summary>, sem repetir dentro (DC-07.3).
+      supportCard("apoio-participantes", el("summary", {}, el("h2", {
         text: `Participantes (${speakerCount}) · Renomear falantes`,
-      }), [speakersForm(detail.speakers, handlers)]),
-      supportCard("apoio-transcricao", el("summary", {
-        className: "screen-only",
+        attrs: { id: "speakers-heading", tabindex: "-1" },
+      })), [speakersForm(detail.speakers, handlers)]),
+      supportCard("apoio-transcricao", el("summary", { className: "screen-only" }, el("h2", {
         text: `Transcrição completa (${segmentCount} ${segmentCount === 1 ? "fala" : "falas"})`,
-      }), [
+        attrs: { id: "transcript-heading" },
+      })), [
         audioPlayerSlot(),
         transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
       ], {
         className: includeTranscript ? "card support-card" : "card support-card print-exclude",
         open: Boolean(includeTranscript),
       }),
-      supportCard("opcoes-avancadas-reuniao", el("summary", {
+      supportCard("opcoes-avancadas-reuniao", el("summary", {}, el("h2", {
         text: "Opções avançadas da reunião",
-      }), advanced),
+        attrs: { id: "advanced-heading" },
+      })), advanced),
     ]),
   );
 }

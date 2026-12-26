@@ -1178,6 +1178,10 @@ function applyRoute() {
   for (const view of dom.views) {
     view.hidden = view.dataset.view !== route.name;
   }
+  // Troca de aba entra em 240 ms (DC-16.1); a primeira rota não anima.
+  if (!state.firstRoute && previous.name !== route.name) {
+    playViewEnter(dom.views.find((view) => !view.hidden));
+  }
   const activeTab = route.name === "reuniao" ? "historico" : route.name;
   for (const tab of dom.tabs) {
     if (tab.dataset.tab === activeTab) {
@@ -1231,6 +1235,23 @@ function applyRoute() {
   } else if (moveFocus) {
     focusElement(dom.captureTitle);
   }
+}
+
+// Entrada da aba (DC-16): a classe só anima `opacity` e `transform` e sai ao terminar.
+function playViewEnter(view) {
+  if (!view) {
+    return;
+  }
+  const done = (event) => {
+    if (event.target === view) {
+      view.classList.remove("view-enter");
+      view.removeEventListener("animationend", done);
+    }
+  };
+  view.classList.remove("view-enter");
+  void view.offsetWidth;
+  view.addEventListener("animationend", done);
+  view.classList.add("view-enter");
 }
 
 function navigate(hash) {
