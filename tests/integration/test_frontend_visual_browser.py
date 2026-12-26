@@ -2293,6 +2293,148 @@ def test_navigation_fits_and_keeps_its_place(browser: Path) -> None:
                                "next": "offline-banner"}
 
 
+END_JS = r"""
+async function atEnd(doc) {
+  await doc.fonts.ready;
+  const root = doc.documentElement;
+  const win = doc.defaultView;
+  win.scrollTo(0, root.scrollHeight);
+  await settle(doc);
+  if (Math.abs(win.scrollY + win.innerHeight - root.scrollHeight) > 1)
+    throw Error("Página não chegou ao fim");
+}
+function requireClear(doc, node, label) {
+  const nav = navOf(doc);
+  const fixed = styleOf(nav).position === "fixed" && !nav.contains(node) && !node.closest(".site-header");
+  const desktop = doc.defaultView.innerWidth > 768;
+  const top = fixed && desktop ? box(nav).bottom : 0;
+  const bottom = fixed && !desktop ? box(nav).y : doc.defaultView.innerHeight + 0.5;
+  const r = box(node);
+  if (!visible(node) || r.y < top || r.bottom > bottom || r.x < 0
+      || r.right > doc.documentElement.clientWidth + 0.5 || focusState(node).covered)
+    throw Error(label + " " + describe(node) + " " + JSON.stringify({r, top, bottom}));
+}
+"""
+
+
+PRIVACY_JS = r"""
+const widths = __WINDOWS__;
+const healthBase = __HEALTH__;
+let keyNumber = 0;
+async function press(doc, name) {
+  const value = {Tab: "Tab", ShiftTab: "Tab", Enter: "Enter", Space: " "}[name];
+  let received = false;
+  const listener = (event) => { if (event.isTrusted && event.key === value) received = true; };
+  doc.addEventListener("keyup", listener, true);
+  try {
+    await step("tecla:" + name + ":" + ++keyNumber);
+    await waitFor(() => received, name);
+  } finally { doc.removeEventListener("keyup", listener, true); }
+  await settle(doc);
+}
+function must(condition, label) { if (!condition) throw Error(label); }
+for (const [width,height] of widths) {
+  for (const paired of [false,true]) for (const long of [false,true]) {
+    const label = [width,height,paired,long].join("/");
+    const health = structuredClone(healthBase);
+    health.auth_required = paired;
+    if (long) {
+      health.external_llm_active = true;
+      health.minutes_provider = "openai_compatible";
+      health.asr_providers[1].ready = false;
+      health.disk_free_mb = 374583;
+    }
+    await configure({health});
+    await openApp("#/privacidade",{width,height});
+    const doc = appDocument(), route = doc.getElementById("view-privacidade");
+    const dl = doc.getElementById("privacy-runtime"), details = dl.parentElement;
+    const summary = details.firstElementChild, logout = doc.getElementById("btn-logout");
+    const config = doc.getElementById("btn-privacy-connection");
+    const qr = doc.getElementById("btn-show-qr");
+    const footer = doc.querySelector(".site-footer-link");
+    const lastRoute = paired ? logout : summary;
+    await waitFor(() => dl.lastElementChild?.textContent === health.version
+      && visible(logout) === paired, "dados e pareamento " + label);
+    must(!details.open && summary.matches("summary") && summary.textContent.trim() === "Detalhes técnicos"
+      && dl.getAttribute("aria-live") === "polite", label);
+    const words = () => [...dl.children].map(node => [node.tagName,node.textContent]);
+    const before = words();
+    health.version = "1.2.3-teste";
+    await configure({health});
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => dl.lastElementChild.textContent === health.version, "atualização fechada");
+    before.at(-1)[1] = health.version;
+    const expected = JSON.stringify(before);
+    function focused(node) {
+      must(doc.activeElement === node && node.matches(":focus-visible")
+        && styleOf(node).outlineWidth === "2px", label + " foco " + describe(node));
+      requireClear(doc,node,label);
+    }
+    async function geometry(open) {
+      await atEnd(doc);
+      must(details.open === open && JSON.stringify(words()) === expected, label + " dados");
+      const global = tabbables(doc.body).filter(n => !navOf(doc).contains(n)).at(-1);
+      must(global === (width > 768 ? footer : lastRoute)
+        && tabbables(route).at(-1) === lastRoute, label + " ordem");
+      for (const node of [global,lastRoute,summary]) requireClear(doc,node,label);
+      if (!open && width === 320 && !paired) requireClear(doc,config,label);
+      must(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, label + " overflow");
+    }
+    await geometry(false);
+    const order = tabbables(doc.body);
+    must(order.includes(qr) === paired && order.includes(logout) === paired, label + " QR/logout");
+    order[0].focus({focusVisible:true});
+    for (const node of order.slice(1)) {
+      await press(doc,"Tab");
+      focused(node);
+    }
+    const prior = order[order.indexOf(summary)-1];
+    prior.focus();
+    await press(doc,"Tab"); focused(summary);
+    await press(doc,"Enter"); focused(summary);
+    await geometry(true);
+    for (const node of dl.children) {
+      node.scrollIntoView({block:"center"});
+      await settle(doc);
+      requireClear(doc,node,label);
+      must(box(node).y >= box(summary).bottom - 0.5, label + " linha sob título " + node.textContent);
+    }
+    config.focus();
+    await settle(doc);
+    requireClear(doc,config,label);
+    prior.focus();
+    await press(doc,"Tab"); focused(summary);
+    if (paired) {
+      await press(doc,"Tab"); focused(logout);
+      await press(doc,"ShiftTab"); focused(summary);
+    }
+    await press(doc,"Space"); focused(summary);
+    await geometry(false);
+  }
+}
+return true;
+"""
+
+
+def _privacy_matrix(browser: Path, windows: tuple[tuple[int, int], ...]) -> None:
+    from tests.integration.browser_harness import default_health
+
+    script = PRIVACY_JS.replace("__HEALTH__", json.dumps(default_health()))
+    script = script.replace("__WINDOWS__", json.dumps(windows))
+    port = _free_port()
+    with browser_harness(browser) as harness, pytest.MonkeyPatch.context() as patch:
+        patch.setitem(DEVTOOLS_KEYS, "ShiftTab", {**DEVTOOLS_KEYS["Tab"], "modifiers": 8})
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            assert run(harness, V7_HELPERS_JS + nav_script(END_JS, script), timeout=300,
+                       extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+        assert keyboard.error is None, keyboard.error
+
+
 LAST_FOCUS_JS = r"""
 const out = [];
 for (const [width, height] of [[320, 640], [375, 812], [1265, 800]]) {
@@ -2309,6 +2451,7 @@ for (const [width, height] of [[320, 640], [375, 812], [1265, 800]]) {
     const item = {width, route, last: describe(last), lastBox: box(last), bar: box(nav),
       height: win.innerHeight,
       atEnd: Math.abs(win.scrollY + win.innerHeight - doc.documentElement.scrollHeight) <= 1};
+    item.footer = last.matches(".site-footer-link");
     const cycle = await tabCycle(doc.body);
     item.count = cycle.length;
     item.hidden = cycle.filter((stop) => !stop.focused || !stop.inside || stop.covered
@@ -2335,10 +2478,14 @@ def test_last_control_and_focus_stay_clear_of_bars(browser: Path) -> None:
             assert 0 <= last["y"] and last["bottom"] <= bar["y"], (where, last, bar)
         else:
             # Meio pixel de folga, como em focusState(): o fim da rolagem é fracionário.
+            assert item["footer"], where
             bottom = item["height"] + 0.5
             assert last["y"] >= bar["bottom"] and last["bottom"] <= bottom, (where, last)
         assert item["count"] > 4, where
         assert item["hidden"] == [], (where, item["hidden"])
+
+
+    _privacy_matrix(browser, WINDOWS[:3])
 
 
 AX_STEP = "ax:"
@@ -2512,6 +2659,11 @@ for (const [width, height] of [[640, 400], [195, 422]]) {
       tabs: [...nav.querySelectorAll("a")].map((link) => ({width: box(link).width,
         height: box(link).height,
         lines: link.querySelector(".tab-label").getClientRects().length}))});
+    await atEnd(doc);
+    const last = tabbables(doc.body).filter(n => !nav.contains(n)).at(-1);
+    requireClear(doc,last,route);
+    const cycle = await tabCycle(doc.body);
+    if (cycle.some(n => !n.focused || !n.inside || n.covered || n.trapped)) throw Error(route);
   }
   // Player da reunião longa com o erro aberto (seção 4.2, "Janela estreita na V8").
   await step(`player ${width}x${height}`);
@@ -2578,7 +2730,7 @@ return out;
 def test_short_or_narrow_window_keeps_navigation_in_flow(browser: Path) -> None:
     """DC-06.5: abaixo de 480 px de altura ou de 320 de largura, no fluxo e opaca."""
     with browser_harness(browser) as harness:
-        result = run(harness, surfaces_script(V7_HELPERS_JS + nav_script(SHORT_JS)),
+        result = run(harness, surfaces_script(V7_HELPERS_JS + nav_script(END_JS, SHORT_JS)),
                      timeout=180, extra_flags=(REDUCE_MOTION,))
 
     assert [item["width"] for item in result] == [640] * 6 + [195] * 6
@@ -2593,6 +2745,9 @@ def test_short_or_narrow_window_keeps_navigation_in_flow(browser: Path) -> None:
         assert item["padding"] == ["0px", "0px"], where
         for tab in item["tabs"]:
             assert tab["width"] >= 44 and tab["height"] >= 44 and tab["lines"] == 1, (where, tab)
+
+
+    _privacy_matrix(browser, WINDOWS[3:])
 
 
 def _assert_narrow_player(width: int, player: dict[str, Any]) -> None:

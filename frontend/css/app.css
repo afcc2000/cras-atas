@@ -1392,3 +1392,25 @@ button:disabled, .capture-tile button:disabled {
   .tab-bar .ui-icon { display: none; }
   .skip-link { z-index: 22; }
 }
+
+.privacy-details > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+.privacy-details > summary h3 {
+  margin: 0;
+  pointer-events: none;
+}
+@media screen and (max-width: 768px) {
+  .privacy-details[open] > summary {
+    position: sticky;
+    top: 6px;
+    background: var(--bg-snow);
+  }
+}
+
+#btn-privacy-connection {
+  scroll-margin-block: var(--space-1);
+}

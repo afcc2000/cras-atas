@@ -16,6 +16,8 @@
 
 ## Iniciativas ativas
 
+**Atualização da V8 (#115).** O [G3 de Privacidade](https://github.com/afcc2000/cras-atas/pull/217) foi integrado em `4f351d4`. O [PR #216](https://github.com/afcc2000/cras-atas/pull/216) implementa os detalhes técnicos recolhíveis. No desktop, a validação mede tanto o controle final da rota quanto o link do rodapé. A aprovação da correção pelo QA continua pendente.
+
 | Slug | Título | Issue | Estágio / Gate atual | Branch base | Branch ativa | Responsável atual | Próximo passo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `confianca-e-ergonomia-ui` | Onda 3 — Confiança na captação e no processamento, ergonomia e acessibilidade da UI (integra a #51; #39, #31, #43, #34, #40, #41, #46 e pendência do PR #80; `WSJF = 3.00`, esforço `4`, `risk:high`) | [#83](https://github.com/afcc2000/cras-atas/issues/83) | Release — **Pronto para G5** (`G4` 100% concluído: todas as fatias e docs mergeados — PRs #84–#98; G4 final **PASS** do QA em `2a0cd5aa`; pacote de release nesta branch) | `sandbox/confianca-e-ergonomia-ui` (`6deca3ce`) | `release/confianca-e-ergonomia-ui` | Release → Maestro → `@afcc2000` (**G5**) | Escolher A/B/C (recomendado **C**), validar iPhone (MV-1..3) e aprovar o pacote |
