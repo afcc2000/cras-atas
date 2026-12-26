@@ -404,13 +404,30 @@ export function unseenBadgeText(meeting) {
   return meeting.status === "failed" ? "Falhou · nova" : "";
 }
 
+const statusIcons = { ready: "ok", failed: "aviso", silent: "gravar", unseen: "historico" };
+
+function statusTag(kind, { className, text }) {
+  const tag = el("span", { className: "status-tag " + className, text, dataset: { status: kind } });
+  const marker = kind === "processing"
+    ? el("span", { className: "status-dot", attrs: { "aria-hidden": "true" } })
+    : icon(statusIcons[kind]);
+  tag.prepend(marker);
+  return tag;
+}
+
+function historyStatus(meeting, badge) {
+  if (badge) return "unseen";
+  if (meeting.status === "completed") return "ready";
+  if (meeting.status === "failed") return meeting.error_code === "no_speech_detected" ? "silent" : "failed";
+  return "processing";
+}
+
 export function renderHistoryItem(meeting, { onDelete }) {
   const badge = unseenBadgeText(meeting);
-  // Com o selo, o estado já está escrito nele: a linha de detalhes não repete "Ata pronta".
+  // O estado fica escrito na etiqueta (DC-14): a linha de detalhes não o repete.
   const meta = [
     formatDateTime(meeting.created_at),
     formatDuration(meeting.duration_sec),
-    badge ? null : statusLabel(meeting),
   ].filter(Boolean).join(" · ");
   const item = el("li", {
     className: badge ? "history-item history-item-unseen" : "history-item",
@@ -421,7 +438,9 @@ export function renderHistoryItem(meeting, { onDelete }) {
       attrs: { href: `#/reuniao/${encodeURIComponent(meeting.id)}` },
     }, [
       el("strong", { text: meeting.title || "Reunião sem título" }),
-      badge ? el("span", { className: "history-badge", text: badge }) : null,
+      statusTag(historyStatus(meeting, badge), {
+        className: "history-badge", text: badge || statusLabel(meeting),
+      }),
       el("span", { className: "history-meta", text: meta }),
     ]),
     // Ação destrutiva discreta: terciária, sem competir com o link da reunião (RF-05, #44).
@@ -694,7 +713,7 @@ function meetingHeader(meeting, { minutes = null } = {}) {
     el("h2", { text: meeting.title || "Reunião sem título", attrs: { tabindex: "-1", "data-meeting-title": "" } }),
   ]);
   if (meeting.status === "completed" && minutes) {
-    header.append(el("p", {
+    header.append(statusTag("ready", {
       className: "meeting-ready-badge",
       text: minutes.is_edited ? "Ata pronta · editada" : "Ata pronta",
     }));
@@ -887,6 +906,7 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
 }
 
 function supportCard(id, summary, content, { className = "card support-card screen-only", open = false } = {}) {
+  summary.append(icon("seta"));
   return el("details", { className, attrs: { id }, props: { open } }, [summary, ...content]);
 }
 

@@ -10,9 +10,13 @@ quem cancelar a tecla Tab (armadilha de foco em script).
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
+import socket
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -1085,3 +1089,476 @@ return out;
         assert row["icons"] == 0
         assert row["height"] == 48
         assert row["border"] == ["1px", "solid", "rgb(242, 245, 247)", "rgb(242, 245, 247)"]
+
+
+# --- V6: etiquetas de status, cards e acordeões (DC-14, DC-11) --------------------------------
+
+STATUS_JS = r"""
+const HISTORY = __HISTORY__;
+const MEETING = __MEETING__;
+const tagInfo = (tag) => {
+  const css = styleOf(tag);
+  const use = tag.querySelector("svg.ui-icon use");
+  const dot = tag.querySelector(".status-dot");
+  return {tag: tag.tagName, kind: tag.dataset.status, text: tag.textContent,
+    marker: use ? use.getAttribute("href") : dot ? "dot" : null,
+    markerHidden: (tag.querySelector("svg, .status-dot") || tag).getAttribute("aria-hidden"),
+    height: box(tag).height, font: css.fontSize, radius: css.borderTopLeftRadius,
+    cursor: css.cursor, tabIndex: tag.tabIndex, role: tag.getAttribute("role"),
+    focusable: tabbables(tag.ownerDocument).includes(tag),
+    color: css.color, border: css.borderTopColor, background: css.backgroundColor};
+};
+const out = {history: {}, meeting: null, print: null};
+for (const width of [375, 1265]) {
+  await configure({meetings: HISTORY});
+  await openApp("#/historico", {width, height: 812});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelectorAll(".history-item").length >= 5, "histórico");
+  out.history[width] = [...doc.querySelectorAll(".history-item")].slice(0, 5).map((item) => {
+    const tags = item.querySelectorAll(".status-tag");
+    return {count: tags.length, meta: item.querySelector(".history-meta").textContent,
+      ...tagInfo(tags[0])};
+  });
+  if (width === 375) {
+    // Papel: as cinco etiquetas, não só a primeira (o "Falhou" escapava assim).
+    await forceMedia(doc, "print");
+    out.print = [...doc.querySelectorAll(".history-item")].slice(0, 5).map((item) => {
+      const tag = item.querySelector(".status-tag");
+      const css = styleOf(tag);
+      const marker = tag.querySelector("svg.ui-icon, .status-dot");
+      return {kind: tag.dataset.status, background: css.backgroundColor, color: css.color,
+        border: css.borderTopColor, marker: marker && styleOf(marker).display};
+    });
+  }
+}
+await configure({meetings: [MEETING]});
+await openApp(`#/reuniao/${MEETING.meeting.id}`, {width: 375, height: 812});
+const doc = appDocument();
+const badge = await waitFor(() => doc.querySelector(".meeting-ready-badge"), "etiqueta da ata");
+out.meeting = {classes: badge.className, ...tagInfo(badge),
+  gap: box(badge.nextElementSibling).y - box(badge).bottom};
+return out;
+"""
+
+STATUS_EXPECTED = (
+    ("ready", "#i-ok", "Ata pronta"),
+    ("unseen", "#i-historico", "Ata pronta · nova"),
+    ("processing", "dot", "Transcrevendo a fala"),
+    ("failed", "#i-aviso", "Falhou"),
+    ("silent", "#i-gravar", "Nenhuma fala detectada"),
+)
+INK_DARK = "rgb(15, 17, 19)"
+RECORDING_RED = "rgb(158, 47, 27)"
+
+
+def test_status_tags_have_unique_icon_and_text(browser: Path) -> None:
+    script = (
+        STATUS_JS.replace("__HISTORY__", json.dumps(visual_data.historico_23()))
+        .replace("__MEETING__", json.dumps(visual_data.curta()))
+    )
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+
+    for width, rows in result["history"].items():
+        assert [(row["kind"], row["marker"], row["text"]) for row in rows] == list(
+            STATUS_EXPECTED), width
+        # Par único: nenhum ícone e nenhum texto se repetem entre os cinco estados.
+        assert len({row["marker"] for row in rows}) == 5
+        assert len({row["text"] for row in rows}) == 5
+        for row in rows:
+            assert row["count"] == 1, row
+            assert row["tag"] == "SPAN" and row["role"] is None, row
+            assert row["markerHidden"] == "true", row
+            assert (row["height"], row["font"]) == (28, "14px"), row
+            assert row["radius"] == "999px", row
+            assert row["cursor"] == "default", row
+            assert row["tabIndex"] == -1 and not row["focusable"], row
+            # O estado fica na etiqueta; a linha de detalhes não o repete.
+            assert row["text"] not in row["meta"], row
+            red = row["kind"] == "failed"
+            assert row["color"] == (RECORDING_RED if red else INK_DARK), row
+            assert row["border"] == row["color"], row
+
+    meeting = result["meeting"]
+    assert "status-tag" in meeting["classes"].split()
+    assert (meeting["kind"], meeting["marker"], meeting["text"]) == STATUS_EXPECTED[0]
+    assert (meeting["height"], meeting["font"], meeting["cursor"]) == (28, "14px", "default")
+    assert not meeting["focusable"]
+    # Como o <p> de antes: 12 px até a linha "data · duração · origem".
+    assert abs(meeting["gap"] - 12) < 1, meeting
+
+    printed = result["print"]
+    assert [row["kind"] for row in printed] == [kind for kind, _, _ in STATUS_EXPECTED]
+    for row in printed:
+        # No papel, todo estado sai sem fundo, em tinta escura e sem ícone nem ponto.
+        assert row == {"kind": row["kind"], "background": "rgba(0, 0, 0, 0)",
+                       "color": INK_DARK, "border": INK_DARK, "marker": "none"}, row
+    failed = next(row for row in printed if row["kind"] == "failed")
+    assert RECORDING_RED not in (failed["color"], failed["border"]), failed
+    processing = next(row for row in printed if row["kind"] == "processing")
+    assert processing["marker"] == "none", processing
+
+
+LONG_TAG_JS = r"""
+const HISTORY = __HISTORY__;
+const LONG = __LONG__;
+// Caixa da etiqueta e caixas de cada linha do texto (Range), para ver se algo sai da pílula.
+const measure = (tag) => {
+  const doc = tag.ownerDocument;
+  // Só o nó de texto: o marcador (ícone ou ponto) não conta como linha.
+  const text = [...tag.childNodes].find((node) => node.nodeType === 3);
+  const range = doc.createRange();
+  range.selectNodeContents(text);
+  const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
+  const outer = tag.getBoundingClientRect();
+  return {text: tag.textContent, height: outer.height, top: outer.top, bottom: outer.bottom,
+    left: outer.left, right: outer.right,
+    textTop: Math.min(...lines.map((rect) => rect.top)),
+    textBottom: Math.max(...lines.map((rect) => rect.bottom)),
+    textLeft: Math.min(...lines.map((rect) => rect.left)),
+    textRight: Math.max(...lines.map((rect) => rect.right)),
+    lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+    overflow: tag.scrollHeight > tag.clientHeight + 1 || tag.scrollWidth > tag.clientWidth + 1,
+    itemOverflow: tag.closest(".history-item").scrollWidth
+      > tag.closest(".history-item").clientWidth + 1};
+};
+const out = {};
+for (const width of [360, 375, 390, 1265]) {
+  await configure({meetings: HISTORY});
+  await openApp("#/historico", {width, height: 812});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelectorAll(".history-item").length >= 5, "histórico");
+  const tags = [...doc.querySelectorAll(".history-item .status-tag")].slice(0, 5);
+  out[width] = {long: measure(tags.find((tag) => tag.textContent === LONG)),
+    short: measure(tags[0]), page: doc.documentElement.scrollWidth
+      <= doc.documentElement.clientWidth};
+}
+return out;
+"""
+LONG_STAGE = "Preparando modelo de transcrição"
+
+
+def test_status_tag_grows_with_long_label(browser: Path) -> None:
+    # Rótulo real da primeira carga do modelo: o mais longo da etiqueta de processamento.
+    history = visual_data.historico_23()
+    history[2]["meeting"]["stage_label"] = LONG_STAGE
+    script = (LONG_TAG_JS.replace("__HISTORY__", json.dumps(history))
+              .replace("__LONG__", json.dumps(LONG_STAGE)))
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+
+    for width in ("360", "375", "390", "1265"):
+        long, short = result[width]["long"], result[width]["short"]
+        assert long["text"] == LONG_STAGE, long
+        # O texto inteiro cabe na pílula: nada passa da borda nem é cortado.
+        for start, end in (("top", "bottom"), ("left", "right")):
+            inner = (long["text" + start.title()], long["text" + end.title()])
+            assert inner[0] >= long[start] - 0.5 and inner[1] <= long[end] + 0.5, (width, long)
+        assert not long["overflow"] and not long["itemOverflow"], (width, long)
+        assert long["height"] >= 28, (width, long)
+        if long["lines"] > 1:
+            assert long["height"] > 28, (width, long)
+        # Em uma linha, a etiqueta continua com 28 px.
+        assert short["lines"] == 1 and short["height"] == 28, (width, short)
+        assert result[width]["page"], width
+    assert result["1265"]["long"]["lines"] == 1 and result["1265"]["long"]["height"] == 28
+
+
+ACCORDION_JS = r"""
+const MEETING = __MEETING__;
+const arrowInfo = (summary) => {
+  const arrow = summary.querySelector(":scope > svg.ui-icon");
+  if (!arrow) return null;
+  const a = box(arrow), s = box(summary);
+  const css = styleOf(arrow);
+  return {href: arrow.querySelector("use").getAttribute("href"), width: a.width,
+    height: a.height, rightGap: s.right - a.right - parseFloat(styleOf(summary).paddingRight),
+    last: summary.lastElementChild === arrow, hidden: arrow.getAttribute("aria-hidden"),
+    transform: css.transform, duration: css.transitionDuration};
+};
+// Tecla de verdade: o roteiro foca o <summary> e pede a tecla ao Python por um passo; o Python
+// a envia pelo DevTools do navegador (Input.dispatchKeyEvent), como um teclado. Nada de evento
+// sintético nem de summary.click().
+let keyCount = 0;
+async function press(details, key) {
+  const doc = details.ownerDocument;
+  const summary = details.querySelector(":scope > summary");
+  summary.focus({focusVisible: true});
+  const name = key === " " ? "Space" : key;
+  keyCount += 1;
+  const seen = {trusted: false, focused: false};
+  const arrived = new Promise((resolve, reject) => {
+    const down = (event) => {
+      if (event.key !== key) return;
+      seen.trusted = event.isTrusted;
+      seen.focused = doc.activeElement === summary;
+    };
+    const up = (event) => {
+      if (event.key !== key) return;
+      cleanup();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`a tecla ${name} não chegou ao app`));
+    }, 10000);
+    function cleanup() {
+      clearTimeout(timer);
+      doc.removeEventListener("keydown", down, true);
+      doc.removeEventListener("keyup", up, true);
+    }
+    doc.addEventListener("keydown", down, true);
+    doc.addEventListener("keyup", up, true);
+  });
+  await step(`__KEY_STEP__${name}:${keyCount}`);
+  await arrived;
+  await settle(doc);
+  return {key: name, ...seen, open: details.open};
+}
+async function probe(details) {
+  const doc = details.ownerDocument;
+  const summary = details.querySelector(":scope > summary");
+  const before = {open: details.open, ...arrowInfo(summary)};
+  const keys = [await press(details, "Enter")];
+  const opened = {open: details.open, ...arrowInfo(summary)};
+  const content = details.querySelector(":scope > :not(summary)");
+  const inset = [styleOf(summary).paddingLeft, styleOf(summary).paddingRight,
+    content && styleOf(content).paddingLeft];
+  keys.push(await press(details, "Enter"));
+  keys.push(await press(details, " "));
+  keys.push(await press(details, " "));
+  const card = styleOf(details);
+  return {id: details.id, before, opened, keys, closedAgain: !details.open,
+    focusable: tabbables(doc).includes(summary), first: details.firstElementChild === summary,
+    summaryHeight: box(summary).height, radius: card.borderTopLeftRadius, inset,
+    background: card.backgroundColor,
+    shadow: card.boxShadow};
+}
+const out = {};
+for (const width of [360, 375, 390, 1265]) {
+  await configure({meetings: [MEETING]});
+  await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height: 812});
+  let doc = appDocument();
+  await waitFor(() => doc.getElementById("opcoes-avancadas-reuniao"), "acordeões da reunião");
+  const cards = [];
+  for (const details of doc.querySelectorAll("details.support-card")) {
+    cards.push(await probe(details));
+  }
+  await openApp("#/gravar", {width, height: 812});
+  doc = appDocument();
+  const inner = await waitFor(() => doc.getElementById("import-advanced-options"), "importar");
+  const plain = styleOf(doc.getElementById("importar"));
+  // As opções avançadas do consentimento, dentro do diálogo de verdade.
+  const consentDialog = doc.getElementById("consent-dialog");
+  consentDialog.showModal();
+  await settle(doc);
+  const consent = await probe(doc.getElementById("consent-advanced-options"));
+  consentDialog.close();
+  out[width] = {cards, inner: await probe(inner), consent,
+    card: {padding: [plain.paddingTop, plain.paddingLeft], radius: plain.borderTopLeftRadius,
+      background: plain.backgroundColor, shadow: plain.boxShadow}};
+}
+return out;
+"""
+
+ROTATED = "matrix(6.12323e-17, 1, -1, 6.12323e-17, 0, 0)"
+
+
+KEY_STEP = "tecla:"
+# Parâmetros de Input.dispatchKeyEvent para um teclado de verdade.
+DEVTOOLS_KEYS = {
+    "Enter": {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"},
+    "Space": {"key": " ", "code": "Space", "windowsVirtualKeyCode": 32, "text": " "},
+}
+KEYS_EXPECTED = [
+    {"key": "Enter", "trusted": True, "focused": True, "open": True},
+    {"key": "Enter", "trusted": True, "focused": True, "open": False},
+    {"key": "Space", "trusted": True, "focused": True, "open": True},
+    {"key": "Space", "trusted": True, "focused": True, "open": False},
+]
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+class _DevTools:
+    """Cliente mínimo do protocolo DevTools por WebSocket, só biblioteca padrão."""
+
+    def __init__(self, url: str) -> None:
+        parts = urlsplit(url)
+        host, port = parts.hostname or "127.0.0.1", parts.port or 80
+        self.sock = socket.create_connection((host, port), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        self.sock.sendall((
+            f"GET {parts.path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
+            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n").encode("ascii"))
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):
+            head += self._exact(1)
+        if not head.startswith(b"HTTP/1.1 101"):
+            raise ConnectionError(head.decode("latin-1"))
+        self.last_id = 0
+
+    def _exact(self, size: int) -> bytes:
+        data = b""
+        while len(data) < size:
+            chunk = self.sock.recv(size - len(data))
+            if not chunk:
+                raise ConnectionError("DevTools fechou a conexão")
+            data += chunk
+        return data
+
+    def _send(self, text: str) -> None:
+        data = text.encode("utf-8")
+        header = bytearray([0x81])
+        if len(data) < 126:
+            header.append(0x80 | len(data))
+        else:
+            header.append(0x80 | 126)
+            header += len(data).to_bytes(2, "big")
+        mask = os.urandom(4)
+        self.sock.sendall(bytes(header) + mask
+                          + bytes(byte ^ mask[i % 4] for i, byte in enumerate(data)))
+
+    def _receive(self) -> tuple[int, bytes]:
+        first, second = self._exact(2)
+        size = second & 0x7F
+        if size == 126:
+            size = int.from_bytes(self._exact(2), "big")
+        elif size == 127:
+            size = int.from_bytes(self._exact(8), "big")
+        return first & 0x0F, self._exact(size)
+
+    def call(self, method: str, **params: Any) -> dict[str, Any]:
+        self.last_id += 1
+        self._send(json.dumps({"id": self.last_id, "method": method, "params": params}))
+        while True:
+            opcode, payload = self._receive()
+            if opcode != 1:
+                continue
+            message = json.loads(payload)
+            if message.get("id") == self.last_id:
+                if "error" in message:
+                    raise RuntimeError(f"{method}: {message['error']}")
+                return message.get("result", {})
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def _page_socket(port: int) -> str:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", "/json/list")
+        targets = json.loads(connection.getresponse().read())
+    finally:
+        connection.close()
+    return next(target["webSocketDebuggerUrl"] for target in targets
+                if target.get("type") == "page" and "/__test__/page" in target.get("url", ""))
+
+
+class _Keyboard(threading.Thread):
+    """Envia, pelo DevTools, cada tecla que o roteiro pede com um passo ``tecla:<nome>:<n>``."""
+
+    def __init__(self, harness: BrowserHarness, port: int) -> None:
+        super().__init__(daemon=True)
+        self.harness = harness
+        self.port = port
+        self.sent: list[str] = []
+        self.error: BaseException | None = None
+
+    def run(self) -> None:
+        devtools: _DevTools | None = None
+        seen = 0
+        try:
+            while not self.harness.done.is_set():
+                steps = self.harness.steps
+                if seen >= len(steps):
+                    time.sleep(0.01)
+                    continue
+                label = steps[seen]
+                seen += 1
+                if not label.startswith(KEY_STEP):
+                    continue
+                if devtools is None:
+                    devtools = _DevTools(_page_socket(self.port))
+                    devtools.call("Emulation.setFocusEmulationEnabled", enabled=True)
+                name = label[len(KEY_STEP):].split(":")[0]
+                key = DEVTOOLS_KEYS[name]
+                devtools.call("Input.dispatchKeyEvent", type="keyDown", **key)
+                up = {k: v for k, v in key.items() if k != "text"}
+                devtools.call("Input.dispatchKeyEvent", type="keyUp", **up)
+                self.sent.append(name)
+        except BaseException as error:  # reportado ao teste depois do roteiro
+            self.error = error
+        finally:
+            if devtools is not None:
+                devtools.close()
+
+
+def _accordion(browser: Path, flag: str) -> dict[str, Any]:
+    script = (ACCORDION_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__KEY_STEP__", KEY_STEP))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script, timeout=120,
+                         extra_flags=(flag, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    # 4 larguras x 5 acordeões x (Enter, Enter, Espaço, Espaço), todas pelo DevTools.
+    assert keyboard.sent == ["Enter", "Enter", "Space", "Space"] * 20
+    return result
+
+
+def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
+    full = _accordion(browser, FULL_MOTION)
+    reduced = _accordion(browser, REDUCE_MOTION)
+
+    for width, padding in (("360", "20px"), ("375", "20px"), ("390", "20px"),
+                           ("1265", "24px")):
+        cards = full[width]["cards"]
+        assert [card["id"] for card in cards] == [
+            "apoio-participantes", "apoio-transcricao", "opcoes-avancadas-reuniao"]
+        for item in [*cards, full[width]["inner"], full[width]["consent"]]:
+            assert item["first"] and item["focusable"], item
+            # Enter e Espaço de verdade, no <summary> focado: abrem e fecham.
+            assert item["keys"] == KEYS_EXPECTED, item
+            assert not item["before"]["open"] and item["opened"]["open"], item
+            assert item["closedAgain"], item
+            for state in (item["before"], item["opened"]):
+                assert state["href"] == "#i-seta" and state["hidden"] == "true", item
+                assert (state["width"], state["height"]) == (20, 20), item
+                assert state["last"] and abs(state["rightGap"]) < 1, item
+                assert state["duration"] == "0.14s", item
+            assert item["before"]["transform"] == "none", item
+            assert item["opened"]["transform"] in (ROTATED, "matrix(0, 1, -1, 0, 0, 0)"), item
+        for card in cards:
+            assert card["summaryHeight"] >= 56, card
+            assert card["radius"] == "24px", card
+            assert card["inset"] == [padding, padding, padding], card
+            assert card["background"] == "rgb(242, 245, 247)", card
+            assert card["shadow"] != "none", card
+        plain = full[width]["card"]
+        assert plain["padding"] == [padding, padding], plain
+        assert (plain["radius"], plain["background"]) == ("24px", "rgb(242, 245, 247)"), plain
+        assert plain["shadow"] != "none", plain
+        # As opções internas continuam com 44 px.
+        assert full[width]["inner"]["summaryHeight"] == 44
+        assert full[width]["consent"]["summaryHeight"] >= 44, full[width]["consent"]
+
+    for width in ("360", "375", "390", "1265"):
+        for item in [*reduced[width]["cards"], reduced[width]["inner"],
+                     reduced[width]["consent"]]:
+            assert item["keys"] == KEYS_EXPECTED, item
+            for state in (item["before"], item["opened"]):
+                assert float(state["duration"].removesuffix("s")) <= 0.00001, item
+            assert item["opened"]["transform"] != "none", item
