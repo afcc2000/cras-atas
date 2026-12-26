@@ -1,7 +1,6 @@
 @media print {
   .status-tag,
   .status-tag[data-status] { background: transparent !important; border-color: #0F1113 !important; color: #0F1113 !important; }
-  .status-tag .status-dot { display: none !important; }
   :root,
   html,
   body {
@@ -136,5 +135,5 @@
 
 @media print {
   .tab-bar, .notice, .health-status, #processamento { display: none !important; }
-  .ui-icon, .icon-library { display: none !important; }
+  .ui-icon, .icon-library, .status-tag .status-dot { display: none !important; }
 }
