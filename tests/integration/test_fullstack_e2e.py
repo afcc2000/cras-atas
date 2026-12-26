@@ -290,7 +290,7 @@ def _run_fullstack_flow(
         # A PWA é servida pelo mesmo servidor (App Shell + módulos).
         shell = client.get("/")
         assert shell.status_code == 200
-        assert '<script type="module" src="/js/app.js"></script>' in shell.text
+        assert re.search(r'<script type="module" src="/js/app\.js\?v=\w{12}"></script>', shell.text)
         for asset in ("/js/app.js", "/js/views.js", "/js/recorder.js", "/js/api.js",
                       "/js/export.js", "/sw.js", "/manifest.webmanifest"):
             assert client.get(asset).status_code == 200, asset
