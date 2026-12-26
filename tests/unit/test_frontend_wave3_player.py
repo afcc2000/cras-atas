@@ -91,7 +91,7 @@ def _ordered(body: str, *needles: str) -> None:
 def test_player_module_is_isolated_and_wired_only_by_app() -> None:
     imports = re.findall(r'^import .*?from "([^"]+)";', CODE, flags=re.MULTILINE)
     assert imports == ["./views.js"]
-    assert 'import { el, formatClock } from "./views.js";' in CODE
+    assert 'import { el, formatClock, setButtonLabel } from "./views.js";' in CODE
     assert "api.js" not in CODE and "app.js" not in CODE
     assert re.findall(r"^export function (\w+)", CODE, flags=re.MULTILINE) == [
         "spokenClock",

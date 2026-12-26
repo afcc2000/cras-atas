@@ -133,4 +133,5 @@
 
 @media print {
   .tab-bar, .notice, .health-status, #processamento { display: none !important; }
+  .ui-icon, .icon-library { display: none !important; }
 }

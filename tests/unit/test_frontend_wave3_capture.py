@@ -207,12 +207,15 @@ def test_import_is_first_and_primary_and_record_is_outlined():
     tag = _tag("btn-import-audio")
     assert 'type="button"' in tag
     assert 'class="capture-action btn-primary"' in tag
-    assert re.search(r'id="btn-import-audio"[^>]*>Importar áudio</button>', INDEX_HTML)
+    assert re.search(
+        r'id="btn-import-audio"[^>]*><svg[^>]*><use href="#i-seta"></use></svg>'
+        r'<span class="btn-label">Importar áudio</span></button>', INDEX_HTML,
+    )
     assert "captacao" in _ancestors("btn-import-audio")
     # Antes de "Nova gravação", que vira contornado no mesmo bloco.
     assert INDEX_HTML.index('id="btn-import-audio"') < INDEX_HTML.index('id="btn-record"')
     record = _tag("btn-record")
-    assert 'class="capture-action"' in record
+    assert 'class="capture-action btn-secondary"' in record
     assert "btn-primary" not in record
     # O aviso de manter a tela aberta continua no bloco de captação (CA-34.2).
     hint = INDEX_HTML.index('class="capture-hint">Mantenha esta tela aberta')

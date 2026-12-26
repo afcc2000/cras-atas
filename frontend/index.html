@@ -16,6 +16,24 @@
   <link rel="stylesheet" href="/css/print.css">
 </head>
 <body>
+  <svg class="icon-library" aria-hidden="true" focusable="false">
+    <symbol id="i-gravar" viewBox="0 0 24 24"><path d="M9 6a3 3 0 016 0v6a3 3 0 01-6 0z M5 11v1a7 7 0 0014 0v-1 M12 19v3"/></symbol>
+    <symbol id="i-historico" viewBox="0 0 24 24"><path d="M3 10a9 9 0 119 11 M3 4v6h6 M12 6v6l4 2"/></symbol>
+    <symbol id="i-privacidade" viewBox="0 0 24 24"><path d="M12 2l8 4v6q0 6-8 10-8-4-8-10V6z"/></symbol>
+    <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m5 0h1M10 4v6m5 4v6"/></symbol>
+    <symbol id="i-compartilhar" viewBox="0 0 24 24"><path d="M5 10v10h14V10M12 15V3m-5 5 5-5 5 5"/></symbol>
+    <symbol id="i-copiar" viewBox="0 0 24 24"><path d="M8 8h12v13H8z M4 16V3h12"/></symbol>
+    <symbol id="i-editar" viewBox="0 0 24 24"><path d="M4 16 16 4l4 4L8 20l-5 1z M13 7l4 4"/></symbol>
+    <symbol id="i-mais" viewBox="0 0 24 24"><path d="M4 12h2m5 0h2m5 0h2"/></symbol>
+    <symbol id="i-lixeira" viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M6 7l1 14h10l1-14"/></symbol>
+    <symbol id="i-tocar" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9z"/></symbol>
+    <symbol id="i-pausar" viewBox="0 0 24 24"><path d="M8 4v16m8-16v16"/></symbol>
+    <symbol id="i-seta" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 3 2 21h20z M12 9v5m0 3v1"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><path d="M3 12l6 6L21 5"/></symbol>
+    <symbol id="i-lupa" viewBox="0 0 24 24"><path d="M17 10a7 7 0 11-14 0 7 7 0 0114 0z M15 15l6 6"/></symbol>
+    <symbol id="i-limpar" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+  </svg>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 
   <header class="site-header">
@@ -34,7 +52,7 @@
   <div id="offline-banner" class="offline-banner" role="alert" hidden>
     <p><strong>Sem conexão com o PC local.</strong> Confira se o servidor está rodando no computador e se você está no Tailscale ou no mesmo Wi-Fi.</p>
     <div class="btn-row">
-      <button type="button" id="btn-retry-connection" class="btn-primary">Tentar de novo</button>
+      <button type="button" id="btn-retry-connection" class="btn-primary"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg><span class="btn-label">Tentar de novo</span></button>
       <button type="button" id="btn-open-connection" aria-haspopup="dialog">Configurar conexão</button>
     </div>
   </div>
@@ -59,9 +77,9 @@
       <p id="audio-meter-unavailable" class="audio-meter-unavailable" role="status" hidden>Medidor de nível indisponível neste navegador. A gravação continua normalmente.</p>
       <p id="audio-silence-alert" class="audio-silence-alert" role="status" aria-live="polite"></p>
       <div class="btn-row">
-        <button type="button" id="btn-import-audio" class="capture-action btn-primary">Importar áudio</button>
-        <button type="button" id="btn-record" class="capture-action">Nova gravação</button>
-        <button type="button" id="btn-pause" class="capture-action" hidden>Pausar</button>
+        <button type="button" id="btn-import-audio" class="capture-action btn-primary"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg><span class="btn-label">Importar áudio</span></button>
+        <button type="button" id="btn-record" class="capture-action btn-secondary"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-gravar"></use></svg><span class="btn-label">Nova gravação</span></button>
+        <button type="button" id="btn-pause" class="capture-action" hidden><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-pausar"></use></svg><span class="btn-label">Pausar</span></button>
         <button type="button" id="btn-stop" class="capture-action btn-primary" hidden>Encerrar e enviar</button>
       </div>
       <p id="capture-offline-hint" class="offline-action-hint"></p>
@@ -317,8 +335,8 @@
     <h2 id="confirm-heading" data-confirm-title>Confirmar</h2>
     <p id="confirm-message" data-confirm-message></p>
     <div class="btn-row">
-      <button type="button" data-confirm-cancel>Cancelar</button>
-      <button type="button" class="btn-primary" data-confirm-ok>Confirmar</button>
+      <button type="button" data-confirm-cancel><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-limpar"></use></svg><span class="btn-label">Cancelar</span></button>
+      <button type="button" class="btn-primary" data-confirm-ok><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-ok"></use></svg><span class="btn-label">Confirmar</span></button>
     </div>
   </dialog>
 
