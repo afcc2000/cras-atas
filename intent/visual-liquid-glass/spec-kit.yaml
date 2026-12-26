@@ -2,7 +2,7 @@
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto para a V8 (janela estreita, sexta emenda) após o merge da quinta emenda (#214). V8 aguarda o merge.'
+status: 'G3 reaberto para V8/V17 após #215. V8 aguarda G3 e merge.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-26T05:27:42-03:00'
+locked_at: '2026-12-26T08:17:16-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -81,7 +81,8 @@ g3:
     - {date: '2026-12-25', code_read_sha: d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec, slices: [V5, V9], what: 'V5 cria e testa .btn-danger em diálogo simulado. V9 integra só na exclusão definitiva.', evidence: 'plan.md, 4.1, 4.2 e matriz DC-10/DC-19', approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-26', code_read_sha: b54d25dcab638b37790236c5b4024d85ee71526f, slices: [V8], what: 'allowed_test_changes da V8 ganha test_capture_tabs_preserve_wrapping_and_example_outline, criado na V5; nenhum requisito muda', evidence: 'plan.md, secao 4.2', approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-26', code_read_sha: b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293, slices: [V8, V14], what: 'abaixo de 320 px, com erro no player, os controles rolam para fora e o erro fica preso no topo; a conta de free em test_long_focused_speech_fits_or_shows_its_start desconta o top do player, sem mudar assercao; V14 troca so --player-controls; nenhum requisito muda e a lista segue com 55 testes', evidence: 'plan.md, secao 4.2, Janela estreita na V8', approval: 'novo G3 por @afcc2000'}
-  until_approved: V8 reservada sem edição até o merge desta emenda
+    - {date: '2026-12-26', code_read_sha: dcd20dd6f810570d0f47018b4975c75b76dee372, slices: [V8, V17], what: 'Antecipar apenas o recolhimento de CA-DC36.2 para preservar CA-DC06.2/.3 sem reordenar. Demais entregas na V17.', evidence: 'plan.md 4.2 e protótipo sobre #216 em 1ac06d98', approval: 'novo G3 por @afcc2000'}
+  until_approved: V8 pausada até novo G3 e merge desta emenda
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -647,8 +648,8 @@ slices:
   - id: V8
     name: Navegação e teclado do celular
     wave: 8
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: aguarda novo G3 e merge
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -656,11 +657,12 @@ slices:
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v8
     cache_version: v17
-    covers_dcs: [DC-06]
+    covers_dcs: [DC-06, DC-36]
+    partial_scope: somente recolhimento de CA-DC36.2, aceite completo na V17
     covers_cas: [CA-DC06.1, CA-DC06.2, CA-DC06.3, CA-DC06.4, CA-DC06.5, CA-DC06.6, CA-DC32.1]
     files:
-      - {path: frontend/index.html, action: alterado, responsibility: Ícone e rótulo nas abas; cabeçalho}
-      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cápsula embaixo, barra no topo, recuos; sai o min-width: 320px'}
+      - {path: frontend/index.html, action: alterado, responsibility: Ícone e rótulo nas abas e cabeçalho e detalhes nativos em Privacidade}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cápsula embaixo, barra no topo, recuos e título dos detalhes no celular. Sai o min-width: 320px'}
       - {path: frontend/css/glass.css, action: alterado, responsibility: Vidro escuro só na barra}
       - {path: frontend/js/app.js, action: alterado, responsibility: speechSpace() desconta a barra}
       - {path: frontend/js/viewport.js, action: alterado, responsibility: Só se a medida real pedir}
@@ -683,6 +685,8 @@ slices:
       - 'Abaixo de 320 px de largura (RNF-06, 195x422): nenhum piso de largura. Recuos menores e .site-header com flex-wrap: wrap. Com o erro do player aberto, #audio-player-slot segue sticky com top: calc(-1 * var(--player-controls)): os controles rolam para fora e o erro com "Tentar de novo" fica preso no topo. Foco de teclado num controle (:focus-visible) devolve top: 0. --player-controls: 8rem, igual ao min-height da linha de controles. CSS exato no plan.md 4.2, "Janela estreita na V8", aninhado no @media screen do player. scroll-margin-top nao muda.'
       - 'test_short_or_narrow_window_keeps_navigation_in_flow prova, em 195x422 e 640x400 com a barra classica: scrollWidth ≤ clientWidth nas cinco rotas e com erro aberto; erro e "Tentar de novo" inteiros com fala focada; controle focado inteiro e top 0px; linha de controles igual a --player-controls (ate 1 px); sem erro, top 0px.'
       - speechSpace() em app.js passa a descontar a cápsula no celular e a barra no desktop, e keepSpeechVisible() usa o bottom dela no lugar de window.innerHeight. É o que mantém a fala tocada visível.
+      - 'Privacidade conforme plan.md 4.2. Depois de Acesso e QR, antes do logout, details fechado com summary Detalhes técnicos e seta V6 envolvendo o mesmo dl#privacy-runtime com aria-live polite. Dados, unidades e lógica intactos. Só index.html e app.css para o componente. Até 768 px em tela, summary aberto sticky a 6 px do topo com fundo opaco, sem rolagem interna.'
+      - 'Em VB ampliar só test_last_control_and_focus_stay_clear_of_bars e test_short_or_narrow_window_keeps_navigation_in_flow da V8. Cinco rotas, fim antes de foco ou Tab, dados normais e longos com e sem logout. Fechado, aberto e após fechar. Em 320x640 exigir também Configurar inteiro inicialmente e ao fechar. Sem logout último é summary, com logout é Desconectar. Título aberto inteiro e todos os valores legíveis ao rolar. Tab, Shift+Tab, Enter e Espaço com foco visível. Zoom 195x422 e 640x400 sem overflow ou cobertura. Não ampliar lista de testes anteriores.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place
       - tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars
@@ -705,7 +709,7 @@ slices:
     browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular; 195x422 com erro de áudio e fala tocada.
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V9 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Abas voltam ao topo, no
-        fluxo', data: 'nenhuma reuniao, ata ou audio e apagado'}
+        fluxo e situação do servidor volta a ficar exposta', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V9
     name: Diálogos, exclusão e impressão
     wave: 9
@@ -1202,7 +1206,7 @@ slices:
       - 'Origem da ata junto da data: mover só o parágrafo className: "minutes-origin screen-only", text: minutesOriginText(minutes) de minutesArticle (views.js:972) para meetingHeader (views.js:655), logo abaixo de .meeting-meta-compact. Mesma classe, mesmo texto, uma vez só na tela. O aviso MINUTES_CHECK_NOTICE, com o seu if (isAiWrittenMinutes(minutes)), fica no artigo.'
       - 'Linha "Acesso" de renderPrivacyRuntime (views.js:349): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".'
       - 'Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. #privacy-intro e #ai-settings-intro continuam no HTML com o texto atual, porque AIM e AIS os leem.'
-      - 'Quatro cards curtos, e "Situação deste servidor" vira "Detalhes técnicos", fechado. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
+      - 'Quatro cards curtos. Preservar Detalhes técnicos da V8 fechado por padrão e repetir as provas de 4.2 nos dois estados. Completar motor e nome do guia. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
         em Privacidade.'
       - 'Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.'
       - 'Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.'
@@ -1222,7 +1226,7 @@ slices:
     browser_check: Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: nada, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Ajustes e Privacidade voltam
-        ao desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
+        ao desenho anterior com detalhes da V8, data: 'nenhuma reuniao, ata ou audio e apagado'}
 rollback:
   fastest: 'PR de uma linha: preferences.js deixa de por data-glass=''on'', com cache novo; o app fica todo opaco'
   full_order: [V17, V16, V15, V14, V13, V12, V11, V10, V9, V8, V7, V6, V5, V4, V3, V0, V2, V1, V0a]
@@ -1246,8 +1250,8 @@ acceptance_criteria:
       'tests/unit/test_frontend_fonts.py::test_licenses_and_hashes_match_readme', 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', 'tests/integration/test_frontend_visual_browser.py::test_fonts_are_local_and_brand_uses_cinzel'],
     evidence: 'Três @font-face locais (frontend/css/tokens.css:2-26), marca com var(--f-logo) (frontend/css/app.css:124-130), arquivos em frontend/fonts/ e no cache (frontend/sw.js:22-24)'}
   - {id: AC-DC06.1, ca: CA-DC06.1, dc: DC-06, rf: RF-06, slice: V8, description: 'Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral, também com barra de rolagem clássica', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place']}
-  - {id: AC-DC06.2, ca: CA-DC06.2, dc: DC-06, rf: RF-06, slice: V8, description: Último controle de cada rota inteiro acima da barra, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
-  - {id: AC-DC06.3, ca: CA-DC06.3, dc: DC-06, rf: RF-06, slice: V8, description: Volta completa de Tab sem foco escondido, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
+  - {id: AC-DC06.2, ca: CA-DC06.2, dc: DC-06, rf: RF-06, slice: V8, description: 'Último controle inteiro nas cinco rotas antes de Tab. Com cápsula y ≥ 0 e bottom ≤ nav.top nos dois estados. Configurar também no inicial e ao fechar.', tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
+  - {id: AC-DC06.3, ca: CA-DC06.3, dc: DC-06, rf: RF-06, slice: V8, description: Volta completa de Tab sem foco escondido incluindo abertura e fechamento por teclado, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
   - {id: AC-DC06.4, ca: CA-DC06.4, dc: DC-06, rf: RF-06, slice: V8, description: 'Com editor ou teclado, a barra sai da tela e do Tab', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_leaves_when_editing_or_typing',
       'tests/integration/test_frontend_visual_browser.py::test_keyboard_inset_math'], manual: Teclado real no Android e no iPhone}
   - {id: AC-DC06.5, ca: CA-DC06.5, dc: DC-06, rf: RF-06, slice: V8, description: 'Janela baixa ou estreita: no fluxo e opaca', tests: ['tests/integration/test_frontend_visual_browser.py::test_short_or_narrow_window_keeps_navigation_in_flow']}
@@ -1375,7 +1379,7 @@ acceptance_criteria:
   - {id: AC-DC35.1, ca: CA-DC35.1, dc: DC-35, rf: RF-22, slice: V12, description: Texto e "Limpar busca", tests: ['tests/integration/test_frontend_visual_browser.py::test_empty_search_can_be_cleared']}
   - {id: AC-DC35.2, ca: CA-DC35.2, dc: DC-35, rf: RF-22, slice: V12, description: Devolve as 23 e o foco, tests: ['tests/integration/test_frontend_visual_browser.py::test_empty_search_can_be_cleared']}
   - {id: AC-DC36.1, ca: CA-DC36.1, dc: DC-36, rf: RF-27, slice: V17, description: Card de abertura inteiro em 375 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
-  - {id: AC-DC36.2, ca: CA-DC36.2, dc: DC-36, rf: RF-27, slice: V17, description: Quatro cards; detalhes fechados; "366 GB livres", tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
+  - {id: AC-DC36.2, ca: CA-DC36.2, dc: DC-36, rf: RF-27, slice: V17, description: Quatro cards e detalhes da V8 fechados por padrão com regressão nos dois estados e "366 GB livres", tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
   - {id: AC-DC36.3, ca: CA-DC36.3, dc: DC-36, rf: RF-27, slice: V17, description: Nenhuma informação perdida, manual: Lista antes e depois no PR, expected: 'Registro no G4: aparelho, versao, resultado;
       ou ''nao testado'' com motivo.'}
   - {id: AC-DC36.4, ca: CA-DC36.4, dc: DC-36, rf: RF-27, slice: V17, description: 'Com IA, a frase de envio vem junto', tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
