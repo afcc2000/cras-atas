@@ -2148,7 +2148,8 @@ class _RealInput(_Keyboard):
                 if parts[0] == "toque":
                     point = {"x": float(parts[3]), "y": float(parts[4])}
                     devtools.call("Emulation.setTouchEmulationEnabled", enabled=True)
-                    devtools.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
+                    devtools.call("Input.dispatchTouchEvent", type="touchStart",
+                                  touchPoints=[point])
                     devtools.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
                     self.sent.append("toque")
                     continue
@@ -3141,7 +3142,8 @@ return result;
 
 @pytest.mark.parametrize(("width", "height"), [(667, 240), (195, 422)])
 def test_connection_controls_in_small_windows(browser: Path, width: int, height: int) -> None:
-    script = CONNECTION_GEOMETRY_JS.replace("__WIDTH__", str(width)).replace("__HEIGHT__", str(height))
+    script = (CONNECTION_GEOMETRY_JS.replace("__WIDTH__", str(width))
+              .replace("__HEIGHT__", str(height)))
     port = _free_port()
     with browser_harness(browser) as harness:
         pointer = _RealInput(harness, port)
@@ -3156,7 +3158,7 @@ def test_connection_controls_in_small_windows(browser: Path, width: int, height:
     frame, field, body = (result[key] for key in ("frame", "field", "body"))
     if width == 195:
         assert body["y"] <= field["y"] and field["bottom"] <= body["bottom"], result
-        assert 0 <= field["x"] and field["right"] <= width, result
+        assert field["x"] >= 0 and field["right"] <= width, result
     else:
         reset = result["reset"]
         assert result["scroll"] > 0 and frame["y"] <= reset["y"] < reset["bottom"] <= height, result

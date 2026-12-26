@@ -16,7 +16,7 @@
 
 ## Iniciativas ativas
 
-**Atualização da V9 (#115).** A `V8` foi concluída e mergeada pelo [PR #216](https://github.com/afcc2000/cras-atas/pull/216) (`6d2ae2b0`). A `V9` (diálogos, exclusão definitiva e impressão: DC-12, DC-19 e DC-09) está em andamento num PR draft, com cache `v18`.
+**Atualização da V9 (#115).** A `V8` foi concluída e mergeada pelo [PR #216](https://github.com/afcc2000/cras-atas/pull/216) (`6d2ae2b0`). A `V9` (diálogos, exclusão definitiva e impressão: DC-12, DC-19 e DC-09) está em andamento no [PR draft #218](https://github.com/afcc2000/cras-atas/pull/218), com cache `v18`. A primeira review recebeu correção do diálogo Conexão em janelas pequenas e cobertura das saídas por teclado e cancelamento.
 
 | Slug | Título | Issue | Estágio / Gate atual | Branch base | Branch ativa | Responsável atual | Próximo passo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
