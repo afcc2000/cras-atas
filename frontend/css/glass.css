@@ -150,7 +150,8 @@ dialog #connection-status:not(:empty) {
 
 /*
  * Em edição seriam três superfícies: o player volta a ser opaco, em qualquer largura, porque a
- * barra de abas ainda fica na tela no celular. A V8 a esconde e restringe esta regra ao desktop.
+ * barra de abas fica na tela no desktop. No celular a V8 esconde a barra em edição; a regra segue
+ * em qualquer largura, sem efeito visual a mais.
  */
 @media screen {
   :root[data-glass="on"][data-editing] .audio-player {
@@ -162,5 +163,15 @@ dialog #connection-status:not(:empty) {
 
   :root[data-glass="on"][data-editing] #audio-player-slot:has(.audio-player) {
     background: var(--bg-ice);
+  }
+}
+
+/* Navegação no fluxo (V8, CA-DC06.5): em janela baixa ou estreita a barra fica opaca. */
+@media screen and (max-height: 479px), screen and (max-width: 319.98px) {
+  :root[data-glass="on"] .tab-bar {
+    background: var(--bg-void);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
 }

@@ -857,7 +857,11 @@ return runAll(async (spec) => {
   // Mostra o erro só para medir o player com ele, e esconde de novo.
   box.hidden = false;
   message.textContent = spec.message;
-  const free = win.innerHeight
+  const bar = doc.querySelector(".tab-bar");
+  const under = win.getComputedStyle(bar).position === "fixed"
+    && bar.getBoundingClientRect().top > 1
+    ? win.innerHeight - bar.getBoundingClientRect().top : 0;
+  const free = win.innerHeight - under - (parseFloat(win.getComputedStyle(slot).top) || 0)
     - (player.getBoundingClientRect().bottom - slot.getBoundingClientRect().top);
   box.hidden = true;
   message.textContent = "";

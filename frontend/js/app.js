@@ -1674,10 +1674,23 @@ function mountPlayer(detail) {
   slot.prepend(player.element);
 }
 
-// O player fica no topo da transcrição: a fala aparece entre a base dele e o fim da janela.
+// O player fica no topo da transcrição: a fala aparece entre a base dele e o fim da janela,
+// descontada a navegação fixa e visível (V8): a barra do topo no desktop, a cápsula no celular.
 function speechSpace() {
   const playerBase = player.element.getBoundingClientRect().bottom;
-  return { top: Math.max(0, playerBase), bottom: window.innerHeight };
+  let top = Math.max(0, playerBase);
+  let bottom = window.innerHeight;
+  const nav = document.querySelector(".tab-bar");
+  const css = nav && getComputedStyle(nav);
+  if (css && css.position === "fixed" && css.visibility === "visible") {
+    const bar = nav.getBoundingClientRect();
+    if (bar.top <= 0) {
+      top = Math.max(top, bar.bottom);
+    } else {
+      bottom = Math.min(bottom, bar.top);
+    }
+  }
+  return { top, bottom };
 }
 
 // Fala ou tempo da transcrição com o foco e ao menos em parte à vista; senão, null.
@@ -1713,7 +1726,7 @@ function keepSpeechVisible(speech) {
   }
   speech.scrollIntoView({ block: "start" });
   uncoverSpeech(speech);
-  const overflow = speech.getBoundingClientRect().bottom - window.innerHeight;
+  const overflow = speech.getBoundingClientRect().bottom - space.bottom;
   if (overflow > 0) {
     window.scrollBy(0, overflow);
     uncoverSpeech(speech);

@@ -263,7 +263,12 @@ def test_notice_text_is_tied_to_consent_version() -> None:
 
 
 def test_settings_route_is_named_ajustes_on_screen() -> None:
-    assert '<a href="#/configuracoes" data-tab="configuracoes">Ajustes</a>' in INDEX
+    # V8 (DC-06): ícone antes do rótulo, que continua "Ajustes".
+    assert (
+        '<a href="#/configuracoes" data-tab="configuracoes"><svg class="ui-icon" '
+        'aria-hidden="true" focusable="false"><use href="#i-ajustes"></use></svg>'
+        '<span class="tab-label">Ajustes</span></a>'
+    ) in INDEX
     assert re.search(
         r'<section id="view-configuracoes" data-view="configuracoes" '
         r'aria-labelledby="settings-heading" hidden>',

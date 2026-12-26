@@ -1072,22 +1072,34 @@ for (const width of [360, 375, 390, 1265]) {
   await waitFor(() => doc.documentElement.hasAttribute("data-glass"), "app");
   await doc.fonts.ready;
   const tabs = [...doc.querySelectorAll("nav.tab-bar a")];
-  const lines = tabs.map(tab => {
+  const rows = tabs.map(tab => {
+    const label = tab.lastElementChild;
     const range = doc.createRange();
-    range.selectNodeContents(tab.lastChild);
-    return range.getClientRects().length;
+    range.selectNodeContents(label);
+    const text = range.getBoundingClientRect();
+    const fits = [label, tab].every(node => {
+      const area = node.getBoundingClientRect();
+      return text.left >= area.left - 0.5 && text.right <= area.right + 0.5
+        && text.top >= area.top - 0.5 && text.bottom <= area.bottom + 0.5;
+    });
+    const icon = tab.querySelector("svg.ui-icon");
+    return {text: tab.textContent.trim(), lines: range.getClientRects().length, fits,
+      icon: Boolean(icon), iconVisible: Boolean(icon) && icon.checkVisibility()};
   });
   const example = doc.getElementById("btn-example");
   const css = styleOf(example);
-  out.push({lines, icons: tabs.filter(tab => tab.querySelector("svg")).length,
+  out.push({rows,
     height: box(example).height, border: [css.borderTopWidth, css.borderTopStyle,
       css.borderTopColor, css.color]});
 }
 return out;
 """)
     for width, row in zip((360, 375, 390, 1265), result, strict=True):
-        assert row["lines"] == [1, 1, 1 if width == 1265 else 2, 1], width
-        assert row["icons"] == 0
+        assert [tab["text"] for tab in row["rows"]] == [
+            "Gravar", "Histórico", "Privacidade", "Ajustes"], width
+        for tab in row["rows"]:
+            assert tab["lines"] == 1 and tab["fits"], (width, tab)
+            assert tab["icon"] and tab["iconVisible"] is (width <= 768), (width, tab)
         assert row["height"] == 48
         assert row["border"] == ["1px", "solid", "rgb(242, 245, 247)", "rgb(242, 245, 247)"]
 
@@ -2180,3 +2192,632 @@ def test_summary_title_click_keeps_focus_and_keys_toggle(browser: Path) -> None:
                                                "outline": "none"}, where
             assert row["name"], where
             assert row["hit"], (where, row["hitTag"])
+
+
+# --- V8: navegação (DC-06, DC-32.1) -------------------------------------------------------------
+
+NAV_JS = r"""
+const HISTORY = __HISTORY__;
+const LONG = __LONG__;
+const ROUTES = [
+  ["#/gravar", "view-gravar", (doc) => doc.getElementById("capture-title")],
+  ["#/historico", "view-historico",
+    (doc) => doc.getElementById("view-historico").textContent.includes(HISTORY[0].meeting.title)],
+  ["#/privacidade", "view-privacidade", (doc) => doc.getElementById("privacy-heading")],
+  ["#/configuracoes", "view-configuracoes", (doc) => doc.getElementById("settings-heading")],
+  [`#/reuniao/${LONG.meeting.id}`, "view-reuniao",
+    (doc) => doc.querySelector("[data-meeting-title]")?.textContent.includes(LONG.meeting.title)],
+];
+const navOf = (doc) => doc.querySelector("nav.tab-bar");
+async function openRoutes(width, height) {
+  await configure({meetings: [...HISTORY, LONG]});
+  await openApp("#/gravar", {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.getElementById("capture-title"), "app");
+  await doc.fonts.ready;
+  return doc;
+}
+"""
+
+FITS_JS = r"""
+const out = [];
+for (const [width, height] of [[320, 640], [375, 812], [1265, 800]]) {
+  await step(`navegação ${width}`);
+  const doc = await openRoutes(width, height);
+  const win = appWindow();
+  for (const [route, view, ready] of ROUTES) {
+    await show(route, view, ready);
+    const root = doc.documentElement;
+    const nav = navOf(doc);
+    out.push({width, route, scrollbar: win.innerWidth - root.clientWidth,
+      overflow: root.scrollWidth - root.clientWidth, clientWidth: root.clientWidth,
+      height: win.innerHeight, position: styleOf(nav).position, nav: box(nav),
+      header: box(doc.querySelector(".site-header")).height,
+      tabs: [...nav.querySelectorAll("a")].map((link) => {
+        const label = link.querySelector(".tab-label");
+        const icon = link.querySelector(".ui-icon");
+        const outer = box(link);
+        const text = box(label);
+        return {name: label.textContent, width: outer.width, height: outer.height,
+          lines: label.getClientRects().length, size: styleOf(label).fontSize,
+          clipped: link.scrollWidth > link.clientWidth || text.x < outer.x - 0.5
+            || text.right > outer.right + 0.5,
+          icon: visible(icon) ? box(icon).width : 0};
+      })});
+  }
+}
+const doc = appDocument();
+const nav = navOf(doc);
+return {out, place: {navs: doc.querySelectorAll("nav").length, parent: nav.parentElement.tagName,
+  previous: nav.previousElementSibling.className, next: nav.nextElementSibling.id}};
+"""
+
+TAB_NAMES = ["Gravar", "Histórico", "Privacidade", "Ajustes"]
+
+
+def nav_script(*bodies: str) -> str:
+    return (NAV_JS.replace("__HISTORY__", json.dumps(visual_data.historico_23()))
+            .replace("__LONG__", json.dumps(visual_data.longa())) + "".join(bodies))
+
+
+def test_navigation_fits_and_keeps_its_place(browser: Path) -> None:
+    """DC-06.1, DC-06.6 e DC-32.1: quatro abas inteiras em 320 px com a barra clássica."""
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + nav_script(FITS_JS), timeout=240,
+                     extra_flags=(REDUCE_MOTION,))
+
+    assert [item["width"] for item in result["out"]] == [320] * 5 + [375] * 5 + [1265] * 5
+    for item in result["out"]:
+        where = f"{item['width']}px {item['route']}"
+        assert item["scrollbar"] > 0, where  # barra de rolagem clássica visível
+        assert item["overflow"] <= 0, where
+        assert item["position"] == "fixed", where
+        assert [tab["name"] for tab in item["tabs"]] == TAB_NAMES, where
+        for tab in item["tabs"]:
+            assert tab["width"] >= 44 and tab["height"] >= 44, (where, tab)
+            assert tab["lines"] == 1 and not tab["clipped"], (where, tab)
+        nav = item["nav"]
+        if item["width"] <= 768:
+            # Cápsula de 64 px, 16 px das laterais e 12 px do fundo; ícone de 24 sobre 12 px.
+            assert (nav["x"], nav["height"]) == (16, 64), (where, nav)
+            assert nav["right"] == item["clientWidth"] - 16, (where, nav)
+            assert nav["bottom"] == item["height"] - 12, (where, nav)
+            assert {(tab["icon"], tab["size"]) for tab in item["tabs"]} == {(24, "12px")}, where
+            assert item["header"] <= 56, where
+        else:
+            assert (nav["y"], nav["height"]) == (0, 64), (where, nav)
+            assert {(tab["icon"], tab["size"]) for tab in item["tabs"]} == {(0, "15px")}, where
+            assert item["header"] == 64, where
+    # DC-06.6: um só <nav>, entre o cabeçalho e o aviso de conexão, como na base.
+    assert result["place"] == {"navs": 1, "parent": "BODY", "previous": "site-header",
+                               "next": "offline-banner"}
+
+
+END_JS = r"""
+async function atEnd(doc) {
+  await doc.fonts.ready;
+  const root = doc.documentElement;
+  const win = doc.defaultView;
+  win.scrollTo(0, root.scrollHeight);
+  await settle(doc);
+  if (Math.abs(win.scrollY + win.innerHeight - root.scrollHeight) > 1)
+    throw Error("Página não chegou ao fim");
+}
+function requireClear(doc, node, label) {
+  const nav = navOf(doc);
+  const fixed = styleOf(nav).position === "fixed" && !nav.contains(node)
+    && !node.closest(".site-header");
+  const desktop = doc.defaultView.innerWidth > 768;
+  const top = fixed && desktop ? box(nav).bottom : 0;
+  const bottom = fixed && !desktop ? box(nav).y : doc.defaultView.innerHeight + 0.5;
+  const r = box(node);
+  if (!visible(node) || r.y < top || r.bottom > bottom || r.x < 0
+      || r.right > doc.documentElement.clientWidth + 0.5 || focusState(node).covered)
+    throw Error(label + " " + describe(node) + " " + JSON.stringify({r, top, bottom}));
+}
+"""
+
+
+PRIVACY_JS = r"""
+const widths = __WINDOWS__;
+const healthBase = __HEALTH__;
+let keyNumber = 0;
+async function press(doc, name) {
+  const value = {Tab: "Tab", ShiftTab: "Tab", Enter: "Enter", Space: " "}[name];
+  let received = false;
+  const listener = (event) => { if (event.isTrusted && event.key === value) received = true; };
+  doc.addEventListener("keyup", listener, true);
+  try {
+    await step("tecla:" + name + ":" + ++keyNumber);
+    await waitFor(() => received, name);
+  } finally { doc.removeEventListener("keyup", listener, true); }
+  await settle(doc);
+}
+function must(condition, label) { if (!condition) throw Error(label); }
+for (const [width,height] of widths) {
+  for (const paired of [false,true]) for (const long of [false,true]) {
+    const label = [width,height,paired,long].join("/");
+    const health = structuredClone(healthBase);
+    health.auth_required = paired;
+    if (long) {
+      health.external_llm_active = true;
+      health.minutes_provider = "openai_compatible";
+      health.asr_providers[1].ready = false;
+      health.disk_free_mb = 374583;
+    }
+    await configure({health});
+    await openApp("#/privacidade",{width,height});
+    const doc = appDocument(), route = doc.getElementById("view-privacidade");
+    const dl = doc.getElementById("privacy-runtime"), details = dl.parentElement;
+    const summary = details.firstElementChild, logout = doc.getElementById("btn-logout");
+    const config = doc.getElementById("btn-privacy-connection");
+    const qr = doc.getElementById("btn-show-qr");
+    const footer = doc.querySelector(".site-footer-link");
+    const lastRoute = paired ? logout : summary;
+    await waitFor(() => dl.lastElementChild?.textContent === health.version
+      && visible(logout) === paired, "dados e pareamento " + label);
+    must(!details.open && summary.matches("summary")
+      && summary.textContent.trim() === "Detalhes técnicos"
+      && dl.getAttribute("aria-live") === "polite", label);
+    const words = () => [...dl.children].map(node => [node.tagName,node.textContent]);
+    const before = words();
+    health.version = "1.2.3-teste";
+    await configure({health});
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => dl.lastElementChild.textContent === health.version, "atualização fechada");
+    before.at(-1)[1] = health.version;
+    const expected = JSON.stringify(before);
+    function focused(node) {
+      must(doc.activeElement === node && node.matches(":focus-visible")
+        && styleOf(node).outlineWidth === "2px", label + " foco " + describe(node));
+      requireClear(doc,node,label);
+    }
+    async function geometry(open) {
+      await atEnd(doc);
+      must(details.open === open && JSON.stringify(words()) === expected, label + " dados");
+      const global = tabbables(doc.body).filter(n => !navOf(doc).contains(n)).at(-1);
+      must(global === (width > 768 ? footer : lastRoute)
+        && tabbables(route).at(-1) === lastRoute, label + " ordem");
+      for (const node of [global,lastRoute,summary]) requireClear(doc,node,label);
+      if (!open && width === 320 && !paired) requireClear(doc,config,label);
+      must(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, label + " overflow");
+    }
+    await geometry(false);
+    const order = tabbables(doc.body);
+    must(order.includes(qr) === paired && order.includes(logout) === paired, label + " QR/logout");
+    order[0].focus({focusVisible:true});
+    for (const node of order.slice(1)) {
+      await press(doc,"Tab");
+      focused(node);
+    }
+    const prior = order[order.indexOf(summary)-1];
+    prior.focus();
+    await press(doc,"Tab"); focused(summary);
+    await press(doc,"Enter"); focused(summary);
+    await geometry(true);
+    for (const node of dl.children) {
+      node.scrollIntoView({block:"center"});
+      await settle(doc);
+      requireClear(doc,node,label);
+      must(box(node).y >= box(summary).bottom - 0.5,
+        label + " linha sob título " + node.textContent);
+    }
+    config.focus();
+    await settle(doc);
+    requireClear(doc,config,label);
+    prior.focus();
+    await press(doc,"Tab"); focused(summary);
+    if (paired) {
+      await press(doc,"Tab"); focused(logout);
+      await press(doc,"ShiftTab"); focused(summary);
+    }
+    await press(doc,"Space"); focused(summary);
+    await geometry(false);
+  }
+}
+return true;
+"""
+
+
+def _privacy_matrix(browser: Path, windows: tuple[tuple[int, int], ...]) -> None:
+    from tests.integration.browser_harness import default_health
+
+    script = PRIVACY_JS.replace("__HEALTH__", json.dumps(default_health()))
+    script = script.replace("__WINDOWS__", json.dumps(windows))
+    port = _free_port()
+    with browser_harness(browser) as harness, pytest.MonkeyPatch.context() as patch:
+        patch.setitem(DEVTOOLS_KEYS, "ShiftTab", {**DEVTOOLS_KEYS["Tab"], "modifiers": 8})
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            assert run(harness, V7_HELPERS_JS + nav_script(END_JS, script), timeout=300,
+                       extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+        assert keyboard.error is None, keyboard.error
+
+
+LAST_FOCUS_JS = r"""
+const out = [];
+for (const [width, height] of [[320, 640], [375, 812], [1265, 800]]) {
+  await step(`foco ${width}`);
+  const doc = await openRoutes(width, height);
+  const win = appWindow();
+  for (const [route, view, ready] of ROUTES) {
+    await show(route, view, ready);
+    const nav = navOf(doc);
+    win.scrollTo(0, doc.documentElement.scrollHeight);
+    await settle(doc);
+    const controls = tabbables(doc.body).filter((node) => !nav.contains(node));
+    const last = controls[controls.length - 1];
+    const item = {width, route, last: describe(last), lastBox: box(last), bar: box(nav),
+      height: win.innerHeight,
+      atEnd: Math.abs(win.scrollY + win.innerHeight - doc.documentElement.scrollHeight) <= 1};
+    item.footer = last.matches(".site-footer-link");
+    const cycle = await tabCycle(doc.body);
+    item.count = cycle.length;
+    item.hidden = cycle.filter((stop) => !stop.focused || !stop.inside || stop.covered
+      || stop.trapped);
+    out.push(item);
+  }
+}
+return out;
+"""
+
+
+def test_last_control_and_focus_stay_clear_of_bars(browser: Path) -> None:
+    """DC-06.2 e DC-06.3: o fim de cada rota e cada parada do Tab ficam fora da barra."""
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + nav_script(LAST_FOCUS_JS), timeout=300,
+                     extra_flags=(REDUCE_MOTION,))
+
+    assert len(result) == 15
+    for item in result:
+        where = f"{item['width']}px {item['route']} {item['last']}"
+        assert item["atEnd"], where
+        last, bar = item["lastBox"], item["bar"]
+        if item["width"] <= 768:
+            assert last["y"] >= 0 and last["bottom"] <= bar["y"], (where, last, bar)
+        else:
+            # Meio pixel de folga, como em focusState(): o fim da rolagem é fracionário.
+            assert item["footer"], where
+            bottom = item["height"] + 0.5
+            assert last["y"] >= bar["bottom"] and last["bottom"] <= bottom, (where, last)
+        assert item["count"] > 4, where
+        assert item["hidden"] == [], (where, item["hidden"])
+
+
+    _privacy_matrix(browser, WINDOWS[:3])
+
+
+AX_STEP = "ax:"
+
+
+class _AxProbe(threading.Thread):
+    """A cada passo ``ax:<nome>``, lê pelo DevTools a árvore de acessibilidade do iframe do app."""
+
+    def __init__(self, harness: BrowserHarness, port: int) -> None:
+        super().__init__(daemon=True)
+        self.harness = harness
+        self.port = port
+        self.trees: dict[str, dict[str, Any]] = {}
+        self.error: BaseException | None = None
+
+    def _read(self, devtools: _DevTools) -> dict[str, Any]:
+        frames = devtools.call("Page.getFrameTree")["frameTree"]["childFrames"]
+        nodes = devtools.call("Accessibility.getFullAXTree",
+                              frameId=frames[0]["frame"]["id"])["nodes"]
+
+        def value(node: dict[str, Any], key: str) -> Any:
+            return (node.get(key) or {}).get("value")
+
+        shown = [node for node in nodes if not node.get("ignored")]
+        return {"navigation": [value(node, "name") for node in shown
+                               if value(node, "role") == "navigation"],
+                "links": sorted({value(node, "name") for node in shown
+                                 if value(node, "role") == "link"})}
+
+    def run(self) -> None:
+        devtools: _DevTools | None = None
+        seen = 0
+        try:
+            while not self.harness.done.is_set():
+                steps = self.harness.steps
+                if seen >= len(steps):
+                    time.sleep(0.01)
+                    continue
+                label = steps[seen]
+                seen += 1
+                if not label.startswith(AX_STEP):
+                    continue
+                if devtools is None:
+                    devtools = _DevTools(_page_socket(self.port))
+                    devtools.call("DOM.enable")
+                    devtools.call("Accessibility.enable")
+                self.trees[label[len(AX_STEP):]] = self._read(devtools)
+                devtools.call("Runtime.evaluate",
+                              expression=f"window.__axSeen = {len(self.trees)}")
+        except BaseException as error:  # reportado ao teste depois do roteiro
+            self.error = error
+        finally:
+            if devtools is not None:
+                devtools.close()
+
+
+LEAVES_JS = r"""
+let axCount = 0;
+async function state(label) {
+  const doc = appDocument();
+  const nav = navOf(doc);
+  await settle(doc);
+  axCount += 1;
+  await step(`__AX_STEP__${label}`);
+  await waitFor(() => window.__axSeen === axCount, `árvore de acessibilidade ${label}`);
+  const links = [...nav.querySelectorAll("a")];
+  const r = box(nav);
+  const hit = doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return {label, visibility: styleOf(nav).visibility,
+    inTab: tabbables(doc.body).filter((node) => nav.contains(node)).length,
+    seen: links.filter(visible).length, hitNav: Boolean(hit && nav.contains(hit)),
+    padding: styleOf(doc.body).paddingBottom};
+}
+const out = [];
+await openReading(MOBILE);
+out.push(await state("leitura-375"));
+await startEditing();
+out.push(await state("edicao-375"));
+await openReading({width: 320, height: 640});
+await startEditing();
+out.push(await state("edicao-320"));
+await openApp("#/historico", MOBILE);
+await openKeyboard(appDocument(), 476);
+out.push(await state("teclado-375"));
+await closeKeyboard(appDocument());
+out.push(await state("sem-teclado-375"));
+await openReading(DESKTOP);
+await startEditing();
+out.push(await state("edicao-1265"));
+await openApp("#/historico", DESKTOP);
+await openKeyboard(appDocument(), 464);
+out.push(await state("teclado-1265"));
+return out;
+"""
+
+NAV_LANDMARK = "Seções do aplicativo"
+# Teclado simulado pelo caminho real de initViewport(): a área visível encolhe e o foco vai para
+# um campo de texto. O teclado de verdade fica na verificação manual.
+KEYBOARD_HELPERS_JS = r"""
+async function openKeyboard(doc, height) {
+  const viewport = doc.defaultView.visualViewport;
+  Object.defineProperty(viewport, "height", {configurable: true, get: () => height});
+  const field = await waitFor(() => {
+    const node = doc.getElementById("history-q");
+    return node && node.checkVisibility() ? node : null;
+  }, "busca do Histórico");
+  field.focus();
+  await waitFor(() => doc.documentElement.getAttribute("data-keyboard") === "open",
+    "teclado aberto");
+}
+async function closeKeyboard(doc) {
+  delete doc.defaultView.visualViewport.height;
+  doc.activeElement.blur();
+  await waitFor(() => !doc.documentElement.hasAttribute("data-keyboard"), "teclado fechado");
+}
+"""
+
+
+def test_navigation_leaves_when_editing_or_typing(browser: Path) -> None:
+    """DC-06.4: no celular, com editor ou teclado, a barra sai da tela, do Tab e da árvore."""
+    port = _free_port()
+    script = surfaces_script(V7_HELPERS_JS + KEYBOARD_HELPERS_JS
+                             + nav_script(LEAVES_JS.replace("__AX_STEP__", AX_STEP)))
+    with browser_harness(browser) as harness:
+        probe = _AxProbe(harness, port)
+        probe.start()
+        try:
+            result = run(harness, script, timeout=180,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            probe.join(10)
+    assert probe.error is None, probe.error
+    states = {item["label"]: item for item in result}
+    assert list(states) == list(probe.trees) == [
+        "leitura-375", "edicao-375", "edicao-320", "teclado-375", "sem-teclado-375",
+        "edicao-1265", "teclado-1265"]
+    for label in ("leitura-375", "sem-teclado-375"):
+        assert states[label] == {"label": label, "visibility": "visible", "inTab": 4, "seen": 4,
+                                 "hitNav": True, "padding": "104px"}, states[label]
+        assert probe.trees[label]["navigation"] == [NAV_LANDMARK], probe.trees[label]
+    for label in ("edicao-375", "edicao-320", "teclado-375"):
+        # Sem espaço sobrando: o recuo de 104 px sai junto com a barra.
+        assert states[label] == {"label": label, "visibility": "hidden", "inTab": 0, "seen": 0,
+                                 "hitNav": False, "padding": "0px"}, states[label]
+        tree = probe.trees[label]
+        assert tree["navigation"] == [], tree
+        assert not {"Gravar", "Histórico", "Ajustes"} & set(tree["links"]), tree
+    for label in ("edicao-1265", "teclado-1265"):
+        found = states[label]
+        assert (found["visibility"], found["inTab"], found["seen"], found["hitNav"]) == (
+            "visible", 4, 4, True), found
+        assert probe.trees[label]["navigation"] == [NAV_LANDMARK], probe.trees[label]
+
+
+SHORT_JS = r"""
+const out = [];
+for (const [width, height] of [[640, 400], [195, 422]]) {
+  await step(`janela ${width}x${height}`);
+  const doc = await openRoutes(width, height);
+  for (const [route, view, ready] of ROUTES) {
+    await show(route, view, ready);
+    appWindow().scrollTo(0, 0);
+    await settle(doc);
+    const root = doc.documentElement;
+    const nav = navOf(doc);
+    out.push({width, route, position: styleOf(nav).position, ...material(nav),
+      overflow: root.scrollWidth - root.clientWidth,
+      below: box(nav).y >= box(doc.querySelector(".site-header")).bottom - 0.5,
+      padding: [styleOf(doc.body).paddingTop, styleOf(doc.body).paddingBottom],
+      tabs: [...nav.querySelectorAll("a")].map((link) => ({width: box(link).width,
+        height: box(link).height,
+        lines: link.querySelector(".tab-label").getClientRects().length}))});
+    await atEnd(doc);
+    const last = tabbables(doc.body).filter(n => !nav.contains(n)).at(-1);
+    requireClear(doc,last,route);
+    const cycle = await tabCycle(doc.body);
+    if (cycle.some(n => !n.focused || !n.inside || n.covered || n.trapped)) throw Error(route);
+  }
+  // Player da reunião longa com o erro aberto (seção 4.2, "Janela estreita na V8").
+  await step(`player ${width}x${height}`);
+  const win = appWindow();
+  const root = doc.documentElement;
+  doc.getElementById("apoio-transcricao").open = true;
+  await waitFor(() => doc.querySelector(".audio-player-toggle"), "player");
+  const slot = doc.getElementById("audio-player-slot");
+  const error = doc.querySelector(".audio-player-error");
+  const retry = error.querySelector(".audio-player-retry");
+  const speech = doc.querySelector("#apoio-transcricao .segment");
+  const inWindow = (node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.top >= -0.5 && rect.bottom <= win.innerHeight + 0.5 && rect.left >= -0.5
+      && rect.right <= root.clientWidth + 0.5;
+  };
+  // Erro pelo caminho real do app: o <audio> do player é alcançado pela chamada a play().
+  const used = [];
+  const proto = win.HTMLMediaElement.prototype;
+  const originalPlay = proto.play;
+  proto.play = function play() {
+    if (!used.includes(this)) used.push(this);
+    return originalPlay.call(this);
+  };
+  const toggle = doc.querySelector(".audio-player-toggle");
+  toggle.click();
+  await waitFor(() => toggle.textContent.trim() === "Pausar", "áudio tocando");
+  speech.scrollIntoView({block: "start"});
+  speech.focus({preventScroll: true});
+  await settle(doc);
+  const quiet = styleOf(slot).top;
+  used[0].dispatchEvent(new win.Event("error"));
+  await waitFor(() => !error.hidden, "erro na tela");
+  await sleep(250);
+  await settle(doc);
+  const variable = styleOf(doc.getElementById("apoio-transcricao"))
+    .getPropertyValue("--player-controls").trim();
+  const player = {quiet, top: styleOf(slot).top, overflow: root.scrollWidth - root.clientWidth,
+    speech: doc.activeElement === speech, retryName: retry.textContent.trim(),
+    text: inWindow(error.querySelector(".audio-player-error-text")), retry: inWindow(retry),
+    boxes: {error: box(error), retry: box(retry), slot: box(slot), window: win.innerHeight,
+      clientWidth: root.clientWidth},
+    controls: box(doc.querySelector(".audio-player-controls")).height,
+    variable: variable ? parseFloat(variable) * parseFloat(styleOf(root).fontSize) : null,
+    keyboard: {}};
+  for (const [name, node] of [["Tocar", doc.querySelector(".audio-player-toggle")],
+    ["Posição do áudio", doc.querySelector(".audio-player-slider")]]) {
+    node.focus({preventScroll: true});
+    await settle(doc);
+    player.keyboard[name] = {visible: node.matches(":focus-visible"), inside: inWindow(node),
+      top: styleOf(slot).top};
+    speech.focus({preventScroll: true});
+    await settle(doc);
+  }
+  error.hidden = true;
+  await settle(doc);
+  player.closed = styleOf(slot).top;
+  out.push({width, route: "player", player});
+}
+return out;
+"""
+
+
+def test_short_or_narrow_window_keeps_navigation_in_flow(browser: Path) -> None:
+    """DC-06.5: abaixo de 480 px de altura ou de 320 de largura, no fluxo e opaca."""
+    with browser_harness(browser) as harness:
+        result = run(harness, surfaces_script(V7_HELPERS_JS + nav_script(END_JS, SHORT_JS)),
+                     timeout=180, extra_flags=(REDUCE_MOTION,))
+
+    assert [item["width"] for item in result] == [640] * 6 + [195] * 6
+    for item in result:
+        where = f"{item['width']}px {item['route']}"
+        if item["route"] == "player":
+            _assert_narrow_player(item["width"], item["player"])
+            continue
+        assert item["position"] == "static" and item["below"], (where, item)
+        assert (item["alpha"], item["backdrop"], item["shadow"]) == (1, "none", "none"), where
+        assert item["overflow"] <= 0, where
+        assert item["padding"] == ["0px", "0px"], where
+        for tab in item["tabs"]:
+            assert tab["width"] >= 44 and tab["height"] >= 44 and tab["lines"] == 1, (where, tab)
+
+
+    _privacy_matrix(browser, WINDOWS[3:])
+
+
+def _assert_narrow_player(width: int, player: dict[str, Any]) -> None:
+    """Seção 4.2, provas 1 a 5: erro preso no topo abaixo de 320 px, player inteiro no foco."""
+    where = f"{width}px player"
+    assert player["overflow"] <= 0, (where, player)
+    assert player["quiet"] == "0px" and player["closed"] == "0px", (where, player)
+    assert player["speech"] and player["retryName"] == "Tentar de novo", (where, player)
+    assert player["text"] and player["retry"], (where, player["boxes"])
+    for name, found in player["keyboard"].items():
+        assert found == {"visible": True, "inside": True, "top": "0px"}, (where, name, found)
+    if width < 320:
+        assert player["variable"] is not None, (where, player)
+        assert abs(player["controls"] - player["variable"]) <= 1, (where, player)
+        assert player["top"] == f"-{player['variable']:g}px", (where, player)
+    else:
+        assert player["variable"] is None and player["top"] == "0px", (where, player)
+
+
+KEYBOARD_JS = r"""
+const { readKeyboard } = await import("/js/viewport.js");
+const math = __CASES__.map(([input]) => readKeyboard(input));
+await openApp("#/historico", {width: 375, height: 812});
+const doc = appDocument();
+const root = doc.documentElement;
+const nav = doc.querySelector("nav.tab-bar");
+const read = async () => {
+  await settle(doc);
+  return {visibility: styleOf(nav).visibility, padding: styleOf(doc.body).paddingBottom,
+    scroll: styleOf(root).scrollPaddingBottom,
+    inset: root.style.getPropertyValue("--keyboard-inset")};
+};
+await waitFor(() => doc.getElementById("history-q"), "busca do Histórico");
+const before = await read();
+await openKeyboard(doc, 476);
+const open = await read();
+await closeKeyboard(doc);
+return {math, before, open, closed: await read()};
+"""
+
+
+def _keys(height: int, offset: int = 0, scale: float = 1, typing: bool = True) -> dict[str, Any]:
+    return {"innerHeight": 812, "height": height, "offsetTop": offset, "scale": scale,
+            "typing": typing}
+
+
+KEYBOARD_CASES = [
+    (_keys(812), {"open": False, "inset": 0}),
+    (_keys(476), {"open": True, "inset": 336}),
+    (_keys(693), {"open": False, "inset": 0}),  # 119 px cobertos: ainda fechado
+    (_keys(692), {"open": True, "inset": 120}),  # 120 px: aberto
+    (_keys(476, scale=2), {"open": False, "inset": 0}),  # zoom de pinça, não teclado
+    (_keys(476, typing=False), {"open": False, "inset": 0}),  # foco fora de campo de texto
+    (_keys(476, offset=100), {"open": True, "inset": 236}),
+    (_keys(900), {"open": False, "inset": 0}),
+]
+
+
+def test_keyboard_inset_math(browser: Path) -> None:
+    """DC-06.4: a conta do teclado e a barra que sai quando ele abre (H: teclado real)."""
+    script = KEYBOARD_HELPERS_JS + KEYBOARD_JS.replace("__CASES__", json.dumps(KEYBOARD_CASES))
+    with browser_harness(browser) as harness:
+        result = run(harness, script, timeout=60, extra_flags=(REDUCE_MOTION,))
+
+    assert result["math"] == [expected for _, expected in KEYBOARD_CASES]
+    shown = {"visibility": "visible", "padding": "104px", "scroll": "96px", "inset": ""}
+    assert result["before"] == shown
+    assert result["open"] == {"visibility": "hidden", "padding": "0px", "scroll": "auto",
+                              "inset": "336px"}
+    assert result["closed"] == shown
