@@ -63,6 +63,7 @@ async function marks() {
   return {
     html: app.document.querySelector('meta[name="build"]').content,
     css: app.getComputedStyle(root).getPropertyValue("--build").trim().replaceAll('"', ""),
+    tokens: app.getComputedStyle(root).getPropertyValue("--tokens").trim().replaceAll('"', ""),
     js: app.__buildJs,
     dep: app.__buildDep,
   };
@@ -113,6 +114,7 @@ def _write_version(root: Path, version: str, *, age_days: int, service_worker: b
     edits = {
         "index.html": lambda t: t.replace("<head>", f'<head><meta name=build content={version}>'),
         "css/app.css": lambda t: f'{t}\n:root {{ --build: "{version}"; }}\n',
+        "css/tokens.css": lambda t: f'{t}\n:root {{ --tokens: "{version}"; }}\n',
         "js/app.js": lambda t: f'{t}\nwindow.__buildJs = "{version}";\n',
         "js/views.js": lambda t: f'{t}\nwindow.__buildDep = "{version}";\n',
         "sw.js": lambda t: re.sub(r'(CACHE_NAME = "[^"]+)"', rf'\1-{version}"', t),
@@ -229,7 +231,7 @@ def _browser_on(site: _Site) -> Iterator[None]:
 
 
 def _all(version: str) -> dict[str, str]:
-    return dict.fromkeys(("html", "css", "js", "dep"), version)
+    return dict.fromkeys(("html", "css", "tokens", "js", "dep"), version)
 
 
 # `legacy`: a versão anterior é a que já está instalada hoje, sem `Cache-Control`.
