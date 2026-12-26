@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Quinta emenda de 26/12/2026, para novo G3.** G3 reaberto só para a V8. A lista fechada da seção 4.2 ganha `VB::test_capture_tabs_preserve_wrapping_and_example_outline`, criado na V5, que proíbe os ícones e a linha única que a DC-06 pede. Nenhum requisito, arquivo ou outra fatia muda. Lida em `sandbox/visual-liquid-glass` @ `b54d25dcab638b37790236c5b4024d85ee71526f` (V7, #213). A V8 aguarda o merge desta emenda.
+> **Sexta emenda de 26/12/2026, para novo G3.** G3 reaberto só para a V8, com reflexo num valor da V14. Sem o piso de 320 px, o player com erro não cabe em 195x422 e esconde a fala. Abaixo de 320 px, com o erro aberto, os controles rolam para fora e o erro fica preso no topo. Contrato, medidas e conta de `W4B` na seção 4.2. Nenhum requisito, arquivo, asserção ou teste entra ou sai da lista. Lida em `sandbox/visual-liquid-glass` @ `b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293` (#214). A V8 aguarda o merge desta emenda.
+>
+> **Quinta emenda de 26/12/2026, já mergeada (#214).** G3 reaberto só para a V8. A lista fechada da seção 4.2 ganha `VB::test_capture_tabs_preserve_wrapping_and_example_outline`, criado na V5, que proíbe os ícones e a linha única que a DC-06 pede. Nenhum requisito, arquivo ou outra fatia muda. Lida em `sandbox/visual-liquid-glass` @ `b54d25dcab638b37790236c5b4024d85ee71526f` (V7, #213).
 >
 > **Quarta emenda de 25/12/2026, já mergeada (#208).** G3 reaberto só para V5/V9. André decidiu criar e testar o estilo na V5 e ativá-lo na V9. Base `sandbox/visual-liquid-glass` @ `d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec` (#206). Ordem e escopo das demais fatias mantidos.
 >
@@ -611,9 +613,10 @@ DC-06. Dev-1 (sênior), risco alto, cache: `v17`. Branch `feat/visual-v8`.
 - Aba ativa: cápsula `#F2F5F7`, texto `#0F1113` e `aria-current`. Anel de foco `#F2F5F7`. Em contraste alto, a ativa também fica sublinhada.
 - No celular, com `data-editing` ou `data-keyboard="open"`, a barra some com `visibility: hidden`: sai da tela e do Tab. Abaixo de 480 px de altura ou 320 px de largura, ela fica no fluxo e opaca, por media query.
 - **Rolagem lateral em 320 px (achado fora da `A1`, entra aqui).** Tirar `min-width: 320px` de `html` e de `body` (`app.css:10` e `:20`). Com a barra de rolagem clássica do desktop, a janela de 320 px só tem 305 px livres, e o piso de 320 força a página a rolar de lado. Nenhum teste atual fixa esse valor. `VB::test_navigation_fits_and_keeps_its_place` mede em 320 px **com a barra clássica visível**, sem o atalho `scrollbarWidth = "none"` que `AL` usa, e exige `scrollWidth ≤ clientWidth` nas cinco rotas.
-- `speechSpace()` em `app.js` passa a descontar a cápsula no celular e a barra no desktop. É o que mantém a fala tocada visível.
+- **Abaixo de 320 px (RNF-06, janela 195x422).** Nenhum piso de largura no lugar do antigo. Recuos menores, cabeçalho que quebra linha e, com o erro do player aberto, controles que rolam para fora e erro preso no topo. CSS exato, medidas e provas na seção 4.2, "Janela estreita na V8".
+- `speechSpace()` em `app.js` passa a descontar a cápsula no celular e a barra no desktop, e `keepSpeechVisible()` usa o `bottom` dela no lugar de `window.innerHeight`. É o que mantém a fala tocada visível.
 - **Testes novos:** `VB::test_navigation_fits_and_keeps_its_place`, `VB::test_last_control_and_focus_stay_clear_of_bars`, `VB::test_navigation_leaves_when_editing_or_typing`, `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `VB::test_keyboard_inset_math`.
-- **Conferir no navegador:** Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular.
+- **Conferir no navegador:** Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular. Em 195x422, erro de áudio com fala tocada: erro, "Tentar de novo" e fala visíveis; Tab até "Tocar" traz o player inteiro.
 
 #### V9: Diálogos, exclusão e impressão
 
@@ -733,6 +736,7 @@ DC-30, DC-31. Dev-1 (sênior), risco alto, cache: `v23`. Branch `feat/visual-v14
 
 - É **troca sem regressão**: o player já arrasta hoje. `role="slider"` vira `<input type="range" min="0" step="1" aria-label="Posição do áudio">` com `aria-valuetext` em minutos e segundos.
 - Linha: tocar ou pausar (44 px), trilho, tempo. 64 px de altura e no máximo 72 sem erro. Trilho 6 px, ponto 20 px, alvo 44 px.
+- Abaixo de 320 px, a regra da V8 para o erro continua. A V14 troca só `--player-controls` pela altura nova da linha (seção 4.2, "Janela estreita na V8").
 - O preenchimento vem do `<progress aria-hidden="true">` que já existe, atrás do `range` de trilho transparente. Não usar gradiente (G10) nem sombra (G13).
 - `handleSliderKey` continua: setas 5 s, Page Up e Page Down 30 s, ignora tecla com modificador. Parar, trocar de reunião, travar ou soltar o botão termina o arraste.
 - Player desabilitado bloqueia toda entrada. Erro abre abaixo da linha, em caixa opaca, com `.audio-player-error` e `.audio-player-error-text`. `.audio-player-toggle`, "Tocar" e "Pausar" ficam.
@@ -877,8 +881,8 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V6 | `W3G::test_history_unseen_badges_are_textual` | A marca "nova" vira etiqueta com ícone | Estado escrito em texto |
 | V8 | `AIS::test_settings_route_is_named_ajustes_on_screen` | O link passa a ter ícone antes do rótulo | Rota atual com o nome "Ajustes" |
 | V8 | `W3T::test_player_sticks_to_the_top_of_the_transcript_on_screen` | `top` no desktop desconta a barra | Player fixo só na tela e só na transcrição |
-| V8 | `W4B::test_long_focused_speech_fits_or_shows_its_start` | Espaço livre desconta barra ou cápsula | Fala focada visível ou com o começo visível |
-| V8 | `W4B::test_focused_speech_stays_visible_after_error` | Mesmo desconto | Fala continua visível depois do erro |
+| V8 | `W4B::test_long_focused_speech_fits_or_shows_its_start` | Só a conta de `free`, com o trecho abaixo: desconta barra ou cápsula e o `top` calculado do player | Fala focada visível ou com o começo visível; todas as asserções iguais |
+| V8 | `W4B::test_focused_speech_stays_visible_after_error` | Mesmo desconto, só se precisar: no protótipo passou sem mudança | Fala continua visível depois do erro |
 | V8 | `VB::test_capture_tabs_preserve_wrapping_and_example_outline` | Só a parte das abas, com o trecho abaixo: sai "sem ícone, Privacidade em duas linhas"; entram ícone e rótulo inteiro em uma linha | Rótulos completos e sem corte a 360, 375, 390 e 1265 px; botão de exemplo com 48 px e o mesmo contorno |
 | V9 | `W2C::test_print_styles_show_print_only_and_exclude_screen_controls` | Só acrescenta as classes novas | O que hoje sai do papel continua fora |
 | V9 | `W2C::test_nested_delivery_surface_is_reset_for_print` | Só acrescenta raio e sombra | Superfície limpa no papel |
@@ -992,6 +996,79 @@ for tab in row["rows"]:
 **320 px continua fora deste teste** e dentro de `VB::test_navigation_fits_and_keeps_its_place`, que segue obrigatório: alvo de 44 px, rótulo sem corte e nenhuma rolagem lateral, com a barra clássica visível. É a largura apertada. Com a barra clássica sobram 305 px, e a cápsula tem 273. "Privacidade" a 12 px mede 63,3 px, e quatro abas iguais têm no máximo 68,2 px cada. Borda, recuo e espaço entre abas somados têm de caber em 4,9 px por aba. Se não couber, a fatia para e devolve ao Maestro: não encurtar rótulo, não diminuir a letra, não usar reticências.
 
 Depois da V8 o teste volta a ficar fechado: nenhuma fatia da V9 à V17 pode mudá-lo.
+
+**Janela estreita na V8 (sexta emenda de 26/12/2026).** Tirar o piso de 320 px resolve a rolagem lateral, mas em 195x422 o player com erro passa a medir 460 px de altura, mais que a janela. A fala tocada fica fora da tela, e os dois testes de `W4B` reprovam com razão. O piso não volta, nem com outro valor (300 px foi descartado), e nenhuma asserção muda.
+
+**Regra:** abaixo de 320 px de largura, com o erro aberto, a linha de controles rola para fora e **o aviso de erro com "Tentar de novo" fica preso no topo**. Se um controle do player recebe foco de teclado, o player inteiro volta. O player continua `position: sticky`, e `scroll-margin-top` não muda (CA-100.3). Sem erro, ou a partir de 320 px, nada disso se aplica.
+
+```css
+/* Aninhado no @media screen do player, logo depois da regra de scroll-margin-top. */
+@media (min-width: 769px) and (min-height: 480px) {
+  #audio-player-slot:has(.audio-player) { top: 64px; }
+}
+@media (max-width: 319.98px) {
+  :root .main-content { padding-inline: var(--space-2); }
+  :root .site-header { flex-wrap: wrap; }
+  #apoio-transcricao > :not(summary) { padding: var(--space-2); }
+  #apoio-transcricao { --player-controls: 8rem; }
+  #audio-player-slot:has(.audio-player) { padding-top: var(--space-1); }
+  .audio-player-controls {
+    min-height: var(--player-controls);
+    align-content: flex-start;
+    gap: 0 var(--space-3);
+  }
+  #audio-player-slot:has(.audio-player-error:not([hidden])):not(:has(.audio-player-controls :focus-visible)) {
+    top: calc(-1 * var(--player-controls));
+  }
+}
+```
+
+- `--player-controls` é o quanto o player sobe. Precisa ser igual à altura real da linha de controles; o `min-height` garante isso. Hoje a linha mede 113 px, por isso 8rem (128 px).
+- As regras ficam **dentro** do `@media screen` que já existe: `W3T` só aceita `audio-player-slot` ali, com um só `position: sticky;`.
+- O `:root` nos dois primeiros seletores vence as regras de `max-width: 430px`, que vêm depois no arquivo.
+- O cabeçalho pode passar de 56 px **só** abaixo de 320 px. Sem a quebra, marca e status somam 189 px numa área de 180.
+
+Medidas em protótipo descartável, no Edge sem janela, com a barra de rolagem clássica. Valores em px, contados do topo da janela:
+
+| 195x422, erro aberto | Player (altura) | Erro | Primeira fala | Resultado |
+| --- | --- | --- | --- | --- |
+| Só sem o piso | 460 | fora, em parte | começa em 447 | Reprova: a janela acaba em 422 |
+| Recuos menores e player no fluxo | 369 | some a partir da segunda fala | 253 a 403 | Reprova `test_long_focused…` e perde o erro de vista |
+| **Regra desta emenda** | sobe 128 | **17 a 222** | **253 a 403** | **Passa** |
+
+| Janela | Área útil | `scrollWidth` | Erro | Primeira fala |
+| --- | --- | --- | --- | --- |
+| 195x422 | 180 | 180 nas cinco rotas | 17 a 222 | 253 a 403 |
+| 640x400 | 625 | 625 nas cinco rotas | 73 a 179 | 240 a 338 |
+| 320x640 | 305 | 305 (Histórico: 320 de 320) | 168 a 298 | 463 a 561 |
+| 390x844 | 375 | 375 (Histórico: 390 de 390) | 369 a 499 | 639 a 737 |
+
+De 320 px para cima, as medidas são as mesmas com e sem a regra. Em 195x422, "Tocar" focado aparece de 5 a 49 e a posição de 49 a 93, com `top: 0px`. Trocando a regra por `top: 0`, os dois testes de `W4B` voltam a reprovar.
+
+**O que muda em `W4B`.** Em `test_long_focused_speech_fits_or_shows_its_start`, só a conta de `free`, no mesmo ponto, com o erro à mostra. Ela já ia descontar a barra; agora desconta também o `top` calculado do player:
+
+```js
+const bar = doc.querySelector(".tab-bar");
+const under = win.getComputedStyle(bar).position === "fixed" && bar.getBoundingClientRect().top > 1
+  ? win.innerHeight - bar.getBoundingClientRect().top : 0;
+const free = win.innerHeight - under - (parseFloat(win.getComputedStyle(slot).top) || 0)
+  - (player.getBoundingClientRect().bottom - slot.getBoundingClientRect().top);
+```
+
+Mensagens, janelas, falas, tolerâncias e `assert` ficam iguais. `test_focused_speech_stays_visible_after_error` passou no protótipo **sem mudança**; a permissão "Mesmo desconto" continua, mas só se use se precisar. `test_error_announcement_and_focus_are_preserved`, `test_late_error_from_old_source_is_ignored` e `test_current_source_errors_still_reach_the_user` não mudam.
+
+**Prova nova, dentro dos testes novos já previstos na V8** (o total não muda). `VB::test_short_or_narrow_window_keeps_navigation_in_flow` cobre também, em 195x422 e 640x400, com a barra clássica visível:
+
+1. `scrollWidth ≤ clientWidth` nas cinco rotas e com o erro do player aberto;
+2. em 195x422, com o erro aberto e uma fala focada, texto do erro e "Tentar de novo" inteiros dentro da janela;
+3. foco de teclado em "Tocar" e na posição do áudio: controle inteiro na janela e `top` de volta a `0px`;
+4. altura da linha de controles igual a `--player-controls`, com diferença de até 1 px;
+5. sem erro, `top` do player em `0px`.
+
+**V14:** a linha única muda a altura dos controles. Ela troca só o valor de `--player-controls` pela altura nova, de 64 a 72 px, e mantém a regra e as provas 1 a 5. Se a linha não couber em 180 px, a fatia para e devolve ao Maestro.
+
+**Se não bater na tela real:** parar e devolver. Não vale piso de largura, fonte menor, esconder o erro ou mudar asserção.
+
 **Textos que ficam como estão, porque `GR` depende deles.** Se uma fatia precisar mudar um, ela para e devolve ao Maestro:
 
 | Texto | Fatias que passam perto |
@@ -1191,7 +1268,7 @@ git diff --check
 | RNF-03 | Contraste alto | Tudo opaco, borda ≥ 1 px e aba ativa sublinhada, com `--force-high-contrast` | V4, V8 | `VB::test_forced_high_contrast_is_opaque_and_bordered` |
 | RNF-04 | Sem suporte ao vidro | Mesmo resultado opaco depois de `deleteRule` no `@supports` | V4 | `VB::test_glass_falls_back_to_opaque` |
 | RNF-05 | Movimento reduzido | Duração computada ≤ 0,01 ms em diálogo, aba, seta, toque e gravação | V6, V7, V15 | `VB::test_motion_is_short_and_off_when_reduced` |
-| RNF-06 | Zoom | Em 640x400 e 195x422, `scrollWidth ≤ clientWidth` e nada coberto | V8, V17 | `VB::test_final_sweep_scroll_contrast_target_and_focus` |
+| RNF-06 | Zoom | Em 640x400 e 195x422, `scrollWidth ≤ clientWidth` e nada coberto | V8, V17 | `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
 | RNF-07 | Foco e alvo | Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px; alvo ≥ 44 px | V7, V8, V17 | `VB::test_last_control_and_focus_stay_clear_of_bars`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
 | RNF-08 | Desempenho | Desfoque ≤ 20 px no desktop e ≤ 14 px até 768; ≤ 2 superfícies de vidro fora de diálogo; nada animado nelas; arquivos novos ≤ 40 KB. No Android intermediário, ver a seção 5.4 | V1, V4 | `VB::test_blur_and_surface_limits`, `GR::test_new_files_stay_within_40_kb` |
 | RNF-09 | Segurança | CSP igual, nenhum pedido externo, DOM só por `textContent` e `createElementNS` | todas | `VB::test_icons_are_local_named_and_share_one_style`, `STATIC` inteiro |
