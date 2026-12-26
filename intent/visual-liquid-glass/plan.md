@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Quarta emenda de 25/12/2026.** G3 reaberto só para V5/V9. André decidiu criar e testar o estilo na V5 e ativá-lo na V9. Base `sandbox/visual-liquid-glass` @ `d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec` (#206). V5 aguarda o merge desta emenda. Ordem e escopo das demais fatias mantidos.
+> **Quinta emenda de 26/12/2026, para novo G3.** G3 reaberto só para a V8. A lista fechada da seção 4.2 ganha `VB::test_capture_tabs_preserve_wrapping_and_example_outline`, criado na V5, que proíbe os ícones e a linha única que a DC-06 pede. Nenhum requisito, arquivo ou outra fatia muda. Lida em `sandbox/visual-liquid-glass` @ `b54d25dcab638b37790236c5b4024d85ee71526f` (V7, #213). A V8 aguarda o merge desta emenda.
+>
+> **Quarta emenda de 25/12/2026, já mergeada (#208).** G3 reaberto só para V5/V9. André decidiu criar e testar o estilo na V5 e ativá-lo na V9. Base `sandbox/visual-liquid-glass` @ `d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec` (#206). Ordem e escopo das demais fatias mantidos.
 >
 > **Emenda de 25/12/2026, para novo G3:** a lista fechada da seção 4.2 ganha as linhas de `GR` (`tests/unit/test_frontend_glass_rule.py`) na V3, na V4 e, se preciso, na V13. Nenhuma outra decisão muda. Lida em `sandbox/visual-liquid-glass` @ `a56d7cccbbc000c45a3519af900642bb1b28c6df`.
 >
@@ -8,7 +10,7 @@
 >
 > **Terceira emenda de 25/12/2026, para novo G3:** varredura da V5 à V17 contra todos os arquivos de `tests/`. A mesma lista ganha sete linhas (cinco testes novos) e detalha duas (V5, V6, V13 e V14), e a seção 4.2 ganha a tabela dos textos que ficam como estão. `E2E` passa a mudar em uma frase, na V13. Nenhum requisito muda. Lida no mesmo SHA da segunda.
 >
-> `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. V0, V3 e V4 entraram depois, pelos PRs #201, #202 e #206.
+> `V0a`, `V1` e `V2` já estão mergeadas, pelo G3 parcial de 24/12/2026 (PR #160). A `F2` (#105) e os ajustes de avisos (#133, #147, #148) também. V0, V3, V4, V5, V6 e V7 entraram depois, pelos PRs #201, #202, #206, #209, #211 e #213.
 
 | Campo | Valor |
 | --- | --- |
@@ -35,7 +37,7 @@
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
 | Testes novos | 62, em 3 arquivos: 11 já entraram com V1 e V2, 51 faltam |
-| Testes atuais que mudam | 54, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
+| Testes atuais que mudam | 55, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
 | Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
@@ -601,7 +603,7 @@ DC-06. Dev-1 (sênior), risco alto, cache: `v17`. Branch `feat/visual-v8`.
 | `frontend/js/app.js` | alterado | `speechSpace()` desconta a barra |
 | `frontend/js/viewport.js` | alterado | Só se a medida real pedir |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `AIS`, `W3T`, `W4B`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `AIS`, `W3T`, `W4B`, `CACHE` | alterado | `VB` ganha os testes novos e muda um, o das abas (4.2); os outros, só o que está em 4.2 |
 
 - Um só `<nav class="tab-bar glass-dark">`, no **mesmo ponto do HTML** de hoje. O CSS muda a posição; a ordem do Tab não muda.
 - Até 768 px: cápsula fixa de 64 px, 16 px das laterais, `bottom: max(12px, env(safe-area-inset-bottom))`, ícone de 24 px sobre rótulo de 12 px. Cabeçalho de até 56 px, opaco, que rola com a página. Recuo no fim da página de 104 px e `scroll-padding-bottom: 96px`.
@@ -877,6 +879,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V8 | `W3T::test_player_sticks_to_the_top_of_the_transcript_on_screen` | `top` no desktop desconta a barra | Player fixo só na tela e só na transcrição |
 | V8 | `W4B::test_long_focused_speech_fits_or_shows_its_start` | Espaço livre desconta barra ou cápsula | Fala focada visível ou com o começo visível |
 | V8 | `W4B::test_focused_speech_stays_visible_after_error` | Mesmo desconto | Fala continua visível depois do erro |
+| V8 | `VB::test_capture_tabs_preserve_wrapping_and_example_outline` | Só a parte das abas, com o trecho abaixo: sai "sem ícone, Privacidade em duas linhas"; entram ícone e rótulo inteiro em uma linha | Rótulos completos e sem corte a 360, 375, 390 e 1265 px; botão de exemplo com 48 px e o mesmo contorno |
 | V9 | `W2C::test_print_styles_show_print_only_and_exclude_screen_controls` | Só acrescenta as classes novas | O que hoje sai do papel continua fora |
 | V9 | `W2C::test_nested_delivery_surface_is_reset_for_print` | Só acrescenta raio e sombra | Superfície limpa no papel |
 | V10 | `W2L::test_delivery_actions_bar_order_classes_and_plain_labels` | Três ações passam para dentro de "Mais" | Ordem, classes e rótulos claros |
@@ -945,6 +948,50 @@ assert 'className: "audio-player glass screen-only"' in PLAYER_JS
 
 A linha seguinte, `assert "audio-player" not in PRINT_CSS`, e o resto do teste ficam iguais. Por isso o reset de impressão da V4 cita `.glass`, nunca `.audio-player`. Na V10 o teste muda de novo, em outro trecho.
 
+**`VB` na V8 (quinta emenda de 26/12/2026).** `test_capture_tabs_preserve_wrapping_and_example_outline` nasceu na V5 e congela a barra **antes** da V8: nenhuma aba com ícone e "Privacidade" em duas linhas a 360, 375 e 390 px. O contrato da V8 (DC-06) pede o contrário. Só a V8 pode mudar este teste, uma vez, e só na parte das abas. Nome, quatro larguras (360, 375, 390 e 1265 px, altura 812) e rota ficam.
+
+| | Antes (V5 a V7) | Depois (V8) |
+| --- | --- | --- |
+| Rótulos | Não conferidos | Os quatro inteiros e na ordem: "Gravar", "Histórico", "Privacidade", "Ajustes" |
+| Linhas do rótulo | 1, 1, **2**, 1 no celular; 1 em todas a 1265 px | **1 em todas**, nas quatro larguras |
+| Corte | Não conferido | O texto cabe dentro do rótulo e da aba, com folga de medida de 0,5 px |
+| Ícone | Nenhum | `svg.ui-icon` nas quatro abas; visível a 360, 375 e 390 px, escondido a 1265 px |
+| Botão "Ver exemplo de ata" | 48 px; borda `1px solid rgb(242, 245, 247)` e texto na mesma cor | **Igual, sem tocar nas duas linhas** |
+
+Ícone escondido no desktop é a leitura da spec: o item é "Ícone 24 px sobre texto 12 px" até 768 px e "Texto 15 px em cápsula" a partir de 769 px. O `<svg>` fica no HTML nas duas formas, porque o `<nav>` é um só.
+
+No roteiro, `lines` e `icons` dão lugar a `rows`:
+
+```js
+const rows = tabs.map(tab => {
+  const label = tab.lastElementChild;
+  const range = doc.createRange();
+  range.selectNodeContents(label);
+  const text = range.getBoundingClientRect();
+  const fits = [label, tab].every(node => {
+    const area = node.getBoundingClientRect();
+    return text.left >= area.left - 0.5 && text.right <= area.right + 0.5
+      && text.top >= area.top - 0.5 && text.bottom <= area.bottom + 0.5;
+  });
+  const icon = tab.querySelector("svg.ui-icon");
+  return {text: tab.textContent.trim(), lines: range.getClientRects().length, fits,
+    icon: Boolean(icon), iconVisible: Boolean(icon) && icon.checkVisibility()};
+});
+```
+
+E as duas linhas de `assert` sobre `lines` e `icons` viram:
+
+```python
+assert [tab["text"] for tab in row["rows"]] == [
+    "Gravar", "Histórico", "Privacidade", "Ajustes"], width
+for tab in row["rows"]:
+    assert tab["lines"] == 1 and tab["fits"], (width, tab)
+    assert tab["icon"] and tab["iconVisible"] is (width <= 768), (width, tab)
+```
+
+**320 px continua fora deste teste** e dentro de `VB::test_navigation_fits_and_keeps_its_place`, que segue obrigatório: alvo de 44 px, rótulo sem corte e nenhuma rolagem lateral, com a barra clássica visível. É a largura apertada. Com a barra clássica sobram 305 px, e a cápsula tem 273. "Privacidade" a 12 px mede 63,3 px, e quatro abas iguais têm no máximo 68,2 px cada. Borda, recuo e espaço entre abas somados têm de caber em 4,9 px por aba. Se não couber, a fatia para e devolve ao Maestro: não encurtar rótulo, não diminuir a letra, não usar reticências.
+
+Depois da V8 o teste volta a ficar fechado: nenhuma fatia da V9 à V17 pode mudá-lo.
 **Textos que ficam como estão, porque `GR` depende deles.** Se uma fatia precisar mudar um, ela para e devolve ao Maestro:
 
 | Texto | Fatias que passam perto |
