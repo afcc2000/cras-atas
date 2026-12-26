@@ -10,9 +10,13 @@ quem cancelar a tecla Tab (armadilha de foco em script).
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
+import socket
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -1116,11 +1120,15 @@ for (const width of [375, 1265]) {
       ...tagInfo(tags[0])};
   });
   if (width === 375) {
+    // Papel: as cinco etiquetas, não só a primeira (o "Falhou" escapava assim).
     await forceMedia(doc, "print");
-    const tag = doc.querySelector(".status-tag");
-    const css = styleOf(tag);
-    out.print = {background: css.backgroundColor, color: css.color,
-      icon: styleOf(tag.querySelector(".ui-icon")).display};
+    out.print = [...doc.querySelectorAll(".history-item")].slice(0, 5).map((item) => {
+      const tag = item.querySelector(".status-tag");
+      const css = styleOf(tag);
+      const marker = tag.querySelector("svg.ui-icon, .status-dot");
+      return {kind: tag.dataset.status, background: css.backgroundColor, color: css.color,
+        border: css.borderTopColor, marker: marker && styleOf(marker).display};
+    });
   }
 }
 await configure({meetings: [MEETING]});
@@ -1176,8 +1184,16 @@ def test_status_tags_have_unique_icon_and_text(browser: Path) -> None:
     assert (meeting["height"], meeting["font"], meeting["cursor"]) == (28, "14px", "default")
     assert not meeting["focusable"]
 
-    assert result["print"] == {"background": "rgba(0, 0, 0, 0)", "color": INK_DARK,
-                               "icon": "none"}
+    printed = result["print"]
+    assert [row["kind"] for row in printed] == [kind for kind, _, _ in STATUS_EXPECTED]
+    for row in printed:
+        # No papel, todo estado sai sem fundo, em tinta escura e sem ícone nem ponto.
+        assert row == {"kind": row["kind"], "background": "rgba(0, 0, 0, 0)",
+                       "color": INK_DARK, "border": INK_DARK, "marker": "none"}, row
+    failed = next(row for row in printed if row["kind"] == "failed")
+    assert RECORDING_RED not in (failed["color"], failed["border"]), failed
+    processing = next(row for row in printed if row["kind"] == "processing")
+    assert processing["marker"] == "none", processing
 
 
 ACCORDION_JS = r"""
@@ -1192,32 +1208,66 @@ const arrowInfo = (summary) => {
     last: summary.lastElementChild === arrow, hidden: arrow.getAttribute("aria-hidden"),
     transform: css.transform, duration: css.transitionDuration};
 };
+// Tecla de verdade: o roteiro foca o <summary> e pede a tecla ao Python por um passo; o Python
+// a envia pelo DevTools do navegador (Input.dispatchKeyEvent), como um teclado. Nada de evento
+// sintético nem de summary.click().
+let keyCount = 0;
+async function press(details, key) {
+  const doc = details.ownerDocument;
+  const summary = details.querySelector(":scope > summary");
+  summary.focus({focusVisible: true});
+  const name = key === " " ? "Space" : key;
+  keyCount += 1;
+  const seen = {trusted: false, focused: false};
+  const arrived = new Promise((resolve, reject) => {
+    const down = (event) => {
+      if (event.key !== key) return;
+      seen.trusted = event.isTrusted;
+      seen.focused = doc.activeElement === summary;
+    };
+    const up = (event) => {
+      if (event.key !== key) return;
+      cleanup();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`a tecla ${name} não chegou ao app`));
+    }, 10000);
+    function cleanup() {
+      clearTimeout(timer);
+      doc.removeEventListener("keydown", down, true);
+      doc.removeEventListener("keyup", up, true);
+    }
+    doc.addEventListener("keydown", down, true);
+    doc.addEventListener("keyup", up, true);
+  });
+  await step(`__KEY_STEP__${name}:${keyCount}`);
+  await arrived;
+  await settle(doc);
+  return {key: name, ...seen, open: details.open};
+}
 async function probe(details) {
   const doc = details.ownerDocument;
   const summary = details.querySelector(":scope > summary");
   const before = {open: details.open, ...arrowInfo(summary)};
-  summary.focus({focusVisible: true});
-  const Key = doc.defaultView.KeyboardEvent;
-  // Enter e Espaço ativam o <summary> nativo: nada no app pode impedir o padrão da tecla.
-  const blocked = ["Enter", " "].filter((key) => !summary.dispatchEvent(
-    new Key("keydown", {key, bubbles: true, cancelable: true})));
-  summary.click();
-  await settle(doc);
+  const keys = [await press(details, "Enter")];
   const opened = {open: details.open, ...arrowInfo(summary)};
   const content = details.querySelector(":scope > :not(summary)");
   const inset = [styleOf(summary).paddingLeft, styleOf(summary).paddingRight,
     content && styleOf(content).paddingLeft];
-  summary.click();
-  await settle(doc);
+  keys.push(await press(details, "Enter"));
+  keys.push(await press(details, " "));
+  keys.push(await press(details, " "));
   const card = styleOf(details);
-  return {id: details.id, before, opened, closedAgain: !details.open, blocked,
+  return {id: details.id, before, opened, keys, closedAgain: !details.open,
     focusable: tabbables(doc).includes(summary), first: details.firstElementChild === summary,
     summaryHeight: box(summary).height, radius: card.borderTopLeftRadius, inset,
     background: card.backgroundColor,
     shadow: card.boxShadow};
 }
 const out = {};
-for (const width of [375, 1265]) {
+for (const width of [360, 375, 390, 1265]) {
   await configure({meetings: [MEETING]});
   await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height: 812});
   let doc = appDocument();
@@ -1240,22 +1290,174 @@ return out;
 ROTATED = "matrix(6.12323e-17, 1, -1, 6.12323e-17, 0, 0)"
 
 
+KEY_STEP = "tecla:"
+# Parâmetros de Input.dispatchKeyEvent para um teclado de verdade.
+DEVTOOLS_KEYS = {
+    "Enter": {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r"},
+    "Space": {"key": " ", "code": "Space", "windowsVirtualKeyCode": 32, "text": " "},
+}
+KEYS_EXPECTED = [
+    {"key": "Enter", "trusted": True, "focused": True, "open": True},
+    {"key": "Enter", "trusted": True, "focused": True, "open": False},
+    {"key": "Space", "trusted": True, "focused": True, "open": True},
+    {"key": "Space", "trusted": True, "focused": True, "open": False},
+]
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+class _DevTools:
+    """Cliente mínimo do protocolo DevTools por WebSocket, só biblioteca padrão."""
+
+    def __init__(self, url: str) -> None:
+        parts = urlsplit(url)
+        host, port = parts.hostname or "127.0.0.1", parts.port or 80
+        self.sock = socket.create_connection((host, port), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        self.sock.sendall((
+            f"GET {parts.path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
+            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n").encode("ascii"))
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):
+            head += self._exact(1)
+        if not head.startswith(b"HTTP/1.1 101"):
+            raise ConnectionError(head.decode("latin-1"))
+        self.last_id = 0
+
+    def _exact(self, size: int) -> bytes:
+        data = b""
+        while len(data) < size:
+            chunk = self.sock.recv(size - len(data))
+            if not chunk:
+                raise ConnectionError("DevTools fechou a conexão")
+            data += chunk
+        return data
+
+    def _send(self, text: str) -> None:
+        data = text.encode("utf-8")
+        header = bytearray([0x81])
+        if len(data) < 126:
+            header.append(0x80 | len(data))
+        else:
+            header.append(0x80 | 126)
+            header += len(data).to_bytes(2, "big")
+        mask = os.urandom(4)
+        self.sock.sendall(bytes(header) + mask
+                          + bytes(byte ^ mask[i % 4] for i, byte in enumerate(data)))
+
+    def _receive(self) -> tuple[int, bytes]:
+        first, second = self._exact(2)
+        size = second & 0x7F
+        if size == 126:
+            size = int.from_bytes(self._exact(2), "big")
+        elif size == 127:
+            size = int.from_bytes(self._exact(8), "big")
+        return first & 0x0F, self._exact(size)
+
+    def call(self, method: str, **params: Any) -> dict[str, Any]:
+        self.last_id += 1
+        self._send(json.dumps({"id": self.last_id, "method": method, "params": params}))
+        while True:
+            opcode, payload = self._receive()
+            if opcode != 1:
+                continue
+            message = json.loads(payload)
+            if message.get("id") == self.last_id:
+                if "error" in message:
+                    raise RuntimeError(f"{method}: {message['error']}")
+                return message.get("result", {})
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def _page_socket(port: int) -> str:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", "/json/list")
+        targets = json.loads(connection.getresponse().read())
+    finally:
+        connection.close()
+    return next(target["webSocketDebuggerUrl"] for target in targets
+                if target.get("type") == "page" and "/__test__/page" in target.get("url", ""))
+
+
+class _Keyboard(threading.Thread):
+    """Envia, pelo DevTools, cada tecla que o roteiro pede com um passo ``tecla:<nome>:<n>``."""
+
+    def __init__(self, harness: BrowserHarness, port: int) -> None:
+        super().__init__(daemon=True)
+        self.harness = harness
+        self.port = port
+        self.sent: list[str] = []
+        self.error: BaseException | None = None
+
+    def run(self) -> None:
+        devtools: _DevTools | None = None
+        seen = 0
+        try:
+            while not self.harness.done.is_set():
+                steps = self.harness.steps
+                if seen >= len(steps):
+                    time.sleep(0.01)
+                    continue
+                label = steps[seen]
+                seen += 1
+                if not label.startswith(KEY_STEP):
+                    continue
+                if devtools is None:
+                    devtools = _DevTools(_page_socket(self.port))
+                    devtools.call("Emulation.setFocusEmulationEnabled", enabled=True)
+                name = label[len(KEY_STEP):].split(":")[0]
+                key = DEVTOOLS_KEYS[name]
+                devtools.call("Input.dispatchKeyEvent", type="keyDown", **key)
+                up = {k: v for k, v in key.items() if k != "text"}
+                devtools.call("Input.dispatchKeyEvent", type="keyUp", **up)
+                self.sent.append(name)
+        except BaseException as error:  # reportado ao teste depois do roteiro
+            self.error = error
+        finally:
+            if devtools is not None:
+                devtools.close()
+
+
 def _accordion(browser: Path, flag: str) -> dict[str, Any]:
-    script = ACCORDION_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+    script = (ACCORDION_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__KEY_STEP__", KEY_STEP))
+    port = _free_port()
     with browser_harness(browser) as harness:
-        return run(harness, script, extra_flags=(flag,))
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script, timeout=120,
+                         extra_flags=(flag, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    # 4 larguras x 4 acordeões x (Enter, Enter, Espaço, Espaço), todas pelo DevTools.
+    assert keyboard.sent == ["Enter", "Enter", "Space", "Space"] * 16
+    return result
 
 
 def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
     full = _accordion(browser, FULL_MOTION)
     reduced = _accordion(browser, REDUCE_MOTION)
 
-    for width, padding in (("375", "20px"), ("1265", "24px")):
+    for width, padding in (("360", "20px"), ("375", "20px"), ("390", "20px"),
+                           ("1265", "24px")):
         cards = full[width]["cards"]
         assert [card["id"] for card in cards] == [
             "apoio-participantes", "apoio-transcricao", "opcoes-avancadas-reuniao"]
         for item in [*cards, full[width]["inner"]]:
-            assert item["first"] and item["focusable"] and item["blocked"] == [], item
+            assert item["first"] and item["focusable"], item
+            # Enter e Espaço de verdade, no <summary> focado: abrem e fecham.
+            assert item["keys"] == KEYS_EXPECTED, item
             assert not item["before"]["open"] and item["opened"]["open"], item
             assert item["closedAgain"], item
             for state in (item["before"], item["opened"]):
@@ -1278,8 +1480,9 @@ def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
         # As opções internas continuam com 44 px.
         assert full[width]["inner"]["summaryHeight"] == 44
 
-    for width in ("375", "1265"):
+    for width in ("360", "375", "390", "1265"):
         for item in [*reduced[width]["cards"], reduced[width]["inner"]]:
+            assert item["keys"] == KEYS_EXPECTED, item
             for state in (item["before"], item["opened"]):
                 assert float(state["duration"].removesuffix("s")) <= 0.00001, item
             assert item["opened"]["transform"] != "none", item

@@ -1,5 +1,7 @@
 @media print {
-  .status-tag { background: transparent; border-color: #0F1113; color: #0F1113; }
+  .status-tag,
+  .status-tag[data-status] { background: transparent !important; border-color: #0F1113 !important; color: #0F1113 !important; }
+  .status-tag .status-dot { display: none !important; }
   :root,
   html,
   body {
