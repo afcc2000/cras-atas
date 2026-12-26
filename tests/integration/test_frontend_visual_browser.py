@@ -2305,7 +2305,8 @@ async function atEnd(doc) {
 }
 function requireClear(doc, node, label) {
   const nav = navOf(doc);
-  const fixed = styleOf(nav).position === "fixed" && !nav.contains(node) && !node.closest(".site-header");
+  const fixed = styleOf(nav).position === "fixed" && !nav.contains(node)
+    && !node.closest(".site-header");
   const desktop = doc.defaultView.innerWidth > 768;
   const top = fixed && desktop ? box(nav).bottom : 0;
   const bottom = fixed && !desktop ? box(nav).y : doc.defaultView.innerHeight + 0.5;
@@ -2355,7 +2356,8 @@ for (const [width,height] of widths) {
     const lastRoute = paired ? logout : summary;
     await waitFor(() => dl.lastElementChild?.textContent === health.version
       && visible(logout) === paired, "dados e pareamento " + label);
-    must(!details.open && summary.matches("summary") && summary.textContent.trim() === "Detalhes técnicos"
+    must(!details.open && summary.matches("summary")
+      && summary.textContent.trim() === "Detalhes técnicos"
       && dl.getAttribute("aria-live") === "polite", label);
     const words = () => [...dl.children].map(node => [node.tagName,node.textContent]);
     const before = words();
@@ -2397,7 +2399,8 @@ for (const [width,height] of widths) {
       node.scrollIntoView({block:"center"});
       await settle(doc);
       requireClear(doc,node,label);
-      must(box(node).y >= box(summary).bottom - 0.5, label + " linha sob título " + node.textContent);
+      must(box(node).y >= box(summary).bottom - 0.5,
+        label + " linha sob título " + node.textContent);
     }
     config.focus();
     await settle(doc);
@@ -2475,7 +2478,7 @@ def test_last_control_and_focus_stay_clear_of_bars(browser: Path) -> None:
         assert item["atEnd"], where
         last, bar = item["lastBox"], item["bar"]
         if item["width"] <= 768:
-            assert 0 <= last["y"] and last["bottom"] <= bar["y"], (where, last, bar)
+            assert last["y"] >= 0 and last["bottom"] <= bar["y"], (where, last, bar)
         else:
             # Meio pixel de folga, como em focusState(): o fim da rolagem é fracionário.
             assert item["footer"], where
