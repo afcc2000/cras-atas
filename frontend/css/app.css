@@ -180,14 +180,21 @@ h1,
 h2 {
   color: var(--ink-dark);
   font-family: var(--f-display);
-  font-size: 1.875rem;
+  font-size: clamp(1.375rem, 5vw, 2rem);
   font-style: italic;
   font-weight: 500;
   line-height: var(--line-display);
 }
 
-/* Título da tela (DC-07.1): 30 px no celular, 40 px no desktop. */
-@media (min-width: 769px) {
+/* Título da tela (DC-07.1): 30 px no celular, 40 px no desktop. Só na tela: o PDF segue o print.css. */
+@media screen {
+  h1,
+  h2 {
+    font-size: 1.875rem;
+  }
+}
+
+@media screen and (min-width: 769px) {
   h1,
   h2 {
     font-size: 2.5rem;
@@ -993,7 +1000,8 @@ body { overflow-x: hidden; }
 @media screen { body { display: flex; flex-direction: column; } .main-content { flex: 1 0 auto; } }
 h1, h2, h3, p, li, label, a, dd, dt { overflow-wrap: anywhere; }
 h1, h2 { margin: 0 0 var(--space-3); }
-h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-family: var(--f-body); font-size: 1.125rem; font-weight: 500; }
+h3 { margin: var(--space-6) 0 var(--space-2); color: var(--ink-dark); font-family: var(--f-body); font-size: 1.0625rem; font-weight: 500; }
+@media screen { h3 { font-size: 1.125rem; } }
 p { margin: 0 0 var(--space-3); }
 
 button, .button-link, .btn-secondary {
@@ -1173,13 +1181,17 @@ dialog {
   color: var(--ink-dark);
 }
 dialog::backdrop { background: rgba(7, 8, 10, 0.78); }
-/* Título em card, acordeão ou diálogo (DC-07.1): 24 px. */
-.card h2,
-.delivery-surface > h2,
-.minutes-editor h2,
-dialog h2,
-summary h2 { font-size: 1.5rem; }
-summary h2 { min-width: 0; margin: 0; flex: 1 1 auto; }
+dialog h2 { font-size: 1.5rem; }
+/* Título em card, acordeão ou diálogo (DC-07.1): 24 px na tela; o PDF segue o print.css. */
+@media screen {
+  .card h2,
+  .delivery-surface > h2,
+  .minutes-editor h2,
+  summary h2 { font-size: 1.5rem; }
+}
+/* O clique no texto do título cai no <summary>: o foco fica nele e Enter/Espaço seguem
+   abrindo e fechando. O h2 continua focável por código (focusElement). */
+summary h2 { min-width: 0; margin: 0; flex: 1 1 auto; pointer-events: none; }
 
 /* Ata em 17 px na tela (DC-07.1); o PDF segue o print.css. */
 @media screen { .minutes { font-size: 1.0625rem; } }

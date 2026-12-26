@@ -2039,3 +2039,144 @@ def test_footer_only_on_desktop(browser: Path) -> None:
     privacy = result["privacy"]
     assert "O cras.atas processa as reuniões no seu PC." in privacy
     assert "A exclusão definitiva está sempre disponível no Histórico." in privacy
+
+SUMMARY_CLICK_JS = r"""
+const MEETING = __MEETING__;
+let count = 0;
+// Clique e tecla de verdade pelo DevTools; o passo só volta depois do evento chegar ao app.
+async function real(kind, label, extra) {
+  const doc = appDocument();
+  const type = kind === "clique" ? "click" : "keyup";
+  count += 1;
+  const arrived = new Promise((resolve, reject) => {
+    const seen = (event) => {
+      if (!event.isTrusted) return;
+      doc.removeEventListener(type, seen, true);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => reject(new Error(`${label} não chegou`)), 10000);
+    doc.addEventListener(type, seen, true);
+  });
+  await step(`${kind}:${label}:${count}${extra || ""}`);
+  await arrived;
+  await sleep(80);
+  await still(doc);
+}
+const out = {};
+for (const [width, height] of [[375, 812], [1265, 800]]) {
+  await configure({meetings: [MEETING]});
+  await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.getElementById("apoio-participantes"), "reunião");
+  await still(doc);
+  const rows = [];
+  for (const [id, heading] of [["apoio-participantes", "speakers-heading"],
+                               ["apoio-transcricao", "transcript-heading"],
+                               ["opcoes-avancadas-reuniao", "advanced-heading"]]) {
+    const details = doc.getElementById(id);
+    const summary = details.querySelector(":scope > summary");
+    const title = doc.getElementById(heading);
+    summary.scrollIntoView({block: "center"});
+    await still(doc);
+    // Ponto no meio da primeira palavra do título, em coordenadas da página de teste.
+    const range = doc.createRange();
+    range.setStart(title.firstChild, 0);
+    range.setEnd(title.firstChild, 4);
+    const word = range.getBoundingClientRect();
+    const local = {x: word.left + word.width / 2, y: word.top + word.height / 2};
+    const outer = frame.getBoundingClientRect();
+    const x = Math.round(outer.left + frame.clientLeft + local.x);
+    const y = Math.round(outer.top + frame.clientTop + local.y);
+    const hit = doc.elementFromPoint(local.x, local.y);
+    const before = details.open;
+    await real("clique", id, `:${x}:${y}`);
+    const afterClick = {open: details.open, focus: doc.activeElement === summary,
+      active: doc.activeElement.id || doc.activeElement.tagName};
+    await real("tecla", "Enter");
+    const afterEnter = {open: details.open, focus: doc.activeElement === summary};
+    await real("tecla", "Space");
+    const afterSpace = {open: details.open, focus: doc.activeElement === summary};
+    // O foco por código no título (só o de Participantes tem tabindex) continua silencioso.
+    title.focus();
+    const programmatic = {tabindex: title.getAttribute("tabindex"),
+      focus: doc.activeElement === title,
+      outline: styleOf(title).outlineStyle};
+    rows.push({id, hit: hit === summary || summary.contains(hit) && hit !== title,
+      hitTag: hit && (hit.id || hit.tagName), before, afterClick, afterEnter, afterSpace,
+      programmatic, name: details.getAttribute("aria-labelledby")});
+  }
+  out[width] = rows;
+}
+return out;
+"""
+
+
+class _RealInput(_Keyboard):
+    """Como ``_Keyboard``, mais o passo ``clique:<rótulo>:<n>:<x>:<y>`` com o mouse de verdade."""
+
+    def run(self) -> None:
+        devtools: _DevTools | None = None
+        seen = 0
+        try:
+            while not self.harness.done.is_set():
+                steps = self.harness.steps
+                if seen >= len(steps):
+                    time.sleep(0.01)
+                    continue
+                label = steps[seen]
+                seen += 1
+                if not label.startswith(("tecla:", "clique:")):
+                    continue
+                if devtools is None:
+                    devtools = _DevTools(_page_socket(self.port))
+                    devtools.call("Emulation.setFocusEmulationEnabled", enabled=True)
+                parts = label.split(":")
+                if parts[0] == "clique":
+                    x, y = float(parts[3]), float(parts[4])
+                    devtools.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+                    for kind in ("mousePressed", "mouseReleased"):
+                        devtools.call("Input.dispatchMouseEvent", type=kind, x=x, y=y,
+                                      button="left", clickCount=1)
+                    self.sent.append("clique")
+                    continue
+                key = DEVTOOLS_KEYS[parts[1]]
+                devtools.call("Input.dispatchKeyEvent", type="keyDown", **key)
+                up = {k: v for k, v in key.items() if k != "text"}
+                devtools.call("Input.dispatchKeyEvent", type="keyUp", **up)
+                self.sent.append(parts[1])
+        except BaseException as error:  # reportado ao teste depois do roteiro
+            self.error = error
+        finally:
+            if devtools is not None:
+                devtools.close()
+
+
+def test_summary_title_click_keeps_focus_and_keys_toggle(browser: Path) -> None:
+    """Review V7: clicar no texto do título foca o <summary>; Enter e Espaço alternam."""
+    assert KEY_STEP == "tecla:"
+    script = SUMMARY_CLICK_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        pointer = _RealInput(harness, port)
+        pointer.start()
+        try:
+            result = run(harness, V7_HELPERS_JS + script, timeout=120,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            pointer.join(5)
+    assert pointer.error is None, pointer.error
+    assert pointer.sent == ["clique", "Enter", "Space"] * 6
+    for width, rows in result.items():
+        for row in rows:
+            where = f"{width}px {row['id']}"
+            assert row["afterClick"] == {"open": not row["before"], "focus": True,
+                                         "active": row["afterClick"]["active"]}, where
+            assert row["afterEnter"] == {"open": row["before"], "focus": True}, where
+            assert row["afterSpace"] == {"open": not row["before"], "focus": True}, where
+            if row["id"] == "apoio-participantes":
+                assert row["programmatic"] == {"tabindex": "-1", "focus": True,
+                                               "outline": "none"}, where
+            assert row["name"], where
+            assert row["hit"], (where, row["hitTag"])
