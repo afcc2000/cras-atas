@@ -2,7 +2,7 @@
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto para a V8 após o merge da V7 (#213). V8 aguarda o merge da emenda.'
+status: 'G3 reaberto para a V8 (janela estreita, sexta emenda) após o merge da quinta emenda (#214). V8 aguarda o merge.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -16,7 +16,7 @@ sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e27681
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-26T04:31:43-03:00'
+locked_at: '2026-12-26T05:27:42-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -80,6 +80,7 @@ g3:
       approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-25', code_read_sha: d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec, slices: [V5, V9], what: 'V5 cria e testa .btn-danger em diálogo simulado. V9 integra só na exclusão definitiva.', evidence: 'plan.md, 4.1, 4.2 e matriz DC-10/DC-19', approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-26', code_read_sha: b54d25dcab638b37790236c5b4024d85ee71526f, slices: [V8], what: 'allowed_test_changes da V8 ganha test_capture_tabs_preserve_wrapping_and_example_outline, criado na V5; nenhum requisito muda', evidence: 'plan.md, secao 4.2', approval: 'novo G3 por @afcc2000'}
+    - {date: '2026-12-26', code_read_sha: b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293, slices: [V8, V14], what: 'abaixo de 320 px, com erro no player, os controles rolam para fora e o erro fica preso no topo; a conta de free em test_long_focused_speech_fits_or_shows_its_start desconta o top do player, sem mudar assercao; V14 troca so --player-controls; nenhum requisito muda e a lista segue com 55 testes', evidence: 'plan.md, secao 4.2, Janela estreita na V8', approval: 'novo G3 por @afcc2000'}
   until_approved: V8 reservada sem edição até o merge desta emenda
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
@@ -679,7 +680,9 @@ slices:
       - 'No celular, com data-editing ou data-keyboard="open", a barra some com visibility: hidden: sai da tela e do Tab. Abaixo de 480 px de altura ou 320 px de largura, ela fica no fluxo e opaca, por
         media query.'
       - 'Rolagem lateral em 320 px (achado fora da A1, entra aqui). Tirar min-width: 320px de html e de body (app.css:10 e :20). Com a barra de rolagem clássica do desktop, a janela de 320 px só tem 305 px livres, e o piso de 320 força a página a rolar de lado. Nenhum teste atual fixa esse valor. VB::test_navigation_fits_and_keeps_its_place mede em 320 px com a barra clássica visível, sem o atalho scrollbarWidth = "none" que AL usa, e exige scrollWidth ≤ clientWidth nas cinco rotas.'
-      - speechSpace() em app.js passa a descontar a cápsula no celular e a barra no desktop. É o que mantém a fala tocada visível.
+      - 'Abaixo de 320 px de largura (RNF-06, 195x422): nenhum piso de largura. Recuos menores e .site-header com flex-wrap: wrap. Com o erro do player aberto, #audio-player-slot segue sticky com top: calc(-1 * var(--player-controls)): os controles rolam para fora e o erro com "Tentar de novo" fica preso no topo. Foco de teclado num controle (:focus-visible) devolve top: 0. --player-controls: 8rem, igual ao min-height da linha de controles. CSS exato no plan.md 4.2, "Janela estreita na V8", aninhado no @media screen do player. scroll-margin-top nao muda.'
+      - 'test_short_or_narrow_window_keeps_navigation_in_flow prova, em 195x422 e 640x400 com a barra classica: scrollWidth ≤ clientWidth nas cinco rotas e com erro aberto; erro e "Tentar de novo" inteiros com fala focada; controle focado inteiro e top 0px; linha de controles igual a --player-controls (ate 1 px); sem erro, top 0px.'
+      - speechSpace() em app.js passa a descontar a cápsula no celular e a barra no desktop, e keepSpeechVisible() usa o bottom dela no lugar de window.innerHeight. É o que mantém a fala tocada visível.
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place
       - tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars
@@ -692,14 +695,14 @@ slices:
         - {test: 'tests/unit/test_frontend_ai_settings.py::test_settings_route_is_named_ajustes_on_screen', change: O link passa a ter ícone antes do rótulo, guarantee_kept: Rota atual com o nome "Ajustes"}
         - {test: 'tests/unit/test_frontend_wave3_transcript.py::test_player_sticks_to_the_top_of_the_transcript_on_screen', change: top no desktop desconta a barra, guarantee_kept: Player fixo só na tela
             e só na transcrição}
-        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start', change: Espaço livre desconta barra ou cápsula, guarantee_kept: Fala focada visível
-            ou com o começo visível}
-        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error', change: Mesmo desconto, guarantee_kept: Fala continua visível depois do erro}
+        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start', change: 'Só a conta de free, com o trecho do plan.md 4.2: desconta barra ou cápsula e o top calculado do player', guarantee_kept: 'Fala focada visível
+            ou com o começo visível; todas as asserções iguais'}
+        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error', change: 'Mesmo desconto, só se precisar; no protótipo passou sem mudança', guarantee_kept: Fala continua visível depois do erro}
         - {test: 'tests/integration/test_frontend_visual_browser.py::test_capture_tabs_preserve_wrapping_and_example_outline', change: 'Só a parte das abas, com o trecho do plan.md 4.2: quatro ícones (visíveis até 768 px, escondidos a 1265 px) e os quatro rótulos completos, em uma linha e sem corte, a 360, 375, 390 e 1265 px',
            guarantee_kept: 'Rótulos completos e legíveis; botão de exemplo com 48 px e borda 1px solid rgb(242, 245, 247), com as duas linhas sem mudança. 320 px segue em test_navigation_fits_and_keeps_its_place'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
-    browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular.
+    browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular; 195x422 com erro de áudio e fala tocada.
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V9 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Abas voltam ao topo, no
         fluxo', data: 'nenhuma reuniao, ata ou audio e apagado'}
@@ -980,6 +983,7 @@ slices:
       - 'É troca sem regressão: o player já arrasta hoje. role="slider" vira <input type="range" min="0" step="1" aria-label="Posição do áudio"> com aria-valuetext em minutos e segundos.'
       - 'Linha: tocar ou pausar (44 px), trilho, tempo. 64 px de altura e no máximo 72 sem erro. Trilho 6 px, ponto 20 px, alvo 44 px.'
       - O preenchimento vem do <progress aria-hidden="true"> que já existe, atrás do range de trilho transparente. Não usar gradiente (G10) nem sombra (G13).
+      - 'Abaixo de 320 px, a regra da V8 para o erro continua; a V14 troca só --player-controls pela altura nova da linha (plan.md 4.2).'
       - 'handleSliderKey continua: setas 5 s, Page Up e Page Down 30 s, ignora tecla com modificador. Parar, trocar de reunião, travar ou soltar o botão termina o arraste.'
       - Player desabilitado bloqueia toda entrada. Erro abre abaixo da linha, em caixa opaca, com .audio-player-error e .audio-player-error-text. .audio-player-toggle, "Tocar" e "Pausar" ficam.
       - 'Falante: botão "Ouvir" com data-play-from no primeiro trecho e a primeira frase numa linha com corte visual. Enquanto toca, vira "Pausar": player.js ganha onPlaybackChange. Um só ouvinte de clique,
