@@ -506,7 +506,9 @@ time {
     :root .site-header { flex-wrap: wrap; }
     #apoio-transcricao > :not(summary) { padding: var(--space-2); }
     #apoio-transcricao { --player-controls: 8rem; }
-    #audio-player-slot:has(.audio-player) { padding-top: var(--space-1); }
+    /* Sem transição no `top`: com movimento reduzido, a regra global de 0,01 ms faria o valor novo
+       só valer no quadro seguinte, e a conta da fala focada mediria o player no lugar antigo. */
+    #audio-player-slot:has(.audio-player) { padding-top: var(--space-1); transition-property: none; }
     .audio-player-controls {
       min-height: var(--player-controls);
       align-content: flex-start;
