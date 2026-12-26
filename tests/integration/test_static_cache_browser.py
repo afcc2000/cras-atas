@@ -27,9 +27,7 @@ from typing import Any
 
 import pytest
 import uvicorn
-
-from cras_atas.config import Settings
-from cras_atas.main import create_app
+from fastapi.staticfiles import StaticFiles
 from tests.integration.browser_harness import (
     BROWSER_FLAGS,
     FRONTEND,
@@ -37,6 +35,9 @@ from tests.integration.browser_harness import (
     _remove_profile,
     find_browser,
 )
+
+from cras_atas.config import Settings
+from cras_atas.main import create_app
 
 DAY = 86_400
 TIMEOUT_SEC = 90.0
@@ -110,7 +111,7 @@ def _write_version(root: Path, version: str, *, age_days: int, service_worker: b
     """Grava a versão `version` do frontend em `root`, como uma atualização da instalação."""
     shutil.copytree(FRONTEND, root, dirs_exist_ok=True)
     edits = {
-        "index.html": lambda t: t.replace("<head>", f'<head><meta name="build" content="{version}">'),
+        "index.html": lambda t: t.replace("<head>", f'<head><meta name=build content={version}>'),
         "css/app.css": lambda t: f'{t}\n:root {{ --build: "{version}"; }}\n',
         "js/app.js": lambda t: f'{t}\nwindow.__buildJs = "{version}";\n',
         "js/views.js": lambda t: f'{t}\nwindow.__buildDep = "{version}";\n',
@@ -141,9 +142,15 @@ class _Site:
         self.results: list[Any] = []
         self.done = threading.Condition()
 
-    def deploy(self, version: str, *, age_days: int, service_worker: bool) -> None:
+    def deploy(
+        self, version: str, *, age_days: int, service_worker: bool, legacy: bool = False
+    ) -> None:
+        """`legacy` serve o frontend como antes da #207: `StaticFiles` sem `Cache-Control`."""
         shutil.rmtree(self.root, ignore_errors=True)
         _write_version(self.root, version, age_days=age_days, service_worker=service_worker)
+        if legacy:
+            self.app = StaticFiles(directory=self.root, html=True)
+            return
         app = create_app(self.settings, frontend_dir=self.root, configure_logging=False)
         app.state.db.init_db()
         self.app = app
@@ -225,22 +232,25 @@ def _all(version: str) -> dict[str, str]:
     return dict.fromkeys(("html", "css", "js", "dep"), version)
 
 
+# `legacy`: a versão anterior é a que já está instalada hoje, sem `Cache-Control`.
+@pytest.mark.parametrize("legacy", [False, True], ids=["entre-novas", "vindo-da-atual"])
 def test_reload_after_update_without_service_worker_loads_one_version(
-    settings: Settings, tmp_path: Path
+    settings: Settings, tmp_path: Path, legacy: bool
 ) -> None:
     site = _Site(settings, tmp_path / "frontend")
-    site.deploy("A", age_days=30, service_worker=False)
+    site.deploy("A", age_days=30, service_worker=False, legacy=legacy)
     with _browser_on(site):
         assert site.run("open") == _all("A")
         site.deploy("B", age_days=1, service_worker=False)
         assert site.run("reload") == _all("B")
 
 
+@pytest.mark.parametrize("legacy", [False, True], ids=["entre-novas", "vindo-da-atual"])
 def test_reload_after_update_with_service_worker_never_mixes_and_keeps_offline_shell(
-    settings: Settings, tmp_path: Path
+    settings: Settings, tmp_path: Path, legacy: bool
 ) -> None:
     site = _Site(settings, tmp_path / "frontend")
-    site.deploy("A", age_days=30, service_worker=True)
+    site.deploy("A", age_days=30, service_worker=True, legacy=legacy)
     old = re.search(r'CACHE_NAME = "([^"]+)"', (site.root / "sw.js").read_text("utf-8"))
     assert old
     with _browser_on(site):
