@@ -75,6 +75,7 @@ jobs:
 
   verify:
     name: Lint, tests, frontend static checks, and repository hygiene
+    if: ${{ always() }}
     runs-on: windows-latest
     timeout-minutes: 5
     needs:
@@ -83,4 +84,9 @@ jobs:
     steps:
       - name: Confirm parallel verification jobs passed
         shell: powershell
-        run: Write-Host "Unit/static and integration/browser verification jobs passed."
+        env:
+          UNIT_RESULT: ${{ needs.verify-unit-static.result }}
+          INTEGRATION_RESULT: ${{ needs.verify-integration.result }}
+        run: |
+          Write-Host "unit=$env:UNIT_RESULT integration=$env:INTEGRATION_RESULT"
+          if ($env:UNIT_RESULT -ne 'success' -or $env:INTEGRATION_RESULT -ne 'success') { exit 1 }
