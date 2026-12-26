@@ -1,4 +1,5 @@
 @media print {
+  .status-tag { background: transparent; border-color: #0F1113; color: #0F1113; }
   :root,
   html,
   body {

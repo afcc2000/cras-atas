@@ -18,7 +18,7 @@ def _rule(source: str, selector: str) -> str:
 
 
 def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy():
-    badge = _rule(APP_CSS, ".meeting-ready-badge")
+    badge = _rule(APP_CSS, ".status-tag")
     assert "border: var(--border-width) solid var(--ink-dark);" in badge
     assert "color: var(--ink-dark);" in badge
 
@@ -125,9 +125,9 @@ def test_support_editor_and_destructive_actions_preserve_accessibility_contracts
     assert "margin-top: var(--space-6);" in _rule(APP_CSS, ".support-section")
 
     support_card = _rule(APP_CSS, ".support-card")
-    assert "background: var(--bg-ice);" in support_card
+    assert "background: var(--bg-snow);" in support_card
     assert "border: var(--border-width) solid var(--border-light);" in support_card
-    assert "min-height: var(--target-min);" in _rule(APP_CSS, ".support-card > summary")
+    assert "min-height: var(--target-primary);" in _rule(APP_CSS, ".support-card > summary")
 
     sticky_bar = _rule(APP_CSS, ".editor-sticky-bar")
     assert "position: sticky;" in sticky_bar

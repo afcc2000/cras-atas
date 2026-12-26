@@ -1085,3 +1085,201 @@ return out;
         assert row["icons"] == 0
         assert row["height"] == 48
         assert row["border"] == ["1px", "solid", "rgb(242, 245, 247)", "rgb(242, 245, 247)"]
+
+
+# --- V6: etiquetas de status, cards e acordeões (DC-14, DC-11) --------------------------------
+
+STATUS_JS = r"""
+const HISTORY = __HISTORY__;
+const MEETING = __MEETING__;
+const tagInfo = (tag) => {
+  const css = styleOf(tag);
+  const use = tag.querySelector("svg.ui-icon use");
+  const dot = tag.querySelector(".status-dot");
+  return {tag: tag.tagName, kind: tag.dataset.status, text: tag.textContent,
+    marker: use ? use.getAttribute("href") : dot ? "dot" : null,
+    markerHidden: (tag.querySelector("svg, .status-dot") || tag).getAttribute("aria-hidden"),
+    height: box(tag).height, font: css.fontSize, radius: css.borderTopLeftRadius,
+    cursor: css.cursor, tabIndex: tag.tabIndex, role: tag.getAttribute("role"),
+    focusable: tabbables(tag.ownerDocument).includes(tag),
+    color: css.color, border: css.borderTopColor, background: css.backgroundColor};
+};
+const out = {history: {}, meeting: null, print: null};
+for (const width of [375, 1265]) {
+  await configure({meetings: HISTORY});
+  await openApp("#/historico", {width, height: 812});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelectorAll(".history-item").length >= 5, "histórico");
+  out.history[width] = [...doc.querySelectorAll(".history-item")].slice(0, 5).map((item) => {
+    const tags = item.querySelectorAll(".status-tag");
+    return {count: tags.length, meta: item.querySelector(".history-meta").textContent,
+      ...tagInfo(tags[0])};
+  });
+  if (width === 375) {
+    await forceMedia(doc, "print");
+    const tag = doc.querySelector(".status-tag");
+    const css = styleOf(tag);
+    out.print = {background: css.backgroundColor, color: css.color,
+      icon: styleOf(tag.querySelector(".ui-icon")).display};
+  }
+}
+await configure({meetings: [MEETING]});
+await openApp(`#/reuniao/${MEETING.meeting.id}`, {width: 375, height: 812});
+const doc = appDocument();
+const badge = await waitFor(() => doc.querySelector(".meeting-ready-badge"), "etiqueta da ata");
+out.meeting = {classes: badge.className, ...tagInfo(badge)};
+return out;
+"""
+
+STATUS_EXPECTED = (
+    ("ready", "#i-ok", "Ata pronta"),
+    ("unseen", "#i-historico", "Ata pronta · nova"),
+    ("processing", "dot", "Transcrevendo a fala"),
+    ("failed", "#i-aviso", "Falhou"),
+    ("silent", "#i-gravar", "Nenhuma fala detectada"),
+)
+INK_DARK = "rgb(15, 17, 19)"
+RECORDING_RED = "rgb(158, 47, 27)"
+
+
+def test_status_tags_have_unique_icon_and_text(browser: Path) -> None:
+    script = (
+        STATUS_JS.replace("__HISTORY__", json.dumps(visual_data.historico_23()))
+        .replace("__MEETING__", json.dumps(visual_data.curta()))
+    )
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+
+    for width, rows in result["history"].items():
+        assert [(row["kind"], row["marker"], row["text"]) for row in rows] == list(
+            STATUS_EXPECTED), width
+        # Par único: nenhum ícone e nenhum texto se repetem entre os cinco estados.
+        assert len({row["marker"] for row in rows}) == 5
+        assert len({row["text"] for row in rows}) == 5
+        for row in rows:
+            assert row["count"] == 1, row
+            assert row["tag"] == "SPAN" and row["role"] is None, row
+            assert row["markerHidden"] == "true", row
+            assert (row["height"], row["font"]) == (28, "14px"), row
+            assert row["radius"] == "999px", row
+            assert row["cursor"] == "default", row
+            assert row["tabIndex"] == -1 and not row["focusable"], row
+            # O estado fica na etiqueta; a linha de detalhes não o repete.
+            assert row["text"] not in row["meta"], row
+            red = row["kind"] == "failed"
+            assert row["color"] == (RECORDING_RED if red else INK_DARK), row
+            assert row["border"] == row["color"], row
+
+    meeting = result["meeting"]
+    assert "status-tag" in meeting["classes"].split()
+    assert (meeting["kind"], meeting["marker"], meeting["text"]) == STATUS_EXPECTED[0]
+    assert (meeting["height"], meeting["font"], meeting["cursor"]) == (28, "14px", "default")
+    assert not meeting["focusable"]
+
+    assert result["print"] == {"background": "rgba(0, 0, 0, 0)", "color": INK_DARK,
+                               "icon": "none"}
+
+
+ACCORDION_JS = r"""
+const MEETING = __MEETING__;
+const arrowInfo = (summary) => {
+  const arrow = summary.querySelector(":scope > svg.ui-icon");
+  if (!arrow) return null;
+  const a = box(arrow), s = box(summary);
+  const css = styleOf(arrow);
+  return {href: arrow.querySelector("use").getAttribute("href"), width: a.width,
+    height: a.height, rightGap: s.right - a.right - parseFloat(styleOf(summary).paddingRight),
+    last: summary.lastElementChild === arrow, hidden: arrow.getAttribute("aria-hidden"),
+    transform: css.transform, duration: css.transitionDuration};
+};
+async function probe(details) {
+  const doc = details.ownerDocument;
+  const summary = details.querySelector(":scope > summary");
+  const before = {open: details.open, ...arrowInfo(summary)};
+  summary.focus({focusVisible: true});
+  const Key = doc.defaultView.KeyboardEvent;
+  // Enter e Espaço ativam o <summary> nativo: nada no app pode impedir o padrão da tecla.
+  const blocked = ["Enter", " "].filter((key) => !summary.dispatchEvent(
+    new Key("keydown", {key, bubbles: true, cancelable: true})));
+  summary.click();
+  await settle(doc);
+  const opened = {open: details.open, ...arrowInfo(summary)};
+  const content = details.querySelector(":scope > :not(summary)");
+  const inset = [styleOf(summary).paddingLeft, styleOf(summary).paddingRight,
+    content && styleOf(content).paddingLeft];
+  summary.click();
+  await settle(doc);
+  const card = styleOf(details);
+  return {id: details.id, before, opened, closedAgain: !details.open, blocked,
+    focusable: tabbables(doc).includes(summary), first: details.firstElementChild === summary,
+    summaryHeight: box(summary).height, radius: card.borderTopLeftRadius, inset,
+    background: card.backgroundColor,
+    shadow: card.boxShadow};
+}
+const out = {};
+for (const width of [375, 1265]) {
+  await configure({meetings: [MEETING]});
+  await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height: 812});
+  let doc = appDocument();
+  await waitFor(() => doc.getElementById("opcoes-avancadas-reuniao"), "acordeões da reunião");
+  const cards = [];
+  for (const details of doc.querySelectorAll("details.support-card")) {
+    cards.push(await probe(details));
+  }
+  await openApp("#/gravar", {width, height: 812});
+  doc = appDocument();
+  const inner = await waitFor(() => doc.getElementById("import-advanced-options"), "importar");
+  const plain = styleOf(doc.getElementById("importar"));
+  out[width] = {cards, inner: await probe(inner),
+    card: {padding: [plain.paddingTop, plain.paddingLeft], radius: plain.borderTopLeftRadius,
+      background: plain.backgroundColor, shadow: plain.boxShadow}};
+}
+return out;
+"""
+
+ROTATED = "matrix(6.12323e-17, 1, -1, 6.12323e-17, 0, 0)"
+
+
+def _accordion(browser: Path, flag: str) -> dict[str, Any]:
+    script = ACCORDION_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+    with browser_harness(browser) as harness:
+        return run(harness, script, extra_flags=(flag,))
+
+
+def test_accordions_open_by_keyboard_with_visible_arrow(browser: Path) -> None:
+    full = _accordion(browser, FULL_MOTION)
+    reduced = _accordion(browser, REDUCE_MOTION)
+
+    for width, padding in (("375", "20px"), ("1265", "24px")):
+        cards = full[width]["cards"]
+        assert [card["id"] for card in cards] == [
+            "apoio-participantes", "apoio-transcricao", "opcoes-avancadas-reuniao"]
+        for item in [*cards, full[width]["inner"]]:
+            assert item["first"] and item["focusable"] and item["blocked"] == [], item
+            assert not item["before"]["open"] and item["opened"]["open"], item
+            assert item["closedAgain"], item
+            for state in (item["before"], item["opened"]):
+                assert state["href"] == "#i-seta" and state["hidden"] == "true", item
+                assert (state["width"], state["height"]) == (20, 20), item
+                assert state["last"] and abs(state["rightGap"]) < 1, item
+                assert state["duration"] == "0.14s", item
+            assert item["before"]["transform"] == "none", item
+            assert item["opened"]["transform"] in (ROTATED, "matrix(0, 1, -1, 0, 0, 0)"), item
+        for card in cards:
+            assert card["summaryHeight"] >= 56, card
+            assert card["radius"] == "24px", card
+            assert card["inset"] == [padding, padding, padding], card
+            assert card["background"] == "rgb(242, 245, 247)", card
+            assert card["shadow"] != "none", card
+        plain = full[width]["card"]
+        assert plain["padding"] == [padding, padding], plain
+        assert (plain["radius"], plain["background"]) == ("24px", "rgb(242, 245, 247)"), plain
+        assert plain["shadow"] != "none", plain
+        # As opções internas continuam com 44 px.
+        assert full[width]["inner"]["summaryHeight"] == 44
+
+    for width in ("375", "1265"):
+        for item in [*reduced[width]["cards"], reduced[width]["inner"]]:
+            for state in (item["before"], item["opened"]):
+                assert float(state["duration"].removesuffix("s")) <= 0.00001, item
+            assert item["opened"]["transform"] != "none", item

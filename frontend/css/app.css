@@ -238,17 +238,22 @@ time {
   content: "Gravando";
 }
 
-.meeting-ready-badge {
+.status-tag {
   display: inline-flex;
-  min-height: var(--target-min);
   align-items: center;
+  align-self: flex-start;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
   border: var(--border-width) solid var(--ink-dark);
-  border-radius: var(--radius-control);
-  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-pill);
   color: var(--ink-dark);
-  font-size: 0.9375rem;
-  font-weight: 500;
+  font-size: 0.875rem;
+  cursor: default;
 }
+.status-tag[data-status="failed"] { color: var(--state-recording-light); border-color: currentColor; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.status-tag .ui-icon { width: 16px; height: 16px; }
 
 .meeting-meta-compact {
   margin: 0 0 var(--space-4);
@@ -296,7 +301,7 @@ time {
 .support-card {
   border: var(--border-width) solid var(--border-light);
   border-radius: var(--radius-surface);
-  background: var(--bg-ice);
+  background: var(--bg-snow);
   color: var(--ink-body);
 }
 
@@ -310,9 +315,9 @@ time {
 
 .support-card > summary {
   display: flex;
-  min-height: var(--target-min);
+  min-height: var(--target-primary);
   align-items: center;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-5);
   cursor: pointer;
 }
 
@@ -321,7 +326,7 @@ time {
 }
 
 .support-card > :not(summary) {
-  padding: var(--space-4);
+  padding: var(--space-5);
 }
 
 .editor-sticky-bar {
@@ -374,16 +379,7 @@ time {
 
 /* Reunião concluída ou com falha ainda não aberta (RF-07, CA-31.4): o selo é texto; a borda
    só reforça. Some quando a reunião é aberta. */
-.history-badge {
-  align-self: flex-start;
-  margin: var(--space-1) 0;
-  border: var(--border-width) solid var(--ink-dark);
-  border-radius: var(--radius-control);
-  padding: 0 var(--space-2);
-  color: var(--ink-dark);
-  font-size: 0.875rem;
-  font-weight: 500;
-}
+.history-badge { margin: var(--space-1) 0; }
 
 .history-item-unseen .history-link strong {
   font-weight: 700;
@@ -422,6 +418,8 @@ time {
 }
 
 .advanced-options > summary {
+  display: flex;
+  align-items: center;
   min-height: var(--target-min);
   cursor: pointer;
 }
@@ -1096,10 +1094,13 @@ legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
 .notice.is-error { border-color: var(--state-recording-light); color: var(--state-recording-light); }
 .notice p:last-child { margin-bottom: 0; }
 
-.card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-6) var(--space-4); background: var(--bg-ice); box-shadow: var(--shadow-card); }
-.card.is-highlighted { border: 2px solid var(--ink-dark); }
+.card { margin: 0 0 var(--space-6); border: var(--border-width) solid var(--border-light); border-radius: var(--radius-surface); padding: var(--space-5); background: var(--bg-snow); box-shadow: var(--shadow-card); }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary > .ui-icon { width: 20px; height: 20px; margin-left: auto; transition: transform var(--motion-fast); }
+details[open] > summary > .ui-icon { transform: rotate(90deg); }.card.is-highlighted { border: 2px solid var(--ink-dark); }
 /* Reprocessar com outro motor: <details> discreto, alvo de toque de 44px. */
-details.card summary { display: flex; min-height: var(--target-min); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }
+details.card summary { display: flex; min-height: var(--target-primary); align-items: center; cursor: pointer; font-weight: 500; color: var(--ink-dark); }
 details.card[open] summary { margin-bottom: var(--space-2); }
 
 progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 0; accent-color: var(--ink-dark); }
@@ -1163,6 +1164,8 @@ dialog h2 { font-size: 1.5rem; }
 
 @media (min-width: 720px) {
   .card { padding: var(--space-6); }
+  .support-card > summary { padding-inline: var(--space-6); }
+  .support-card > :not(summary) { padding: var(--space-6); }
 }
 
 .icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }

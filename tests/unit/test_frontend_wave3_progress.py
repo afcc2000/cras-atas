@@ -418,7 +418,8 @@ def test_history_unseen_badges_are_textual():
         "const badge = unseenBadgeText(meeting);",
         'className: badge ? "history-item history-item-unseen" : "history-item",',
         'el("strong", { text: meeting.title || "Reunião sem título" }),',
-        'badge ? el("span", { className: "history-badge", text: badge }) : null,',
+        'statusTag(historyStatus(meeting, badge), {',
+        'className: "history-badge", text: badge || statusLabel(meeting),',
         'el("span", { className: "history-meta", text: meta }),',
     ))
     assert "btn-primary" not in item
