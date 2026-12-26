@@ -227,7 +227,7 @@ def test_score_reads_published_results_and_writes_contract(tmp_path, monkeypatch
     assert row["word_accuracy"] == row["turn_accuracy"] == 100.0
     assert row["false_alarm"] == 0.5
     assert row["miss"] == row["confusion"] == 0.0
-    assert document["summary"]["A055"]["time"]["sum_s"] == 2.0
+    assert document["summary"]["A055"]["time"]["sum_s"] is None
     assert "miss_s" not in row
 
     (tmp_path / "gabaritos/med-2a.rttm").write_text(rttm + "\n", encoding="utf-8")
