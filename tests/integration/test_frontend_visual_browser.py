@@ -2332,7 +2332,7 @@ def test_last_control_and_focus_stay_clear_of_bars(browser: Path) -> None:
         assert item["atEnd"], where
         last, bar = item["lastBox"], item["bar"]
         if item["width"] <= 768:
-            assert last["bottom"] <= bar["y"], (where, last, bar)
+            assert 0 <= last["y"] and last["bottom"] <= bar["y"], (where, last, bar)
         else:
             # Meio pixel de folga, como em focusState(): o fim da rolagem é fracionário.
             bottom = item["height"] + 0.5
