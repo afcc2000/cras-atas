@@ -1975,5 +1975,5 @@ button:disabled, .capture-tile button:disabled {
 #consent-dialog .btn-row { margin-top: 4px; gap: 4px; }
 #consent-check-hint { margin: 4px 0 0; }
 @media (min-width: 769px) {
-  #consent-check-hint { order: 1; flex-basis: 100%; text-align: right; }
+  #consent-check-hint { text-align: right; }
 }

@@ -294,7 +294,7 @@
           <span>Confirmo que todas as pessoas presentes foram avisadas sobre a gravação desta reunião.</span>
         </label>
         <details id="consent-details" class="advanced-options">
-          <summary>Detalhes (opcional)</summary>
+          <summary>Detalhes (opcional)<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg></summary>
           <label for="consent-title">Título da reunião (opcional)</label>
           <input id="consent-title" type="text" maxlength="200" autocomplete="off">
           <fieldset id="consent-speakers" class="speaker-choice" aria-describedby="consent-speakers-hint">
@@ -345,9 +345,9 @@
       <div class="dialog-actions">
         <div class="btn-row">
           <button type="button" id="consent-cancel">Cancelar</button>
-          <p id="consent-check-hint" class="field-hint">Marque a confirmação para começar.</p>
           <button type="submit" id="consent-start" class="btn-primary" disabled>Iniciar gravação</button>
         </div>
+        <p id="consent-check-hint" class="field-hint">Marque a confirmação para começar.</p>
         <p id="consent-offline-hint" class="offline-action-hint"></p>
       </div>
     </form>

@@ -5720,11 +5720,28 @@ record.click();
 const dialog = byId("consent-dialog");
 await waitFor(() => dialog.open, "aviso");
 const check = byId("consent-check");
+const cancel = byId("consent-cancel");
 const start = byId("consent-start");
+const checkHint = byId("consent-check-hint");
 const outer = byId("consent-advanced-options").parentElement.closest("details");
-const order = [byId("consent-text"), byId("consent-ai-notice"), check, outer, start];
+const summary = outer.querySelector(":scope > summary");
+const readArrow = () => {
+  const arrow = summary.querySelector(":scope > svg.ui-icon");
+  if (!arrow) return null;
+  const a = box(arrow), s = box(summary), css = styleOf(arrow);
+  return {visible: arrow.checkVisibility({visibilityProperty: true}),
+    href: arrow.querySelector("use")?.getAttribute("href"),
+    hidden: arrow.getAttribute("aria-hidden"), focusable: arrow.getAttribute("focusable"),
+    width: a.width, height: a.height, last: summary.lastElementChild === arrow,
+    rightGap: s.right - a.right - parseFloat(styleOf(summary).paddingRight),
+    transform: css.transform};
+};
+const order = [byId("consent-text"), byId("consent-ai-notice"), check, outer, cancel, start,
+  checkHint];
 const ordered = order.slice(1).every((node,i) =>
   node && (order[i].compareDocumentPosition(node) & 4));
+const row = dialog.querySelector(".dialog-actions > .btn-row");
+const hintAfterRow = checkHint.previousElementSibling === row;
 await waitFor(() => byId("consent-ai-notice").checkVisibility() === __AI__, "linha IA");
 const hint = start.getAttribute("aria-describedby");
 const focused = doc.activeElement === check;
@@ -5735,16 +5752,28 @@ const trusted = await enter;
 await settle(doc);
 start.click();
 byId("consent-form").requestSubmit();
-const result = {ordered, closed: outer && !outer.open, focused, trusted,
-  height: dialog.getBoundingClientRect().height, locked: start.disabled && dialog.open,
+const result = {ordered, hintAfterRow, closed: outer && !outer.open, arrowClosed: readArrow(),
+  focused, trusted, height: dialog.getBoundingClientRect().height,
+  locked: start.disabled && dialog.open,
   visible: [check,start].every(node => {
     const r = node.getBoundingClientRect();
     return r.top >= 0 && r.bottom <= win.innerHeight &&
       node.contains(doc.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
   }), mic: mic.length, hint};
 check.click();
-result.hintGone = byId("consent-check-hint").hidden &&
+result.hintGone = checkHint.hidden &&
   !(start.getAttribute("aria-describedby") || "").includes("consent-check-hint");
+summary.click();
+await waitFor(() => outer.open, "detalhes abertos");
+const arrowNode = summary.querySelector(":scope > svg.ui-icon");
+if (arrowNode) {
+  await Promise.allSettled(arrowNode.getAnimations().map(item => item.finished));
+}
+await settle(doc);
+result.opened = outer.open;
+result.arrowOpened = readArrow();
+summary.click();
+await waitFor(() => !outer.open, "detalhes fechados");
 return result;
 """.replace("__AI__", json.dumps(ai)), extra_flags=(f"--remote-debugging-port={port}",))
         finally:
@@ -5752,7 +5781,16 @@ return result;
             keyboard.join(timeout=10)
     assert keyboard.error is None and keyboard.sent == ["Enter"]
     assert result["trusted"] and result["visible"] and result["hintGone"], result
-    assert result["ordered"] and result["closed"] and result["focused"], result
+    assert result["ordered"] and result["hintAfterRow"] and result["closed"], result
+    assert result["focused"] and result["opened"], result
+    for state in (result["arrowClosed"], result["arrowOpened"]):
+        assert state is not None and state["visible"], result
+        assert state["href"] == "#i-seta" and state["hidden"] == "true", state
+        assert state["focusable"] == "false" and state["last"], state
+        assert (state["width"], state["height"]) == (20, 20), state
+        assert abs(state["rightGap"]) < 1, state
+    assert result["arrowClosed"]["transform"] == "none", result["arrowClosed"]
+    assert result["arrowOpened"]["transform"] in (ROTATED, "matrix(0, 1, -1, 0, 0, 0)"), result
     if not ai:
         assert result["height"] <= 480, result
     assert result["locked"] and result["mic"] == 0, result
