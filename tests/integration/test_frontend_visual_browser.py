@@ -3737,3 +3737,81 @@ return {buttons, printText};
         "Montar a escala do segundo caixa. — Responsável: Ana"
         " — Prazo/contexto: sexta-feira (em 00:00)"
     ), result
+
+
+def test_editor_bar_is_short_and_rises_with_the_keyboard(browser: Path) -> None:
+    meeting = visual_data.longa()
+    script = READY_MEETING_JS + r"""
+const out = [];
+const viewports = [
+  [320, 640, 220],
+  [375, 812, 260],
+  [768, 800, 220],
+  [769, 800, 0],
+  [1265, 800, 0],
+  [640, 400, 0],
+  [195, 422, 0],
+];
+for (const [width, height, inset] of viewports) {
+  await configure({meetings: [__CASE__]});
+  const win = await openApp("#/gravar", {width, height});
+  win.location.hash = `#/reuniao/${__CASE__.meeting.id}`;
+  const doc = appDocument();
+  const editButton = await waitFor(
+    () => [...doc.querySelectorAll(".delivery-actions-bar button")]
+      .find((node) => node.textContent.trim().startsWith("Editar")),
+    "botão Editar ata"
+  );
+  await doc.fonts.ready;
+  editButton.click();
+  const bar = await waitFor(() => doc.getElementById("editor-sticky-bar"), "barra do editor");
+  const cancel = doc.getElementById("btn-cancel-edit");
+  const save = doc.getElementById("btn-save-minutes");
+  const fields = [...doc.querySelectorAll(".minutes-editor input, .minutes-editor textarea, .minutes-editor select")];
+  const lastField = fields.at(-1);
+  doc.documentElement.style.setProperty("--keyboard-inset", `${inset}px`);
+  await settle(doc);
+  lastField.scrollIntoView({block: "end"});
+  lastField.focus();
+  await settle(doc);
+  const barBox = box(bar);
+  const cancelBox = box(cancel);
+  const saveBox = box(save);
+  const fieldBox = box(lastField);
+  const scrollMargin = parseFloat(styleOf(lastField).scrollMarginBottom) || 0;
+  const bottom = parseFloat(styleOf(bar).bottom) || 0;
+  out.push({
+    width, height, inset,
+    cancelText: cancel.textContent.trim(),
+    saveText: save.textContent.trim(),
+    bar: barBox,
+    cancel: cancelBox,
+    save: saveBox,
+    field: fieldBox,
+    bottom,
+    scrollMargin,
+    overflow: doc.documentElement.scrollWidth > win.innerWidth + 1,
+    hasIds: Boolean(doc.getElementById("editor-sticky-bar") && doc.getElementById("btn-save-minutes")),
+  });
+}
+return out;
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASE__", json.dumps(meeting)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result) == 7
+    for row in result:
+        assert row["hasIds"], row
+        assert row["cancelText"] == "Cancelar", row
+        assert row["saveText"] == "Salvar ata", row
+        assert not row["overflow"], row
+        assert row["cancel"]["height"] >= 48, row
+        assert row["save"]["height"] >= 48, row
+        assert row["bottom"] == pytest.approx(row["inset"], abs=0.5), row
+        if row["width"] >= 320:
+            assert row["bar"]["height"] <= 80.5, row
+            assert row["cancel"]["y"] == pytest.approx(row["save"]["y"], abs=1.0), row
+            assert row["cancel"]["right"] <= row["save"]["x"] + 1.0, row
+        if row["inset"] > 0:
+            assert row["scrollMargin"] >= row["bar"]["height"] + row["inset"] - 1.0, row
+            assert row["field"]["bottom"] <= row["bar"]["y"] + 1.0, row
