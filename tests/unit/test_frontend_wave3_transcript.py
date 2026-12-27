@@ -85,12 +85,12 @@ def _code(source: str) -> str:
 
 
 def test_segment_times_are_buttons_with_accessible_name() -> None:
-    link = _code(_function_source(VIEWS_JS, "function timeLink(segment)"))
+    link = _code(_function_source(VIEWS_JS, "function timeLink(segment, { action = false } = {})"))
     _assert_in_order(link, (
         "const clock = formatClock(segment.start_sec);",
         'el("button", {',
         'className: "time-link",',
-        "text: clock,",
+        "text: action ? `▶ ${clock}` : clock,",
         'attrs: { type: "button", "aria-label": `Ouvir a partir de ${clock}` },',
         "playFrom: String(segment.start_sec),",
         "segmentAnchor: `trecho-${segment.seq_index + 1}`,",
@@ -110,10 +110,14 @@ def test_segment_times_are_buttons_with_accessible_name() -> None:
         'el("p", { text: segment.text }),',
     ))
     # Evidência: o mesmo tempo clicável, só para falas desta reunião.
-    note = _code(_function_source(VIEWS_JS, "function evidenceNote(ids, segmentIndex)"))
-    _assert_in_order(note, (
+    segments = _code(_function_source(VIEWS_JS, "function evidenceSegments(ids, segmentIndex)"))
+    _assert_in_order(segments, (
         ".map((id) => segmentIndex.get(id))",
         ".filter((segment) => segment !== undefined)",
+    ))
+    note = _code(_function_source(VIEWS_JS, "function evidenceNote(ids, segmentIndex)"))
+    _assert_in_order(note, (
+        "const found = evidenceSegments(ids, segmentIndex);",
         "if (found.length === 0) {",
         "return null;",
         '" (em "',
@@ -295,11 +299,21 @@ def test_no_visible_trecho_label_and_natural_count() -> None:
 
 
 def test_print_keeps_times_as_text() -> None:
-    link = _code(_function_source(VIEWS_JS, "function timeLink(segment)"))
+    link = _code(_function_source(VIEWS_JS, "function timeLink(segment, { action = false } = {})"))
     _assert_in_order(link, (
         'el("button", {',
-        "text: clock,",
-        'el("span", { className: "print-only", text: clock }),',
+        "text: action ? `▶ ${clock}` : clock,",
+        'action ? null : el("span", { className: "print-only", text: clock }),',
+    ))
+    sentence = _code(_function_source(
+        VIEWS_JS, "function actionPrintSentence(item, owner, evidence)"
+    ))
+    _assert_in_order(sentence, (
+        'el("span", { className: "print-only" }',
+        "item.action,",
+        "` — Responsável: ${owner}`",
+        "` — Prazo/contexto: ${item.due_context}`",
+        "evidence,",
     ))
     # No PDF: todo botão some, o span do tempo fica em linha com o texto.
     hidden = PRINT_CSS[:PRINT_CSS.index("display: none !important;")]
