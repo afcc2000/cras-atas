@@ -4000,6 +4000,8 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
   textMeasure.font = queryStyle.fontSize + " " + queryStyle.fontFamily;
   const textRoom = query.clientWidth - parseFloat(queryStyle.paddingLeft)
     - parseFloat(queryStyle.paddingRight) - textMeasure.measureText(query.value).width;
+  const dateRoom = query.clientWidth - parseFloat(queryStyle.paddingLeft)
+    - parseFloat(queryStyle.paddingRight) - textMeasure.measureText("15/12/2026").width;
   bad.push(overflow(), truncation());
   d.querySelector("#history-search button[type='submit']").click();
   const count = d.getElementById("history-status");
@@ -4027,15 +4029,44 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
     bad.push(overflow(), truncation());
   }
   viewports.push({
-    w, h, firstY, flowingNav, navBackdrop, navTargets, clearVisible, textRoom,
+    w, h, firstY, flowingNav, navBackdrop, navTargets, clearVisible, textRoom, dateRoom,
     fits: !bad.some(Boolean), deleteGap, focusVisible, afterOne, monthCount,
     afterLast: months().length,
+  });
+}
+const dateBreakpoints = [];
+for (const [w, h] of [[195,422],[240,422],[259,422],[260,422]]) {
+  const {doc: d, win: wn} = await openHistory(__CASES__, w, h);
+  const query = d.getElementById("history-q");
+  const clearBtn = d.getElementById("history-clear");
+  const submitBtn = d.querySelector("#history-search button[type='submit']");
+  query.value = "15/12/2026";
+  query.dispatchEvent(new wn.Event("input", {bubbles: true}));
+  await settle(d);
+  const ctx = d.createElement("canvas").getContext("2d");
+  const qs = styleOf(query);
+  ctx.font = qs.fontSize + " " + qs.fontFamily;
+  const dateRoom = query.clientWidth - parseFloat(qs.paddingLeft)
+    - parseFloat(qs.paddingRight) - ctx.measureText("15/12/2026").width;
+  const clearBox = box(clearBtn);
+  const submitBox = box(submitBtn);
+  dateBreakpoints.push({
+    w, h,
+    firstY: box(d.querySelector("li.history-item")).y,
+    dateRoom,
+    clearActive: !clearBtn.hidden && !clearBtn.disabled,
+    submitActive: !submitBtn.hidden && !submitBtn.disabled,
+    clearTarget: clearBox.width >= 44 && clearBox.height >= 44,
+    submitTarget: submitBox.width >= 44 && submitBox.height >= 44,
+    overflow: d.documentElement.scrollWidth > d.documentElement.clientWidth,
+    truncation: [...d.querySelectorAll("#history-search button")]
+      .some((b) => !b.hidden && b.scrollWidth > b.clientWidth),
   });
 }
 return {
   capsuleHeight, submitHeight, firstRowY, statusFont, statusGap, hasIcon,
   clearColor, clearVisible, filteredCount, focusedAfterClear,
-  viewports,
+  viewports, dateBreakpoints,
 };
 """
     with browser_harness(browser) as harness:
@@ -4052,13 +4083,21 @@ return {
     assert result["filteredCount"] == 5, result
     assert result["focusedAfterClear"], result
     layout_failures = [
-        (vp["w"], vp["h"], vp["firstY"], vp["textRoom"])
+        (vp["w"], vp["h"], vp["firstY"], vp["textRoom"], vp["dateRoom"])
         for vp in result["viewports"]
-        if vp["firstY"] > 300 or vp["textRoom"] < 0
+        if vp["firstY"] > 300 or vp["textRoom"] < 0 or vp["dateRoom"] < 0
     ]
     assert not layout_failures, layout_failures
+    date_failures = [
+        row for row in result["dateBreakpoints"]
+        if row["dateRoom"] < 0 or row["firstY"] > 300
+        or not row["clearActive"] or not row["submitActive"]
+        or not row["clearTarget"] or not row["submitTarget"]
+        or row["overflow"] or row["truncation"]
+    ]
+    assert not date_failures, date_failures
     for vp in result["viewports"]:
-        assert vp["clearVisible"] and vp["textRoom"] >= 0, vp
+        assert vp["clearVisible"] and vp["textRoom"] >= 0 and vp["dateRoom"] >= 0, vp
         if vp["w"] < 320 or vp["h"] < 480:
             assert vp["flowingNav"] and vp["navBackdrop"] == "none" and vp["navTargets"], vp
         assert vp["fits"], vp
