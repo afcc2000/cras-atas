@@ -1040,7 +1040,8 @@ function actionPrintSentence(item, owner, evidence) {
 
 function actionDueLine(due, segments) {
   const label = due || "Não informado";
-  const match = label.match(/\S+$/u);
+  const trimmed = label.trimEnd();
+  const match = trimmed.match(/\S+$/u);
   if (!segments.length || !match) {
     return el("span", { className: "minutes-action-due" }, `Prazo: ${label}`);
   }
@@ -1055,7 +1056,7 @@ function actionDueLine(due, segments) {
       segments.slice(index, index + 2).flatMap((segment) => timeLink(segment, { action: true }))));
   }
   return el("span", { className: "minutes-action-due" }, [
-    `Prazo: ${label.slice(0, match.index)}`,
+    `Prazo: ${trimmed.slice(0, match.index)}`,
     ...groups,
   ]);
 }

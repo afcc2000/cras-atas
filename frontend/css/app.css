@@ -265,6 +265,26 @@ time {
   .meeting-ready-badge { margin-inline-end: var(--space-2); }
   .meeting-ready-badge + .meeting-meta-compact { display: inline; }
   .meeting-ready-badge + .meeting-meta-compact time { white-space: nowrap; }
+
+  .delivery-actions-bar .btn-row {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+  }
+
+  .delivery-actions-bar .btn-row > :is(button, details, .delivery-transcript-tag) {
+    flex: 0 0 auto;
+  }
+
+  .delivery-actions-bar .btn-row > button,
+  .delivery-more > summary,
+  .delivery-transcript-tag {
+    white-space: nowrap;
+  }
+
+  .delivery-actions-bar .btn-row > button {
+    min-width: 0;
+    padding-inline: var(--space-3);
+  }
 }
 
 .delivery-actions-bar {
