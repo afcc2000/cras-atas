@@ -3822,3 +3822,331 @@ return out;
             assert row["cancel"]["right"] <= row["save"]["x"] + 1.0, row
         assert row["scrollMargin"] >= row["bar"]["height"] + row["inset"] - 1.0, row
         assert row["field"]["bottom"] <= row["bar"]["y"] + 1.0, row
+
+
+HISTORY_JS = r"""
+async function openHistory(meetings, width = 375, height = 812) {
+  await configure({meetings});
+  const win = await openApp("#/historico", {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelector(".history-item"), "lista do histórico");
+  await doc.fonts.ready;
+  await settle(doc);
+  return {doc, win};
+}
+
+async function deleteHistoryRow(doc, item) {
+  item.querySelector(".btn-tertiary-danger").click();
+  const dialog = await waitFor(() => doc.querySelector("#confirm-dialog[open]"), "diálogo");
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(() => !item.isConnected, "item excluído");
+}
+"""
+
+
+def test_history_is_one_card_grouped_by_month(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc} = await openHistory(__CASES__, 375, 812);
+const list = doc.getElementById("history-list");
+const monthsBefore = [...list.querySelectorAll("li.history-month")]
+  .map((node) => node.textContent.trim());
+const rowsBefore = [...list.querySelectorAll("li.history-item")];
+const minRowHeight = Math.min(...rowsBefore.map((node) => box(node).height));
+const firstTitle = rowsBefore[0].querySelector(".history-link strong");
+const noUnderline = styleOf(firstTitle).textDecorationLine === "none";
+const hasArrow = Boolean(rowsBefore[0].querySelector(".history-arrow"));
+const hasUnseen = rowsBefore.some((node) => node.textContent.includes("nova"));
+const moreBtn = doc.getElementById("history-more");
+const moreVisible = !moreBtn.hidden;
+moreBtn.click();
+await waitFor(() => list.querySelectorAll("li.history-item").length === 23, "23 reuniões");
+const monthsAfter = [...list.querySelectorAll("li.history-month")]
+  .map((node) => node.textContent.trim());
+const uniqueMonths = new Set(monthsAfter).size === monthsAfter.length;
+const lastMonthKey = list.querySelectorAll("li.history-month")[monthsAfter.length - 1]
+  ?.dataset.monthKey;
+const lastMonthItems = [...list.querySelectorAll("li.history-item")]
+  .filter((node) => node.dataset.monthKey === lastMonthKey);
+for (const item of lastMonthItems) {
+  await deleteHistoryRow(doc, item);
+}
+const monthsAfterDelete = [...list.querySelectorAll("li.history-month")]
+  .map((node) => node.dataset.monthKey);
+return {
+  listBorder: styleOf(list).borderTopWidth,
+  monthsBefore, monthsAfter, uniqueMonths,
+  minRowHeight, noUnderline, hasArrow, hasUnseen, moreVisible,
+  lastMonthRemoved: Boolean(lastMonthKey && !monthsAfterDelete.includes(lastMonthKey)),
+};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result["monthsBefore"]) >= 1, result
+    assert result["uniqueMonths"], result
+    assert result["minRowHeight"] >= 72, result
+    assert result["monthsAfter"] == [
+        "Novembro de 2026", "Outubro de 2026", "Setembro de 2026",
+    ], result
+    assert result["noUnderline"], result
+    assert result["hasArrow"], result
+    assert result["hasUnseen"], result
+    assert result["moreVisible"], result
+    assert result["listBorder"] != "0px", result
+    assert result["lastMonthRemoved"], result
+
+
+def test_delete_is_separate_from_the_link(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc, win} = await openHistory(__CASES__, 375, 812);
+const row = doc.querySelector("li.history-item");
+const link = row.querySelector("a.history-link");
+const del = row.querySelector("button.btn-tertiary-danger");
+const linkBox = box(link);
+const delBox = box(del);
+const siblings = link.parentElement === del.parentElement
+  && !link.contains(del) && !del.contains(link);
+const gap = delBox.x - linkBox.right;
+const aria = del.getAttribute("aria-label") || "";
+link.click();
+await waitFor(() => win.location.hash.startsWith("#/reuniao/"), "navegou para reunião");
+const dialogOpened = Boolean(doc.querySelector("#confirm-dialog[open]"));
+return {siblings, gap, delW: delBox.width, delH: delBox.height, aria, dialogOpened};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)),
+                     extra_flags=(REDUCE_MOTION,))
+    assert result["siblings"], result
+    assert result["delW"] >= 44 and result["delH"] >= 44, result
+    assert result["gap"] >= 12, result
+    assert result["aria"].startswith("Excluir definitivamente: "), result
+    assert not result["dialogOpened"], result
+
+
+def test_search_field_is_compact_and_clearable(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc} = await openHistory(__CASES__, 375, 812);
+const capsule = doc.querySelector(".history-search-capsule");
+const firstRow = doc.querySelector("li.history-item");
+const firstRowY = box(firstRow).y;
+const submit = doc.querySelector("#history-search button[type='submit']");
+const clearBtn = doc.getElementById("history-clear");
+const status = doc.getElementById("history-status");
+const input = doc.getElementById("history-q");
+const capsuleHeight = capsule ? box(capsule).height : 0;
+const hasIcon = Boolean(capsule?.querySelector(".history-search-icon"));
+const submitHeight = box(submit).height;
+const statusFont = parseFloat(styleOf(status).fontSize);
+const statusGap = capsule ? box(status).y - box(capsule).bottom : 0;
+input.value = "Revisão";
+input.dispatchEvent(new Event("input", {bubbles: true}));
+await settle(doc);
+const clearColor = styleOf(clearBtn).color;
+const clearVisible = !clearBtn.hidden;
+submit.click();
+await waitFor(() => status.textContent === "5 reuniões.", "busca concluída");
+const filteredCount = doc.querySelectorAll("li.history-item").length;
+clearBtn.click();
+await waitFor(() => status.textContent.includes("23 reuniões"), "lista restaurada");
+const focusedAfterClear = doc.activeElement === input;
+const viewports = [];
+for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800],[1265,800]]) {
+  const {doc: d, win: wn} = await openHistory(__CASES__, w, h);
+  const list = d.getElementById("history-list");
+  const rows = () => [...list.querySelectorAll(".history-item")];
+  const months = () => [...list.querySelectorAll(".history-month")];
+  const overflow = () => d.documentElement.scrollWidth > d.documentElement.clientWidth;
+  const truncation = () => [...d.querySelectorAll("#view-historico button")]
+    .some((button) => !button.hidden && button.offsetWidth > 0
+      && button.scrollWidth > button.clientWidth);
+  const more = d.getElementById("history-more");
+  const firstY = box(rows()[0]).y;
+  const tab = d.querySelector(".tab-bar");
+  const flowingNav = styleOf(tab).position === "static";
+  const navBackdrop = styleOf(tab).backdropFilter;
+  const navTargets = [...tab.querySelectorAll("a")].every((link) => {
+    const rect = box(link);
+    return rect.width >= 44 && rect.height >= 44 && link.scrollWidth <= link.clientWidth;
+  });
+  const focusFits = async (node) => {
+    node.focus();
+    await settle(d);
+    const focus = box(node);
+    const tab = d.querySelector(".tab-bar");
+    const nav = box(tab);
+    return d.activeElement === node && focus.y >= 6 && focus.bottom <= h - 6
+      && (styleOf(tab).position !== "fixed"
+        || focus.bottom + 6 <= nav.y || focus.y - 6 >= nav.bottom);
+  };
+  const bad = [overflow(), truncation()];
+  bad.push(!await focusFits(rows()[0].querySelector(".history-link")), !await focusFits(more));
+  more.click();
+  await waitFor(() => rows().length === 23, "carregou 23");
+  const deleteGap = Math.min(...rows().map((row) => {
+    const link = box(row.querySelector(".history-link"));
+    const del = box(row.querySelector(".btn-tertiary-danger"));
+    return Math.max(del.x - link.right, del.y - link.bottom);
+  }));
+  bad.push(overflow(), truncation());
+  const query = d.getElementById("history-q");
+  query.value = "Revisão";
+  query.dispatchEvent(new wn.Event("input", {bubbles: true}));
+  const clearVisible = !d.getElementById("history-clear").hidden;
+  const textMeasure = d.createElement("canvas").getContext("2d");
+  const queryStyle = styleOf(query);
+  textMeasure.font = queryStyle.fontSize + " " + queryStyle.fontFamily;
+  const textRoom = query.clientWidth - parseFloat(queryStyle.paddingLeft)
+    - parseFloat(queryStyle.paddingRight) - textMeasure.measureText(query.value).width;
+  const dateRoom = query.clientWidth - parseFloat(queryStyle.paddingLeft)
+    - parseFloat(queryStyle.paddingRight) - textMeasure.measureText("15/12/2026").width;
+  bad.push(overflow(), truncation());
+  d.querySelector("#history-search button[type='submit']").click();
+  const count = d.getElementById("history-status");
+  await waitFor(() => count.textContent === "5 reuniões.", "filtrou cinco");
+  bad.push(overflow(), truncation());
+  d.getElementById("history-clear").click();
+  await waitFor(() => count.textContent === "23 reuniões.", "limpou busca");
+  const focusVisible = d.activeElement === query && await focusFits(query);
+  query.value = "zzznada";
+  d.getElementById("history-search").requestSubmit();
+  const emptyClear = d.getElementById("history-empty-clear");
+  await waitFor(() => emptyClear.offsetHeight, "sem resultado");
+  bad.push(!await focusFits(emptyClear), overflow(), truncation());
+  emptyClear.click();
+  await waitFor(() => count.textContent === "23 reuniões.", "restaurou a lista");
+  more.click();
+  await waitFor(() => rows().length === 23, "carregou página seguinte");
+  const monthCount = months().length;
+  bad.push(!await focusFits(rows().at(-1).querySelector(".btn-tertiary-danger")));
+  await deleteHistoryRow(d, rows()[0]);
+  const afterOne = months().length;
+  const lastMonth = months().at(-1).dataset.monthKey;
+  for (const row of rows().filter((row) => row.dataset.monthKey === lastMonth)) {
+    await deleteHistoryRow(d, row);
+    bad.push(overflow(), truncation());
+  }
+  viewports.push({
+    w, h, firstY, flowingNav, navBackdrop, navTargets, clearVisible, textRoom, dateRoom,
+    fits: !bad.some(Boolean), deleteGap, focusVisible, afterOne, monthCount,
+    afterLast: months().length,
+  });
+}
+const dateBreakpoints = [];
+for (const [w, h] of [[195,422],[240,422],[259,422],[260,422]]) {
+  const {doc: d, win: wn} = await openHistory(__CASES__, w, h);
+  const query = d.getElementById("history-q");
+  const clearBtn = d.getElementById("history-clear");
+  const submitBtn = d.querySelector("#history-search button[type='submit']");
+  query.value = "15/12/2026";
+  query.dispatchEvent(new wn.Event("input", {bubbles: true}));
+  await settle(d);
+  const ctx = d.createElement("canvas").getContext("2d");
+  const qs = styleOf(query);
+  ctx.font = qs.fontSize + " " + qs.fontFamily;
+  const dateRoom = query.clientWidth - parseFloat(qs.paddingLeft)
+    - parseFloat(qs.paddingRight) - ctx.measureText("15/12/2026").width;
+  const clearBox = box(clearBtn);
+  const submitBox = box(submitBtn);
+  dateBreakpoints.push({
+    w, h,
+    firstY: box(d.querySelector("li.history-item")).y,
+    dateRoom,
+    clearActive: !clearBtn.hidden && !clearBtn.disabled,
+    submitActive: !submitBtn.hidden && !submitBtn.disabled,
+    clearTarget: clearBox.width >= 44 && clearBox.height >= 44,
+    submitTarget: submitBox.width >= 44 && submitBox.height >= 44,
+    overflow: d.documentElement.scrollWidth > d.documentElement.clientWidth,
+    truncation: [...d.querySelectorAll("#history-search button")]
+      .some((b) => !b.hidden && b.scrollWidth > b.clientWidth),
+  });
+}
+return {
+  capsuleHeight, submitHeight, firstRowY, statusFont, statusGap, hasIcon,
+  clearColor, clearVisible, filteredCount, focusedAfterClear,
+  viewports, dateBreakpoints,
+};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert result["capsuleHeight"] == pytest.approx(56, abs=0.5), result
+    assert result["submitHeight"] == pytest.approx(44, abs=0.5), result
+    assert result["firstRowY"] <= 300, result
+    assert result["statusFont"] == pytest.approx(16, abs=0.5), result
+    assert result["statusGap"] == pytest.approx(16, abs=0.5), result
+    assert result["hasIcon"], result
+    assert result["clearVisible"], result
+    assert result["clearColor"] == "rgb(67, 73, 79)", result
+    assert result["filteredCount"] == 5, result
+    assert result["focusedAfterClear"], result
+    layout_failures = [
+        (vp["w"], vp["h"], vp["firstY"], vp["textRoom"], vp["dateRoom"])
+        for vp in result["viewports"]
+        if vp["firstY"] > 300 or vp["textRoom"] < 0 or vp["dateRoom"] < 0
+    ]
+    assert not layout_failures, layout_failures
+    date_failures = [
+        row for row in result["dateBreakpoints"]
+        if row["dateRoom"] < 0 or row["firstY"] > 300
+        or not row["clearActive"] or not row["submitActive"]
+        or not row["clearTarget"] or not row["submitTarget"]
+        or row["overflow"] or row["truncation"]
+    ]
+    assert not date_failures, date_failures
+    for vp in result["viewports"]:
+        assert vp["clearVisible"] and vp["textRoom"] >= 0 and vp["dateRoom"] >= 0, vp
+        if vp["w"] < 320 or vp["h"] < 480:
+            assert vp["flowingNav"] and vp["navBackdrop"] == "none" and vp["navTargets"], vp
+        assert vp["fits"], vp
+        assert vp["deleteGap"] >= 12, vp
+        assert vp["focusVisible"], vp
+        assert vp["afterOne"] == vp["monthCount"], vp
+        assert vp["afterLast"] == vp["monthCount"] - 1, vp
+
+
+def test_empty_search_can_be_cleared(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc} = await openHistory(__CASES__, 375, 812);
+const input = doc.getElementById("history-q");
+const status = doc.getElementById("history-status");
+const emptyBox = doc.getElementById("history-empty");
+const emptyClear = doc.getElementById("history-empty-clear");
+input.value = "zzznada";
+input.dispatchEvent(new Event("input", {bubbles: true}));
+input.focus();
+await step("__KEY_STEP__Enter:1");
+await waitFor(() => status.textContent.includes("Nenhuma reunião encontrada"), "vazio");
+const emptyText = emptyBox ? emptyBox.textContent.trim() : "";
+const emptyVisible = Boolean(emptyBox && !emptyBox.hidden);
+emptyClear.click();
+await waitFor(() => status.textContent.includes("23 reuniões"), "restaurou 23");
+return {
+  emptyText, emptyVisible,
+  restoredRows: doc.querySelectorAll("li.history-item").length,
+  moreVisible: !doc.getElementById("history-more").hidden,
+  focused: doc.activeElement === input,
+};
+"""
+    script = script.replace("__CASES__", json.dumps(meetings)).replace("__KEY_STEP__", KEY_STEP)
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    assert keyboard.sent == ["Enter"]
+    assert result["emptyVisible"], result
+    assert "Tente outra palavra ou uma data, como 15/12/2026." in result["emptyText"], result
+    assert "Limpar busca" in result["emptyText"], result
+    assert result["restoredRows"] == 20, result
+    assert result["moreVisible"], result
+    assert result["focused"], result

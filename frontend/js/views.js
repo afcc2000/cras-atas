@@ -34,6 +34,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
   timeStyle: "short",
 });
+const historyMonthFormatter = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
 // Aviso de conclusão (RF-07, #31): "22/12" e "10:00" no fuso do aparelho.
 const notifyDateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
 const notifyTimeFormatter = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -422,6 +423,15 @@ function historyStatus(meeting, badge) {
   return "processing";
 }
 
+function historyMonth(meeting) {
+  const date = new Date(meeting.created_at);
+  if (!meeting.created_at || Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const month = historyMonthFormatter.format(date);
+  return month[0].toLocaleUpperCase("pt-BR") + month.slice(1);
+}
+
 export function renderHistoryItem(meeting, { onDelete }) {
   const badge = unseenBadgeText(meeting);
   // O estado fica escrito na etiqueta (DC-14): a linha de detalhes não o repete.
@@ -431,17 +441,18 @@ export function renderHistoryItem(meeting, { onDelete }) {
   ].filter(Boolean).join(" · ");
   const item = el("li", {
     className: badge ? "history-item history-item-unseen" : "history-item",
-    dataset: { meetingId: meeting.id },
+    dataset: { meetingId: meeting.id, monthKey: historyMonth(meeting) },
   }, [
     el("a", {
       className: "history-link",
       attrs: { href: `#/reuniao/${encodeURIComponent(meeting.id)}` },
     }, [
       el("strong", { text: meeting.title || "Reunião sem título" }),
+      el("span", { className: "history-meta", text: meta }),
       statusTag(historyStatus(meeting, badge), {
         className: "history-badge", text: badge || statusLabel(meeting),
       }),
-      el("span", { className: "history-meta", text: meta }),
+      el("span", { className: "history-arrow" }, [icon("seta")]),
     ]),
     // Ação destrutiva discreta: terciária, sem competir com o link da reunião (RF-05, #44).
     el("button", {
@@ -459,9 +470,31 @@ export function renderHistory(listNode, items, { append = false, onDelete }) {
   if (!append) {
     clear(listNode);
   }
+  let lastMonth = listNode.lastElementChild?.dataset.monthKey;
   for (const meeting of items) {
-    listNode.append(renderHistoryItem(meeting, { onDelete }));
+    const item = renderHistoryItem(meeting, { onDelete });
+    const month = item.dataset.monthKey;
+    if (month && month !== lastMonth) {
+      listNode.append(el("li", { className: "history-month", dataset: { monthKey: month } }, [
+        el("h3", { text: month }),
+      ]));
+    }
+    listNode.append(item);
+    lastMonth = month;
   }
+}
+
+export function removeHistoryItem(listNode, meetingId) {
+  const row = Array.from(listNode.children).find((node) => node.dataset.meetingId === meetingId);
+  if (!row) {
+    return;
+  }
+  const previous = row.previousElementSibling;
+  const next = row.nextElementSibling;
+  if (previous?.matches(".history-month") && next?.dataset.monthKey !== row.dataset.monthKey) {
+    previous.remove();
+  }
+  row.remove();
 }
 
 // --- Reunião: processamento -----------------------------------------------------------------

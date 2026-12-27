@@ -98,6 +98,9 @@ const dom = {
   historyHeading: $("history-heading"),
   historySearch: $("history-search"),
   historyQuery: $("history-q"),
+  historyClear: $("history-clear"),
+  historyEmpty: $("history-empty"),
+  historyEmptyClear: $("history-empty-clear"),
   historyStatus: $("history-status"),
   historyList: $("history-list"),
   historyMore: $("history-more"),
@@ -1275,7 +1278,12 @@ async function loadHistory({ reset = true } = {}) {
   const seq = ++history.seq;
   if (reset) {
     history.items = [];
+    history.total = 0;
     history.offset = 0;
+    views.clear(dom.historyList);
+    dom.historyList.hidden = true;
+    dom.historyEmpty.hidden = true;
+    dom.historyMore.hidden = true;
   }
   dom.historyStatus.textContent = "Carregando reuniões…";
   dom.historyMore.disabled = true;
@@ -1300,20 +1308,19 @@ async function loadHistory({ reset = true } = {}) {
     if (seq !== history.seq) {
       return;
     }
-    if (reset) {
-      views.clear(dom.historyList);
-    }
     dom.historyStatus.textContent = errorMessage(error, "Não foi possível carregar o histórico.");
   } finally {
     if (seq === history.seq) {
       dom.historyMore.disabled = false;
-      dom.historyMore.hidden = history.offset >= history.total;
     }
   }
 }
 
 function updateHistoryStatus() {
-  const { total, q } = state.history;
+  const { items, total, q, offset } = state.history;
+  dom.historyEmpty.hidden = total !== 0 || !q;
+  dom.historyList.hidden = items.length === 0;
+  dom.historyMore.hidden = offset >= total;
   if (total === 0) {
     dom.historyStatus.textContent = q
       ? `Nenhuma reunião encontrada para “${q}”.`
@@ -1528,6 +1535,7 @@ function replaceHistoryItem(meeting) {
       continue;
     }
     const hadFocus = node.contains(document.activeElement);
+    // Atualizações de status preservam created_at e o cabeçalho do mês.
     const fresh = views.renderHistoryItem(meeting, { onDelete: handleDelete });
     node.replaceWith(fresh);
     if (hadFocus) {
@@ -1929,12 +1937,8 @@ function purgeMeetingState(meetingId) {
     history.total = Math.max(0, history.total - 1);
     history.offset = Math.max(0, history.offset - 1);
   }
-  for (const node of Array.from(dom.historyList.children)) {
-    if (node.dataset.meetingId === meetingId) {
-      node.remove();
-    }
-  }
-  if (state.route.name === "historico") {
+  views.removeHistoryItem(dom.historyList, meetingId);
+  if (history.items.length !== before && state.route.name === "historico") {
     updateHistoryStatus();
   }
 }
@@ -3023,6 +3027,19 @@ function bindExample() {
 // --- Histórico, privacidade e navegação ------------------------------------------------------
 
 function bindHistory() {
+  function clearSearch() {
+    dom.historyQuery.value = "";
+    dom.historyClear.hidden = true;
+    dom.historyQuery.focus();
+    state.history.q = "";
+    loadHistory({ reset: true });
+  }
+
+  dom.historyQuery.addEventListener("input", () => {
+    dom.historyClear.hidden = !dom.historyQuery.value;
+  });
+  dom.historyClear.addEventListener("click", clearSearch);
+  dom.historyEmptyClear.addEventListener("click", clearSearch);
   dom.historySearch.addEventListener("submit", (event) => {
     event.preventDefault();
     state.history.q = dom.historyQuery.value.trim();
@@ -3041,7 +3058,12 @@ function purgeAllState() {
   state.seenPending = null;
   state.history = { items: [], total: 0, offset: 0, q: "", seq: state.history.seq + 1 };
   views.clear(dom.historyList);
+  dom.historyList.hidden = true;
   dom.historyStatus.textContent = "";
+  dom.historyQuery.value = "";
+  dom.historyClear.hidden = true;
+  dom.historyEmpty.hidden = true;
+  dom.historyMore.hidden = true;
   // O último estado da ata com IA também sai da memória.
   aiSettings.reset();
 }
