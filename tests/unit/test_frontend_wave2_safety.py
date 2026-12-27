@@ -245,7 +245,7 @@ def test_processing_card_moves_delete_to_danger_footer_and_offers_safe_exit():
 def test_processing_card_cohere_fallback_uses_plain_language():
     source = _function_source(VIEWS_JS, "export function renderProcessingCard(")
     for marker in (
-        '"O áudio original continua guardado no PC. Processe agora no modo padrão, '
+        '"O áudio continua guardado no PC. Processe agora no modo padrão, '
         'que já está pronto no PC, ou tente o modo alternativo de novo."',
         'text: "Processar no modo padrão (já pronto no PC)"',
         'onReprocess(meeting, event.currentTarget, { asrProvider: "faster_whisper" })',
@@ -261,7 +261,7 @@ def test_processing_card_preserves_wave1_no_speech_markers():
     )[0]
     for marker in (
         'const noSpeech = failed && meeting.error_code === "no_speech_detected";',
-        '"Nenhuma fala detectada"',
+        '"Não encontramos fala neste áudio."',
         'text: "Processar novamente"',
         'text: "Gravar ou importar outro áudio"',
         'href: "#/gravar"',

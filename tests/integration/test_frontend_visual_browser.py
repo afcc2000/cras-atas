@@ -4276,7 +4276,11 @@ def _relative_luminance(rgb: tuple[int, int, int]) -> float:
 
 
 def _contrast_ratio(fg: str, bg: str) -> float:
-    parse = lambda color: tuple(int(part) for part in re.findall(r"\d+", color)[:3])
+    def parse(color: str) -> tuple[int, int, int]:
+        inner = color[color.index("(") + 1 : color.index(")")]
+        r, g, b = (int(float(part.strip())) for part in inner.split(",")[:3])
+        return (r, g, b)
+
     l1 = _relative_luminance(parse(fg))
     l2 = _relative_luminance(parse(bg))
     lighter, darker = max(l1, l2), min(l1, l2)
@@ -4284,11 +4288,17 @@ def _contrast_ratio(fg: str, bg: str) -> float:
 
 
 def test_failure_is_said_once_with_its_actions(browser: Path) -> None:
+    falha_default = visual_data.falha()
+    falha_default["meeting"]["error_message"] = None
+    sem_fala_default = visual_data.sem_fala()
+    sem_fala_default["meeting"]["error_message"] = None
     cases = [
-        ("falha", visual_data.falha(), "Não foi possível transcrever o áudio.",
+        ("falha", falha_default, "Não foi possível transcrever o áudio.",
          ["Processar novamente", "Excluir definitivamente"]),
-        ("sem-fala", visual_data.sem_fala(), "Não encontramos fala neste áudio.",
+        ("sem-fala", sem_fala_default, "Não encontramos fala neste áudio.",
          ["Processar novamente", "Gravar ou importar outro áudio", "Excluir definitivamente"]),
+        ("falha-msg", visual_data.falha(), visual_data.falha()["meeting"]["error_message"],
+         ["Processar novamente", "Excluir definitivamente"]),
     ]
     script = PROCESSING_JS + r"""
 const out = [];
@@ -4332,7 +4342,7 @@ return out;
         assert "O áudio continua guardado no PC." in row["fullText"], row
         for label in required_buttons:
             assert label in row["buttons"], (label, row)
-        if row["name"] == "falha":
+        if row["name"].startswith("falha"):
             assert row["fg"] == "rgb(158, 47, 27)", row
             assert row["bg"] == "rgb(242, 245, 247)", row
             assert _contrast_ratio(row["fg"], row["bg"]) >= 6.66, row

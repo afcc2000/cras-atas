@@ -502,7 +502,7 @@ def test_fullstack_wave1_contracts_and_no_speech_recovery(
         )[0]
         for marker in (
             'const noSpeech = failed && meeting.error_code === "no_speech_detected";',
-            '"Nenhuma fala detectada"',
+            '"Não encontramos fala neste áudio."',
             'text: "Processar novamente"',
             'text: "Gravar ou importar outro áudio"',
             'href: "#/gravar"',

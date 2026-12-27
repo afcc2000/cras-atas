@@ -26,7 +26,7 @@ FAILED_TEXT = (
     "Não foi possível transcrever este áudio no modo alternativo. "
     "Processe de novo no modo padrão ou tente o modo alternativo outra vez."
 )
-AUDIO_KEPT_HINT = '"O áudio original continua guardado no PC."'
+AUDIO_KEPT_HINT = '"O áudio continua guardado no PC."'
 
 
 def _block(source: str, signature: str) -> str:
@@ -84,7 +84,7 @@ def test_error_text_comes_from_code() -> None:
                             "onRequestNotification = null },\n"
                             ") {")
     assert "const codedText = TRANSCRIPTION_ERROR_TEXTS[meeting.error_code];" in card
-    assert ('text: codedText || meeting.error_message || "Não foi possível processar este áudio."'
+    assert ('text: codedText || meeting.error_message || "Não foi possível transcrever o áudio."'
             in card)
     # Para os dois códigos, a dica não repete o que a mensagem já diz.
     assert re.search(r"text: codedText\s*\? " + re.escape(AUDIO_KEPT_HINT) + r"\s*: cohereFailed",
