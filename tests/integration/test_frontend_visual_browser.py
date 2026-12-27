@@ -3651,3 +3651,89 @@ return {cases, menuHidden: more?.checkVisibility() === false,
         " — Prazo/contexto: amanhã (em 00:30)",
     ]
     assert result["menuHidden"]
+
+
+def test_desktop_bar_stays_single_line_and_more_inside_viewport(browser: Path) -> None:
+    cases = [["curta", visual_data.curta()], ["longa", visual_data.longa()]]
+    script = READY_MEETING_JS + r"""
+const out = [];
+for (const [name, meeting] of __CASES__) {
+  for (const width of [769, 800, 900, 1024, 1265]) {
+    for (const share of [false, true]) {
+      const {doc, win, bar} = await ready(meeting, width, share);
+      const check = doc.getElementById("include-transcript");
+      const more = bar.querySelector("details[id]");
+      more.open = true;
+      if (!check.checked) check.click();
+      await settle(doc);
+      const tag = bar.querySelector("#delivery-transcript-tag");
+      const popover = bar.querySelector(".delivery-more-options");
+      const copy = box(bar.querySelector('[data-export-action="copy"]'));
+      const shareBtn = box(bar.querySelector('[data-export-action="share"]'));
+      const edit = box(bar.querySelector("button:not([data-export-action])"));
+      const summary = box(more.querySelector("summary"));
+      const tagBox = box(tag);
+      const popBox = box(popover);
+      out.push({
+        name, width, share,
+        tagVisible: tag.checkVisibility(),
+        scrollOverflow: doc.documentElement.scrollWidth > win.innerWidth + 1,
+        items: {copy, share: shareBtn, edit, summary, tag: tagBox},
+        popover: popBox,
+        viewport: win.innerWidth,
+        primaryCenter: copy.y + copy.height / 2,
+      });
+    }
+  }
+}
+return out;
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(cases)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result) == 20
+    for row in result:
+        assert row["tagVisible"], row
+        assert not row["scrollOverflow"], row
+        for label, item in row["items"].items():
+            center = item["y"] + item["height"] / 2
+            assert center == pytest.approx(row["primaryCenter"], abs=1.0), (label, row)
+        pop = row["popover"]
+        assert pop["x"] >= -0.5, row
+        assert pop["right"] <= row["viewport"] + 0.5, row
+
+
+def test_action_due_trailing_space_keeps_time_buttons(browser: Path) -> None:
+    meeting = visual_data.curta()
+    meeting["minutes"]["action_items"][0]["due_context"] = "sexta-feira   "
+    script = READY_MEETING_JS + r"""
+const {doc} = await ready(__CASE__, 375, true);
+const section = [...doc.querySelectorAll(".minutes section")].at(-1);
+const first = section.querySelector("li");
+const buttons = [...first.querySelectorAll(".minutes-action button[data-play-from]")].map(
+  (node) => ({
+    text: node.textContent.trim(),
+    aria: node.getAttribute("aria-label"),
+    box: box(node),
+  })
+);
+walkRules(doc, (rule) => {
+  if (rule.constructor.name !== "CSSMediaRule") return;
+  if (rule.media.mediaText.includes("print")) rule.media.mediaText = "all";
+  else if (rule.media.mediaText.includes("screen")) rule.media.mediaText = "not all";
+});
+await settle(doc);
+const printText = first.innerText;
+return {buttons, printText};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASE__", json.dumps(meeting)),
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result["buttons"]) == 1, result
+    assert result["buttons"][0]["text"] == "▶ 00:00", result
+    assert result["buttons"][0]["aria"] == "Ouvir a partir de 00:00", result
+    assert min(result["buttons"][0]["box"]["width"], result["buttons"][0]["box"]["height"]) >= 44
+    assert result["printText"] == (
+        "Montar a escala do segundo caixa. — Responsável: Ana"
+        " — Prazo/contexto: sexta-feira (em 00:00)"
+    ), result
