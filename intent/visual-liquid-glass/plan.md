@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Sétima emenda de 26/12/2026, G3 reaberto.** Decisão de André para #115 após o achado do #216 em `1ac06d98`. A V8 antecipa só o recolhimento de “Detalhes técnicos” da V17. Ordem, dados e critérios mantidos. Base `sandbox/visual-liquid-glass` @ `dcd20dd6f810570d0f47018b4975c75b76dee372`. A V8 aguarda G3 e merge.
+> **Oitava emenda de 27/12/2026, G3 reaberto só para a V14 (#115).** A V13 entrou pelo #222. O G2 do [#224](https://github.com/afcc2000/cras-atas/pull/224) corrige RF-19/DC-30, RF-20/DC-31 e RNF-06 após o [QA do #223](https://github.com/afcc2000/cras-atas/pull/223#issuecomment-8120818741) em `2dae9ef9658e9e883d1e1e7f10be1766dda4429e`. G4 pausado. A regra vigente de retomada e as provas estão em §§4.1 e 4.2. O histórico de liberações abaixo não dispensa esse passo.
+
+> **Sétima emenda de 26/12/2026, mergeada (#217).** Decisão de André para #115 após o achado do #216 em `1ac06d98`. A V8 antecipa só o recolhimento de “Detalhes técnicos” da V17. Ordem, dados e critérios mantidos. Base `sandbox/visual-liquid-glass` @ `dcd20dd6f810570d0f47018b4975c75b76dee372`. A V8 entrou pelo #216.
 
 > **Sexta emenda de 26/12/2026, mergeada (#215).** G3 reaberto só para a V8, com reflexo num valor da V14. Sem o piso de 320 px, o player com erro não cabe em 195x422 e esconde a fala. Abaixo de 320 px, com o erro aberto, os controles rolam para fora e o erro fica preso no topo. Contrato, medidas e conta de `W4B` na seção 4.2. Nenhum requisito, arquivo, asserção ou teste entra ou sai da lista. Lida em `sandbox/visual-liquid-glass` @ `b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293` (#214). O contrato da janela estreita continua valendo.
 >
@@ -20,8 +22,9 @@
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
-| Base aprovada (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
-| Código lido (origem do V0) | `sandbox/ajustes-avisos-ui` @ `3005e6b752a9bceaf8882a6581de3bcfb128e1af`: Onda 4, `F1`, `F2`, `Q2`, `A0` e `A1`. Toda linha citada neste plano é desse SHA |
+| Base da emenda V14 (G2 #224) | `sandbox/visual-liquid-glass` @ `3044eb106c480bfd288e6210a32ce5ef5db7be2b` |
+| Base original (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
+| Código lido (origem do V0) | `sandbox/ajustes-avisos-ui` @ `3005e6b752a9bceaf8882a6581de3bcfb128e1af`: Onda 4, `F1`, `F2`, `Q2`, `A0` e `A1`. Referência das linhas originais, salvo SHA indicado na emenda |
 | Destino do V0 | `sandbox/visual-liquid-glass` @ `20f9ba03d6832e0878e2768149216496979496a1`, com `V0a`, `V1` e `V2` |
 | Documentos que valem | `intent.md`, `critica-design.md`, `spec.md` e `Docs/adr/0014-vidro-so-na-camada-de-navegacao-com-alternativa-opaca.md` |
 | Risco, esforço, WSJF | alto, 5, 2,20 |
@@ -35,12 +38,12 @@
 
 | Item | Total |
 | --- | --- |
-| Liberadas por este G3 | 16: V0 e V3 a V17 |
-| Já mergeadas | 3: V0a, V1 e V2 |
+| Escopo original do G3 #200 | 16: V0 e V3 a V17 |
+| Já mergeadas na base do #224 | 15: V0a e V0 a V13. V14 pausada e V15 a V17 na fila |
 | Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
-| Testes novos | 62, em 3 arquivos: 11 já entraram com V1 e V2, 51 faltam |
+| Testes novos | 62, em 3 arquivos: 11 de V1 e V2 e 51 previstos de V3 a V17 |
 | Testes atuais que mudam | 55, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
 | Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
@@ -120,7 +123,7 @@
 | `tests/unit/test_frontend_wave4_example_speakers.py` | alterado | V3, V4 |
 | `tests/unit/test_frontend_wave4_finish.py` | alterado | V13 |
 
-**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: a versão com 30 min chega pelo merge do V0, igual à da origem. `Docs/STATE.md` e `intent/BACKLOG.md` mudam neste PR e no V0, nunca numa fatia. O que o V0 traz de outras frentes (`F2`, `Q2`, `A0`, `A1`) não conta como arquivo desta lista.
+**Não mudam:** `backend/`, `pyproject.toml`, `uv.lock`, `frontend/js/api.js`, `frontend/js/ai-text.js`, `frontend/fonts/`, `scripts/start-local.ps1` e `.github/workflows/ci.yml`. `ci.yml` não é editado: a versão com 30 min chega pelo merge do V0, igual à da origem. O G3 original e o V0 incluem `Docs/STATE.md` e `intent/BACKLOG.md`. Esta emenda só altera `plan.md`, `spec-kit.yaml` e `Docs/STATE.md`. Na sincronização posterior do #223, o Dev-1 reconcilia o STATE da V14 (§4.1). O que o V0 traz de outras frentes (`F2`, `Q2`, `A0`, `A1`) não conta como arquivo desta lista.
 
 ## 2. Ordem do trabalho
 
@@ -129,7 +132,7 @@ flowchart LR
   V0a[V0a sync antecipado] --> V1[V1 regra do vidro]
   V0a --> V2[V2 harness visual]
   F2[F2 da #105] --> AJ[Ajustes de avisos]
-  V1 --> G3N[Este G3]
+  V1 --> G3N[G3 original]
   V2 --> G3N
   AJ --> G3N
   G3N --> V0[V0 sync final]
@@ -137,16 +140,16 @@ flowchart LR
   V3 --> V4[V4 vidro ligado]
   V4 --> C[V5 a V9 componentes]
   C --> T1[V10 a V13 telas simples]
-  T1 --> T2[V14 a V17 telas de risco]
+  T1 --> G2V["G2 #224"] --> G3V[Merge G3 V14] --> SYNC["Sincronizar #223"] --> T2[V14 a V17 telas de risco]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
   classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
   classDef feito fill:#eceff1,stroke:#43494f,color:#0f1113
-  class V0,V3,V4,C,T1,T2 livre
-  class V0a,V1,V2,F2,AJ feito
+  class G3V,SYNC,T2 livre
+  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V feito
 ```
 
-Em cinza, o que já está mergeado. Em verde, o que este G3 libera, na ordem das setas.
+Em cinza, o que já está mergeado. Em verde, os próximos passos na ordem das setas. A V15 depende do merge da V14.
 
 **A ordem DC-01/02/03/17 primeiro está respeitada:** DC-17 já está no código; DC-01 é a V1; DC-02 e DC-03 são a V4, junto com a DC-04. Só entram antes delas V2 (teste) e V3 (mudança sem efeito na tela).
 
@@ -284,7 +287,7 @@ V1 mudou `tokens.css`, que está no cache, mas ninguém usa os tokens novos até
 
 ## 3. Fatias
 
-Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em diante, `sw.js` e o teste de cache seguem a tabela 2.3. **Este G3 libera V0 e V3 a V17, uma por vez.**
+Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em diante, `sw.js` e o teste de cache seguem a tabela 2.3. **Fila original do G3 #200, uma fatia por vez. A V14 aguarda a oitava emenda e a sincronização do #223.**
 
 | Fatia | Entrega | Arquivos do app | Depende de | Estado | Risco | Dev |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -297,13 +300,13 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V5** | Ícones e quatro tipos de botão (DC-13, DC-10) | `index.html`, `app.css`, `views.js`, `app.js`, `player.js`, `print.css` | V4 | liberada, na ordem | médio | Dev-1 (sênior) |
 | **V6** | Etiquetas de status, cards e acordeões (DC-14, DC-11) | `app.css`, `views.js`, `index.html`, `print.css` | V5 | liberada, na ordem | médio | Dev-1 (sênior) |
 | **V7** | Títulos, foco, movimento e rodapé (DC-07, DC-15, DC-16, DC-08) | `app.css`, `index.html`, `views.js`, `app.js` | V6 | liberada, na ordem | médio | Dev-1 (sênior) |
-| **V8** | Navegação, teclado e recolhimento em Privacidade (DC-06 e parte de DC-36.2) | `index.html`, `app.css`, `glass.css`, `app.js`, `viewport.js` | V7 | aguarda novo G3 e merge | alto | Dev-1 (sênior) |
+| **V8** | Navegação, teclado e recolhimento em Privacidade (DC-06 e parte de DC-36.2) | `index.html`, `app.css`, `glass.css`, `app.js`, `viewport.js` | V7 | mergeada (#216) | alto | Dev-1 (sênior) |
 | **V9** | Diálogos, exclusão e impressão (DC-12, DC-19, DC-09) | `index.html`, `app.css`, `print.css`, `views.js`, `app.js` | V8 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **V10** | Reunião pronta e lista de ações (DC-18, DC-29) | `views.js`, `app.css`, `print.css`, `app.js` | V9 | liberada, na ordem | médio | Dev-3 (padrão) |
 | **V11** | Editor de ata (DC-24) | `views.js`, `app.css` | V10 | liberada, na ordem | médio | Dev-3 (padrão) |
 | **V12** | Histórico e busca (DC-28, DC-20, DC-35) | `index.html`, `views.js`, `app.js`, `app.css` | V11 | liberada, na ordem | médio | Dev-3 (padrão) |
-| **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | liberada, na ordem | médio | Dev-3 (padrão) |
-| **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | mergeada (#222) | médio | Dev-3 (padrão) |
+| **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | G4 pausado até merge G3 e sync do #223 | alto | Dev-1 (sênior) |
 | **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | liberada, na ordem | alto | Dev-1 (sênior) |
@@ -727,26 +730,30 @@ DC-33, DC-34. Dev-3 (padrão), risco médio, cache: `v22`. Branch `feat/visual-v
 
 DC-30, DC-31. Dev-1 (sênior), risco alto, cache: `v23`. Branch `feat/visual-v14`.
 
+**Antes de retomar.** Somente após aprovação e merge desta emenda na sandbox, o Dev-1 sincroniza o próprio #223 com a ponta atual de `sandbox/visual-liquid-glass`. Preservar o histórico de G2/G3 em `Docs/STATE.md` e atualizar a situação da fatia, sem restaurar o STATE antigo. Conferir a ancestralidade do merge G3 no novo head e registrar base e head. Só então retomar a V14 no mesmo PR. Repetir CI e QA sobre o head corrigido. A V15 espera o merge da V14.
+
 | Arquivo | Ação | O que muda |
 | --- | --- | --- |
 | `frontend/js/player.js` | alterado | `range` nativo e aviso de reprodução |
 | `frontend/js/views.js` | alterado | "Ouvir" e primeira frase por falante |
 | `frontend/js/app.js` | alterado | "Salvar nomes" e clique em "Ouvir" |
-| `frontend/css/app.css` | alterado | Trilho, ponto e linha do falante |
+| `frontend/css/app.css` | alterado | Trilho, ponto, relógio adaptável e prévia por falante |
 | `frontend/css/glass.css` | alterado | Player abaixo da barra no desktop |
 | `frontend/sw.js` | alterado | Número |
 | Testes: `VB`, `W3P`, `W3T`, `W3C`, `W2L`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
 - É **troca sem regressão**: o player já arrasta hoje. `role="slider"` vira `<input type="range" min="0" step="1" aria-label="Posição do áudio">` com `aria-valuetext` em minutos e segundos.
-- Linha: tocar ou pausar (44 px), trilho, tempo. 64 px de altura e no máximo 72 sem erro. Trilho 6 px, ponto 20 px, alvo 44 px.
-- Abaixo de 320 px, a regra da V8 para o erro continua. A V14 troca só `--player-controls` pela altura nova da linha (seção 4.2, "Janela estreita na V8").
+- **DC-30.** Tocar/pausar (44×44 px) e `range` (alvo ≥ 44×44 px, trilho 6 px, ponto 20 px) ficam juntos, nessa ordem. O player inteiro com bordas mede de 64 a 72 px sem erro. Manter fontes, ordem de leitura, Tab e foco.
+- **Transição pelo conteúdo.** `L` é a largura interna de `.audio-player-controls`, sem bordas nem recuos. `M = 44 + 44 + espaço entre botão e barra + espaço entre barra e tempo + largura natural do relógio atual`, em px CSS. Com `L ≥ M`, uma linha, tempo à direita. Com `L < M`, só o tempo passa para uma linha própria abaixo dos dois alvos. Reavaliar ao redimensionar e ao mudar o texto, inclusive ao entrar nas horas. Sem breakpoint fixo para o relógio.
+- No CSS, permitir quebra entre itens, barra flexível com mínimo de 44 px, sem espaço vertical extra. Manter `.audio-player-time` indivisível, sem teto de largura, abreviação ou corte. No #223, remover a restrição de `3.1rem` e a quebra interna. Com fonte de `0.875rem` e altura de linha 1,2, 44 + 16,8 px cabem no bloco de 64 px a 16 px de raiz.
+- Abaixo de 320 px, aplicar a regra da V8 ao conjunto completo, inclusive ao tempo na segunda linha (§4.2).
 - O preenchimento vem do `<progress aria-hidden="true">` que já existe, atrás do `range` de trilho transparente. Não usar gradiente (G10) nem sombra (G13).
 - `handleSliderKey` continua: setas 5 s, Page Up e Page Down 30 s, ignora tecla com modificador. Parar, trocar de reunião, travar ou soltar o botão termina o arraste.
-- Player desabilitado bloqueia toda entrada. Erro abre abaixo da linha, em caixa opaca, com `.audio-player-error` e `.audio-player-error-text`. `.audio-player-toggle`, "Tocar" e "Pausar" ficam.
-- Falante: botão "Ouvir" com `data-play-from` no primeiro trecho e a primeira frase numa linha com corte visual. Enquanto toca, vira "Pausar": `player.js` ganha `onPlaybackChange`. Um só ouvinte de clique, delegado, como hoje.
+- Player desabilitado bloqueia toda entrada. Erro abre abaixo do conjunto, em caixa opaca, com `.audio-player-error` e `.audio-player-error-text`. `.audio-player-toggle`, "Tocar" e "Pausar" ficam.
+- **DC-31.** Botão “Ouvir” com `data-play-from` no primeiro trecho. A primeira frase permanece inteira no DOM, em uma linha com corte visual no fim. Abaixo de 320 px de viewport, `.speaker-quote` usa toda a largura da linha seguinte, abaixo de “Ouvir” e também de “Pausar”, com a mesma fonte de `0.9375rem`. Preservar a primeira palavra e espaço para as reticências em `longa`. Enquanto toca, “Ouvir” vira “Pausar” por `onPlaybackChange` em `player.js`. Manter um só ouvinte de clique delegado.
 - "Salvar nomes" só fica ativo com nome diferente do salvo. `applyConnectivityLock`, `restoreMeetingUi` e o `catch` de `handleRename` chamam a **mesma** função de sincronização. Nome digitado sobrevive à reconexão.
 - **Testes novos:** `VB::test_player_is_one_line_and_a_native_range`, `VB::test_player_moves_by_drag_touch_and_keys`, `VB::test_played_speech_stays_below_the_player`, `VB::test_speakers_can_be_heard_and_named_with_transcript_closed`.
-- **Conferir no navegador:** `longa`: tocar, arrastar, setas, erro de áudio; nomear os 3 falantes com a transcrição fechada; Edge e Firefox.
+- **Conferir no navegador:** Edge e Firefox, `longa`, tocar, arrastar, teclas, relógio, erro de áudio, foco e nomear os três falantes com a transcrição fechada. Provas do #223 em §4.2 e registro humano separado em §5.5.
 
 #### V15: Gravar, gravando e aviso de gravação
 
@@ -1013,7 +1020,7 @@ Depois da V8 o teste volta a ficar fechado: nenhuma fatia da V9 à V17 pode mud�
 
 **Janela estreita na V8 (sexta emenda de 26/12/2026).** Tirar o piso de 320 px resolve a rolagem lateral, mas em 195x422 o player com erro passa a medir 460 px de altura, mais que a janela. A fala tocada fica fora da tela, e os dois testes de `W4B` reprovam com razão. O piso não volta, nem com outro valor (300 px foi descartado), e nenhuma asserção muda.
 
-**Regra:** abaixo de 320 px de largura, com o erro aberto, a linha de controles rola para fora e **o aviso de erro com "Tentar de novo" fica preso no topo**. Se um controle do player recebe foco de teclado, o player inteiro volta. O player continua `position: sticky`, e `scroll-margin-top` não muda (CA-100.3). Sem erro, ou a partir de 320 px, nada disso se aplica.
+**Regra:** abaixo de 320 px de largura, com o erro aberto, a linha de controles rola para fora e **o aviso de erro com "Tentar de novo" fica preso no topo**. Se um controle do player recebe foco de teclado, o player inteiro volta. Na V8 o player continua `position: sticky`, e `scroll-margin-top` não muda (CA-100.3). Sem erro, ou a partir de 320 px, nada disso se aplica.
 
 ```css
 /* Aninhado no @media screen do player, logo depois da regra de scroll-margin-top. */
@@ -1079,7 +1086,19 @@ Mensagens, janelas, falas, tolerâncias e `assert` ficam iguais. `test_focused_s
 4. altura da linha de controles igual a `--player-controls`, com diferença de até 1 px;
 5. sem erro, `top` do player em `0px`.
 
-**V14:** a linha única muda a altura dos controles. Ela troca só o valor de `--player-controls` pela altura nova, de 64 a 72 px, e mantém a regra e as provas 1 a 5. Se a linha não couber em 180 px, a fatia para e devolve ao Maestro.
+**V14 após G2 #224.** As cinco provas acima continuam obrigatórias, sem editar o teste da V8 nem `W4B`. Abaixo de 320 px, `--player-controls` em `rem` acompanha a altura real do **bloco inteiro de controles**, com uma ou duas linhas (diferença ≤ 1 px). Usar `4rem` para o bloco de 64 px do #223. Medir o limite de 64 a 72 px no player sem erro, incluindo bordas. Com erro, manter o deslocamento negativo sem transição de `top`, o retorno a zero no foco de teclado e a caixa opaca com “Tentar de novo”. Preservar `sticky` e a folga para a fala. Na V14 vale a conta já permitida em `W3T` e usada no #223, `scroll-margin-top: min(16rem, 55vh)`.
+
+**Quando parar.** Em 180 px úteis, a segunda linha é obrigatória se faltar espaço. Parar e devolver ao Maestro se nem o layout previsto no G2 preservar os alvos, altura, texto, foco, erro ou ausência de rolagem lateral. Não reduzir fonte, impor piso de largura ou afrouxar asserções.
+
+**Provas da V14 no #223.** Ampliar apenas os dois testes novos de `VB` abaixo, mantendo seus nomes. Permanecem os quatro testes novos da fatia e a lista fechada de 55 testes da feature. Não mudar fixtures compartilhadas. Registrar as duas falhas com as novas verificações antes da correção e o resultado depois, com SHA e medidas. Em cada estado, esperar fontes e layout estáveis, usar barra de rolagem clássica e exigir `scrollWidth ≤ clientWidth` sem esconder overflow da página.
+
+1. **`test_player_is_one_line_and_a_native_range` (CA-DC30.1/.2).** Manter a matriz de 2.400 s do #223, atributos acessíveis, trilho, ponto, progresso, slot ≤ 72 px e bloco de controles de 64 ± 1 px. Botão e barra sempre alinhados. Aplicar a condição de §4.1 ao alinhamento do tempo também no caso curto. Em cópia local de `visual_data.longa()`, mudar apenas `meeting.duration_sec` para `7200`. Abrir Transcrição completa, focar “Posição do áudio” e enviar End pelo teclado do navegador, como em `test_player_moves_by_drag_touch_and_keys`. Conferir foco, valor 7200, `aria-valuetext` igual a “2 h de 2 h” e `02:00:00 / 02:00:00`. Medir em 195×422 (180 úteis), 320×640, 375×812, 640×400 e nos dois lados da transição.
+   - Medir `L` pelo retângulo e os dois espaços pelo CSS computado (`column-gap` duas vezes, mais margens fixas). Não incluir a folga de alinhamento do relógio. Medir a largura natural em cópia de medição sem limite, em linha única com a mesma fonte e algarismos tabulares. Usar valores fracionários, sem arredondar. No texto real, `Range.getClientRects()` deve mostrar uma linha completa, inclusive a barra e ambos os tempos, contida na área visível do relógio e do player. Medir também botão, range e player por `getBoundingClientRect()`. Sem sobreposição ou corte. Em uma linha, preservar ordem horizontal e centros alinhados do #223. Em duas, topo do tempo ≥ maior borda inferior dos alvos. Em ambos os casos exigir as mesmas fontes e alturas, player de 64 a 72 px sem erro e nenhuma rolagem lateral.
+   - Com End aplicado, variar a largura do mesmo frame entre 195 e 320 px, altura 422. Localizar pelo sinal de `L − M` duas larguras vizinhas (passo de 1 px) com resultados opostos. Verificar ambas nos dois sentidos, sem recarregar. Falhar se não exercitar os dois layouts. Na largura logo abaixo do limiar de End, testar Home → End → Home sem redimensionar. Recalcular o esperado para cada texto e conferir que o foco permanece no range. Registrar largura útil, `L`, `M`, retângulos e foco. Não deduzir o resultado esperado do número de linhas observado.
+   - Referência isolada do G2, Edge, 195×422 após End: player 146×66, botão 44×44, range 96×44, relógio 122,0625×16 a 14 px, `L = 144` e `M = 218,0625`. O par local foi 269/270 px de viewport. São medidas de diagnóstico, nunca constantes do teste.
+   - Em cenário separado de `longa` de 2 h em 195×422 e 640×400, provocar erro da fonte em reprodução pelo harness com fala 1 focada. Conferir alerta, “Tentar de novo”, fala inteira se couber ou início acessível se longa, foco preservado e retorno aos controles por teclado. Executar também os cinco casos de `W4B` de §5.1. Erro tardio da fonte antiga deve ser ignorado.
+2. **`test_speakers_can_be_heard_and_named_with_transcript_closed` (CA-DC31.1/.2).** Conservar 375 e 1265 px, textos completos, áudio, troca de falante, pausa, edição, salvamento e reconexão. Incluir 195×422 e 640×400. Verificar também 319×640 e 320×640 na fronteira da prévia. Manter a transcrição fechada. Para cada falante, rolar o item à vista e medir antes, durante a reprodução e após pausar. Em janela abaixo de 320 px, a prévia deve começar abaixo do botão de pelo menos 44×44 px, ocupar a largura interna da linha e continuar assim com “Pausar”.
+   - Comparar a frase com `SENTENCES[:3]`. Obter um `Range` da primeira palavra de cada frase (“Vamos”, “Pode”, “A”). Conferir o retângulo inteiro dentro da prévia visível, em uma linha, sem sobreposição. Quando a frase não couber, descontar à direita a largura de “…” medida na mesma fonte. Texto no DOM e `text-overflow` sozinhos não provam visibilidade. No protótipo a 195 px, a largura passou de 20,125 para 122 px, com fonte de 15 px.
 
 **Se não bater na tela real:** parar e devolver. Não vale piso de largura, fonte menor, esconder o erro ou mudar asserção.
 
@@ -1154,6 +1173,13 @@ V8, V11, V16 e V17 não têm texto fixado além do que já está na 4.2 e nas ta
 
 ## 5. Testes que provam
 
+**Recorte obrigatório na retomada da V14 (§4.2).** Rodar na branch sincronizada do #223 com as provas ampliadas. As quatro provas de V14, a da V8 e os cinco casos de #99/#100 devem produzir 10 passes, nenhum skip. Anexar as medidas ao PR. O CI documental do G3 não exercita o código do #223.
+
+```powershell
+uv run pytest tests/integration/test_frontend_visual_browser.py -k "player_is_one_line_and_a_native_range or player_moves_by_drag_touch_and_keys or played_speech_stays_below_the_player or speakers_can_be_heard_and_named_with_transcript_closed or short_or_narrow_window_keeps_navigation_in_flow" -v
+uv run pytest tests/integration/test_frontend_wave4_browser.py -k "late_error_from_old_source_is_ignored or current_source_errors_still_reach_the_user or focused_speech_stays_visible_after_error or long_focused_speech_fits_or_shows_its_start or error_announcement_and_focus_are_preserved" -v
+```
+
 **Toda fatia roda e passa, com exit 0, zero falha e nenhum teste pulado novo:**
 
 ```powershell
@@ -1223,11 +1249,11 @@ git diff --check
 | **DC-29** Ações | RF-18 | V10 | `views.js`, `app.css`, `print.css` | `.1` Três linhas; tempo ≥ 44 px, nunca sozinho | `VB::test_actions_show_three_lines_and_times` |
 |  |  | V10 |  | `.2` Cópia e exportação iguais byte a byte | `VB::test_copy_export_and_print_text_do_not_change` |
 |  |  | V10 |  | `.3` Frase impressa igual | `VB::test_copy_export_and_print_text_do_not_change`, `W3T::test_print_keeps_times_as_text` |
-| **DC-30** Player | RF-19 | V14 | `player.js`, `app.css`, `glass.css` | `.1` Até 72 px sem erro<br>`.2` `range` nomeado; trilho 6, ponto 20, alvo 44 | `VB::test_player_is_one_line_and_a_native_range` |
+| **DC-30** Player | RF-19 | V14 | `player.js`, `app.css`, `glass.css` | `.1` 64 a 72 px sem erro. Relógio inteiro após End a 7.200 s, abaixo só se `L < M`. Provar os dois lados (§4.2)<br>`.2` `range` nomeado, trilho 6, ponto 20, dois alvos ≥ 44 px | `VB::test_player_is_one_line_and_a_native_range` |
 |  |  | V14 |  | `.3` Arrastar, tocar, 5 s e 30 s movem o áudio | `VB::test_player_moves_by_drag_touch_and_keys`; H (`.3`): TalkBack e VoiceOver |
 |  |  | V14 |  | `.4` Fala tocada visível abaixo do player | `VB::test_played_speech_stays_below_the_player` |
-|  |  | V14 |  | `.5` Critérios de #99 e #100 | `W4B::test_long_focused_speech_fits_or_shows_its_start`, `W4B::test_focused_speech_stays_visible_after_error` |
-| **DC-31** Falantes | RF-20 | V14 | `views.js`, `app.js` | `.1` Nomear os 3 com a transcrição fechada<br>`.2` "Ouvir" toca e vira "Pausar"<br>`.3` "Salvar nomes" inativo sem mudança | `VB::test_speakers_can_be_heard_and_named_with_transcript_closed` |
+|  |  | V14 |  | `.5` #99 e #100. Ignorar erro antigo, mostrar erro atual, preservar anúncio, foco e fala. Manter as cinco provas da V8 | `VB::test_player_is_one_line_and_a_native_range`, `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `W4B::test_late_error_from_old_source_is_ignored`, `W4B::test_current_source_errors_still_reach_the_user`, `W4B::test_focused_speech_stays_visible_after_error`, `W4B::test_long_focused_speech_fits_or_shows_its_start`, `W4B::test_error_announcement_and_focus_are_preserved` |
+| **DC-31** Falantes | RF-20 | V14 | `views.js`, `app.js`, `player.js`, `app.css` | `.1` Nomear os 3 com transcrição fechada, primeira palavra visível nos três casos<br>`.2` “Ouvir” toca e vira “Pausar”. Prévia sob ambos abaixo de 320 px<br>`.3` "Salvar nomes" inativo sem mudança | `VB::test_speakers_can_be_heard_and_named_with_transcript_closed` |
 |  |  | V14 |  | `.4` Nome sobrevive à reconexão | `VB::test_speakers_can_be_heard_and_named_with_transcript_closed`, `W3C::test_reconnect_keeps_open_details_and_unsaved_speaker_names` |
 | **DC-32** Ajustes | RF-05, RF-26 | V8 | `index.html`, `app.js`, `ai-settings.js`, `views.js`, `preferences.js` | `.1` Quatro abas em 320 px | `VB::test_navigation_fits_and_keeps_its_place` |
 |  |  | V17 |  | `.2` Três seções na mesma rota<br>`.5` Origem da ata junto da data | `VB::test_settings_has_three_sections` |
@@ -1262,8 +1288,8 @@ git diff --check
 | RF-16 | DC-16 | V7 |
 | RF-17 | DC-18 | V10 |
 | RF-18 | DC-29 | V10 |
-| RF-19 | DC-30 | V14 |
-| RF-20 | DC-31 | V14 |
+| RF-19 | DC-30 | V14 (§4.2, RNF-06) |
+| RF-20 | DC-31 | V14 (§4.2, RNF-06) |
 | RF-21 | DC-24 | V11 |
 | RF-22 | DC-20, DC-28, DC-35 | V12 |
 | RF-23 | DC-23, DC-26, DC-27 | V15 |
@@ -1282,7 +1308,7 @@ git diff --check
 | RNF-03 | Contraste alto | Tudo opaco, borda ≥ 1 px e aba ativa sublinhada, com `--force-high-contrast` | V4, V8 | `VB::test_forced_high_contrast_is_opaque_and_bordered` |
 | RNF-04 | Sem suporte ao vidro | Mesmo resultado opaco depois de `deleteRule` no `@supports` | V4 | `VB::test_glass_falls_back_to_opaque` |
 | RNF-05 | Movimento reduzido | Duração computada ≤ 0,01 ms em diálogo, aba, seta, toque e gravação | V6, V7, V15 | `VB::test_motion_is_short_and_off_when_reduced` |
-| RNF-06 | Zoom | Em 640x400 e 195x422, `scrollWidth ≤ clientWidth` e nada coberto | V8, V17 | `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
+| RNF-06 | Zoom | Em 640×400 e 195×422, `scrollWidth ≤ clientWidth`, foco livre, relógio e palavras visíveis (§4.2). Zoom real de 200% em §5.5 | V8, V14, V17 | `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `VB::test_player_is_one_line_and_a_native_range`, `VB::test_speakers_can_be_heard_and_named_with_transcript_closed`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
 | RNF-07 | Foco e alvo | Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px; alvo ≥ 44 px | V7, V8, V17 | `VB::test_last_control_and_focus_stay_clear_of_bars`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
 | RNF-08 | Desempenho | Desfoque ≤ 20 px no desktop e ≤ 14 px até 768; ≤ 2 superfícies de vidro fora de diálogo; nada animado nelas; arquivos novos ≤ 40 KB. No Android intermediário, ver a seção 5.4 | V1, V4 | `VB::test_blur_and_surface_limits`, `GR::test_new_files_stay_within_40_kb` |
 | RNF-09 | Segurança | CSP igual, nenhum pedido externo, DOM só por `textContent` e `createElementNS` | todas | `VB::test_icons_are_local_named_and_share_one_style`, `STATIC` inteiro |
@@ -1311,6 +1337,8 @@ Medido por pessoa, no fim da V8 (primeiro sinal, sem bloquear) e no `VF` (vale p
 **Se reprovar:** desfoque de 14 para 8 px no celular e medir de novo. Se ainda reprovar, celular opaco por padrão e desktop com vidro. As duas saídas estão na spec e não pedem nova decisão de desenho; o Maestro avisa o André.
 
 ### 5.5 Roteiro do G4 em aparelho real
+
+**V14.** Registrar separadamente a emulação por viewport (§4.2), o zoom nativo de 200% no Edge (partir de 1280×800 e 390×844 e anotar a área útil resultante), o teste em aparelho físico e a leitura assistiva. No zoom, repetir End, transição, prévias, Tab, erro e foco sem rolagem lateral. No celular, verificar toque e ajuste do range e ouvir o nome, valor, troca Ouvir/Pausar e anúncio de erro com TalkBack ou VoiceOver conforme o aparelho. Emulação e `role="alert"` não comprovam a fala do leitor.
 
 O André tem um Android e um iPhone para os testes. Modelo e versão do iOS ainda não foram informados: anotar no dia.
 
@@ -1342,7 +1370,7 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | 2 | V3 inverte a ordem entre `<style>` e `print.css` e muda a impressão sem ninguém ver | Comparação do estilo computado, antes e depois, em tela e impressão |
 | 3 | V15 mexe no aviso de gravação, que é controle de LGPD | Funções da trava não mudam; teste tenta iniciar sem a marca por clique, Enter e script |
 | 4 | V8 esconde foco ou última linha atrás da barra | Volta completa de Tab e último controle medidos em cada rota |
-| 5 | V14 troca um player que já funciona | Lista fechada de 10 testes, cada um com a garantia mantida |
+| 5 | Na V14, a página cabe mas o relógio ou as palavras ficam cortados. O erro pode esconder o foco | Medir o texto e o bloco de controles (§4.2), rodar as dez provas de §5 e conferir §5.5. Manter as 12 permissões da V14 mais o número de cache, sem ampliar a lista |
 | 6 | CI passa de 30 min com tantos roteiros. Depois do V0 já são perto de 22 min | Um navegador por roteiro, várias medidas em cada um; todo PR anota o tempo; aviso ao Maestro a partir de 25 min; job dividido antes da V8 (seção 2.2) |
 | 7 | Fila longa: 15 fatias, uma por vez | Fatias pequenas; V1 e V2 já entraram; próximo Dev adianta a leitura |
 | 8 | Vidro em barra muda a posição de filhos fixos | Nada `fixed` dentro de superfície de vidro; "Mais" fica fora |
@@ -1400,11 +1428,11 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 
 ## 8. Pontos de atenção
 
-1. **Este G3 libera 16 fatias de uma vez,** mas elas só abrem em ordem. Cada uma ainda passa por CI, QA, Revisor e merge do André.
-2. **Tempo do CI:** perto de 22 min depois do V0, com limite de 30. A divisão do job precisa do OK do André e deve entrar **antes da V8** (seção 2.2).
+1. **O G3 original cobre 16 fatias em ordem.** Na V14 prevalece a pausa de §4.1 até o merge da emenda e a sincronização do #223. Cada uma ainda passa por CI, QA, Revisor e merge do André.
+2. **Tempo do CI.** A estimativa da seção 2.2 antecede a divisão do job no #210. Conferir os dois jobs e o agregado no head atualizado.
 3. **Regra do Dev na fila:** leitura adotada na seção 3; o Maestro pode trocar sem mudar o plano.
 4. **iPhone e Android:** existem para o teste, sem modelo informado. Se o Android não for intermediário, a medida de desempenho não representa o pior caso; anotar isso no resultado.
-5. **Nada do visual novo foi medido ainda.** Contraste é cálculo da spec; limites de desempenho são proposta aprovada no G2.
+5. **V14.** As medidas do protótipo do #224 mostram viabilidade em viewport emulada. O novo head do #223 precisa de medições próprias e das verificações humanas de §5.5.
 6. **Frases novas da V16:** a crítica deu parte dos textos; o resto foi escrito aqui, na tabela da fatia. Três lugares continuam com "parear", e o motivo está na mesma fatia. Trocar `ai-text.js:47` exigiria nova versão do aviso de consentimento da #105, e quem já ligou a IA teria de confirmar de novo.
 7. **Se a origem andar antes do V0:** o V0 usa o SHA cravado. Commit novo em `sandbox/ajustes-avisos-ui` ou em `sandbox/ata-ia-assinatura` entra por outro sync, entre fatias.
 
