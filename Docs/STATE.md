@@ -18,6 +18,8 @@
 
 **Atualização da V12 (#115).** A V11 (editor de ata, DC-24 / RF-21) foi mergeada no [PR #220](https://github.com/afcc2000/cras-atas/pull/220) (`268a5d41`). A V12 (histórico e busca, DC-20, DC-28 e DC-35 / RF-22) está em andamento em `feat/visual-v12`, com cache `v21`.
 
+O ciclo 1 de QA da V12 no [PR #221](https://github.com/afcc2000/cras-atas/pull/221) apontou a posição da primeira reunião em janelas baixas ou estreitas e a falta de espaço para ler a consulta a 195 px. O Histórico compacta o espaço antes da lista nessas janelas, mantém a navegação opaca no fluxo e deixa a consulta visível com Limpar ativo.
+
 | Slug | Título | Issue | Estágio / Gate atual | Branch base | Branch ativa | Responsável atual | Próximo passo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `confianca-e-ergonomia-ui` | Onda 3 — Confiança na captação e no processamento, ergonomia e acessibilidade da UI (integra a #51; #39, #31, #43, #34, #40, #41, #46 e pendência do PR #80; `WSJF = 3.00`, esforço `4`, `risk:high`) | [#83](https://github.com/afcc2000/cras-atas/issues/83) | Release — **Pronto para G5** (`G4` 100% concluído: todas as fatias e docs mergeados — PRs #84–#98; G4 final **PASS** do QA em `2a0cd5aa`; pacote de release nesta branch) | `sandbox/confianca-e-ergonomia-ui` (`6deca3ce`) | `release/confianca-e-ergonomia-ui` | Release → Maestro → `@afcc2000` (**G5**) | Escolher A/B/C (recomendado **C**), validar iPhone (MV-1..3) e aprovar o pacote |

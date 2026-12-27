@@ -3966,6 +3966,11 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
   const firstY = box(rows()[0]).y;
   const tab = d.querySelector(".tab-bar");
   const flowingNav = styleOf(tab).position === "static";
+  const navBackdrop = styleOf(tab).backdropFilter;
+  const navTargets = [...tab.querySelectorAll("a")].every((link) => {
+    const rect = box(link);
+    return rect.width >= 44 && rect.height >= 44 && link.scrollWidth <= link.clientWidth;
+  });
   const focusFits = async (node) => {
     node.focus();
     await settle(d);
@@ -4022,7 +4027,7 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
     bad.push(overflow(), truncation());
   }
   viewports.push({
-    w, h, firstY, flowingNav, clearVisible, textRoom,
+    w, h, firstY, flowingNav, navBackdrop, navTargets, clearVisible, textRoom,
     fits: !bad.some(Boolean), deleteGap, focusVisible, afterOne, monthCount,
     afterLast: months().length,
   });
@@ -4055,7 +4060,7 @@ return {
     for vp in result["viewports"]:
         assert vp["clearVisible"] and vp["textRoom"] >= 0, vp
         if vp["w"] < 320 or vp["h"] < 480:
-            assert vp["flowingNav"], vp
+            assert vp["flowingNav"] and vp["navBackdrop"] == "none" and vp["navTargets"], vp
         assert vp["fits"], vp
         assert vp["deleteGap"] >= 12, vp
         assert vp["focusVisible"], vp
