@@ -3963,6 +3963,9 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
     .some((button) => !button.hidden && button.offsetWidth > 0
       && button.scrollWidth > button.clientWidth);
   const more = d.getElementById("history-more");
+  const firstY = box(rows()[0]).y;
+  const tab = d.querySelector(".tab-bar");
+  const flowingNav = styleOf(tab).position === "static";
   const focusFits = async (node) => {
     node.focus();
     await settle(d);
@@ -3986,6 +3989,12 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
   const query = d.getElementById("history-q");
   query.value = "Revisão";
   query.dispatchEvent(new wn.Event("input", {bubbles: true}));
+  const clearVisible = !d.getElementById("history-clear").hidden;
+  const textMeasure = d.createElement("canvas").getContext("2d");
+  const queryStyle = styleOf(query);
+  textMeasure.font = queryStyle.fontSize + " " + queryStyle.fontFamily;
+  const textRoom = query.clientWidth - parseFloat(queryStyle.paddingLeft)
+    - parseFloat(queryStyle.paddingRight) - textMeasure.measureText(query.value).width;
   bad.push(overflow(), truncation());
   d.querySelector("#history-search button[type='submit']").click();
   const count = d.getElementById("history-status");
@@ -4013,7 +4022,8 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
     bad.push(overflow(), truncation());
   }
   viewports.push({
-    w, h, fits: !bad.some(Boolean), deleteGap, focusVisible, afterOne, monthCount,
+    w, h, firstY, flowingNav, clearVisible, textRoom,
+    fits: !bad.some(Boolean), deleteGap, focusVisible, afterOne, monthCount,
     afterLast: months().length,
   });
 }
@@ -4036,7 +4046,16 @@ return {
     assert result["clearColor"] == "rgb(67, 73, 79)", result
     assert result["filteredCount"] == 5, result
     assert result["focusedAfterClear"], result
+    layout_failures = [
+        (vp["w"], vp["h"], vp["firstY"], vp["textRoom"])
+        for vp in result["viewports"]
+        if vp["firstY"] > 300 or vp["textRoom"] < 0
+    ]
+    assert not layout_failures, layout_failures
     for vp in result["viewports"]:
+        assert vp["clearVisible"] and vp["textRoom"] >= 0, vp
+        if vp["w"] < 320 or vp["h"] < 480:
+            assert vp["flowingNav"], vp
         assert vp["fits"], vp
         assert vp["deleteGap"] >= 12, vp
         assert vp["focusVisible"], vp
