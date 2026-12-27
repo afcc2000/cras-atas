@@ -4793,7 +4793,7 @@ for (const [width, height] of [[375, 812], [1265, 800]]) {
   participants.open = true;
   await settle(doc);
 
-  const form = () => participants.querySelector("form");
+  const form = () => doc.querySelector("#apoio-participantes form");
   const submit = () => form().querySelector('button[type="submit"]');
   const playButtons = () => [...form().querySelectorAll("button[data-play-from]")];
   const quotes = () => [...form().querySelectorAll(".speaker-quote")];
@@ -4877,7 +4877,7 @@ for (const [width, height] of [[375, 812], [1265, 800]]) {
   doc.getElementById("btn-retry-connection").click();
   await waitFor(() => doc.getElementById("offline-banner").hidden, "reconectado");
   await waitFor(
-    () => inputs()[0]?.value === "Helena Costa" && !submit().disabled,
+    () => !participants.isConnected && inputs()[0]?.value === "Helena Costa" && !submit().disabled,
     "nome e botão restaurados após reconexão",
   );
   const afterReconnect = {
@@ -4894,6 +4894,7 @@ for (const [width, height] of [[375, 812], [1265, 800]]) {
     input.dispatchEvent(new win.Event("input", {bubbles: true}));
   });
   const transcriptClosedBeforeSave = !doc.getElementById("apoio-transcricao").open;
+  const beforeSave = form();
   submit().click();
   await waitFor(
     async () => (await apiRequests()).some(
@@ -4902,7 +4903,7 @@ for (const [width, height] of [[375, 812], [1265, 800]]) {
     "PATCH /speakers",
   );
   await waitFor(
-    () => inputs()[2]?.value === "Sofia Alves" && submit().disabled,
+    () => !beforeSave.isConnected && inputs()[2]?.value === "Sofia Alves" && submit().disabled,
     "salvo e botão desativado de novo",
   );
   await settle(doc);
@@ -4922,9 +4923,7 @@ for (const [width, height] of [[375, 812], [1265, 800]]) {
     disabledOffline,
     afterReconnect,
     transcriptClosedBeforeSave,
-    transcriptClosedAtEnd: !transcript.isConnected
-      ? !doc.getElementById("apoio-transcricao").open
-      : !doc.getElementById("apoio-transcricao").open,
+    transcriptClosedAtEnd: !doc.getElementById("apoio-transcricao").open,
     savedValues: inputs().map((input) => input.value),
     disabledAfterSave: submit().disabled,
     minutesOwners: doc.querySelector(".minutes").textContent,

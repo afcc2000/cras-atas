@@ -117,7 +117,8 @@ def test_player_module_is_isolated_and_wired_only_by_app() -> None:
     assert re.search(r'const CACHE_NAME = "cras-atas-shell-v\d+";', SW_JS)
 
     # Dependências injetadas, nunca globais da aplicação.
-    assert "function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {})" in CODE
+    signature = "createMeetingPlayer({ audioUrl, crossOrigin, onMediaError, onPlaybackChange }"
+    assert f"function {signature} = {{}})" in CODE
     assert not re.search(r"\b(fetch|XMLHttpRequest|localStorage|sessionStorage|document\.cookie)\b",
                          CODE)
 
@@ -190,12 +191,13 @@ def test_player_slider_is_accessible() -> None:
     assert '"aria-label": "Áudio da reunião"' in CODE
     assert 'el(\n    "section",' in CODE or 'el("section"' in CODE
 
-    for attr in ('role: "slider"', 'tabindex: "0"', '"aria-valuemin": "0"', '"aria-valuemax"',
-                 '"aria-valuenow"', '"aria-valuetext"', '"aria-label": "Posição do áudio"'):
+    for attr in ('const slider = el("input"', 'type: "range"', 'min: "0"', 'step: "1"',
+                 'input: handleSliderInput',
+                 '"aria-valuetext"', '"aria-label": "Posição do áudio"'):
         assert attr in CODE, attr
     render = _function("render")
-    assert 'slider.setAttribute("aria-valuemax", String(max));' in render
-    assert 'slider.setAttribute("aria-valuenow", String(Math.floor(position)));' in render
+    assert "slider.max = String(max);" in render
+    assert "slider.value = String(Math.floor(position));" in render
     assert "`${spokenClock(position)} de ${spokenClock(durationSec)}`" in render
 
     assert "const SEEK_STEP_SEC = 5;" in CODE
@@ -279,7 +281,7 @@ def test_show_error_retry_and_disabled_state() -> None:
 
     disabled = _function("setDisabled")
     for needle in ("toggleButton.disabled = disabled;", "retryButton.disabled = disabled;",
-                   'slider.setAttribute("tabindex", disabled ? "-1" : "0");',
+                   "slider.disabled = disabled;",
                    'node.setAttribute("aria-disabled", "true");',
                    'node.setAttribute("aria-describedby", String(hintId));',
                    'node.removeAttribute("aria-describedby");', "audio.pause();"):
@@ -392,7 +394,8 @@ def test_slider_ignores_keys_with_modifiers() -> None:
     # Alt+Seta (voltar no navegador), Ctrl+Home, Cmd+Seta: atalhos do sistema, não do áudio.
     keys = _function("handleSliderKey")
     assert re.search(
-        r"if \(event\.altKey \|\| event\.ctrlKey \|\| event\.metaKey\) \{\s*return;\s*\}", keys
+        r"if \(event\.altKey \|\| event\.ctrlKey \|\| event\.metaKey "
+        r"\|\| event\.shiftKey\) \{\s*return;\s*\}", keys
     ), keys
     _ordered(keys, "if (disabled)", "event.altKey", "const steps", "seekTo(",
              "event.preventDefault();")

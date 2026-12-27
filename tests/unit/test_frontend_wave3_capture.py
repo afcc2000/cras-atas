@@ -516,6 +516,7 @@ def test_reconnect_keeps_open_details_and_unsaved_speaker_names():
         "node.open = details.get(node.id);",
         'dom.meetingView.querySelectorAll("input[data-speaker-key]")',
         "input.value = names.get(input.dataset.speakerKey);",
+        "syncSpeakersLock();",
     ))
     # Os acordeões e os campos de nome têm a chave que o restauro usa.
     support = _function_source(VIEWS_JS, "function supportCard(")

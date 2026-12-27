@@ -179,7 +179,7 @@ def test_player_sticks_to_the_top_of_the_transcript_on_screen() -> None:
     # linhas, dica offline, erro aberto), com teto em `vh` para o zoom de 200%.
     clearance = _css_rule(
         screen, "#apoio-transcricao:has(.audio-player) :is(.segment, .time-link)")
-    assert "scroll-margin-top: min(20rem, 60vh);" in clearance
+    assert "scroll-margin-top: min(16rem, 55vh);" in clearance
 
     # Só na tela: fora do `@media screen` nada toca no slot, e o PDF não ganha faixa nem espaço.
     assert "audio-player-slot" not in APP_CSS.replace(screen, "")
@@ -190,6 +190,7 @@ def test_single_delegated_click_listener() -> None:
     assert APP_JS.count('"[data-play-from]"') == 1
     assert APP_JS.count('dom.meetingView.addEventListener("click"') == 1
     views = _code(VIEWS_JS)
+    assert "playFrom: String(first.start_sec)" in views
     assert "data-play-from" not in views and "playFrom(" not in views
     # views.js não conhece o player: só cria os botões e o slot.
     assert not re.search(r"(?<![\w-])player\b|createMeetingPlayer|player\.js", views)
