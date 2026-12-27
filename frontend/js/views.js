@@ -1369,6 +1369,10 @@ export function openDialog(dialog, { focus } = {}) {
     return;
   }
   if (!dialog.open) {
+    // Só o corpo rola (DC-12): cada abertura começa do topo, como a rolagem do diálogo antes.
+    for (const body of dialog.querySelectorAll(".dialog-body")) {
+      body.scrollTop = 0;
+    }
     if (typeof dialog.showModal === "function") {
       dialog.showModal();
     } else {
@@ -1391,9 +1395,21 @@ export function closeDialog(dialog) {
   }
 }
 
+// Botão de confirmar no estado do HTML: o diálogo é um só para todos os pedidos.
+const CONFIRM_DEFAULT = { label: "Confirmar", icon: "ok" };
+
+function resetConfirmButton(ok) {
+  ok.classList.remove("btn-danger");
+  ok.classList.add("btn-primary");
+  setButtonLabel(ok, CONFIRM_DEFAULT.label, { icon: CONFIRM_DEFAULT.icon });
+}
+
 // `opener`: para onde o foco volta ao fechar. Sem ele, o elemento focado ao abrir; um toque
 // pode não focar o botão (Safari no iPhone), então quem abre pelo botão o informa.
-export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", cancelLabel = "Cancelar", opener = null }) {
+// `tone: "danger"` (só a exclusão definitiva, DC-19): confirmar vermelho com a lixeira. O foco
+// inicial continua em "Cancelar", e todo fim (confirmar, cancelar, Esc, fechar) volta o botão ao
+// primário com o ícone de ok antes de responder: o próximo pedido nunca herda o vermelho.
+export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", tone = "default", cancelLabel = "Cancelar", opener = null }) {
   // Já há um diálogo aberto: ele continua valendo e este pedido conta como não confirmado.
   if (dialog.open) {
     return Promise.resolve(false);
@@ -1405,7 +1421,13 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
   const cancel = dialog.querySelector("[data-confirm-cancel]");
   titleNode.textContent = title;
   messageNode.textContent = message;
-  setButtonLabel(ok, confirmLabel);
+  resetConfirmButton(ok);
+  if (tone === "danger") {
+    ok.classList.replace("btn-primary", "btn-danger");
+    setButtonLabel(ok, confirmLabel, { icon: "lixeira" });
+  } else {
+    setButtonLabel(ok, confirmLabel);
+  }
   setButtonLabel(cancel, cancelLabel);
 
   return new Promise((resolve) => {
@@ -1420,6 +1442,7 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
       dialog.removeEventListener("cancel", onEscape);
       dialog.removeEventListener("close", onClose);
       closeDialog(dialog);
+      resetConfirmButton(ok);
       if (returnTo && typeof returnTo.focus === "function" && returnTo.isConnected) {
         returnTo.focus();
       }
