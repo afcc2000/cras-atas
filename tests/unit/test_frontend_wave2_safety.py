@@ -223,6 +223,7 @@ def test_history_delete_is_tertiary_and_keeps_accessible_name():
     assert 'className: "btn-tertiary-danger",' in button
     assert 'text: "Excluir",' in button
     assert '"aria-label": `Excluir definitivamente: ${meeting.title || "reunião"}`' in button
+    assert "onDelete(meeting, event.currentTarget)" in button
     assert "btn-primary" not in source
 
 

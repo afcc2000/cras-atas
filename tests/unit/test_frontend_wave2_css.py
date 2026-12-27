@@ -146,7 +146,10 @@ def test_support_editor_and_destructive_actions_preserve_accessibility_contracts
     assert "background: transparent;" in tertiary_danger
     assert "color: var(--ink-muted-light);" in tertiary_danger
     assert "min-height: var(--target-min);" in tertiary_danger
-    assert "margin-left: auto;" in _rule(APP_CSS, ".history-item .btn-tertiary-danger")
+    history_delete = _rule(APP_CSS, ".history-item .btn-tertiary-danger")
+    assert "align-self: end;" in history_delete
+    assert "justify-self: end;" in history_delete
+    assert "min-height: var(--target-min);" in history_delete
     assert ".btn-tertiary-danger:hover," in APP_CSS
     assert ".btn-tertiary-danger:focus-visible" in APP_CSS
 

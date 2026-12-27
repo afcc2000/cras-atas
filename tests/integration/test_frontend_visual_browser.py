@@ -3834,6 +3834,13 @@ async function openHistory(meetings, width = 375, height = 812) {
   await settle(doc);
   return {doc, win};
 }
+
+async function deleteHistoryRow(doc, item) {
+  item.querySelector(".btn-tertiary-danger").click();
+  const dialog = await waitFor(() => doc.querySelector("#confirm-dialog[open]"), "diálogo");
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(() => !item.isConnected, "item excluído");
+}
 """
 
 
@@ -3862,10 +3869,7 @@ const lastMonthKey = list.querySelectorAll("li.history-month")[monthsAfter.lengt
 const lastMonthItems = [...list.querySelectorAll("li.history-item")]
   .filter((node) => node.dataset.monthKey === lastMonthKey);
 for (const item of lastMonthItems) {
-  item.querySelector(".btn-tertiary-danger").click();
-  const dialog = await waitFor(() => doc.querySelector("#confirm-dialog[open]"), "diálogo");
-  dialog.querySelector("[data-confirm-ok]").click();
-  await waitFor(() => !item.isConnected, "item excluído");
+  await deleteHistoryRow(doc, item);
 }
 const monthsAfterDelete = [...list.querySelectorAll("li.history-month")]
   .map((node) => node.dataset.monthKey);
@@ -3882,6 +3886,9 @@ return {
     assert len(result["monthsBefore"]) >= 1, result
     assert result["uniqueMonths"], result
     assert result["minRowHeight"] >= 72, result
+    assert result["monthsAfter"] == [
+        "Novembro de 2026", "Outubro de 2026", "Setembro de 2026",
+    ], result
     assert result["noUnderline"], result
     assert result["hasArrow"], result
     assert result["hasUnseen"], result
@@ -3913,7 +3920,7 @@ return {siblings, gap, delW: delBox.width, delH: delBox.height, aria, dialogOpen
                      extra_flags=(REDUCE_MOTION,))
     assert result["siblings"], result
     assert result["delW"] >= 44 and result["delH"] >= 44, result
-    assert result["gap"] >= 11.5, result
+    assert result["gap"] >= 12, result
     assert result["aria"].startswith("Excluir definitivamente: "), result
     assert not result["dialogOpened"], result
 
@@ -3929,6 +3936,11 @@ const submit = doc.querySelector("#history-search button[type='submit']");
 const clearBtn = doc.getElementById("history-clear");
 const status = doc.getElementById("history-status");
 const input = doc.getElementById("history-q");
+const capsuleHeight = capsule ? box(capsule).height : 0;
+const hasIcon = Boolean(capsule?.querySelector(".history-search-icon"));
+const submitHeight = box(submit).height;
+const statusFont = parseFloat(styleOf(status).fontSize);
+const statusGap = capsule ? box(status).y - box(capsule).bottom : 0;
 input.value = "Revisão";
 input.dispatchEvent(new Event("input", {bubbles: true}));
 await settle(doc);
@@ -3943,15 +3955,56 @@ const focusedAfterClear = doc.activeElement === input;
 const viewports = [];
 for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800],[1265,800]]) {
   const {doc: d, win: wn} = await openHistory(__CASES__, w, h);
-  viewports.push({w, overflow: d.documentElement.scrollWidth > wn.innerWidth + 1});
+  const list = d.getElementById("history-list");
+  const rows = () => [...list.querySelectorAll(".history-item")];
+  const months = () => [...list.querySelectorAll(".history-month")];
+  const overflow = () => d.documentElement.scrollWidth > d.documentElement.clientWidth;
+  const truncation = () => [...d.querySelectorAll("#view-historico button")]
+    .some((button) => !button.hidden && button.offsetWidth > 0
+      && button.scrollWidth > button.clientWidth);
+  const more = d.getElementById("history-more");
+  const bad = [overflow(), truncation()];
+  more.click();
+  await waitFor(() => rows().length === 23, "carregou 23");
+  const deleteGap = Math.min(...rows().map((row) => {
+    const link = box(row.querySelector(".history-link"));
+    const del = box(row.querySelector(".btn-tertiary-danger"));
+    return Math.max(del.x - link.right, del.y - link.bottom);
+  }));
+  bad.push(overflow(), truncation());
+  const query = d.getElementById("history-q");
+  query.value = "Revisão";
+  query.dispatchEvent(new wn.Event("input", {bubbles: true}));
+  bad.push(overflow(), truncation());
+  d.querySelector("#history-search button[type='submit']").click();
+  const count = d.getElementById("history-status");
+  await waitFor(() => count.textContent === "5 reuniões.", "filtrou cinco");
+  bad.push(overflow(), truncation());
+  d.getElementById("history-clear").click();
+  await waitFor(() => count.textContent === "23 reuniões.", "limpou busca");
+  const focus = box(query);
+  const tab = d.querySelector(".tab-bar");
+  const fixedTab = styleOf(tab).position === "fixed";
+  const nav = box(tab);
+  const focusVisible = d.activeElement === query && focus.y >= 0 && focus.bottom <= h
+    && (!fixedTab || focus.bottom <= nav.y || focus.y >= nav.bottom);
+  more.click();
+  await waitFor(() => rows().length === 23, "carregou página seguinte");
+  const monthCount = months().length;
+  await deleteHistoryRow(d, rows()[0]);
+  const afterOne = months().length;
+  const lastMonth = months().at(-1).dataset.monthKey;
+  for (const row of rows().filter((row) => row.dataset.monthKey === lastMonth)) {
+    await deleteHistoryRow(d, row);
+    bad.push(overflow(), truncation());
+  }
+  viewports.push({
+    w, h, fits: !bad.some(Boolean), deleteGap, focusVisible, afterOne, monthCount,
+    afterLast: months().length,
+  });
 }
 return {
-  hasCapsule: Boolean(capsule),
-  capsuleHeight: capsule ? box(capsule).height : 0,
-  submitHeight: box(submit).height,
-  firstRowY,
-  statusFont: parseFloat(styleOf(status).fontSize),
-  hasIcon: Boolean(capsule?.querySelector(".history-search-icon")),
+  capsuleHeight, submitHeight, firstRowY, statusFont, statusGap, hasIcon,
   clearColor, clearVisible, filteredCount, focusedAfterClear,
   viewports,
 };
@@ -3959,18 +4012,22 @@ return {
     with browser_harness(browser) as harness:
         result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
                      extra_flags=(REDUCE_MOTION,))
-    assert result["hasCapsule"], result
-    assert result["capsuleHeight"] == pytest.approx(56, abs=2), result
-    assert result["submitHeight"] >= 44, result
+    assert result["capsuleHeight"] == pytest.approx(56, abs=0.5), result
+    assert result["submitHeight"] == pytest.approx(44, abs=0.5), result
     assert result["firstRowY"] <= 300, result
     assert result["statusFont"] == pytest.approx(16, abs=0.5), result
+    assert result["statusGap"] == pytest.approx(16, abs=0.5), result
     assert result["hasIcon"], result
     assert result["clearVisible"], result
     assert result["clearColor"] == "rgb(67, 73, 79)", result
-    assert 0 < result["filteredCount"] < 20, result
+    assert result["filteredCount"] == 5, result
     assert result["focusedAfterClear"], result
     for vp in result["viewports"]:
-        assert not vp["overflow"], vp
+        assert vp["fits"], vp
+        assert vp["deleteGap"] >= 12, vp
+        assert vp["focusVisible"], vp
+        assert vp["afterOne"] == vp["monthCount"], vp
+        assert vp["afterLast"] == vp["monthCount"] - 1, vp
 
 
 def test_empty_search_can_be_cleared(browser: Path) -> None:
@@ -3978,13 +4035,13 @@ def test_empty_search_can_be_cleared(browser: Path) -> None:
     script = HISTORY_JS + r"""
 const {doc} = await openHistory(__CASES__, 375, 812);
 const input = doc.getElementById("history-q");
-const form = doc.getElementById("history-search");
 const status = doc.getElementById("history-status");
 const emptyBox = doc.getElementById("history-empty");
 const emptyClear = doc.getElementById("history-empty-clear");
 input.value = "zzznada";
 input.dispatchEvent(new Event("input", {bubbles: true}));
-form.requestSubmit();
+input.focus();
+await step("__KEY_STEP__Enter:1");
 await waitFor(() => status.textContent.includes("Nenhuma reunião encontrada"), "vazio");
 const emptyText = emptyBox ? emptyBox.textContent.trim() : "";
 const emptyVisible = Boolean(emptyBox && !emptyBox.hidden);
@@ -3997,9 +4054,19 @@ return {
   focused: doc.activeElement === input,
 };
 """
+    script = script.replace("__CASES__", json.dumps(meetings)).replace("__KEY_STEP__", KEY_STEP)
+    port = _free_port()
     with browser_harness(browser) as harness:
-        result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
-                     extra_flags=(REDUCE_MOTION,))
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    assert keyboard.sent == ["Enter"]
     assert result["emptyVisible"], result
     assert "Tente outra palavra ou uma data, como 15/12/2026." in result["emptyText"], result
     assert "Limpar busca" in result["emptyText"], result

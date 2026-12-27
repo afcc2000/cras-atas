@@ -180,15 +180,23 @@
     <section id="view-historico" data-view="historico" aria-labelledby="history-heading" hidden>
       <h2 id="history-heading" tabindex="-1">Histórico de reuniões</h2>
       <form id="history-search" role="search">
-        <label for="history-q">Buscar por título ou data</label>
-        <input id="history-q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Ex.: orçamento ou 15/12/2026">
-        <div class="btn-row">
+        <label for="history-q" class="visually-hidden">Buscar por título ou data</label>
+        <div class="history-search-capsule">
+          <svg class="ui-icon history-search-icon" aria-hidden="true" focusable="false"><use href="#i-lupa"></use></svg>
+          <input id="history-q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="Título ou data">
+          <button type="button" id="history-clear" aria-label="Limpar" hidden>
+            <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-limpar"></use></svg>
+          </button>
           <button type="submit" class="btn-primary">Buscar</button>
         </div>
       </form>
       <p id="history-status" role="status" aria-live="polite"></p>
       <p id="history-offline-hint" class="offline-action-hint"></p>
-      <ul id="history-list" class="history-list"></ul>
+      <div id="history-empty" hidden>
+        <p>Tente outra palavra ou uma data, como 15/12/2026.</p>
+        <button type="button" id="history-empty-clear">Limpar busca</button>
+      </div>
+      <ul id="history-list" class="history-list" hidden></ul>
       <div class="btn-row">
         <button type="button" id="history-more" hidden>Carregar mais reuniões</button>
       </div>
