@@ -1427,7 +1427,10 @@ progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 
   }
   body:has(#view-historico:not([hidden])) .tab-bar .ui-icon { width: 16px; height: 16px; }
 }
-@media (width < 240px) {
+@media (width < 260px) {
+  body:has(#view-historico:not([hidden])) .main-content { padding-inline: var(--space-1); }
+  .history-search-capsule { padding-inline: var(--space-1) 2px; }
+  .history-search-capsule .history-search-icon { display: none; }
   #history-q { font-size: 0.875rem; }
   #history-search button[type="submit"] {
     padding-inline: 0;

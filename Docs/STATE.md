@@ -18,7 +18,7 @@
 
 **Atualização da V12 (#115).** A V11 (editor de ata, DC-24 / RF-21) foi mergeada no [PR #220](https://github.com/afcc2000/cras-atas/pull/220) (`268a5d41`). A V12 (histórico e busca, DC-20, DC-28 e DC-35 / RF-22) está em andamento em `feat/visual-v12`, com cache `v21`.
 
-O ciclo 1 de QA da V12 no [PR #221](https://github.com/afcc2000/cras-atas/pull/221) apontou a posição da primeira reunião em janelas baixas ou estreitas e a falta de espaço para ler a consulta a 195 px. O Histórico compacta o espaço antes da lista nessas janelas, mantém a navegação opaca no fluxo e deixa a consulta visível com Limpar ativo.
+O ciclo 1 de QA da V12 no [PR #221](https://github.com/afcc2000/cras-atas/pull/221) apontou a posição da primeira reunião em janelas baixas ou estreitas e a falta de espaço para ler a consulta a 195 px. O Histórico compacta o espaço antes da lista nessas janelas, mantém a navegação opaca no fluxo e deixa a consulta visível com Limpar ativo. No ciclo 1 de review do mesmo PR, o ajuste de `< 240px` passou para `< 260px` (com lupa decorativa oculta e margens reduzidas), reservando espaço para `15/12/2026` inteira com Limpar e Buscar ativos em `195×422` (`+4,8 px`), `240×422` (`+49,8 px`), `259×422` (`+68,8 px`) e `260×422` (`+11,6 px`).
 
 | Slug | Título | Issue | Estágio / Gate atual | Branch base | Branch ativa | Responsável atual | Próximo passo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
