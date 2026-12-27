@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from hashlib import sha256
+from mimetypes import guess_type
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,8 +23,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.staticfiles import NotModifiedResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from cras_atas import __version__
@@ -102,6 +107,56 @@ class ApiNoStoreMiddleware:
 
         await self.app(scope, receive, send_with_header)
 
+
+# Referências a CSS/JS que o servidor versiona: `href`/`src` no HTML, `@import` no CSS e
+# `import` entre módulos.
+_ASSET_REF = re.compile(
+    rb'((?:(?:href|src)="/(?:css|js)/|@import url\("\./|(?:from|import) "\./)'
+    rb'[\w.-]+\.(?:css|js))(?=")'
+)
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """Frontend que nunca mistura arquivos de duas versões depois de uma atualização (#207).
+
+    - ``Cache-Control: no-cache``: o navegador pode guardar, mas pergunta antes de usar.
+    - HTML, CSS e JS saem com ``?v=<hash do frontend>`` nas referências a CSS/JS. O cabeçalho
+      não alcança o que o navegador já guardou de uma versão sem ele; a URL nova alcança.
+
+    O conteúdo reescrito tem ``ETag`` próprio e não leva ``Last-Modified``: a data do arquivo
+    não muda quando só a versão de outro muda.
+    """
+
+    def __init__(self, *, directory: Path) -> None:
+        super().__init__(directory=directory, html=True)
+        digest = sha256()
+        for path in sorted(directory.glob("*/*")):
+            if path.suffix in {".css", ".js"}:
+                digest.update(path.read_bytes())
+        self.asset_query = b"?v=" + digest.hexdigest()[:12].encode()
+
+    def file_response(
+        self,
+        full_path: str | os.PathLike[str],
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        path = Path(full_path)
+        if path.suffix not in {".html", ".css", ".js"}:
+            response = super().file_response(full_path, stat_result, scope, status_code)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+        body = _ASSET_REF.sub(rb"\g<1>" + self.asset_query, path.read_bytes())
+        response = Response(
+            body,
+            status_code,
+            headers={"Cache-Control": "no-cache", "ETag": f'"{sha256(body).hexdigest()[:32]}"'},
+            media_type=guess_type(path)[0] or "text/plain",
+        )
+        if self.is_not_modified(response.headers, Headers(scope=scope)):
+            return NotModifiedResponse(response.headers)
+        return response
 
 def _error_response(status_code: int, code: ErrorCode | str, message: str) -> JSONResponse:
     return JSONResponse(error_payload(code, message), status_code=status_code)
@@ -265,7 +320,7 @@ def create_app(
 
     # PWA na mesma origem; montado por ultimo para nao sombrear `/api` nem `/.well-known`.
     if frontend_dir is not None and frontend_dir.is_dir():
-        app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")
+        app.mount("/", RevalidatedStaticFiles(directory=frontend_dir), name="frontend")
     return app
 
 
