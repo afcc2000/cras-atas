@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass (gate G3, plano final). Libera V0 e V3 a V17, uma por vez; ver g3.
+# spec-kit.yaml: visual-liquid-glass. Oitava emenda ao G3, V14 pausada até merge e sincronização do #223.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto para V8/V17 após #215. V8 aguarda G3 e merge.'
+status: 'G3 reaberto só para V14 após G2 #224. G4 pausado até merge do G3 e sincronização do #223.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: f71acddf1fb7e2e59132b365e6fe509ba334c9fd
+base_sha: 3044eb106c480bfd288e6210a32ce5ef5db7be2b
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-26T08:17:16-03:00'
+locked_at: '2026-12-27T10:40:38-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -82,7 +82,13 @@ g3:
     - {date: '2026-12-26', code_read_sha: b54d25dcab638b37790236c5b4024d85ee71526f, slices: [V8], what: 'allowed_test_changes da V8 ganha test_capture_tabs_preserve_wrapping_and_example_outline, criado na V5; nenhum requisito muda', evidence: 'plan.md, secao 4.2', approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-26', code_read_sha: b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293, slices: [V8, V14], what: 'abaixo de 320 px, com erro no player, os controles rolam para fora e o erro fica preso no topo; a conta de free em test_long_focused_speech_fits_or_shows_its_start desconta o top do player, sem mudar assercao; V14 troca so --player-controls; nenhum requisito muda e a lista segue com 55 testes', evidence: 'plan.md, secao 4.2, Janela estreita na V8', approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-26', code_read_sha: dcd20dd6f810570d0f47018b4975c75b76dee372, slices: [V8, V17], what: 'Antecipar apenas o recolhimento de CA-DC36.2 para preservar CA-DC06.2/.3 sem reordenar. Demais entregas na V17.', evidence: 'plan.md 4.2 e protótipo sobre #216 em 1ac06d98', approval: 'novo G3 por @afcc2000'}
-  until_approved: V8 pausada até novo G3 e merge desta emenda
+    - date: '2026-12-27'
+      code_read_sha: 3044eb106c480bfd288e6210a32ce5ef5db7be2b
+      slices: [V14]
+      what: 'G2 #224. RF-19, RF-20 e RNF-06. Transição pela largura do tempo e prévias sob Ouvir/Pausar. Substitui a parada da sexta emenda para linha única. Preserva as cinco provas da V8 e a lista fechada.'
+      evidence: 'plan.md §§4.1, 4.2 e 5. QA do #223 em 2dae9ef9658e9e883d1e1e7f10be1766dda4429e, só leitura.'
+      approval: 'novo G3 por @afcc2000'
+  until_approved: 'V14 pausada. Após aprovação e merge G3, Dev-1 sincroniza #223 com a sandbox e reconcilia Docs/STATE.md antes da retomada do G4.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -648,8 +654,8 @@ slices:
   - id: V8
     name: Navegação e teclado do celular
     wave: 8
-    released: false
-    status: aguarda novo G3 e merge
+    released: true
+    status: 'mergeada, PR 216 após G3 #217'
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -909,7 +915,7 @@ slices:
     name: Processando, falha e sem fala
     wave: 13
     released: true
-    status: liberada, na ordem
+    status: 'mergeada, PR 222'
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -959,8 +965,8 @@ slices:
   - id: V14
     name: Player e nomes dos falantes
     wave: 14
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: 'G4 pausado até merge G3 e sincronização do #223'
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -974,7 +980,7 @@ slices:
       - {path: frontend/js/player.js, action: alterado, responsibility: range nativo e aviso de reprodução}
       - {path: frontend/js/views.js, action: alterado, responsibility: '"Ouvir" e primeira frase por falante'}
       - {path: frontend/js/app.js, action: alterado, responsibility: '"Salvar nomes" e clique em "Ouvir"'}
-      - {path: frontend/css/app.css, action: alterado, responsibility: 'Trilho, ponto e linha do falante'}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Trilho, ponto, relógio adaptável e prévia por falante'}
       - {path: frontend/css/glass.css, action: alterado, responsibility: Player abaixo da barra no desktop}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
@@ -985,15 +991,24 @@ slices:
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - 'É troca sem regressão: o player já arrasta hoje. role="slider" vira <input type="range" min="0" step="1" aria-label="Posição do áudio"> com aria-valuetext em minutos e segundos.'
-      - 'Linha: tocar ou pausar (44 px), trilho, tempo. 64 px de altura e no máximo 72 sem erro. Trilho 6 px, ponto 20 px, alvo 44 px.'
+      - 'Após merge G3, Dev-1 sincroniza o #223 com a ponta da sandbox, preserva o histórico G2/G3 em Docs/STATE.md e verifica que o merge é ancestral do novo head. Só então retoma a V14. CI e QA novos. V15 continua após merge V14.'
+      - 'Player sem erro de 64 a 72 px com bordas. Tocar/pausar 44×44 px e range ≥ 44×44 px lado a lado, trilho 6 px e ponto 20 px. Preservar fontes, leitura, Tab e foco.'
+      - 'L = largura interna dos controles sem bordas e recuos. M = 44 + 44 + dois espaços computados + largura natural do relógio atual. Uma linha com tempo à direita se L ≥ M. Se L < M, só o relógio passa inteiro para baixo. Reavaliar ao redimensionar e ao mudar o texto. Sem breakpoint fixo nem corte. Tempo 0.875rem, sem teto de 3.1rem.'
       - O preenchimento vem do <progress aria-hidden="true"> que já existe, atrás do range de trilho transparente. Não usar gradiente (G10) nem sombra (G13).
-      - 'Abaixo de 320 px, a regra da V8 para o erro continua; a V14 troca só --player-controls pela altura nova da linha (plan.md 4.2).'
+      - 'Abaixo de 320 px, --player-controls em rem igual à altura do bloco todo (4rem para 64 px, diferença ≤ 1 px). Manter sticky e as cinco provas da V8 (§4.2). A conta da V14 em W3T usa scroll-margin-top de min(16rem, 55vh) como no #223. Com erro, top negativo sem transição, alerta e Tentar de novo visíveis. Foco de teclado no controle devolve top a zero. Sem erro, top zero na janela estreita.'
+      - 'Em 180 px úteis, usar a segunda linha quando L < M. Parar e devolver ao Maestro se falhar altura, alvo, texto, foco, erro ou ausência de rolagem lateral mesmo com a adaptação. Sem piso de largura ou redução de fonte.'
       - 'handleSliderKey continua: setas 5 s, Page Up e Page Down 30 s, ignora tecla com modificador. Parar, trocar de reunião, travar ou soltar o botão termina o arraste.'
-      - Player desabilitado bloqueia toda entrada. Erro abre abaixo da linha, em caixa opaca, com .audio-player-error e .audio-player-error-text. .audio-player-toggle, "Tocar" e "Pausar" ficam.
-      - 'Falante: botão "Ouvir" com data-play-from no primeiro trecho e a primeira frase numa linha com corte visual. Enquanto toca, vira "Pausar": player.js ganha onPlaybackChange. Um só ouvinte de clique,
+      - Player desabilitado bloqueia toda entrada. Erro abre abaixo do conjunto, em caixa opaca, com .audio-player-error e .audio-player-error-text. .audio-player-toggle, "Tocar" e "Pausar" ficam.
+      - 'Falante: botão "Ouvir" com data-play-from no primeiro trecho e a primeira frase inteira no DOM em uma linha com corte visual no fim. Abaixo de 320 px, prévia a 0.9375rem em toda a largura abaixo de Ouvir e Pausar. Enquanto toca, vira "Pausar": player.js ganha onPlaybackChange. Um só ouvinte de clique,
         delegado, como hoje.'
       - '"Salvar nomes" só fica ativo com nome diferente do salvo. applyConnectivityLock, restoreMeetingUi e o catch de handleRename chamam a mesma função de sincronização. Nome digitado sobrevive à reconexão.'
       - 'Textos que ficam como estão (plan.md, 4.2): linha onMediaError em app.js, com onPlaybackChange ao lado; speakersForm sem a classe card e com text: "Salvar nomes".'
+      - '§4.2. Ampliar somente os testes novos de relógio e falantes da V14. Registrar falhas antes e medidas depois. Sem editar fixtures compartilhadas, teste da V8 ou W4B. Aguardar fontes e layout estáveis. Em todos os estados exigir scrollWidth ≤ clientWidth com barra clássica.'
+      - 'Relógio. Conservar matriz de 2400 s, slot ≤ 72 px, bloco de controles 64 ± 1 px e aplicar a mesma regra de transição. Em cópia de longa com meeting.duration_sec = 7200, focar Posição do áudio e acionar End pelo teclado. Exigir foco, valor 7200, aria-valuetext 2 h de 2 h e 02:00:00 / 02:00:00. Janelas 195×422 (180 úteis), 320×640, 375×812, 640×400 e par adjacente.'
+      - 'Medir sem arredondar L e M independentemente das linhas observadas. Usar fonte original e texto sem restrição para a largura natural. Range.getClientRects() do texto real em uma linha, contido e sem corte ou sobreposição. Medir player e alvos por getBoundingClientRect(). Centros alinhados quando couber, senão tempo abaixo dos dois alvos.'
+      - 'Com End, localizar no mesmo frame duas larguras vizinhas a 1 px entre 195 e 320 com sinais L < M e L ≥ M. Provar ida e volta e Home → End → Home na menor largura desse par, sem recarregar. Registrar L, M, área útil, foco e retângulos. Falhar se não exercitar ambos os layouts.'
+      - 'Erro da fonte em reprodução com fala 1 focada em longa de 2 h, 195×422 e 640×400. Conferir alerta, nova tentativa, foco, teclado e fala visível ou início da fala longa. Executar os cinco testes de #99/#100 e o da V8 sem mudanças.'
+      - 'Prévias. Em 195×422, 319×640, 320×640, 640×400, 375 e 1265 px, manter transcrição fechada. Para cada falante, medir antes, durante e após pausar. Botão ≥ 44×44 px. Conferir SENTENCES[:3], Range de Vamos, Pode e A dentro da área visível, reservando largura de … na mesma fonte se houver corte. Abaixo de 320 px, frase sob Ouvir e Pausar. Preservar nomes, áudio, salvar e reconectar.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range
       - tests/integration/test_frontend_visual_browser.py::test_player_moves_by_drag_touch_and_keys
@@ -1017,7 +1032,7 @@ slices:
         - {test: 'tests/unit/test_frontend_wave2_layout.py::test_render_meeting_main_puts_minutes_first_then_three_closed_accordions', change: 'Só a chamada: speakersForm(detail.speakers, detail.segments, handlers)', guarantee_kept: 'Ata primeiro e três acordeões fechados, na mesma ordem'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
-    browser_check: 'longa: tocar, arrastar, setas, erro de áudio; nomear os 3 falantes com a transcrição fechada; Edge e Firefox.'
+    browser_check: 'Edge e Firefox, longa, tocar, arrastar, teclas, relógio, erro, foco e nomear os três sem abrir transcrição. §5 exige 4 testes VB da V14 + 1 VB da V8 + 5 W4B, 10 passes sem skip. §5.5 separa emulação, zoom nativo 200%, aparelhos reais e leitores.'
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V15 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Volta o controle da Onda
         3 e a lista de falantes sem "Ouvir", data: 'nenhuma reuniao, ata ou audio e apagado'}
@@ -1349,15 +1364,25 @@ acceptance_criteria:
   - {id: AC-DC29.2, ca: CA-DC29.2, dc: DC-29, rf: RF-18, slice: V10, description: Cópia e exportação iguais byte a byte, tests: ['tests/integration/test_frontend_visual_browser.py::test_copy_export_and_print_text_do_not_change']}
   - {id: AC-DC29.3, ca: CA-DC29.3, dc: DC-29, rf: RF-18, slice: V10, description: Frase impressa igual, tests: ['tests/integration/test_frontend_visual_browser.py::test_copy_export_and_print_text_do_not_change',
       'tests/unit/test_frontend_wave3_transcript.py::test_print_keeps_times_as_text']}
-  - {id: AC-DC30.1, ca: CA-DC30.1, dc: DC-30, rf: RF-19, slice: V14, description: Até 72 px sem erro, tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
-  - {id: AC-DC30.2, ca: CA-DC30.2, dc: DC-30, rf: RF-19, slice: V14, description: 'range nomeado; trilho 6, ponto 20, alvo 44', tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
+  - {id: AC-DC30.1, ca: CA-DC30.1, dc: DC-30, rf: RF-19, slice: V14, description: '64 a 72 px sem erro. Tempo completo após End em longa de 7200 s, abaixo só se L < M. Provar os dois lados e a mudança de tempo (§4.2).',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
+  - {id: AC-DC30.2, ca: CA-DC30.2, dc: DC-30, rf: RF-19, slice: V14, description: 'Range nomeado, trilho 6 px, ponto 20 px, dois alvos ≥ 44 px',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
   - {id: AC-DC30.3, ca: CA-DC30.3, dc: DC-30, rf: RF-19, slice: V14, description: 'Arrastar, tocar, 5 s e 30 s movem o áudio', tests: ['tests/integration/test_frontend_visual_browser.py::test_player_moves_by_drag_touch_and_keys'],
     manual: TalkBack e VoiceOver}
   - {id: AC-DC30.4, ca: CA-DC30.4, dc: DC-30, rf: RF-19, slice: V14, description: Fala tocada visível abaixo do player, tests: ['tests/integration/test_frontend_visual_browser.py::test_played_speech_stays_below_the_player']}
-  - {id: AC-DC30.5, ca: CA-DC30.5, dc: DC-30, rf: RF-19, slice: V14, description: 'Critérios de #99 e #100', tests: ['tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start',
-      'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error']}
-  - {id: AC-DC31.1, ca: CA-DC31.1, dc: DC-31, rf: RF-20, slice: V14, description: Nomear os 3 com a transcrição fechada, tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
-  - {id: AC-DC31.2, ca: CA-DC31.2, dc: DC-31, rf: RF-20, slice: V14, description: '"Ouvir" toca e vira "Pausar"', tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
+  - {id: AC-DC30.5, ca: CA-DC30.5, dc: DC-30, rf: RF-19, slice: V14, description: '#99 e #100. Erro antigo ignorado, erro atual anunciado, fala e foco preservados. Cinco provas da V8.',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range',
+      'tests/integration/test_frontend_visual_browser.py::test_short_or_narrow_window_keeps_navigation_in_flow',
+      'tests/integration/test_frontend_wave4_browser.py::test_late_error_from_old_source_is_ignored',
+      'tests/integration/test_frontend_wave4_browser.py::test_current_source_errors_still_reach_the_user',
+      'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error',
+      'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start',
+      'tests/integration/test_frontend_wave4_browser.py::test_error_announcement_and_focus_are_preserved']}
+  - {id: AC-DC31.1, ca: CA-DC31.1, dc: DC-31, rf: RF-20, slice: V14, description: 'Nomear os três com a transcrição fechada e conferir cada primeira palavra inteira, com espaço para reticências quando houver corte (§4.2).',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
+  - {id: AC-DC31.2, ca: CA-DC31.2, dc: DC-31, rf: RF-20, slice: V14, description: 'Ouvir toca o primeiro trecho e vira Pausar. Abaixo de 320 px, prévia em linha própria sob ambos, inclusive após pausar.',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
   - {id: AC-DC31.3, ca: CA-DC31.3, dc: DC-31, rf: RF-20, slice: V14, description: '"Salvar nomes" inativo sem mudança', tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
   - {id: AC-DC31.4, ca: CA-DC31.4, dc: DC-31, rf: RF-20, slice: V14, description: Nome sobrevive à reconexão, tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed',
       'tests/unit/test_frontend_wave3_capture.py::test_reconnect_keeps_open_details_and_unsaved_speaker_names']}
@@ -1390,7 +1415,12 @@ acceptance_criteria:
   - {id: AC-RNF-03, rnf: RNF-03, slice: 'V4, V8', description: 'Tudo opaco, borda ≥ 1 px e aba ativa sublinhada, com --force-high-contrast', tests: ['tests/integration/test_frontend_visual_browser.py::test_forced_high_contrast_is_opaque_and_bordered']}
   - {id: AC-RNF-04, rnf: RNF-04, slice: V4, description: Mesmo resultado opaco depois de deleteRule no @supports, tests: ['tests/integration/test_frontend_visual_browser.py::test_glass_falls_back_to_opaque']}
   - {id: AC-RNF-05, rnf: RNF-05, slice: 'V6, V7, V15', description: 'Duração computada ≤ 0,01 ms em diálogo, aba, seta, toque e gravação', tests: ['tests/integration/test_frontend_visual_browser.py::test_motion_is_short_and_off_when_reduced']}
-  - {id: AC-RNF-06, rnf: RNF-06, slice: 'V8, V17', description: 'Em 640x400 e 195x422, scrollWidth ≤ clientWidth e nada coberto', tests: ['tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus']}
+  - {id: AC-RNF-06, rnf: RNF-06, slice: 'V8, V14, V17', description: 'Em 640×400 e 195×422, scrollWidth ≤ clientWidth, foco livre, relógio e palavras visíveis mesmo em caixas com corte (§4.2).',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_short_or_narrow_window_keeps_navigation_in_flow',
+      'tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range',
+      'tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed',
+      'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus'],
+    manual: 'Edge com zoom nativo de 200%. Registrar separadamente emulação, aparelhos e leitores (§5.5).'}
   - {id: AC-RNF-07, rnf: RNF-07, slice: 'V7, V8, V17', description: 'Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px; alvo ≥ 44 px', tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars',
       'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus']}
   - {id: AC-RNF-08, rnf: RNF-08, slice: 'V1, V4', description: 'Desfoque ≤ 20 px no desktop e ≤ 14 px até 768; ≤ 2 superfícies de vidro fora de diálogo; nada animado nelas; arquivos novos ≤ 40 KB. No Android
