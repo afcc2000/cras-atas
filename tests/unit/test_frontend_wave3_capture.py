@@ -261,6 +261,7 @@ def test_import_click_opens_picker_in_same_gesture():
 
 
 def test_submit_is_disabled_without_file_and_explains():
+    assert "group.hidden = !file" in _function_source(APP_JS, "function updateFilePicker(")
     lock = _function_source(APP_JS, "function syncImportLock(")
     _assert_in_order(lock, (
         "const hasFile = Boolean(selectedImportFile());",
@@ -388,6 +389,8 @@ def test_offline_hints_are_visible_and_linked():
 
 
 def test_consent_start_and_retry_upload_lock_offline():
+    hint = 'toggleDescribedBy(dom.consentStart, "consent-check-hint", !dom.consentCheck.checked);'
+    assert hint in APP_JS
     capture = _function_source(APP_JS, "function syncCaptureLock(")
     _assert_in_order(capture, (
         "const offline = isOffline();",
@@ -439,6 +442,7 @@ def test_offline_banner_focus_uses_light_surface_color():
 
 
 def test_advanced_options_auto_open_once_per_form_cycle():
+    assert 'if (details === dom.consentAdvanced) $("consent-details").open = true;' in APP_JS
     sync = _function_source(APP_JS, "function syncAsrSelect(")
     _assert_in_order(sync, (
         "if (reset) {",
