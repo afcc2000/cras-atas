@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Oitava emenda de 27/12/2026, G3 reaberto só para a V14 (#115).** A V13 entrou pelo #222. O G2 do [#224](https://github.com/afcc2000/cras-atas/pull/224) corrige RF-19/DC-30, RF-20/DC-31 e RNF-06 após o [QA do #223](https://github.com/afcc2000/cras-atas/pull/223#issuecomment-8120818741) em `2dae9ef9658e9e883d1e1e7f10be1766dda4429e`. G4 pausado. A regra vigente de retomada e as provas estão em §§4.1 e 4.2. O histórico de liberações abaixo não dispensa esse passo.
+> **Nona emenda de 27/12/2026, G3 reaberto só para V15 (#115).** Após G3 #225 e V14 #223, a lista de 4.2 passa a permitir apenas o preparo do teste de teclado da V6 descrito na V15. Implementação pausada até aprovação e merge desta emenda por @afcc2000. Os estados das emendas anteriores são históricos.
+
+> **Oitava emenda de 27/12/2026, mergeada (#225).** A V13 entrou pelo #222. O G2 do [#224](https://github.com/afcc2000/cras-atas/pull/224) corrige RF-19/DC-30, RF-20/DC-31 e RNF-06 após o [QA do #223](https://github.com/afcc2000/cras-atas/pull/223#issuecomment-8120818741) em `2dae9ef9658e9e883d1e1e7f10be1766dda4429e`.
 
 > **Sétima emenda de 26/12/2026, mergeada (#217).** Decisão de André para #115 após o achado do #216 em `1ac06d98`. A V8 antecipa só o recolhimento de “Detalhes técnicos” da V17. Ordem, dados e critérios mantidos. Base `sandbox/visual-liquid-glass` @ `dcd20dd6f810570d0f47018b4975c75b76dee372`. A V8 entrou pelo #216.
 
@@ -22,6 +24,7 @@
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
+| Base da emenda V15 | `sandbox/visual-liquid-glass` @ `a87d3e66a608ba0ef53c61540a5825474b43945e` |
 | Base da emenda V14 (G2 #224) | `sandbox/visual-liquid-glass` @ `3044eb106c480bfd288e6210a32ce5ef5db7be2b` |
 | Base original (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
 | Código lido (origem do V0) | `sandbox/ajustes-avisos-ui` @ `3005e6b752a9bceaf8882a6581de3bcfb128e1af`: Onda 4, `F1`, `F2`, `Q2`, `A0` e `A1`. Referência das linhas originais, salvo SHA indicado na emenda |
@@ -39,12 +42,12 @@
 | Item | Total |
 | --- | --- |
 | Escopo original do G3 #200 | 16: V0 e V3 a V17 |
-| Já mergeadas na base do #224 | 15: V0a e V0 a V13. V14 pausada e V15 a V17 na fila |
+| Já mergeadas na base do #223 inclusive | 16: V0a e V0 a V14. V15 pausada e V16 a V17 na fila |
 | Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
 | Testes novos | 62, em 3 arquivos: 11 de V1 e V2 e 51 previstos de V3 a V17 |
-| Testes atuais que mudam | 55, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
+| Testes atuais que mudam | 56, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
 | Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
@@ -140,16 +143,16 @@ flowchart LR
   V3 --> V4[V4 vidro ligado]
   V4 --> C[V5 a V9 componentes]
   C --> T1[V10 a V13 telas simples]
-  T1 --> G2V["G2 #224"] --> G3V[Merge G3 V14] --> SYNC["Sincronizar #223"] --> T2[V14 a V17 telas de risco]
+  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9[G3 V15] --> T2[V15 a V17]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
   classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
   classDef feito fill:#eceff1,stroke:#43494f,color:#0f1113
-  class G3V,SYNC,T2 livre
-  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V feito
+  class G3N9,T2 livre
+  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V,G3V,SYNC feito
 ```
 
-Em cinza, o que já está mergeado. Em verde, os próximos passos na ordem das setas. A V15 depende do merge da V14.
+Em cinza, o que já está mergeado. Em verde, os próximos passos. A V15 aguarda aprovação e merge da nona emenda G3.
 
 **A ordem DC-01/02/03/17 primeiro está respeitada:** DC-17 já está no código; DC-01 é a V1; DC-02 e DC-03 são a V4, junto com a DC-04. Só entram antes delas V2 (teste) e V3 (mudança sem efeito na tela).
 
@@ -307,7 +310,7 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V12** | Histórico e busca (DC-28, DC-20, DC-35) | `index.html`, `views.js`, `app.js`, `app.css` | V11 | liberada, na ordem | médio | Dev-3 (padrão) |
 | **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | mergeada (#222) | médio | Dev-3 (padrão) |
 | **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | G4 pausado até merge G3 e sync do #223 | alto | Dev-1 (sênior) |
-| **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | pausada até aprovação e merge da nona emenda G3 | alto | Dev-1 (sênior) |
 | **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | depois da V17 | alto | Maestro, Design Critic e André |
@@ -765,7 +768,7 @@ DC-27, DC-26, DC-23. Dev-1 (sênior), risco alto, cache: `v24`. Branch `feat/vis
 | `frontend/js/app.js` | alterado | `updateFilePicker` e explicação do botão apagado |
 | `frontend/css/app.css` | alterado | Bloco de gravação |
 | `frontend/sw.js` | alterado | Número |
-| Testes: `VB`, `W3C`, `W2S`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
+| Testes: `VB`, `W3C`, `W2S`, `CACHE` | alterado | Três provas novas em `VB`. Nos testes existentes, só a lista de 4.2, inclusive o preparo da V6 |
 
 - **Controle de LGPD: o que trava o início não muda.** `askConsent`, `syncCaptureLock` e o foco inicial em `consent-check` ficam. Sem a marca, não grava por clique, Enter ou script.
 - Ordem do aviso: texto, linha da IA quando houver, confirmação obrigatória, "Detalhes (opcional)" fechado, botões. Até 480 px em 375 px de largura sem a linha da IA; com ela, confirmação e "Iniciar gravação" visíveis sem rolar em 375x667.
@@ -774,6 +777,8 @@ DC-27, DC-26, DC-23. Dev-1 (sênior), risco alto, cache: `v24`. Branch `feat/vis
 - Gravando: bloco opaco `#07080A`, raio 32 px, tempo em 56 px com `tabular-nums`, ponto e "Gravando" sempre juntos. "Encerrar e enviar" principal, "Pausar" secundário, "Descartar gravação" discreta e a 24 px ou mais das outras.
 - Importar: sem arquivo, só formatos e "Escolher arquivo de áudio". Com arquivo, nome, título, participantes e "Enviar arquivo". Trocar o arquivo não apaga o que foi digitado. Mesmo número de passos.
 - `#import-ai-notice` não é campo: com a IA ligada, continua visível **mesmo sem arquivo**, depois do `</details>` e antes de `#btn-import`. `AIM` fixa o lugar e `AIB` espera o texto.
+- **Regressão da V6 (4.2).** Só no preparo da V6 em #/gravar, selecionar áudio fictício no harness para expor #import-advanced-options e abrir “Detalhes (opcional)” no diálogo para expor #consent-advanced-options. Usar File e DataTransfer da janela do harness em #import-file e disparar change, sem upload. Após showModal(), acionar o summary externo. Aguardar visibilidade antes de cada probe. Os dois acordeões internos começam fechados. Não forçar visibilidade, alterar probe, KEYS_EXPECTED, asserts ou o cenário da reunião. Preservar foco, Enter e Espaço reais (trusted) para abrir e fechar, seta, giro e geometria em 360, 375, 390 e 1265 px com movimento normal e reduzido.
+- Em cenários independentes, test_import_without_file_shows_no_fields começa sem arquivo e comprova ausência de campos. test_consent_order_height_and_lock verifica o aviso com detalhes externos inicialmente fechados, foco em consent-check e bloqueio sem confirmação por clique, Enter e script.
 - **Testes novos:** `VB::test_consent_order_height_and_lock`, `VB::test_recording_block_is_opaque_and_steady`, `VB::test_import_without_file_shows_no_fields`.
 - **Conferir no navegador:** Gravar com áudio fictício do harness, pausar, descartar, encerrar; aviso com e sem a linha da IA.
 
@@ -925,6 +930,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V14 | `W3T::test_player_sticks_to_the_top_of_the_transcript_on_screen` | Altura nova na conta | Player fixo só na transcrição |
 | V14 | `W3C::test_reconnect_keeps_open_details_and_unsaved_speaker_names` | Só acrescenta o estado de "Salvar nomes" | Nomes e acordeões preservados |
 | V14 | `W2L::test_render_meeting_main_puts_minutes_first_then_three_closed_accordions` | Só a chamada: `speakersForm(detail.speakers, detail.segments, handlers)`, porque "Ouvir" e a primeira frase vêm dos trechos | Ata primeiro e três acordeões fechados, na mesma ordem |
+| V15 | `VB::test_accordions_open_by_keyboard_with_visible_arrow` | Só no preparo da V6 em #/gravar, selecionar áudio fictício no harness para expor #import-advanced-options e abrir “Detalhes (opcional)” no diálogo para expor #consent-advanced-options. | Preservar foco, Enter e Espaço reais (trusted) para abrir e fechar, seta, giro e geometria em 360, 375, 390 e 1265 px com movimento normal e reduzido. |
 | V15 | `W3C::test_submit_is_disabled_without_file_and_explains` | Campos escondidos sem arquivo | Enviar travado e explicado |
 | V15 | `W3C::test_consent_start_and_retry_upload_lock_offline` | Segunda explicação no botão | Trava de consentimento e de conexão |
 | V15 | `W3C::test_advanced_options_auto_open_once_per_form_cycle` | Abre também o `<details>` de fora | Abre uma vez por ciclo |
@@ -1172,6 +1178,12 @@ V8, V11, V16 e V17 não têm texto fixado além do que já está na 4.2 e nas ta
 | `E2E` | `tests/integration/test_fullstack_e2e.py` |
 
 ## 5. Testes que provam
+
+**V15 após novo G3.** Exigir as três provas abaixo na implementação, sem skip. A primeira mantém CA-DC11.1 a .4. As outras comprovam os estados iniciais e a trava sem usar o preparo da primeira.
+
+```powershell
+uv run pytest tests/integration/test_frontend_visual_browser.py -k "accordions_open_by_keyboard_with_visible_arrow or import_without_file_shows_no_fields or consent_order_height_and_lock" -v
+```
 
 **Recorte obrigatório na retomada da V14 (§4.2).** Rodar na branch sincronizada do #223 com as provas ampliadas. As quatro provas de V14, a da V8 e os cinco casos de #99/#100 devem produzir 10 passes, nenhum skip. Anexar as medidas ao PR. O CI documental do G3 não exercita o código do #223.
 

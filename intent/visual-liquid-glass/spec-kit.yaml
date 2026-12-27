@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass. Oitava emenda ao G3, V14 pausada até merge e sincronização do #223.
+# spec-kit.yaml: visual-liquid-glass. Nona emenda ao G3, V15.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto só para V14 após G2 #224. G4 pausado até merge do G3 e sincronização do #223.'
+status: 'G3 reaberto só para V15 após #225 e #223. Estados anteriores são históricos.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: 3044eb106c480bfd288e6210a32ce5ef5db7be2b
+base_sha: a87d3e66a608ba0ef53c61540a5825474b43945e
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-27T10:40:38-03:00'
+locked_at: '2026-12-27T14:16:42-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -88,7 +88,13 @@ g3:
       what: 'G2 #224. RF-19, RF-20 e RNF-06. Transição pela largura do tempo e prévias sob Ouvir/Pausar. Substitui a parada da sexta emenda para linha única. Preserva as cinco provas da V8 e a lista fechada.'
       evidence: 'plan.md §§4.1, 4.2 e 5. QA do #223 em 2dae9ef9658e9e883d1e1e7f10be1766dda4429e, só leitura.'
       approval: 'novo G3 por @afcc2000'
-  until_approved: 'V14 pausada. Após aprovação e merge G3, Dev-1 sincroniza #223 com a sandbox e reconcilia Docs/STATE.md antes da retomada do G4.'
+    - date: '2026-12-27'
+      code_read_sha: a87d3e66a608ba0ef53c61540a5825474b43945e
+      slices: [V15]
+      what: 'Nona emenda. Autorizar só o preparo do teste de teclado da V6 na V15.'
+      evidence: 'G3 #225 e V14 #223. plan.md §§4.1, 4.2 e 5.'
+      approval: 'novo G3 por @afcc2000'
+  until_approved: 'V15 pausada até aprovação e merge desta emenda G3 na sandbox.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -1039,8 +1045,8 @@ slices:
   - id: V15
     name: Gravar, gravando e aviso de gravação
     wave: 15
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: pausada até aprovação e merge da nona emenda G3
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1067,7 +1073,7 @@ slices:
       - {path: frontend/js/app.js, action: alterado, responsibility: updateFilePicker e explicação do botão apagado}
       - {path: frontend/css/app.css, action: alterado, responsibility: Bloco de gravação}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
-      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
+      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Três provas novas e só o preparo da V6 em testes existentes}
       - {path: tests/unit/test_frontend_wave3_capture.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
@@ -1082,6 +1088,8 @@ slices:
       - 'Importar: sem arquivo, só formatos e "Escolher arquivo de áudio". Com arquivo, nome, título, participantes e "Enviar arquivo". Trocar o arquivo não apaga o que foi digitado. Mesmo número de passos.'
       - '#import-ai-notice não é campo: com a IA ligada, continua visível mesmo sem arquivo, depois do </details> e antes de #btn-import. AIM fixa o lugar e AIB espera o texto.'
       - 'Textos que ficam como estão (plan.md, 4.2): <div id="importar" class="card" tabindex="-1">; fieldset import-speakers; import-advanced-options filho direto de import-form. Caixa nova não leva id.'
+      - 'Em cenários independentes, test_import_without_file_shows_no_fields começa sem arquivo e comprova ausência de campos. test_consent_order_height_and_lock verifica o aviso com detalhes externos inicialmente fechados, foco em consent-check e bloqueio sem confirmação por clique, Enter e script.'
+      - 'Na implementação, exigir as três provas sem skip: uv run pytest tests/integration/test_frontend_visual_browser.py -k "accordions_open_by_keyboard_with_visible_arrow or import_without_file_shows_no_fields or consent_order_height_and_lock" -v'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock
       - tests/integration/test_frontend_visual_browser.py::test_recording_block_is_opaque_and_steady
@@ -1089,6 +1097,9 @@ slices:
     allowed_test_changes:
       exhaustive: true
       changes:
+        - test: 'tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow'
+          change: 'Só no preparo da V6 em #/gravar, selecionar áudio fictício no harness para expor #import-advanced-options e abrir “Detalhes (opcional)” no diálogo para expor #consent-advanced-options. Usar File, DataTransfer e change em #import-file sem upload. Após showModal(), acionar o summary externo. Aguardar visibilidade antes de cada probe, com os internos fechados.'
+          guarantee_kept: 'Preservar foco, Enter e Espaço reais (trusted) para abrir e fechar, seta, giro e geometria em 360, 375, 390 e 1265 px com movimento normal e reduzido. Sem forçar visibilidade nem mudar probe, KEYS_EXPECTED, asserts ou cenário da reunião.'
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_submit_is_disabled_without_file_and_explains', change: Campos escondidos sem arquivo, guarantee_kept: Enviar travado e explicado}
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_consent_start_and_retry_upload_lock_offline', change: Segunda explicação no botão, guarantee_kept: Trava de consentimento e de conexão}
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_advanced_options_auto_open_once_per_form_cycle', change: Abre também o <details> de fora, guarantee_kept: Abre uma vez por ciclo}
