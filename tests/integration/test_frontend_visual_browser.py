@@ -3119,6 +3119,10 @@ await Promise.allSettled(dialog.getAnimations().map((animation) => animation.fin
 await settle(doc);
 const body = dialog.querySelector(".dialog-body");
 const result = {field: box(input), body: box(body), frame: box(dialog)};
+result.buttons = [...dialog.querySelectorAll("button")].map(button => {
+  const r = box(button);
+  return {...r, hit: doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button};
+});
 body.scrollTop = body.scrollHeight;
 await settle(doc);
 const reset = doc.getElementById("connection-reset");
@@ -3128,19 +3132,34 @@ const y = rect.y + rect.height / 2;
 result.reset = rect;
 result.scroll = body.scrollTop;
 result.hit = doc.elementFromPoint(x, y) === reset;
-if (__WIDTH__ === 667 && result.hit) {
+if (result.hit) {
   let touch = false;
   reset.addEventListener("touchend", (event) => { touch = event.isTrusted; }, {once: true});
   const outer = frame.getBoundingClientRect();
   await step(`toque:reset:1:${outer.x + frame.clientLeft + x}:${outer.y + frame.clientTop + y}`);
   await waitFor(() => !dialog.open, "toque restaurou a origem e fechou o diálogo");
   result.touch = touch;
+  result.back = doc.activeElement === opener;
+  opener.click();
+  await waitFor(() => dialog.open && doc.activeElement === input, "endereço");
+  result.tabs = [];
+  for (const [i, id] of ["connection-cancel", "connection-save", "connection-reset"].entries()) {
+    await step(`tecla:Tab:${i}`);
+    await waitFor(() => doc.activeElement.id === id, id);
+    result.tabs.push(id);
+  }
+  await step("tecla:Enter:4");
+  await waitFor(() => !dialog.open, "origem restaurada pelo teclado");
+  result.keyBack = doc.activeElement === opener;
 }
 return result;
 """
 
 
-@pytest.mark.parametrize(("width", "height"), [(667, 240), (195, 422)])
+@pytest.mark.parametrize(("width", "height"), [
+    (320, 240), (375, 240), (479, 240), (667, 240), (769, 240), (1265, 240),
+    (195, 320), (195, 422), (640, 400),
+])
 def test_connection_controls_in_small_windows(browser: Path, width: int, height: int) -> None:
     script = (CONNECTION_GEOMETRY_JS.replace("__WIDTH__", str(width))
               .replace("__HEIGHT__", str(height)))
@@ -3156,13 +3175,13 @@ def test_connection_controls_in_small_windows(browser: Path, width: int, height:
             pointer.join(5)
     assert pointer.error is None, pointer.error
     frame, field, body = (result[key] for key in ("frame", "field", "body"))
-    if width == 195:
-        assert body["y"] <= field["y"] and field["bottom"] <= body["bottom"], result
-        assert field["x"] >= 0 and field["right"] <= width, result
-    else:
-        reset = result["reset"]
-        assert result["scroll"] > 0 and frame["y"] <= reset["y"] < reset["bottom"] <= height, result
-        assert result["hit"] and result["touch"] and pointer.sent == ["toque"], result
+    assert body["y"] <= field["y"] and field["bottom"] <= body["bottom"], result
+    assert field["height"] == 56 and field["x"] >= 0 and field["right"] <= width, result
+    for button in result["buttons"]:
+        assert frame["y"] <= button["y"] < button["bottom"] <= frame["bottom"] <= height, result
+        assert button["x"] >= 0 and button["right"] <= width and button["hit"], result
+    assert result["scroll"] > 0 and result["hit"] and result["touch"] and result["back"], result
+    assert result["keyBack"] and pointer.sent == ["toque", "Tab", "Tab", "Tab", "Enter"], result
 
 
 DELETE_JS = r"""
