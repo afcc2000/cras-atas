@@ -23,7 +23,7 @@ N6 = (
 N7 = f"A ata da reunião {TITLE} não foi gerada."
 RETRY = "Abra essa reunião e tente de novo."
 OFFLINE = "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo."
-EXPIRED = "Link de pareamento expirado ou já usado. Gere um novo QR code no PC."
+EXPIRED = "Link de conexão expirado ou já usado. Gere um novo QR code no PC."
 TYPED = "Texto fictício que ainda não foi salvo."
 
 
@@ -351,9 +351,9 @@ def test_pairing_link_only_confirms_with_the_server(
     expected = [
         # Sem o /health o app esconde "Desconectar", como já fazia; a sessão não muda por isso.
         {"name": "offline", "alert": OFFLINE, "spoken": [], "paired": False},
-        {"name": "valid", "alert": "", "spoken": ["Aparelho pareado com o PC."], "paired": True},
+        {"name": "valid", "alert": "", "spoken": ["Aparelho conectado ao PC."], "paired": True},
         {"name": "expired-valid", "alert": "",
-         "spoken": ["Este aparelho já está pareado com o PC."], "paired": True},
+         "spoken": ["Este aparelho já está conectado ao PC."], "paired": True},
         {"name": "expired-rejected", "alert": EXPIRED, "spoken": [], "paired": False},
     ]
     health = {**ai_health(None), "auth_required": True}
