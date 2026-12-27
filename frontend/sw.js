@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "cras-atas-shell-v19";
+const CACHE_NAME = "cras-atas-shell-v20";
 const APP_SHELL = [
   "/",
   "/index.html",

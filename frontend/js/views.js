@@ -1260,7 +1260,7 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
     el("div", { className: "editor-sticky-bar glass", attrs: { id: "editor-sticky-bar" } }, [
       el("div", { className: "btn-row" }, [
         el("button", {
-          text: "Cancelar edição",
+          text: "Cancelar",
           attrs: { type: "button", id: "btn-cancel-edit" },
           on: { click: () => onCancelEdit() },
         }),

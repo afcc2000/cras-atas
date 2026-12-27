@@ -439,12 +439,40 @@ time {
 
 .editor-sticky-bar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--keyboard-inset, 0px);
   z-index: 10;
   margin-top: var(--space-4);
   padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom));
   border-top: var(--border-width) solid var(--border-light);
   background: var(--bg-snow);
+}
+
+.editor-sticky-bar .btn-row {
+  margin-top: 0;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.editor-sticky-bar .btn-row > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+
+.editor-sticky-bar .field-hint:empty {
+  display: none;
+}
+
+@media (width < 320px) {
+  .editor-sticky-bar .btn-row {
+    flex-wrap: wrap;
+  }
+
+  .editor-sticky-bar .btn-row > button {
+    white-space: normal;
+  }
 }
 
 .minutes-editor {
@@ -454,7 +482,7 @@ time {
 .minutes-editor input,
 .minutes-editor textarea,
 .minutes-editor select {
-  scroll-margin-bottom: 6.5rem;
+  scroll-margin-bottom: calc(5rem + var(--keyboard-inset, 0px));
 }
 
 /* F2 (§4.9): de onde veio a ata (T2/T3), logo depois do texto dela. */

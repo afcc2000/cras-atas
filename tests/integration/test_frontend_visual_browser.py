@@ -3767,9 +3767,11 @@ for (const [width, height, inset] of viewports) {
   const bar = await waitFor(() => doc.getElementById("editor-sticky-bar"), "barra do editor");
   const cancel = doc.getElementById("btn-cancel-edit");
   const save = doc.getElementById("btn-save-minutes");
-  const fields = [...doc.querySelectorAll(".minutes-editor input, .minutes-editor textarea, .minutes-editor select")];
+  const form = doc.querySelector(".minutes-editor");
+  const fields = [...form.querySelectorAll("input, textarea, select")];
   const lastField = fields.at(-1);
-  doc.documentElement.style.setProperty("--keyboard-inset", `${inset}px`);
+  // Aplica no formulário para o ouvinte de viewport em <html> não limpar na simulação de foco.
+  form.style.setProperty("--keyboard-inset", `${inset}px`);
   await settle(doc);
   lastField.scrollIntoView({block: "end"});
   lastField.focus();
@@ -3791,7 +3793,9 @@ for (const [width, height, inset] of viewports) {
     bottom,
     scrollMargin,
     overflow: doc.documentElement.scrollWidth > win.innerWidth + 1,
-    hasIds: Boolean(doc.getElementById("editor-sticky-bar") && doc.getElementById("btn-save-minutes")),
+    hasIds: Boolean(
+      doc.getElementById("editor-sticky-bar") && doc.getElementById("btn-save-minutes")
+    ),
   });
 }
 return out;
