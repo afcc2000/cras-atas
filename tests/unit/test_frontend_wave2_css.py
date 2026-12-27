@@ -128,7 +128,7 @@ def test_support_editor_and_destructive_actions_preserve_accessibility_contracts
 
     sticky_bar = _rule(APP_CSS, ".editor-sticky-bar")
     assert "position: sticky;" in sticky_bar
-    assert "bottom: 0;" in sticky_bar
+    assert "bottom: var(--keyboard-inset, 0px);" in sticky_bar
     assert "z-index: 10;" in sticky_bar
     assert "env(safe-area-inset-bottom)" in sticky_bar
 
@@ -139,7 +139,7 @@ def test_support_editor_and_destructive_actions_preserve_accessibility_contracts
         ".minutes-editor select",
     ):
         assert selector in APP_CSS
-    assert "scroll-margin-bottom: 6.5rem;" in APP_CSS
+    assert "scroll-margin-bottom: calc(5rem + var(--keyboard-inset, 0px));" in APP_CSS
 
     tertiary_danger = _rule(APP_CSS, ".btn-tertiary-danger")
     assert "border-color: transparent;" in tertiary_danger
