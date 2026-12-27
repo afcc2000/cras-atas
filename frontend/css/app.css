@@ -520,6 +520,7 @@ time {
   align-self: end;
   justify-self: end;
   min-height: var(--target-min);
+  padding-inline: var(--space-2);
 }
 
 /* Reunião concluída ou com falha ainda não aberta (RF-07, CA-31.4): o selo é texto; a borda
@@ -1331,7 +1332,7 @@ progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 
 .history-link {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "title arrow" "meta arrow" "badge arrow";
+  grid-template-areas: "title arrow" "meta arrow" "badge badge";
   align-content: center;
   align-items: center;
   min-height: var(--target-primary);
@@ -1373,15 +1374,17 @@ progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 
   border-radius: var(--radius-pill);
 }
 #history-clear { background: transparent; color: #43494F; }
-.history-search-capsule :focus-visible { outline-offset: -2px; }
+.history-search-capsule button:focus-visible { outline-offset: -2px; }
 #history-status { margin: var(--space-4) 0 var(--space-2); font-size: 1rem; }
 #history-empty p { margin-top: 0; }
 #history-more { max-width: 100%; }
 
 @media (width < 320px) {
-  .history-item { grid-template-columns: minmax(0, 1fr); }
   .history-search-capsule { gap: 0; padding-inline: var(--space-1); }
   .history-search-icon { width: 16px; }
+}
+@media (width < 375px) {
+  .history-item { grid-template-columns: minmax(0, 1fr); }
 }
 
 .segment { border-bottom: var(--border-width) solid var(--border-light); padding: var(--space-3) 0; }
