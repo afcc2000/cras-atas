@@ -162,6 +162,8 @@
 
 ## Histórico recente
 
+- **2026-12-27 (visual-liquid-glass, V15 no #227, G4).** Implementação de DC-23, DC-26 e DC-27 em `feat/visual-v15` ([#227](https://github.com/afcc2000/cras-atas/pull/227), cache `v24`), com seta `#i-seta` de 20 px em `#consent-details > summary` e dica `#consent-check-hint` posicionada após `.btn-row`.
+
 - **2026-12-27 (visual-liquid-glass, nona emenda G3, risco alto).** Após G3 [#225](https://github.com/afcc2000/cras-atas/pull/225) (`25021ade`) e V14 [#223](https://github.com/afcc2000/cras-atas/pull/223) (`a87d3e66`), reabrir só V15 para o preparo de `VB::test_accordions_open_by_keyboard_with_visible_arrow` (§4.2). Sem mudança de código ou testes nesta emenda.
 
 - **2026-12-27 (visual-liquid-glass, V14 retomada no #223, ciclo 2).** Branch `feat/visual-v14` sincronizada com `sandbox/visual-liquid-glass` @ `25021ade` ([#225](https://github.com/afcc2000/cras-atas/pull/225) sobre [#224](https://github.com/afcc2000/cras-atas/pull/224)), reconciliando este STATE e entregando transição do relógio por conteúdo (`L < M`), prévia sob “Ouvir”/“Pausar” abaixo de 320 px e provas ampliadas de RF-19, RF-20 e RNF-06.
