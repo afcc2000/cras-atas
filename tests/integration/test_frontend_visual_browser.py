@@ -25,7 +25,12 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 from tests.integration import visual_data
-from tests.integration.browser_harness import BrowserHarness, browser_harness, find_browser
+from tests.integration.browser_harness import (
+    BrowserHarness,
+    browser_harness,
+    find_browser,
+    silent_wav,
+)
 
 from cras_atas.schemas import (
     MeetingDetailResponse,
@@ -4348,3 +4353,622 @@ return out;
             assert _contrast_ratio(row["fg"], row["bg"]) >= 6.66, row
         else:
             assert row["noticeRole"] == "status", row
+
+
+# --- V14: player em uma linha com range nativo e nomes dos falantes (DC-30, DC-31) ---------------
+
+V14_KEYS = {
+    **DEVTOOLS_KEYS,
+    "ArrowRight": {"key": "ArrowRight", "code": "ArrowRight", "windowsVirtualKeyCode": 39},
+    "ArrowLeft": {"key": "ArrowLeft", "code": "ArrowLeft", "windowsVirtualKeyCode": 37},
+    "ArrowUp": {"key": "ArrowUp", "code": "ArrowUp", "windowsVirtualKeyCode": 38},
+    "ArrowDown": {"key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40},
+    "PageUp": {"key": "PageUp", "code": "PageUp", "windowsVirtualKeyCode": 33},
+    "PageDown": {"key": "PageDown", "code": "PageDown", "windowsVirtualKeyCode": 34},
+    "Home": {"key": "Home", "code": "Home", "windowsVirtualKeyCode": 36},
+    "End": {"key": "End", "code": "End", "windowsVirtualKeyCode": 35},
+    "CtrlArrowRight": {
+        "key": "ArrowRight", "code": "ArrowRight", "windowsVirtualKeyCode": 39, "modifiers": 2,
+    },
+}
+
+
+class _PlayerInput(_RealInput):
+    """Estende ``_RealInput`` com arraste real de mouse, toque e teclas de busca do player."""
+
+    def run(self) -> None:
+        devtools: _DevTools | None = None
+        seen = 0
+        try:
+            while not self.harness.done.is_set():
+                steps = self.harness.steps
+                if seen >= len(steps):
+                    time.sleep(0.01)
+                    continue
+                label = steps[seen]
+                seen += 1
+                if not label.startswith(("tecla:", "arraste:", "toque:")):
+                    continue
+                if devtools is None:
+                    devtools = _DevTools(_page_socket(self.port))
+                    devtools.call("Emulation.setFocusEmulationEnabled", enabled=True)
+                parts = label.split(":")
+                if parts[0] == "arraste":
+                    x1, y1, x2, y2 = (float(parts[i]) for i in range(3, 7))
+                    devtools.call("Input.dispatchMouseEvent", type="mouseMoved", x=x1, y=y1)
+                    devtools.call(
+                        "Input.dispatchMouseEvent",
+                        type="mousePressed", x=x1, y=y1, button="left", buttons=1, clickCount=1,
+                    )
+                    for step_idx in (1, 2, 3, 4):
+                        mx = x1 + (x2 - x1) * step_idx / 4
+                        my = y1 + (y2 - y1) * step_idx / 4
+                        devtools.call(
+                            "Input.dispatchMouseEvent",
+                            type="mouseMoved", x=mx, y=my, button="left", buttons=1,
+                        )
+                    devtools.call(
+                        "Input.dispatchMouseEvent",
+                        type="mouseReleased", x=x2, y=y2, button="left", buttons=0, clickCount=1,
+                    )
+                    self.sent.append("arraste")
+                elif parts[0] == "toque":
+                    point = {"x": float(parts[3]), "y": float(parts[4])}
+                    devtools.call("Emulation.setTouchEmulationEnabled", enabled=True)
+                    devtools.call(
+                        "Input.dispatchTouchEvent", type="touchStart", touchPoints=[point],
+                    )
+                    if len(parts) >= 7:
+                        end_point = {"x": float(parts[5]), "y": float(parts[6])}
+                        devtools.call(
+                            "Input.dispatchTouchEvent", type="touchMove", touchPoints=[end_point],
+                        )
+                    devtools.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+                    self.sent.append("toque")
+                else:
+                    key = V14_KEYS[parts[1]]
+                    devtools.call("Input.dispatchKeyEvent", type="keyDown", **key)
+                    up = {k: v for k, v in key.items() if k != "text"}
+                    devtools.call("Input.dispatchKeyEvent", type="keyUp", **up)
+                    self.sent.append(parts[1])
+        except BaseException as error:
+            self.error = error
+        finally:
+            if devtools is not None:
+                devtools.close()
+
+
+def test_player_is_one_line_and_a_native_range(browser: Path) -> None:
+    """CA-DC30.1 e CA-DC30.2: player de uma linha (<= 72 px), range nativo, trilho 6 e ponto 20."""
+    meeting = visual_data.longa()
+    script = r"""
+const MEETING = __MEETING__;
+const out = [];
+let thumbRules = [];
+let trackRules = [];
+for (const [width, height] of __WINDOWS__) {
+  await configure({meetings: [MEETING]});
+  const win = await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height});
+  const doc = appDocument();
+  const transcript = await waitFor(() => doc.getElementById("apoio-transcricao"), "transcrição");
+  await doc.fonts.ready;
+  transcript.open = true;
+  await settle(doc);
+  if (!thumbRules.length) {
+    walkRules(doc, (rule) => {
+      if (!rule.selectorText) return;
+      if (rule.selectorText.includes("::-webkit-slider-thumb")) {
+        thumbRules.push({
+          width: rule.style.width,
+          height: rule.style.height,
+          shadow: rule.style.boxShadow,
+          bgImage: rule.style.backgroundImage,
+        });
+      }
+      if (rule.selectorText.includes("::-webkit-slider-runnable-track")) {
+        trackRules.push({
+          height: rule.style.height,
+          bg: rule.style.backgroundColor || rule.style.background,
+          bgImage: rule.style.backgroundImage,
+        });
+      }
+    });
+  }
+  const slot = doc.getElementById("audio-player-slot");
+  const player = doc.querySelector(".audio-player");
+  const controls = doc.querySelector(".audio-player-controls");
+  const toggle = doc.querySelector(".audio-player-toggle");
+  const range = player.querySelector('input[type="range"]');
+  const legacySlider = player.querySelector('[role="slider"]');
+  const progress = player.querySelector("progress.audio-player-progress");
+  const timeNode = player.querySelector(".audio-player-time");
+  const errorBox = player.querySelector(".audio-player-error");
+  // Rola até o meio da transcrição para medir o sticky real (no desktop, abaixo da barra de 64 px).
+  const midSpeech = doc.getElementById("trecho-20");
+  midSpeech.scrollIntoView({block: "center"});
+  await settle(doc);
+  const slotStickyTop = box(slot).y;
+  win.scrollTo(0, 0);
+  await settle(doc);
+  out.push({
+    width, height,
+    overflow: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
+    errorHidden: errorBox ? errorBox.hidden : false,
+    slotBox: box(slot),
+    playerBox: box(player),
+    controlsBox: box(controls),
+    toggleBox: box(toggle),
+    rangeFound: Boolean(range),
+    legacyFound: Boolean(legacySlider),
+    rangeAttrs: range ? {
+      min: range.getAttribute("min"),
+      max: range.getAttribute("max"),
+      step: range.getAttribute("step"),
+      label: range.getAttribute("aria-label"),
+      valuetext: range.getAttribute("aria-valuetext"),
+      touchAction: styleOf(range).touchAction,
+      bgImage: styleOf(range).backgroundImage,
+      shadow: styleOf(range).boxShadow,
+    } : null,
+    rangeBox: range ? box(range) : null,
+    progressBox: progress ? box(progress) : null,
+    progressHidden: progress ? progress.getAttribute("aria-hidden") : null,
+    timeBox: timeNode ? box(timeNode) : null,
+    timeText: timeNode ? timeNode.textContent.trim() : "",
+    slotStickyTop,
+  });
+}
+return {rows: out, thumbRules, trackRules};
+"""
+    payload = (
+        script.replace("__MEETING__", json.dumps(meeting))
+        .replace("__WINDOWS__", json.dumps(WINDOWS))
+    )
+    with browser_harness(browser) as harness:
+        result = run(harness, payload, timeout=120, extra_flags=(REDUCE_MOTION,))
+
+    assert result["thumbRules"], result
+    assert any(r["width"] == "20px" and r["height"] == "20px" for r in result["thumbRules"]), result
+    assert all(r["shadow"] in ("", "none") and r["bgImage"] in ("", "none")
+               for r in result["thumbRules"]), result
+    assert any(r["height"] == "6px" for r in result["trackRules"]), result
+
+    for row in result["rows"]:
+        where = f"{row['width']}x{row['height']}"
+        assert row["overflow"] <= 0, (where, row)
+        assert row["errorHidden"], (where, row)
+        assert row["rangeFound"] and not row["legacyFound"], (where, row)
+        assert 63 <= row["controlsBox"]["height"] <= 65, (where, row["controlsBox"])
+        assert row["playerBox"]["height"] <= 72, (where, row["playerBox"])
+        assert row["slotBox"]["height"] <= 72, (where, row["slotBox"])
+        toggle, rbox, tbox = row["toggleBox"], row["rangeBox"], row["timeBox"]
+        assert toggle["width"] == pytest.approx(44, abs=0.5), (where, toggle)
+        assert toggle["height"] == pytest.approx(44, abs=0.5), (where, toggle)
+        assert rbox["width"] >= 44 and rbox["height"] >= 44, (where, rbox)
+        # Uma linha: tocar -> trilho -> tempo, centros alinhados verticalmente.
+        assert toggle["right"] <= rbox["x"] + 1, (where, toggle, rbox)
+        assert rbox["right"] <= tbox["x"] + 1, (where, rbox, tbox)
+        toggle_cy = toggle["y"] + toggle["height"] / 2
+        range_cy = rbox["y"] + rbox["height"] / 2
+        time_cy = tbox["y"] + tbox["height"] / 2
+        assert abs(toggle_cy - range_cy) <= 2 and abs(range_cy - time_cy) <= 2, (where, row)
+        assert row["progressHidden"] == "true", (where, row)
+        assert row["progressBox"]["height"] == pytest.approx(6, abs=0.5), (where, row)
+        attrs = row["rangeAttrs"]
+        assert attrs["min"] == "0" and attrs["max"] == "2400" and attrs["step"] == "1", (where, row)
+        assert attrs["label"] == "Posição do áudio", (where, attrs)
+        assert attrs["valuetext"] == "0 s de 40 min", (where, attrs)
+        assert attrs["touchAction"] == "none", (where, attrs)
+        assert attrs["bgImage"] == "none" and attrs["shadow"] == "none", (where, attrs)
+        assert row["timeText"] == "00:00 / 40:00", (where, row)
+        expected_top = 64 if row["width"] >= 769 and row["height"] >= 480 else 0
+        assert row["slotStickyTop"] == pytest.approx(expected_top, abs=1), (where, row)
+
+
+def test_player_moves_by_drag_touch_and_keys(browser: Path) -> None:
+    """CA-DC30.3: arrastar com mouse, tocar e teclas (5 s, 30 s, Home/End) movem o áudio."""
+    meeting = visual_data.longa()
+    script = r"""
+const MEETING = __MEETING__;
+await configure({meetings: [MEETING]});
+const win = await openApp(`#/reuniao/${MEETING.meeting.id}`, {width: 375, height: 812});
+const doc = appDocument();
+win.focus();
+const transcript = await waitFor(() => doc.getElementById("apoio-transcricao"), "transcrição");
+await doc.fonts.ready;
+transcript.open = true;
+await settle(doc);
+const range = doc.querySelector('.audio-player input[type="range"]');
+if (!range) {
+  return {hasRange: false};
+}
+const progress = doc.querySelector(".audio-player-progress");
+const timeNode = doc.querySelector(".audio-player-time");
+range.scrollIntoView({block: "center"});
+await settle(doc);
+
+const snap = () => ({
+  value: Number(range.value),
+  progress: Math.round(progress.value),
+  valuetext: range.getAttribute("aria-valuetext"),
+  clock: timeNode.textContent.trim(),
+});
+const coords = (ratio) => {
+  const r = box(range);
+  const outer = frame.getBoundingClientRect();
+  const x = outer.x + frame.clientLeft + r.x + 10 + (r.width - 20) * ratio;
+  const y = outer.y + frame.clientTop + r.y + r.height / 2;
+  return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+};
+let seq = 0;
+async function sendKey(name) {
+  seq += 1;
+  const done = new Promise((resolve, reject) => {
+    const up = (ev) => {
+      if (!ev.isTrusted) return;
+      doc.removeEventListener("keyup", up, true);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => reject(new Error(`tecla ${name} não chegou`)), 8000);
+    doc.addEventListener("keyup", up, true);
+  });
+  await step(`tecla:${name}:${seq}`);
+  await done;
+  await settle(doc);
+  return snap();
+}
+
+// 1. Arraste real com mouse (de 20% para 50%).
+const [x1, y1] = coords(0.2);
+const [x2, y2] = coords(0.5);
+const dragged = new Promise((resolve) => doc.addEventListener("pointerup", resolve, {once: true}));
+await step(`arraste:range:1:${x1}:${y1}:${x2}:${y2}`);
+await dragged;
+await settle(doc);
+const afterDrag = snap();
+
+// 2. Toque real em 25% do trilho.
+const [tx, ty] = coords(0.25);
+const touched = new Promise((resolve) => doc.addEventListener("touchend", resolve, {once: true}));
+await step(`toque:range:2:${tx}:${ty}`);
+await touched;
+await settle(doc);
+const afterTouch = snap();
+
+// 3. Teclas reais no range focado: 5 s, 30 s, Home, End e atalho com Ctrl ignorado.
+range.focus();
+await settle(doc);
+const keys = {};
+keys.home = await sendKey("Home");
+keys.right = await sendKey("ArrowRight");
+keys.up = await sendKey("ArrowUp");
+keys.left = await sendKey("ArrowLeft");
+keys.pageUp = await sendKey("PageUp");
+keys.pageDown = await sendKey("PageDown");
+keys.down = await sendKey("ArrowDown");
+keys.ctrlRight = await sendKey("CtrlArrowRight");
+keys.end = await sendKey("End");
+
+return {hasRange: true, afterDrag, afterTouch, keys};
+"""
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        pointer = _PlayerInput(harness, port)
+        pointer.start()
+        try:
+            result = run(
+                harness,
+                script.replace("__MEETING__", json.dumps(meeting)),
+                timeout=90,
+                extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"),
+            )
+        finally:
+            harness.done.set()
+            pointer.join(5)
+
+    assert pointer.error is None, pointer.error
+    assert result["hasRange"], result
+    assert 1150 <= result["afterDrag"]["value"] <= 1250, result["afterDrag"]
+    assert abs(result["afterDrag"]["progress"] - result["afterDrag"]["value"]) <= 1, result
+    assert 550 <= result["afterTouch"]["value"] <= 650, result["afterTouch"]
+    assert abs(result["afterTouch"]["progress"] - result["afterTouch"]["value"]) <= 1, result
+    keys = result["keys"]
+    assert keys["home"]["value"] == 0 and keys["home"]["clock"] == "00:00 / 40:00", keys
+    assert keys["right"]["value"] == 5 and keys["right"]["valuetext"] == "5 s de 40 min", keys
+    assert keys["up"]["value"] == 10 and keys["up"]["clock"] == "00:10 / 40:00", keys
+    assert keys["left"]["value"] == 5, keys
+    assert keys["pageUp"]["value"] == 35, keys
+    assert keys["pageDown"]["value"] == 5, keys
+    assert keys["down"]["value"] == 0, keys
+    assert keys["ctrlRight"]["value"] == 0, keys
+    assert keys["end"]["value"] == 2400 and keys["end"]["clock"] == "40:00 / 40:00", keys
+
+
+def test_played_speech_stays_below_the_player(browser: Path) -> None:
+    """CA-DC30.4: fala tocada pela ata ou pela transcrição fica visível abaixo do player."""
+    meeting = visual_data.longa()
+    script = r"""
+const MEETING = __MEETING__;
+const out = [];
+for (const [width, height] of __WINDOWS__) {
+  await configure({meetings: [MEETING]});
+  const win = await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelector(".minutes"), "ata");
+  await doc.fonts.ready;
+  await settle(doc);
+
+  const visibleBottom = () => {
+    const nav = doc.querySelector(".tab-bar");
+    const css = nav && styleOf(nav);
+    if (css && css.position === "fixed" && css.visibility === "visible") {
+      const bar = box(nav);
+      if (bar.y > 0) return Math.min(win.innerHeight, bar.y);
+    }
+    return win.innerHeight;
+  };
+
+  // 1. Clique numa evidência da ata (Decisão 6 -> trecho-6): abre a transcrição e posiciona abaixo.
+  const evidenceBtn = [...doc.querySelectorAll('.minutes button[data-play-from]')]
+    .find((btn) => btn.dataset.segmentAnchor === "trecho-6");
+  evidenceBtn.click();
+  const transcript = doc.getElementById("apoio-transcricao");
+  const player = doc.querySelector(".audio-player");
+  const range = player.querySelector('input[type="range"]');
+  const toggle = doc.querySelector(".audio-player-toggle");
+  await waitFor(
+    () => transcript.open && toggle.textContent.trim() === "Pausar",
+    "tocando trecho-6",
+  );
+  await settle(doc);
+  const seg6 = doc.getElementById("trecho-6");
+  const fromMinutes = {
+    focused: doc.activeElement === seg6,
+    seg: box(seg6),
+    player: box(player),
+    limit: visibleBottom(),
+  };
+
+  // 2. Rola até uma fala ficar parcialmente sob o player fixo e clica no tempo da própria fala.
+  const seg30 = doc.getElementById("trecho-30");
+  seg30.scrollIntoView({block: "start"});
+  await settle(doc);
+  const overlapDelta = (box(seg30).y - box(player).bottom) + 10;
+  if (overlapDelta > 0) {
+    win.scrollBy(0, overlapDelta);
+    await settle(doc);
+  }
+  const timeBtn = seg30.querySelector("button.time-link");
+  timeBtn.click();
+  await settle(doc);
+  const fromTranscript = {
+    seg: box(seg30),
+    player: box(player),
+    limit: visibleBottom(),
+    rangeValue: range ? Number(range.value) : null,
+  };
+
+  out.push({width, height, hasRange: Boolean(range), fromMinutes, fromTranscript});
+}
+return out;
+"""
+    payload = (
+        script.replace("__MEETING__", json.dumps(meeting))
+        .replace("__WINDOWS__", json.dumps(WINDOWS))
+    )
+    with browser_harness(browser) as harness:
+        harness.api.audio = silent_wav(1000, rate=4000)
+        rows = run(harness, payload, timeout=120, extra_flags=(REDUCE_MOTION,))
+
+    for row in rows:
+        where = f"{row['width']}x{row['height']}"
+        assert row["hasRange"], (where, row)
+        for source in ("fromMinutes", "fromTranscript"):
+            check = row[source]
+            assert check["player"]["height"] <= 72, (where, source, check)
+            assert check["seg"]["y"] >= check["player"]["bottom"] - 0.5, (where, source, check)
+            assert check["seg"]["y"] < check["limit"] - 20, (where, source, check)
+        assert row["fromMinutes"]["focused"], (where, row["fromMinutes"])
+        assert row["fromTranscript"]["rangeValue"] == int(
+            meeting["segments"][29]["start_sec"]
+        ), (where, row["fromTranscript"])
+
+
+def test_speakers_can_be_heard_and_named_with_transcript_closed(browser: Path) -> None:
+    """CA-DC31.1 a .4: Ouvir/Pausar, 1ª frase, Salvar nomes ativo só com mudança e reconexão."""
+    meeting = visual_data.longa()
+    script = r"""
+const MEETING = __MEETING__;
+const out = {};
+for (const [width, height] of [[375, 812], [1265, 800]]) {
+  await configure({meetings: [MEETING]});
+  const win = await openApp(`#/reuniao/${MEETING.meeting.id}`, {width, height});
+  const doc = appDocument();
+  const participants = await waitFor(
+    () => doc.getElementById("apoio-participantes"), "participantes",
+  );
+  const transcript = doc.getElementById("apoio-transcricao");
+  await doc.fonts.ready;
+  participants.open = true;
+  await settle(doc);
+
+  const form = () => participants.querySelector("form");
+  const submit = () => form().querySelector('button[type="submit"]');
+  const playButtons = () => [...form().querySelectorAll("button[data-play-from]")];
+  const quotes = () => [...form().querySelectorAll(".speaker-quote")];
+  const inputs = () => [...form().querySelectorAll("input[data-speaker-key]")];
+  const labelsOf = () => playButtons().map((btn) => ({
+    text: btn.textContent.trim(),
+    icon: btn.querySelector("svg.ui-icon use")?.getAttribute("href"),
+    playFrom: btn.dataset.playFrom,
+    box: box(btn),
+  }));
+
+  if (playButtons().length !== 3 || quotes().length !== 3) {
+    return {missingSpeakerPreview: true, count: playButtons().length, quotes: quotes().length};
+  }
+
+  const initialDisabled = submit().disabled;
+  const initialButtons = labelsOf();
+  const quoteChecks = quotes().map((node) => {
+    const s = styleOf(node);
+    const r = box(node);
+    const lh = parseFloat(s.lineHeight) || 24;
+    return {
+      text: node.textContent.trim(),
+      nowrap: s.whiteSpace === "nowrap",
+      ellipsis: s.textOverflow === "ellipsis",
+      overflowX: s.overflowX === "hidden",
+      oneLine: r.height > 0 && r.height <= lh * 1.5,
+    };
+  });
+
+  // Ouvir falante 1 -> vira Pausar; depois Ouvir falante 2 -> 1 volta a Ouvir e 2 vira Pausar.
+  playButtons()[0].click();
+  await waitFor(() => playButtons()[0].textContent.trim() === "Pausar", "falante 1 tocando");
+  const playingFirst = labelsOf();
+
+  playButtons()[1].click();
+  await waitFor(
+    () => playButtons()[1].textContent.trim() === "Pausar"
+      && playButtons()[0].textContent.trim() === "Ouvir",
+    "falante 2 tocando",
+  );
+  const playingSecond = labelsOf();
+
+  // Ouvir falante 3 (60 s) e pausar pelo próprio botão do falante 3.
+  playButtons()[2].click();
+  await waitFor(
+    () => playButtons()[2].textContent.trim() === "Pausar"
+      && playButtons()[1].textContent.trim() === "Ouvir",
+    "falante 3 tocando",
+  );
+  const playingThird = labelsOf();
+  playButtons()[2].click();
+  await waitFor(() => playButtons()[2].textContent.trim() === "Ouvir", "falante 3 pausado");
+  const afterPause = labelsOf();
+
+  // Digitar muda o estado de "Salvar nomes"; voltar ao nome salvo desativa de novo.
+  const firstInput = inputs()[0];
+  const originalFirst = firstInput.value;
+  firstInput.value = "Helena Costa";
+  firstInput.dispatchEvent(new win.Event("input", {bubbles: true}));
+  const activeAfterEdit = !submit().disabled;
+
+  firstInput.value = `  ${originalFirst}  `;
+  firstInput.dispatchEvent(new win.Event("input", {bubbles: true}));
+  const disabledWhenReverted = submit().disabled;
+
+  firstInput.value = "Helena Costa";
+  firstInput.dispatchEvent(new win.Event("input", {bubbles: true}));
+  const activeAgain = !submit().disabled;
+
+  // Queda e reconexão: preserva acordeão aberto, transcrição fechada, nome digitado e botão ativo.
+  const realFetch = win.fetch.bind(win);
+  win.fetch = (input, init) => (String(input.url || input).includes("/api/v1/health")
+    ? Promise.reject(new win.TypeError("Failed to fetch"))
+    : realFetch(input, init));
+  win.dispatchEvent(new win.Event("offline"));
+  await waitFor(() => !doc.getElementById("offline-banner").hidden, "banner offline");
+  const disabledOffline = submit().disabled;
+
+  win.fetch = realFetch;
+  doc.getElementById("btn-retry-connection").click();
+  await waitFor(() => doc.getElementById("offline-banner").hidden, "reconectado");
+  await waitFor(
+    () => inputs()[0]?.value === "Helena Costa" && !submit().disabled,
+    "nome e botão restaurados após reconexão",
+  );
+  const afterReconnect = {
+    participantsOpen: doc.getElementById("apoio-participantes").open,
+    transcriptOpen: doc.getElementById("apoio-transcricao").open,
+    typedValue: inputs()[0].value,
+    submitEnabled: !submit().disabled,
+  };
+
+  // Nomeia os 3 participantes com a transcrição fechada e salva.
+  const newNames = ["Helena Costa", "Marcos Lima", "Sofia Alves"];
+  inputs().forEach((input, idx) => {
+    input.value = newNames[idx];
+    input.dispatchEvent(new win.Event("input", {bubbles: true}));
+  });
+  const transcriptClosedBeforeSave = !doc.getElementById("apoio-transcricao").open;
+  submit().click();
+  await waitFor(
+    async () => (await apiRequests()).some(
+      (req) => req.method === "PATCH" && req.path.endsWith("/speakers"),
+    ),
+    "PATCH /speakers",
+  );
+  await waitFor(
+    () => inputs()[2]?.value === "Sofia Alves" && submit().disabled,
+    "salvo e botão desativado de novo",
+  );
+  await settle(doc);
+
+  out[width] = {
+    overflow: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
+    initialDisabled,
+    initialButtons,
+    quoteChecks,
+    playingFirst,
+    playingSecond,
+    playingThird,
+    afterPause,
+    activeAfterEdit,
+    disabledWhenReverted,
+    activeAgain,
+    disabledOffline,
+    afterReconnect,
+    transcriptClosedBeforeSave,
+    transcriptClosedAtEnd: !transcript.isConnected
+      ? !doc.getElementById("apoio-transcricao").open
+      : !doc.getElementById("apoio-transcricao").open,
+    savedValues: inputs().map((input) => input.value),
+    disabledAfterSave: submit().disabled,
+    minutesOwners: doc.querySelector(".minutes").textContent,
+  };
+}
+return out;
+"""
+    with browser_harness(browser) as harness:
+        harness.api.audio = silent_wav(120)
+        result = run(
+            harness,
+            script.replace("__MEETING__", json.dumps(meeting)),
+            timeout=120,
+            extra_flags=(REDUCE_MOTION,),
+        )
+
+    assert not result.get("missingSpeakerPreview"), result
+    expected_sentences = list(visual_data.SENTENCES[:3])
+    for width in ("375", "1265"):
+        row = result[width]
+        assert row["overflow"] <= 0, (width, row)
+        assert row["initialDisabled"], (width, row)
+        assert [b["playFrom"] for b in row["initialButtons"]] == ["0", "30", "60"], (width, row)
+        for btn in row["initialButtons"]:
+            assert btn["text"] == "Ouvir" and btn["icon"] == "#i-tocar", (width, btn)
+            assert btn["box"]["width"] >= 44 and btn["box"]["height"] >= 44, (width, btn)
+        assert [q["text"] for q in row["quoteChecks"]] == expected_sentences, (width, row)
+        for q in row["quoteChecks"]:
+            assert q["nowrap"] and q["ellipsis"] and q["overflowX"] and q["oneLine"], (width, q)
+        assert [b["text"] for b in row["playingFirst"]] == ["Pausar", "Ouvir", "Ouvir"], row
+        assert row["playingFirst"][0]["icon"] == "#i-pausar", row
+        assert [b["text"] for b in row["playingSecond"]] == ["Ouvir", "Pausar", "Ouvir"], row
+        assert [b["text"] for b in row["playingThird"]] == ["Ouvir", "Ouvir", "Pausar"], row
+        assert [b["text"] for b in row["afterPause"]] == ["Ouvir", "Ouvir", "Ouvir"], row
+        assert row["activeAfterEdit"] and row["disabledWhenReverted"] and row["activeAgain"], row
+        assert row["disabledOffline"], row
+        assert row["afterReconnect"] == {
+            "participantsOpen": True,
+            "transcriptOpen": False,
+            "typedValue": "Helena Costa",
+            "submitEnabled": True,
+        }, (width, row["afterReconnect"])
+        assert row["transcriptClosedBeforeSave"] and row["transcriptClosedAtEnd"], (width, row)
+        assert row["savedValues"] == ["Helena Costa", "Marcos Lima", "Sofia Alves"], (width, row)
+        assert row["disabledAfterSave"], (width, row)
+        for renamed in ("Helena Costa", "Marcos Lima", "Sofia Alves"):
+            assert f"Responsável: {renamed}" in row["minutesOwners"], (width, renamed)
