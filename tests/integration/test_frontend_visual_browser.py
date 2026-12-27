@@ -3963,7 +3963,18 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
     .some((button) => !button.hidden && button.offsetWidth > 0
       && button.scrollWidth > button.clientWidth);
   const more = d.getElementById("history-more");
+  const focusFits = async (node) => {
+    node.focus();
+    await settle(d);
+    const focus = box(node);
+    const tab = d.querySelector(".tab-bar");
+    const nav = box(tab);
+    return d.activeElement === node && focus.y >= 6 && focus.bottom <= h - 6
+      && (styleOf(tab).position !== "fixed"
+        || focus.bottom + 6 <= nav.y || focus.y - 6 >= nav.bottom);
+  };
   const bad = [overflow(), truncation()];
+  bad.push(!await focusFits(rows()[0].querySelector(".history-link")), !await focusFits(more));
   more.click();
   await waitFor(() => rows().length === 23, "carregou 23");
   const deleteGap = Math.min(...rows().map((row) => {
@@ -3982,15 +3993,18 @@ for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800
   bad.push(overflow(), truncation());
   d.getElementById("history-clear").click();
   await waitFor(() => count.textContent === "23 reuniões.", "limpou busca");
-  const focus = box(query);
-  const tab = d.querySelector(".tab-bar");
-  const fixedTab = styleOf(tab).position === "fixed";
-  const nav = box(tab);
-  const focusVisible = d.activeElement === query && focus.y >= 0 && focus.bottom <= h
-    && (!fixedTab || focus.bottom <= nav.y || focus.y >= nav.bottom);
+  const focusVisible = d.activeElement === query && await focusFits(query);
+  query.value = "zzznada";
+  d.getElementById("history-search").requestSubmit();
+  const emptyClear = d.getElementById("history-empty-clear");
+  await waitFor(() => emptyClear.offsetHeight, "sem resultado");
+  bad.push(!await focusFits(emptyClear), overflow(), truncation());
+  emptyClear.click();
+  await waitFor(() => count.textContent === "23 reuniões.", "restaurou a lista");
   more.click();
   await waitFor(() => rows().length === 23, "carregou página seguinte");
   const monthCount = months().length;
+  bad.push(!await focusFits(rows().at(-1).querySelector(".btn-tertiary-danger")));
   await deleteHistoryRow(d, rows()[0]);
   const afterOne = months().length;
   const lastMonth = months().at(-1).dataset.monthKey;
