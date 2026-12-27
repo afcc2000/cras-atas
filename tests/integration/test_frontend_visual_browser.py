@@ -3822,3 +3822,187 @@ return out;
             assert row["cancel"]["right"] <= row["save"]["x"] + 1.0, row
         assert row["scrollMargin"] >= row["bar"]["height"] + row["inset"] - 1.0, row
         assert row["field"]["bottom"] <= row["bar"]["y"] + 1.0, row
+
+
+HISTORY_JS = r"""
+async function openHistory(meetings, width = 375, height = 812) {
+  await configure({meetings});
+  const win = await openApp("#/historico", {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.querySelector(".history-item"), "lista do histórico");
+  await doc.fonts.ready;
+  await settle(doc);
+  return {doc, win};
+}
+"""
+
+
+def test_history_is_one_card_grouped_by_month(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc} = await openHistory(__CASES__, 375, 812);
+const list = doc.getElementById("history-list");
+const monthsBefore = [...list.querySelectorAll("li.history-month")]
+  .map((node) => node.textContent.trim());
+const rowsBefore = [...list.querySelectorAll("li.history-item")];
+const minRowHeight = Math.min(...rowsBefore.map((node) => box(node).height));
+const firstTitle = rowsBefore[0].querySelector(".history-link strong");
+const noUnderline = styleOf(firstTitle).textDecorationLine === "none";
+const hasArrow = Boolean(rowsBefore[0].querySelector(".history-arrow"));
+const hasUnseen = rowsBefore.some((node) => node.textContent.includes("nova"));
+const moreBtn = doc.getElementById("history-more");
+const moreVisible = !moreBtn.hidden;
+moreBtn.click();
+await waitFor(() => list.querySelectorAll("li.history-item").length === 23, "23 reuniões");
+const monthsAfter = [...list.querySelectorAll("li.history-month")]
+  .map((node) => node.textContent.trim());
+const uniqueMonths = new Set(monthsAfter).size === monthsAfter.length;
+const lastMonthKey = list.querySelectorAll("li.history-month")[monthsAfter.length - 1]
+  ?.dataset.monthKey;
+const lastMonthItems = [...list.querySelectorAll("li.history-item")]
+  .filter((node) => node.dataset.monthKey === lastMonthKey);
+for (const item of lastMonthItems) {
+  item.querySelector(".btn-tertiary-danger").click();
+  const dialog = await waitFor(() => doc.querySelector("#confirm-dialog[open]"), "diálogo");
+  dialog.querySelector("[data-confirm-ok]").click();
+  await waitFor(() => !item.isConnected, "item excluído");
+}
+const monthsAfterDelete = [...list.querySelectorAll("li.history-month")]
+  .map((node) => node.dataset.monthKey);
+return {
+  listBorder: styleOf(list).borderTopWidth,
+  monthsBefore, monthsAfter, uniqueMonths,
+  minRowHeight, noUnderline, hasArrow, hasUnseen, moreVisible,
+  lastMonthRemoved: Boolean(lastMonthKey && !monthsAfterDelete.includes(lastMonthKey)),
+};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result["monthsBefore"]) >= 1, result
+    assert result["uniqueMonths"], result
+    assert result["minRowHeight"] >= 72, result
+    assert result["noUnderline"], result
+    assert result["hasArrow"], result
+    assert result["hasUnseen"], result
+    assert result["moreVisible"], result
+    assert result["listBorder"] != "0px", result
+    assert result["lastMonthRemoved"], result
+
+
+def test_delete_is_separate_from_the_link(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc, win} = await openHistory(__CASES__, 375, 812);
+const row = doc.querySelector("li.history-item");
+const link = row.querySelector("a.history-link");
+const del = row.querySelector("button.btn-tertiary-danger");
+const linkBox = box(link);
+const delBox = box(del);
+const siblings = link.parentElement === del.parentElement
+  && !link.contains(del) && !del.contains(link);
+const gap = delBox.x - linkBox.right;
+const aria = del.getAttribute("aria-label") || "";
+link.click();
+await waitFor(() => win.location.hash.startsWith("#/reuniao/"), "navegou para reunião");
+const dialogOpened = Boolean(doc.querySelector("#confirm-dialog[open]"));
+return {siblings, gap, delW: delBox.width, delH: delBox.height, aria, dialogOpened};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)),
+                     extra_flags=(REDUCE_MOTION,))
+    assert result["siblings"], result
+    assert result["delW"] >= 44 and result["delH"] >= 44, result
+    assert result["gap"] >= 11.5, result
+    assert result["aria"].startswith("Excluir definitivamente: "), result
+    assert not result["dialogOpened"], result
+
+
+def test_search_field_is_compact_and_clearable(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc} = await openHistory(__CASES__, 375, 812);
+const capsule = doc.querySelector(".history-search-capsule");
+const firstRow = doc.querySelector("li.history-item");
+const firstRowY = box(firstRow).y;
+const submit = doc.querySelector("#history-search button[type='submit']");
+const clearBtn = doc.getElementById("history-clear");
+const status = doc.getElementById("history-status");
+const input = doc.getElementById("history-q");
+input.value = "Revisão";
+input.dispatchEvent(new Event("input", {bubbles: true}));
+await settle(doc);
+const clearColor = styleOf(clearBtn).color;
+const clearVisible = !clearBtn.hidden;
+submit.click();
+await waitFor(() => status.textContent === "5 reuniões.", "busca concluída");
+const filteredCount = doc.querySelectorAll("li.history-item").length;
+clearBtn.click();
+await waitFor(() => status.textContent.includes("23 reuniões"), "lista restaurada");
+const focusedAfterClear = doc.activeElement === input;
+const viewports = [];
+for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800],[1265,800]]) {
+  const {doc: d, win: wn} = await openHistory(__CASES__, w, h);
+  viewports.push({w, overflow: d.documentElement.scrollWidth > wn.innerWidth + 1});
+}
+return {
+  hasCapsule: Boolean(capsule),
+  capsuleHeight: capsule ? box(capsule).height : 0,
+  submitHeight: box(submit).height,
+  firstRowY,
+  statusFont: parseFloat(styleOf(status).fontSize),
+  hasIcon: Boolean(capsule?.querySelector(".history-search-icon")),
+  clearColor, clearVisible, filteredCount, focusedAfterClear,
+  viewports,
+};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert result["hasCapsule"], result
+    assert result["capsuleHeight"] == pytest.approx(56, abs=2), result
+    assert result["submitHeight"] >= 44, result
+    assert result["firstRowY"] <= 300, result
+    assert result["statusFont"] == pytest.approx(16, abs=0.5), result
+    assert result["hasIcon"], result
+    assert result["clearVisible"], result
+    assert result["clearColor"] == "rgb(67, 73, 79)", result
+    assert 0 < result["filteredCount"] < 20, result
+    assert result["focusedAfterClear"], result
+    for vp in result["viewports"]:
+        assert not vp["overflow"], vp
+
+
+def test_empty_search_can_be_cleared(browser: Path) -> None:
+    meetings = visual_data.historico_23()
+    script = HISTORY_JS + r"""
+const {doc} = await openHistory(__CASES__, 375, 812);
+const input = doc.getElementById("history-q");
+const form = doc.getElementById("history-search");
+const status = doc.getElementById("history-status");
+const emptyBox = doc.getElementById("history-empty");
+const emptyClear = doc.getElementById("history-empty-clear");
+input.value = "zzznada";
+input.dispatchEvent(new Event("input", {bubbles: true}));
+form.requestSubmit();
+await waitFor(() => status.textContent.includes("Nenhuma reunião encontrada"), "vazio");
+const emptyText = emptyBox ? emptyBox.textContent.trim() : "";
+const emptyVisible = Boolean(emptyBox && !emptyBox.hidden);
+emptyClear.click();
+await waitFor(() => status.textContent.includes("23 reuniões"), "restaurou 23");
+return {
+  emptyText, emptyVisible,
+  restoredRows: doc.querySelectorAll("li.history-item").length,
+  moreVisible: !doc.getElementById("history-more").hidden,
+  focused: doc.activeElement === input,
+};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(meetings)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert result["emptyVisible"], result
+    assert "Tente outra palavra ou uma data, como 15/12/2026." in result["emptyText"], result
+    assert "Limpar busca" in result["emptyText"], result
+    assert result["restoredRows"] == 20, result
+    assert result["moreVisible"], result
+    assert result["focused"], result
