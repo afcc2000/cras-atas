@@ -553,6 +553,10 @@ const TRANSCRIPTION_ERROR_TEXTS = {
   asr_failed: "Não foi possível transcrever este áudio no modo alternativo. Processe de novo no modo padrão ou tente o modo alternativo outra vez.",
 };
 
+function hasProgressPct(value) {
+  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+}
+
 export function renderProcessingCard(
   meeting,
   { onReprocess, onDelete, canRequestNotification = null, onRequestNotification = null },
@@ -560,12 +564,12 @@ export function renderProcessingCard(
   const failed = meeting.status === "failed";
   const noSpeech = failed && meeting.error_code === "no_speech_detected";
   const cohereFailed = failed && meeting.asr_provider === "cohere_transcribe";
-  const pct = Math.max(0, Math.min(100, Number(meeting.progress_pct || 0)));
+  const hasPct = hasProgressPct(meeting.progress_pct);
+  const pct = hasPct ? Math.max(0, Math.min(100, Number(meeting.progress_pct))) : 0;
+  const stageLabel = meeting.stage_label || "Na fila";
   const card = el("div", { className: "card", attrs: { id: "processamento" } }, [
     el("h2", {
-      text: noSpeech
-        ? "Nenhuma fala detectada"
-        : failed ? "O processamento falhou" : "Processando a reunião",
+      text: failed ? (meeting.title || "Reunião") : "Processando a reunião",
     }),
   ]);
   if (failed) {
@@ -574,23 +578,29 @@ export function renderProcessingCard(
         el("p", {
           className: "notice",
           attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
-          text: meeting.error_message
-            || "Nenhuma fala foi detectada. Verifique o microfone, o volume da gravação ou se o arquivo contém vozes.",
-        }),
+        }, [
+          icon("aviso"),
+          el("span", { text: meeting.error_message || "Não encontramos fala neste áudio." }),
+        ]),
         el("p", {
-          text: "O áudio original continua guardado no PC. Você pode processá-lo novamente ou enviar outro áudio.",
+          text: "O áudio continua guardado no PC.",
         }),
       );
     } else {
       const codedText = TRANSCRIPTION_ERROR_TEXTS[meeting.error_code];
       card.append(
-        el("p", { className: "notice is-error", attrs: { role: "alert" }, text: codedText || meeting.error_message || "Não foi possível processar este áudio." }),
+        el("p", { className: "notice is-error", attrs: { role: "alert" } }, [
+          icon("aviso"),
+          el("span", {
+            text: codedText || meeting.error_message || "Não foi possível transcrever o áudio.",
+          }),
+        ]),
         el("p", {
           text: codedText
-            ? "O áudio original continua guardado no PC."
+            ? "O áudio continua guardado no PC."
             : cohereFailed
-              ? "O áudio original continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
-              : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
+              ? "O áudio continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
+              : "O áudio continua guardado no PC.",
         }),
       );
     }
@@ -598,11 +608,20 @@ export function renderProcessingCard(
     const hint = stageHintText(meeting.status);
     const eta = etaText(meeting.eta);
     card.append(
-      el("p", {
-        attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
-        dataset: { stage: "" },
-        text: `${meeting.stage_label || "Na fila"} · ${pct}%`,
-      }),
+      el("p", { className: "processing-status-row" }, [
+        el("span", {
+          className: "processing-pct",
+          dataset: { progressPct: "" },
+          attrs: { hidden: !hasPct },
+          text: hasPct ? `${pct}%` : "",
+        }),
+        el("span", {
+          className: "processing-stage",
+          attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
+          dataset: { stage: "" },
+          text: stageLabel,
+        }),
+      ]),
       el("progress", {
         attrs: { max: "100", value: String(pct), "aria-label": "Progresso do processamento" },
       }),
@@ -711,10 +730,19 @@ export function updateProcessingCard(card, status) {
   if (!card) {
     return;
   }
-  const pct = Math.max(0, Math.min(100, Number(status.progress_pct || 0)));
+  const hasPct = hasProgressPct(status.progress_pct);
+  const pct = hasPct ? Math.max(0, Math.min(100, Number(status.progress_pct))) : 0;
+  const pctNode = card.querySelector("[data-progress-pct]");
+  if (pctNode) {
+    pctNode.hidden = !hasPct;
+    pctNode.textContent = hasPct ? `${pct}%` : "";
+  }
   const stage = card.querySelector("[data-stage]");
   if (stage) {
-    stage.textContent = `${status.stage_label || "Na fila"} · ${pct}%`;
+    const stageLabel = status.stage_label || "Na fila";
+    if (stage.textContent !== stageLabel) {
+      stage.textContent = stageLabel;
+    }
   }
   const bar = card.querySelector("progress");
   if (bar) {

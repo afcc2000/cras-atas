@@ -4150,3 +4150,201 @@ return {
     assert result["restoredRows"] == 20, result
     assert result["moreVisible"], result
     assert result["focused"], result
+
+
+PROCESSING_JS = r"""
+async function openMeetingCase(detail, width = 375, height = 812) {
+  await configure({meetings: [detail]});
+  const win = await openApp(`#/reuniao/${detail.meeting.id}`, {width, height});
+  const doc = appDocument();
+  await waitFor(() => doc.getElementById("processamento"), "card de processamento");
+  await doc.fonts.ready;
+  await settle(doc);
+  return {doc, win, card: doc.getElementById("processamento")};
+}
+"""
+
+
+def test_processing_shows_percentage_and_announces_stage_only(browser: Path) -> None:
+    detail = visual_data.processando()
+    script = PROCESSING_JS + r"""
+const rows = [];
+for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800],[1265,800]]) {
+  const {doc, card} = await openMeetingCase(__DETAIL__, w, h);
+  const pctNode = card.querySelector(".processing-pct");
+  const stageNode = card.querySelector("[data-stage]");
+  const bar = card.querySelector("progress");
+  const backLink = [...card.querySelectorAll("a")]
+    .find((node) => node.textContent.trim() === "Voltar ao histórico");
+  const liveNodes = [...card.querySelectorAll("[role='status'], [aria-live]")];
+  const liveText = liveNodes.map((node) => node.textContent.trim()).join(" ");
+  const pctBox = pctNode ? box(pctNode) : null;
+  const stageBox = stageNode ? box(stageNode) : null;
+  const barBox = bar ? box(bar) : null;
+  const barStyle = bar ? styleOf(bar) : null;
+  const overflow = doc.documentElement.scrollWidth > doc.documentElement.clientWidth;
+  rows.push({
+    w, h, overflow,
+    pctText: pctNode ? pctNode.textContent.trim() : "",
+    pctFont: pctNode ? parseFloat(styleOf(pctNode).fontSize) : 0,
+    stageText: stageNode ? stageNode.textContent.trim() : "",
+    sameRow: Boolean(pctBox && stageBox && w >= 320
+      && pctBox.right <= stageBox.x + 2
+      && Math.abs((pctBox.y + pctBox.height / 2) - (stageBox.y + stageBox.height / 2)) < 24),
+    barHeight: barBox ? barBox.height : 0,
+    barRadius: barStyle ? parseFloat(barStyle.borderRadius) : 0,
+    hasBack: Boolean(backLink && backLink.getAttribute("href") === "#/historico"),
+    liveHasPct: liveText.includes("%"),
+    liveText,
+  });
+}
+const {doc, card} = await openMeetingCase(__DETAIL__, 375, 812);
+const views = await import("/js/views.js");
+const stageEl = card.querySelector("[data-stage]");
+const pctEl = card.querySelector(".processing-pct");
+const initialLive = stageEl ? stageEl.textContent.trim() : "";
+views.updateProcessingCard(card, {
+  status: "transcribing",
+  stage_label: "Transcrevendo a fala",
+  progress_pct: 46,
+  eta: null,
+});
+await settle(doc);
+const afterPctTick = {
+  pct: pctEl ? pctEl.textContent.trim() : "",
+  pctHidden: pctEl ? pctEl.hidden : true,
+  live: stageEl ? stageEl.textContent.trim() : "",
+};
+views.updateProcessingCard(card, {
+  status: "diarizing",
+  stage_label: "Identificando participantes",
+  progress_pct: 60,
+  eta: null,
+});
+await settle(doc);
+const afterStageChange = {
+  pct: pctEl ? pctEl.textContent.trim() : "",
+  live: stageEl ? stageEl.textContent.trim() : "",
+};
+views.updateProcessingCard(card, {
+  status: "received",
+  stage_label: "Na fila",
+  progress_pct: null,
+  eta: null,
+});
+await settle(doc);
+const afterNullPct = {
+  pct: pctEl ? pctEl.textContent.trim() : "",
+  pctHidden: pctEl ? pctEl.hidden : false,
+  live: stageEl ? stageEl.textContent.trim() : "",
+};
+return {rows, initialLive, afterPctTick, afterStageChange, afterNullPct};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__DETAIL__", json.dumps(detail)), timeout=90,
+                     extra_flags=(REDUCE_MOTION,))
+    for row in result["rows"]:
+        assert not row["overflow"], row
+        assert row["pctText"] == "45%", row
+        assert row["pctFont"] == pytest.approx(40, abs=0.5), row
+        assert row["stageText"] == "Transcrevendo a fala", row
+        if row["w"] >= 320:
+            assert row["sameRow"], row
+        assert row["barHeight"] == pytest.approx(12, abs=0.5), row
+        assert row["barRadius"] >= 6, row
+        assert row["hasBack"], row
+        assert not row["liveHasPct"], row
+        assert row["liveText"] == "Transcrevendo a fala", row
+    assert result["initialLive"] == "Transcrevendo a fala"
+    assert result["afterPctTick"] == {
+        "pct": "46%", "pctHidden": False, "live": "Transcrevendo a fala",
+    }
+    assert result["afterStageChange"] == {
+        "pct": "60%", "live": "Identificando participantes",
+    }
+    assert result["afterNullPct"] == {
+        "pct": "", "pctHidden": True, "live": "Na fila",
+    }
+
+
+def _relative_luminance(rgb: tuple[int, int, int]) -> float:
+    channels = []
+    for value in rgb:
+        srgb = value / 255.0
+        channels.append(srgb / 12.92 if srgb <= 0.03928 else ((srgb + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _contrast_ratio(fg: str, bg: str) -> float:
+    def parse(color: str) -> tuple[int, int, int]:
+        inner = color[color.index("(") + 1 : color.index(")")]
+        r, g, b = (int(float(part.strip())) for part in inner.split(",")[:3])
+        return (r, g, b)
+
+    l1 = _relative_luminance(parse(fg))
+    l2 = _relative_luminance(parse(bg))
+    lighter, darker = max(l1, l2), min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_failure_is_said_once_with_its_actions(browser: Path) -> None:
+    falha_default = visual_data.falha()
+    falha_default["meeting"]["error_message"] = None
+    sem_fala_default = visual_data.sem_fala()
+    sem_fala_default["meeting"]["error_message"] = None
+    cases = [
+        ("falha", falha_default, "Não foi possível transcrever o áudio.",
+         ["Processar novamente", "Excluir definitivamente"]),
+        ("sem-fala", sem_fala_default, "Não encontramos fala neste áudio.",
+         ["Processar novamente", "Gravar ou importar outro áudio", "Excluir definitivamente"]),
+        ("falha-msg", visual_data.falha(), visual_data.falha()["meeting"]["error_message"],
+         ["Processar novamente", "Excluir definitivamente"]),
+    ]
+    script = PROCESSING_JS + r"""
+const out = [];
+for (const [name, detail] of __CASES__) {
+  for (const [w, h] of [[195,422],[320,640],[375,812],[640,400],[768,800],[769,800],[1265,800]]) {
+    const {doc, card} = await openMeetingCase(detail, w, h);
+    const notice = card.querySelector(".notice");
+    const heading = card.querySelector("h2");
+    const iconUse = notice ? notice.querySelector("svg.ui-icon use") : null;
+    const noticeStyle = notice ? styleOf(notice) : null;
+    const buttons = [...card.querySelectorAll("button, a.button-link")]
+      .map((node) => node.textContent.trim());
+    const overflow = doc.documentElement.scrollWidth > doc.documentElement.clientWidth;
+    out.push({
+      name, w, h, overflow,
+      fullText: card.textContent,
+      headingText: heading ? heading.textContent.trim() : "",
+      noticeText: notice ? notice.textContent.trim() : "",
+      noticeRole: notice ? notice.getAttribute("role") : "",
+      hasIcon: Boolean(iconUse && iconUse.getAttribute("href") === "#i-aviso"),
+      fg: noticeStyle ? noticeStyle.color : "",
+      bg: noticeStyle ? noticeStyle.backgroundColor : "",
+      buttons,
+    });
+  }
+}
+return out;
+"""
+    payload = [[name, detail] for name, detail, _, _ in cases]
+    expected_by_name = {name: (phrase, buttons) for name, _, phrase, buttons in cases}
+    with browser_harness(browser) as harness:
+        rows = run(harness, script.replace("__CASES__", json.dumps(payload)), timeout=90,
+                   extra_flags=(REDUCE_MOTION,))
+    for row in rows:
+        phrase, required_buttons = expected_by_name[row["name"]]
+        assert not row["overflow"], row
+        assert row["hasIcon"], row
+        assert row["noticeText"] == phrase, row
+        assert row["fullText"].count(phrase) == 1, row
+        assert phrase not in row["headingText"], row
+        assert "O áudio continua guardado no PC." in row["fullText"], row
+        for label in required_buttons:
+            assert label in row["buttons"], (label, row)
+        if row["name"].startswith("falha"):
+            assert row["fg"] == "rgb(158, 47, 27)", row
+            assert row["bg"] == "rgb(242, 245, 247)", row
+            assert _contrast_ratio(row["fg"], row["bg"]) >= 6.66, row
+        else:
+            assert row["noticeRole"] == "status", row

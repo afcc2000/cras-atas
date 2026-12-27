@@ -538,6 +538,66 @@ time {
   font-weight: 500;
 }
 
+/* Processando, falha e sem fala (V13, DC-33 e DC-34 / RF-25). */
+.processing-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.processing-pct {
+  flex: 0 0 auto;
+  color: var(--ink-dark);
+  font-size: 2.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 300;
+  line-height: 1.05;
+}
+.processing-stage {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--ink-body);
+  font-size: 1rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+#processamento progress {
+  height: 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  appearance: none;
+  background: var(--bg-ice);
+}
+#processamento progress::-webkit-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--bg-ice);
+}
+#processamento progress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+}
+#processamento progress::-moz-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+}
+#processamento .notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  background: var(--bg-snow);
+}
+#processamento .notice .ui-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+#processamento .notice.is-error {
+  border-color: var(--state-recording-light);
+  background: var(--bg-snow);
+  color: var(--state-recording-light);
+}
+
 .notify-row {
   margin-top: var(--space-4);
 }
