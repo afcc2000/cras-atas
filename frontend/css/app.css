@@ -641,10 +641,10 @@ time {
 
 .audio-player-controls {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-height: 4rem;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
 }
 
 .audio-player-toggle {
@@ -775,6 +775,7 @@ time {
 
 .audio-player-time {
   flex: none;
+  margin-inline-start: auto;
   color: var(--ink-muted-light);
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
@@ -844,13 +845,13 @@ time {
 
   @media (max-width: 374.98px) {
     .audio-player-controls {
-      gap: var(--space-2);
+      column-gap: var(--space-2);
     }
   }
 
-  /* Janela estreita (V8/V14, RNF-06, 195x422): sem piso de largura. Com o erro aberto, a linha de
+  /* Janela estreita (V8/V14, RNF-06, 195x422): sem piso de largura. Com o erro aberto, o bloco de
      controles rola para fora e o erro com "Tentar de novo" fica preso no topo; foco de teclado
-     num controle devolve o player inteiro. --player-controls = altura da linha de controles. */
+     num controle devolve o player inteiro. --player-controls = altura do bloco de controles. */
   @media (max-width: 319.98px) {
     :root .main-content { padding-inline: var(--space-2); }
     :root .site-header { flex-wrap: wrap; }
@@ -862,15 +863,13 @@ time {
     .audio-player-controls {
       min-height: var(--player-controls);
       align-items: center;
-      gap: var(--space-1);
-    }
-    .audio-player-time {
-      max-width: 3.1rem;
-      text-align: right;
-      white-space: normal;
+      column-gap: var(--space-1);
     }
     .speaker-preview {
       flex-wrap: wrap;
+    }
+    .speaker-quote {
+      flex: 0 0 100%;
     }
     #audio-player-slot:has(.audio-player-error:not([hidden])):not(:has(.audio-player-controls :focus-visible)) {
       top: calc(-1 * var(--player-controls));
