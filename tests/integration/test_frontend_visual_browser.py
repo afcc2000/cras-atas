@@ -3148,7 +3148,10 @@ if (result.hit) {
     await waitFor(() => doc.activeElement.id === id, id);
     result.tabs.push(id);
   }
+  const released = new Promise(resolve => doc.addEventListener("keyup", resolve, {once: true}));
   await step("tecla:Enter:4");
+  await released;
+  await settle(doc);
   await waitFor(() => !dialog.open, "origem restaurada pelo teclado");
   result.keyBack = doc.activeElement === opener;
 }
@@ -3158,7 +3161,7 @@ return result;
 
 @pytest.mark.parametrize(("width", "height"), [
     (320, 240), (375, 240), (479, 240), (667, 240), (769, 240), (1265, 240),
-    (195, 320), (195, 422), (640, 400),
+    (195, 320), (195, 361), (320, 361), (195, 421), (195, 422), (640, 400),
 ])
 def test_connection_controls_in_small_windows(browser: Path, width: int, height: int) -> None:
     script = (CONNECTION_GEOMETRY_JS.replace("__WIDTH__", str(width))
