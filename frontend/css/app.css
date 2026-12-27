@@ -261,36 +261,124 @@ time {
   font-size: 0.9375rem;
 }
 
+@media (min-width: 769px) {
+  .meeting-ready-badge { margin-inline-end: var(--space-2); }
+  .meeting-ready-badge + .meeting-meta-compact { display: inline; }
+  .meeting-ready-badge + .meeting-meta-compact time { white-space: nowrap; }
+}
+
 .delivery-actions-bar {
   margin: 0 0 var(--space-6);
   padding-bottom: var(--space-4);
   border-bottom: var(--border-width) solid var(--border-light);
 }
 
-@media (max-width: 768px) {
-  .delivery-actions-bar .btn-primary-mobile {
-    border-color: var(--ink-dark);
-    background: var(--ink-dark);
-    color: var(--bg-snow);
-  }
+.delivery-actions-bar .btn-row { align-items: center; }
+.delivery-actions-bar .btn-row > button { flex: 0 1 auto; }
+.delivery-more { position: relative; }
+
+.delivery-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border: var(--border-width) solid currentColor;
+  border-radius: var(--radius-control);
+  padding-inline: var(--space-2);
+  cursor: pointer;
+}
+
+.delivery-more > summary > .ui-icon { margin-left: 0; }
+
+.delivery-more-options {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  inline-size: min(18rem, calc(100vw - 3rem));
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border-light);
+  border-radius: var(--radius-control);
+  background: var(--bg-snow);
+}
+
+.delivery-more-options .check-row { margin: 0; }
+
+.delivery-transcript-tag {
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--border-light);
+  border-radius: var(--radius-pill);
+  font-size: 0.875rem;
+  line-height: 1.25;
 }
 
 @media (max-width: 768px) {
-  .delivery-actions-bar .btn-row > button {
-    flex: 1 1 calc(50% - var(--space-3));
+  .delivery-actions-bar {
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-1);
+  }
+
+  .delivery-actions-bar .btn-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .delivery-actions-bar .btn-row > :is(button, details) { grid-column: span 2; }
+  .delivery-actions-bar .btn-row > button,
+  .delivery-more > summary {
+    min-height: 48px;
     min-width: 0;
+    padding-inline: var(--space-1);
   }
 
-  .delivery-actions-bar .btn-row > .btn-primary-mobile {
-    flex-basis: 100%;
+  .delivery-actions-bar[data-native-share="false"] .delivery-share { display: none; }
+  .delivery-actions-bar[data-native-share="false"] .btn-row > :is(button, details) {
+    grid-column: span 3;
   }
-}
 
-@media (min-width: 769px) {
-  .delivery-actions-bar .btn-primary-desktop-fallback {
+  .delivery-actions-bar[data-native-share="true"] .delivery-copy {
+    border-color: currentColor;
+    background: transparent;
+    color: var(--ink-body);
+  }
+
+  .delivery-actions-bar[data-native-share="false"] .delivery-copy .btn-label-suffix {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .delivery-actions-bar[data-native-share="true"] .btn-row > .delivery-share,
+  .delivery-actions-bar[data-native-share="false"] .btn-row > .delivery-copy {
+    grid-column: span 6;
+    order: -2;
+    min-height: 56px;
     border-color: var(--ink-dark);
     background: var(--ink-dark);
     color: var(--bg-snow);
+  }
+
+  .delivery-actions-bar[data-native-share="true"] .btn-row:has(.delivery-transcript-tag:not([hidden])) > .delivery-share,
+  .delivery-actions-bar[data-native-share="false"] .btn-row:has(.delivery-transcript-tag:not([hidden])) > .delivery-copy {
+    grid-column: span 4;
+  }
+
+  .delivery-transcript-tag {
+    grid-column: span 2;
+    order: -1;
+  }
+}
+
+@media (width < 320px) {
+  .delivery-actions-bar .btn-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 
@@ -532,6 +620,25 @@ time {
 
 .time-link:hover {
   border-color: var(--border-light);
+}
+
+.minutes-action > span { display: block; }
+.minutes-action-task { font-weight: 500; }
+.minutes-action-due { overflow-wrap: anywhere; }
+.minutes-action-times {
+  display: inline-flex;
+  align-items: center;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+
+.minutes-action-times .time-link {
+  flex: none;
+  min-width: var(--target-min);
+  margin-inline-start: var(--space-1);
+  padding: 0 var(--space-1);
+  white-space: nowrap;
 }
 
 /* Nome e tempo da fala na mesma linha, com o botão de 44 px centrado no texto. */

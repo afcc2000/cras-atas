@@ -205,12 +205,12 @@ def test_delivery_actions_bar_order_classes_and_plain_labels():
     _assert_in_order(bar, (
         'className: "delivery-actions-bar"',
         'el("div", { className: "btn-row" }',
-        'exportButton("Compartilhar", "share", canNativeShare ? "btn-primary btn-primary-mobile" '
-        ': "btn-primary-mobile")',
-        'exportButton("Copiar texto", "copy", canNativeShare ? "" : '
-        '"btn-primary-desktop-fallback")',
+        'exportButton("Compartilhar", "share", "delivery-share")',
+        'exportButton("Copiar texto", "copy", "btn-primary delivery-copy")',
         'text: "Editar ata"',
         "handlers.onEditMinutes()",
+        'el("details", { className: "delivery-more", attrs: { id: "delivery-more" } }',
+        'el("summary", { text: "Mais", icon: "mais" })',
         'exportButton("Baixar arquivo de texto", "download")',
         'exportButton("Imprimir / PDF", "print")',
         'el("label", { className: "check-row", attrs: { for: "include-transcript" } }',
@@ -219,6 +219,7 @@ def test_delivery_actions_bar_order_classes_and_plain_labels():
     ))
     assert '"data-export-action": action' in bar
     assert 'attrs: { role: "status", "aria-live": "polite" }' in bar
+    assert "dataset: { nativeShare: canNativeShare }" in bar
     assert "handlers.onToggleTranscript(event.currentTarget.checked)" in bar
     for literal in _string_literals(bar):
         for word in FORMAT_JARGON:

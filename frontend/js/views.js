@@ -852,19 +852,19 @@ function speakersForm(speakers, { onRename }) {
 // Tempo que toca o áudio (RF-10, CA-46.2). O botão some no PDF (`print.css` esconde `button`);
 // o `<span class="print-only">` ao lado leva o mesmo tempo para o papel (CA-46.3). Quem toca
 // é o único ouvinte de clique de app.js em `[data-play-from]`.
-function timeLink(segment) {
+function timeLink(segment, { action = false } = {}) {
   const clock = formatClock(segment.start_sec);
   return [
     el("button", {
       className: "time-link",
-      text: clock,
+      text: action ? `▶ ${clock}` : clock,
       attrs: { type: "button", "aria-label": `Ouvir a partir de ${clock}` },
       dataset: {
         playFrom: String(segment.start_sec),
         segmentAnchor: `trecho-${segment.seq_index + 1}`,
       },
     }),
-    el("span", { className: "print-only", text: clock }),
+    action ? null : el("span", { className: "print-only", text: clock }),
   ];
 }
 
@@ -1004,13 +1004,17 @@ export function renderMeetingMain(
 
 // --- Ata: leitura ----------------------------------------------------------------------------
 
-// Evidência da ata: "(em 01:05, 02:10)", cada tempo toca a fala (CA-46.2). Evidência que não
-// aponta para uma fala desta reunião não vira botão nem texto, como antes.
-function evidenceNote(ids, segmentIndex) {
-  const found = (ids || [])
+// Evidência que não aponta para uma fala desta reunião não vira botão nem texto.
+function evidenceSegments(ids, segmentIndex) {
+  return (ids || [])
     .map((id) => segmentIndex.get(id))
     .filter((segment) => segment !== undefined)
     .sort((a, b) => a.seq_index - b.seq_index);
+}
+
+// Evidência da ata: "(em 01:05, 02:10)", cada tempo toca a fala (CA-46.2).
+function evidenceNote(ids, segmentIndex) {
+  const found = evidenceSegments(ids, segmentIndex);
   if (found.length === 0) {
     return null;
   }
@@ -1023,6 +1027,37 @@ function evidenceNote(ids, segmentIndex) {
   });
   parts.push(")");
   return el("span", { className: "evidence" }, parts);
+}
+
+function actionPrintSentence(item, owner, evidence) {
+  return el("span", { className: "print-only" }, [
+    item.action,
+    ` — Responsável: ${owner}`,
+    item.due_context ? ` — Prazo/contexto: ${item.due_context}` : null,
+    evidence,
+  ]);
+}
+
+function actionDueLine(due, segments) {
+  const label = due || "Não informado";
+  const match = label.match(/\S+$/u);
+  if (!segments.length || !match) {
+    return el("span", { className: "minutes-action-due" }, `Prazo: ${label}`);
+  }
+  // O primeiro tempo acompanha a última palavra. Os demais seguem em grupos de dois.
+  const firstCount = segments.length % 2 ? 1 : 2;
+  const groups = [el("span", { className: "minutes-action-times" }, [
+    match[0],
+    ...segments.slice(0, firstCount).flatMap((segment) => timeLink(segment, { action: true })),
+  ])];
+  for (let index = firstCount; index < segments.length; index += 2) {
+    groups.push(" ", el("span", { className: "minutes-action-times" },
+      segments.slice(index, index + 2).flatMap((segment) => timeLink(segment, { action: true }))));
+  }
+  return el("span", { className: "minutes-action-due" }, [
+    `Prazo: ${label.slice(0, match.index)}`,
+    ...groups,
+  ]);
 }
 
 function minutesSection(title, content, { className = "" } = {}) {
@@ -1079,10 +1114,12 @@ function minutesArticle(detail) {
         ? names.get(item.owner_speaker_key)
         : item.owner_label || DEFAULT_OWNER_LABEL;
       return el("li", {}, [
-        item.action,
-        ` — Responsável: ${owner}`,
-        item.due_context ? ` — Prazo/contexto: ${item.due_context}` : null,
-        evidenceNote(item.evidence_segment_ids, segmentIndex),
+        el("div", { className: "minutes-action screen-only" }, [
+          el("span", { className: "minutes-action-task", text: item.action }),
+          el("span", { text: `Responsável: ${owner}` }),
+          actionDueLine(item.due_context, evidenceSegments(item.evidence_segment_ids, segmentIndex)),
+        ]),
+        actionPrintSentence(item, owner, evidenceNote(item.evidence_segment_ids, segmentIndex)),
       ]);
     }))]
     : [placeholder()]));
@@ -1255,8 +1292,8 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
 
 // --- Ata: superfície de entrega + exportação (RF-09) -------------------------------------------
 
-// Barra de ações no topo da ata (RF-02, #45). No celular, "Compartilhar" (menu nativo) é o
-// destaque; sem `navigator.share` (desktop), "Copiar texto" assume o destaque primário.
+// No celular, "Compartilhar" é o destaque quando há menu nativo. No desktop e como
+// alternativa no celular, "Copiar texto" assume o destaque primário (RF-17).
 function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
@@ -1278,23 +1315,35 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   return el("div", {
     className: "delivery-actions-bar",
     attrs: { role: "group", "aria-label": "Ações da ata" },
+    dataset: { nativeShare: canNativeShare },
   }, [
     el("div", { className: "btn-row" }, [
-      exportButton("Compartilhar", "share", canNativeShare ? "btn-primary btn-primary-mobile" : "btn-primary-mobile"),
-      exportButton("Copiar texto", "copy", canNativeShare ? "" : "btn-primary-desktop-fallback"),
+      exportButton("Compartilhar", "share", "delivery-share"),
+      exportButton("Copiar texto", "copy", "btn-primary delivery-copy"),
+      el("span", {
+        className: "delivery-transcript-tag",
+        text: "Com transcrição",
+        attrs: { id: "delivery-transcript-tag" },
+        props: { hidden: !includeTranscript },
+      }),
       el("button", {
         text: "Editar ata", icon: "editar", short: "Editar",
         attrs: { type: "button" },
         on: { click: () => handlers.onEditMinutes() },
       }),
-      exportButton("Baixar arquivo de texto", "download"),
-      exportButton("Imprimir / PDF", "print"),
+      el("details", { className: "delivery-more", attrs: { id: "delivery-more" } }, [
+        el("summary", { text: "Mais", icon: "mais" }),
+        el("div", { className: "delivery-more-options" }, [
+          exportButton("Baixar arquivo de texto", "download"),
+          exportButton("Imprimir / PDF", "print"),
+          el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
+            checkbox,
+            el("span", { text: "Incluir a transcrição completa no envio, no arquivo e na impressão" }),
+          ]),
+        ]),
+      ]),
     ]),
     offlineHint("delivery-offline-hint"),
-    el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
-      checkbox,
-      el("span", { text: "Incluir a transcrição completa no envio, no arquivo e na impressão" }),
-    ]),
     status,
   ]);
 }

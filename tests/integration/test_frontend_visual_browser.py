@@ -3435,11 +3435,12 @@ def test_print_is_plain_white(browser: Path) -> None:
 READY_MEETING_JS = r"""
 async function ready(meeting, width, share) {
   await configure({meetings: [meeting]});
-  const win = await openApp("#/gravar", {width, height: 812});
+  const win = await openApp("#/gravar", {width, height: width === 1265 ? 800 : 812});
   Object.defineProperty(win.navigator, "share", {value: share ? async () => {} : undefined});
   win.location.hash = `#/reuniao/${meeting.meeting.id}`;
   const doc = appDocument();
   const bar = await waitFor(() => doc.querySelector(".delivery-actions-bar"), "barra da ata");
+  await doc.fonts.ready;
   return {doc, win, bar};
 }
 """
@@ -3461,9 +3462,14 @@ for (const [name, meeting] of __CASES__) {
         .filter((node) => node.checkVisibility()).map(box);
       const primary = bar.querySelector('[data-export-action="' + (width === 375 && share
         ? "share" : "copy") + '"]');
+      const badge = box(doc.querySelector(".meeting-ready-badge"));
+      const date = box(doc.querySelector(".meeting-meta-compact time"));
+      const suffix = bar.querySelector(".delivery-copy .btn-label-suffix");
       out.push({name, width, share, summary: box(heading).y, bar: box(bar),
-        primary: box(primary), dark: styleOf(primary).backgroundColor,
-        copy: bounds('[data-export-action="copy"]'), shareButton: bounds('[data-export-action="share"]'),
+        primary: box(primary), dark: styleOf(primary).backgroundColor, badge, date,
+        fullCopyLabel: suffix ? styleOf(suffix).clipPath === "none" : false,
+        copy: bounds('[data-export-action="copy"]'),
+        shareButton: bounds('[data-export-action="share"]'),
         edit: bounds("button:not([data-export-action])"), more: bounds("summary")});
     }
   }
@@ -3477,6 +3483,10 @@ return out;
     for row in result:
         assert row["dark"] == INK_DARK, row
         assert len(row["more"]) == len(row["edit"]) == len(row["copy"]) == 1, row
+        badge, date = row["badge"], row["date"]
+        if row["width"] == 1265:
+            assert badge["y"] < date["bottom"] and date["y"] < badge["bottom"], row
+        assert row["fullCopyLabel"] is (row["width"] == 1265 or not row["share"]), row
         if row["width"] == 375:
             assert 0 < row["summary"] <= {"curta": 500, "longa": 560}[row["name"]], row
             assert row["primary"]["height"] == pytest.approx(56, abs=0.5), row
@@ -3515,19 +3525,25 @@ const items = [...details.querySelectorAll("button, label")]
   .map((node) => node.textContent.trim());
 check.click();
 states.push(tag());
+const tagBounds = box(bar.querySelector("#delivery-transcript-tag"));
+const primary = box(bar.querySelector('[data-export-action="share"]'));
 check.click();
 states.push(tag());
 await step("__KEY_STEP__Space");
 await waitFor(() => !details.open, "Mais fechado com Espaço");
-return {states, active, items, text: summary.textContent.trim()};
+return {states, active, items, text: summary.textContent.trim(),
+  beside: tagBounds.x >= primary.right && tagBounds.y < primary.bottom
+    && primary.y < tagBounds.bottom};
 """
     port = _free_port()
-    script = script.replace("__CASE__", json.dumps(visual_data.curta())).replace("__KEY_STEP__", KEY_STEP)
+    script = (script.replace("__CASE__", json.dumps(visual_data.curta()))
+              .replace("__KEY_STEP__", KEY_STEP))
     with browser_harness(browser) as harness:
         keyboard = _Keyboard(harness, port)
         keyboard.start()
         try:
-            result = run(harness, script, extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+            result = run(harness, script,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
         finally:
             harness.done.set()
             keyboard.join(timeout=10)
@@ -3536,7 +3552,7 @@ return {states, active, items, text: summary.textContent.trim()};
         "states": [False, True, False], "active": True,
         "items": ["Baixar arquivo de texto", "Imprimir / PDF",
                   "Incluir a transcrição completa no envio, no arquivo e na impressão"],
-        "text": "Mais",
+        "text": "Mais", "beside": True,
     }
     assert keyboard.sent == ["Enter", "Space"]
 
@@ -3552,8 +3568,10 @@ return [...section.querySelectorAll("li")].map((item) => {
   if (preceding?.nodeType === 3) range.selectNodeContents(preceding);
   const word = range.getBoundingClientRect();
   const target = box(button);
-  return {lines: item.innerText.split("\n"), target,
-    name: button.getAttribute("aria-label"), tied: word.width > 0 && word.y < target.bottom
+  const lines = [...(item.querySelector(".minutes-action") || item).children]
+    .filter((node) => node.checkVisibility()).map((node) => node.textContent.trim());
+  return {lines, target, name: button.getAttribute("aria-label"),
+    tied: range.getClientRects().length === 1 && word.width > 0 && word.y < target.bottom
       && word.bottom > target.y && word.right <= target.x + 1};
 });
 """
@@ -3576,7 +3594,9 @@ const {doc, win, bar} = await ready(meeting, 1265, false);
 let copied;
 let file;
 let printed = 0;
-Object.defineProperty(win.navigator, "clipboard", {value: {writeText: async (text) => { copied = text; }}});
+Object.defineProperty(win.navigator, "clipboard", {
+  value: {writeText: async (text) => { copied = text; }},
+});
 win.URL.createObjectURL = (blob) => { file = blob; return "blob:ata-de-teste"; };
 win.HTMLAnchorElement.prototype.click = () => {};
 win.print = () => { printed += 1; };
@@ -3598,7 +3618,8 @@ for (const include of [false, true]) {
   const bytes = (data) => [...new Uint8Array(data)];
   bar.querySelector('[data-export-action="print"]').click();
   cases.push({copy: bytes(new TextEncoder().encode(copied).buffer),
-    download: bytes(await file.arrayBuffer()), expected: bytes(await response.arrayBuffer()), printed,
+    download: bytes(await file.arrayBuffer()), expected: bytes(await response.arrayBuffer()),
+    printed,
     expectedCopy: bytes(new TextEncoder().encode(markdown.replace(/^\s{0,3}#+\s+/gm, "")
       .replace(/^\s*-\s+/gm, "• ").trim()).buffer),
     transcript: !doc.getElementById("apoio-transcricao").classList.contains("print-exclude")});
@@ -3624,7 +3645,9 @@ return {cases, menuHidden: more?.checkVisibility() === false,
         assert case["transcript"] is bool(index)
     assert result["cases"][0]["expected"] != result["cases"][1]["expected"]
     assert result["sentences"] == [
-        "Montar a escala do segundo caixa. — Responsável: Ana — Prazo/contexto: sexta-feira (em 00:00)",
-        "Preparar o aviso sobre o prazo das encomendas. — Responsável: Bruno — Prazo/contexto: amanhã (em 00:30)",
+        "Montar a escala do segundo caixa. — Responsável: Ana"
+        " — Prazo/contexto: sexta-feira (em 00:00)",
+        "Preparar o aviso sobre o prazo das encomendas. — Responsável: Bruno"
+        " — Prazo/contexto: amanhã (em 00:30)",
     ]
     assert result["menuHidden"]

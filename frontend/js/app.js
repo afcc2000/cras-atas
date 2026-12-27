@@ -2354,6 +2354,10 @@ async function recoverRegenerate(meetingId, before, failure) {
 // `order` nem `::details-content`, o <details> precisa estar aberto e sem .print-exclude.
 function handleToggleTranscript(checked) {
   state.includeTranscript = checked;
+  const tag = $("delivery-transcript-tag");
+  if (tag) {
+    tag.hidden = !checked;
+  }
   const transcript = $("transcricao");
   if (transcript) {
     transcript.classList.toggle("is-hidden", !checked);
