@@ -137,13 +137,27 @@ dialog #connection-status:not(:empty) {
 /* O token da faixa existe apenas quando o navegador suporta desfoque. */
 @media screen {
   :root[data-glass="on"] #audio-player-slot:has(.audio-player) {
+    border-bottom-color: var(--player-slot-glass-background, var(--border-light));
     background: var(--player-slot-glass-background, var(--bg-ice));
+  }
+}
+
+/* No desktop o player em vidro para logo abaixo da barra fixa de 64 px (DC-06, DC-30). */
+@media screen and (min-width: 769px) and (min-height: 480px) {
+  #audio-player-slot:has(.audio-player) {
+    top: var(--nav-top-space, 0px);
+    padding-top: var(--space-1);
+  }
+
+  .audio-player.glass {
+    padding-inline: var(--space-3);
   }
 }
 
 /* Sem vidro valendo, a faixa volta ao fundo que app.css já dá. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   :root[data-glass="on"] #audio-player-slot:has(.audio-player) {
+    border-bottom-color: var(--border-light);
     background: var(--bg-ice);
   }
 }
@@ -162,6 +176,7 @@ dialog #connection-status:not(:empty) {
   }
 
   :root[data-glass="on"][data-editing] #audio-player-slot:has(.audio-player) {
+    border-bottom-color: var(--border-light);
     background: var(--bg-ice);
   }
 }

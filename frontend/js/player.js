@@ -50,12 +50,13 @@ function finiteSeconds(value) {
   return Number.isFinite(number) && number > 0 ? number : 0;
 }
 
-export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}) {
+export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError, onPlaybackChange } = {}) {
   if (typeof audioUrl !== "function") {
     throw new TypeError("createMeetingPlayer: audioUrl(meetingId) é obrigatório.");
   }
   const wantsCredentials = typeof crossOrigin === "function" ? crossOrigin : () => false;
   const reportMediaError = typeof onMediaError === "function" ? onMediaError : () => {};
+  const reportPlaybackChange = typeof onPlaybackChange === "function" ? onPlaybackChange : () => {};
 
   const audio = new Audio();
   audio.preload = "none";
@@ -69,6 +70,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   let disabled = false;
   let dragging = false;
   let dragPointerId = null;
+  let modifierKey = false;
   let generation = 0;
 
   const toggleButton = el("button", {
@@ -81,29 +83,29 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     className: "audio-player-progress",
     attrs: { "aria-hidden": "true", max: "1", value: "0" },
   });
-  const slider = el(
-    "div",
-    {
-      className: "audio-player-slider",
-      attrs: {
-        role: "slider",
-        tabindex: "0",
-        "aria-label": "Posição do áudio",
-        "aria-valuemin": "0",
-        "aria-valuemax": "0",
-        "aria-valuenow": "0",
-        "aria-valuetext": spokenClock(0),
-      },
-      on: {
-        keydown: handleSliderKey,
-        pointerdown: handlePointerDown,
-        pointermove: handlePointerMove,
-        pointerup: handlePointerEnd,
-        pointercancel: handlePointerEnd,
-      },
+  const slider = el("input", {
+    className: "audio-player-slider",
+    attrs: {
+      type: "range",
+      min: "0",
+      max: "0",
+      step: "1",
+      value: "0",
+      "aria-label": "Posição do áudio",
+      "aria-valuetext": spokenClock(0),
     },
-    [progress],
-  );
+    on: {
+      input: handleSliderInput,
+      keydown: handleSliderKey,
+      keyup: clearModifier,
+      blur: clearModifier,
+      pointerdown: handlePointerDown,
+      pointermove: handlePointerMove,
+      pointerup: handlePointerEnd,
+      pointercancel: handlePointerEnd,
+    },
+  });
+  const track = el("div", { className: "audio-player-track" }, [progress, slider]);
   const timeText = el("span", { className: "audio-player-time", attrs: { "aria-hidden": "true" } });
   const errorText = el("p", { className: "audio-player-error-text" });
   const retryButton = el("button", {
@@ -120,7 +122,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
   const element = el(
     "section",
     { className: "audio-player glass screen-only", attrs: { "aria-label": "Áudio da reunião" } },
-    [el("div", { className: "audio-player-controls" }, [toggleButton, slider, timeText]), errorBox],
+    [el("div", { className: "audio-player-controls" }, [toggleButton, track, timeText]), errorBox],
   );
 
   audio.addEventListener("loadedmetadata", () => {
@@ -158,12 +160,13 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
 
   function setPlayingLabel(playing) {
     setButtonLabel(toggleButton, playing ? PAUSE_LABEL : PLAY_LABEL, { icon: playing ? "pausar" : "tocar" });
+    reportPlaybackChange(playing, position);
   }
 
   function render() {
     const max = Math.floor(durationSec);
-    slider.setAttribute("aria-valuemax", String(max));
-    slider.setAttribute("aria-valuenow", String(Math.floor(position)));
+    slider.max = String(max);
+    slider.value = String(Math.floor(position));
     slider.setAttribute(
       "aria-valuetext",
       durationSec > 0
@@ -280,6 +283,9 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     }
     render();
     startPlayback();
+    if (!audio.paused) {
+      setPlayingLabel(true);
+    }
   }
 
   function resume() {
@@ -357,7 +363,7 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     }
     toggleButton.disabled = disabled;
     retryButton.disabled = disabled;
-    slider.setAttribute("tabindex", disabled ? "-1" : "0");
+    slider.disabled = disabled;
     for (const node of [toggleButton, slider, retryButton]) {
       if (disabled) {
         node.setAttribute("aria-disabled", "true");
@@ -378,12 +384,29 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     setPlayingLabel(false);
   }
 
+  function clearModifier() {
+    modifierKey = false;
+  }
+
+  function handleSliderInput() {
+    if (disabled || dragging) {
+      return;
+    }
+    if (modifierKey) {
+      modifierKey = false;
+      render();
+      return;
+    }
+    seekTo(Number(slider.value));
+  }
+
   function handleSliderKey(event) {
     if (disabled) {
       return;
     }
+    modifierKey = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
     // Atalhos do navegador e do leitor de tela (Alt+Seta, Ctrl+Home...) não movem o áudio.
-    if (event.altKey || event.ctrlKey || event.metaKey) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
     const steps = {
@@ -411,7 +434,9 @@ export function createMeetingPlayer({ audioUrl, crossOrigin, onMediaError } = {}
     if (!box.width || durationSec <= 0) {
       return position;
     }
-    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    const inset = box.width > 20 ? 10 : 0;
+    const usable = Math.max(1, box.width - inset * 2);
+    const ratio = Math.min(1, Math.max(0, (event.clientX - (box.left + inset)) / usable));
     return ratio * durationSec;
   }
 

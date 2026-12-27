@@ -119,7 +119,7 @@ def test_render_meeting_main_puts_minutes_first_then_three_closed_accordions():
         'el("div", { className: "support-section" }',
         'supportCard("apoio-participantes"',
         "`Participantes (${speakerCount}) · Renomear falantes`",
-        "speakersForm(detail.speakers, handlers)",
+        "speakersForm(detail.speakers, detail.segments, handlers)",
         'supportCard("apoio-transcricao"',
         'className: "screen-only"',
         '`Transcrição completa (${segmentCount} ${segmentCount === 1 ? "fala" : "falas"})`',

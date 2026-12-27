@@ -634,7 +634,7 @@ time {
   display: none;
 }
 
-/* Player da ata e tempos que tocam o áudio (RF-10, plan.md §4.8). */
+/* Player da ata e tempos que tocam o áudio (RF-10, DC-30, plan.md §4.1 V14). */
 .audio-player {
   margin-bottom: var(--space-3);
 }
@@ -642,33 +642,145 @@ time {
 .audio-player-controls {
   display: flex;
   flex-wrap: wrap;
+  min-height: 4rem;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
 }
 
 .audio-player-toggle {
-  min-width: 6.5rem;
+  width: var(--target-min);
+  height: var(--target-min);
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  flex: none;
+  border-radius: var(--radius-pill);
+  padding: 0;
+}
+
+.audio-player-toggle .btn-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.audio-player-track {
+  position: relative;
+  display: flex;
+  flex: 1 1 var(--target-min);
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  align-items: center;
 }
 
 /* Alvo de toque de 44 px e arraste sem rolar a página no celular (review do PR #91). */
 .audio-player-slider {
-  display: flex;
-  flex: 1 1 10rem;
-  min-width: 8rem;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: var(--target-min);
+  min-width: var(--target-min);
   min-height: var(--target-min);
-  align-items: center;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: 0;
+  background: transparent;
+  color: var(--ink-dark);
+  appearance: none;
+  -webkit-appearance: none;
   cursor: pointer;
   touch-action: none;
 }
 
+.audio-player-slider:disabled {
+  cursor: default;
+}
+
+.audio-player-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.audio-player-slider::-moz-range-track {
+  height: 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.audio-player-slider::-webkit-slider-thumb {
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  margin-top: -7px;
+  border: 2px solid var(--bg-snow);
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.audio-player-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 2px solid var(--bg-snow);
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+}
+
+.audio-player-slider:disabled::-webkit-slider-thumb {
+  background: var(--ink-muted-light);
+}
+
+.audio-player-slider:disabled::-moz-range-thumb {
+  background: var(--ink-muted-light);
+}
+
 .audio-player-progress {
+  position: absolute;
+  inset-inline: 0;
   width: 100%;
-  height: 0.5rem;
+  height: 6px;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--border-light);
+  appearance: none;
+  -webkit-appearance: none;
   pointer-events: none;
 }
 
+.audio-player-progress::-webkit-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--border-light);
+}
+
+.audio-player-progress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+}
+
+.audio-player-progress::-moz-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--ink-dark);
+}
+
 .audio-player-time {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--ink-muted-light);
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .audio-player-error {
@@ -679,6 +791,32 @@ time {
   margin: 0 0 var(--space-2);
 }
 
+/* Prévia de voz por participante (DC-31, V14): Ouvir/Pausar e primeira frase numa linha. */
+.speaker-preview {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.speaker-play {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+}
+
+.speaker-quote {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  color: var(--ink-muted-light);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Player fixo no topo do acordeão da transcrição ao rolar (spec D4.3): `sticky` dentro do
    `<details>`, então some junto com ele no fim das falas. Fundo opaco da própria card, abaixo
    da barra do editor. Só na tela: o PDF não ganha faixa nem espaço (CA-46.3). */
@@ -687,7 +825,8 @@ time {
     position: sticky;
     top: var(--nav-top-space, 0px);
     z-index: 5;
-    padding-top: max(var(--space-4), env(safe-area-inset-top));
+    padding-bottom: 0;
+    padding-top: max(var(--space-1), env(safe-area-inset-top));
     border-bottom: var(--border-width) solid var(--border-light);
     background: var(--bg-ice);
   }
@@ -697,28 +836,40 @@ time {
   }
 
   /* Fala aberta por uma evidência ou tempo focado pelo teclado param abaixo do player, mesmo
-     em duas linhas no celular, com a dica offline ou com a mensagem de erro aberta. A folga é
-     a do pior caso e não depende do estado: ao tocar de novo, o erro some e volta depois do
-     foco. O teto em `vh` evita que, com zoom de 200%, a fala pare quase no rodapé da janela. */
+     com a dica offline ou com a mensagem de erro aberta. A folga é a do pior caso e não
+     depende do estado: ao tocar de novo, o erro some e volta depois do foco. O teto em `vh`
+     evita que, com zoom de 200%, a fala pare quase no rodapé da janela. */
   #apoio-transcricao:has(.audio-player) :is(.segment, .time-link) {
-    scroll-margin-top: min(20rem, 60vh);
+    scroll-margin-top: min(16rem, 55vh);
   }
 
-  /* Janela estreita (V8, RNF-06, 195x422): sem piso de largura. Com o erro aberto, a linha de
+  @media (max-width: 374.98px) {
+    .audio-player-controls {
+      column-gap: var(--space-2);
+    }
+  }
+
+  /* Janela estreita (V8/V14, RNF-06, 195x422): sem piso de largura. Com o erro aberto, o bloco de
      controles rola para fora e o erro com "Tentar de novo" fica preso no topo; foco de teclado
-     num controle devolve o player inteiro. --player-controls = altura da linha de controles. */
+     num controle devolve o player inteiro. --player-controls = altura do bloco de controles. */
   @media (max-width: 319.98px) {
     :root .main-content { padding-inline: var(--space-2); }
     :root .site-header { flex-wrap: wrap; }
     #apoio-transcricao > :not(summary) { padding: var(--space-2); }
-    #apoio-transcricao { --player-controls: 8rem; }
+    #apoio-transcricao { --player-controls: 4rem; }
     /* Sem transição no `top`: com movimento reduzido, a regra global de 0,01 ms faria o valor novo
        só valer no quadro seguinte, e a conta da fala focada mediria o player no lugar antigo. */
     #audio-player-slot:has(.audio-player) { padding-top: var(--space-1); transition-property: none; }
     .audio-player-controls {
       min-height: var(--player-controls);
-      align-content: flex-start;
-      gap: 0 var(--space-3);
+      align-items: center;
+      column-gap: var(--space-1);
+    }
+    .speaker-preview {
+      flex-wrap: wrap;
+    }
+    .speaker-quote {
+      flex: 0 0 100%;
     }
     #audio-player-slot:has(.audio-player-error:not([hidden])):not(:has(.audio-player-controls :focus-visible)) {
       top: calc(-1 * var(--player-controls));
@@ -1672,7 +1823,7 @@ h3[tabindex="-1"]:focus { outline: none; }
 .capture-tile .btn-secondary { align-self: center; background: transparent; border: 1px solid currentColor; }
 .capture-tile button:not(.btn-primary):enabled { color: var(--ink-on-dark); }
 .btn-tertiary, .btn-tertiary-danger { min-height: 44px; background: transparent; }
-.audio-player-toggle, #btn-retry-connection, #history-search button[type="submit"] { min-height: 44px; }
+.audio-player-toggle, .speaker-play, #btn-retry-connection, #history-search button[type="submit"] { min-height: 44px; }
 .editor-sticky-bar .btn-primary { min-height: 48px; }
 button:disabled, .capture-tile button:disabled {
   color: var(--ink-muted-light);
@@ -1688,7 +1839,7 @@ button:disabled, .capture-tile button:disabled {
 }
 @media (min-width: 769px) {
   button, .button-link { max-width: 320px; }
-  button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .health-trigger),
+  button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .speaker-play, .health-trigger),
   .button-link { min-width: min(160px, 100%); }
   form .btn-row { justify-content: flex-end; }
   form > button { display: flex; margin-inline-start: auto; }

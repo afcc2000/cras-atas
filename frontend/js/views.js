@@ -848,7 +848,7 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
   ]);
 }
 
-function speakersForm(speakers, { onRename }) {
+function speakersForm(speakers, segments, { onRename }) {
   // O título "Participantes (n)" é o <h2 id="speakers-heading"> do <summary> (DC-07.3).
   const form = el("form", { attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
   form.append(
@@ -858,10 +858,42 @@ function speakersForm(speakers, { onRename }) {
     form.append(el("p", { text: EMPTY_SECTION_PLACEHOLDER }));
     return form;
   }
+  const firstSegments = new Map();
+  for (const segment of segments || []) {
+    const previous = firstSegments.get(segment.speaker_key);
+    if (!previous || segment.seq_index < previous.seq_index) {
+      firstSegments.set(segment.speaker_key, segment);
+    }
+  }
   speakers.forEach((speaker, index) => {
     const id = `speaker-name-${index}`;
+    const first = firstSegments.get(speaker.speaker_key);
     form.append(
       el("label", { attrs: { for: id }, text: `${speaker.default_label} · ${speaker.segment_count} ${speaker.segment_count === 1 ? "fala" : "falas"} · ${formatClock(speaker.talk_time_sec)}` }),
+    );
+    if (first) {
+      form.append(
+        el("div", { className: "speaker-preview" }, [
+          el("button", {
+            className: "speaker-play",
+            text: "Ouvir",
+            icon: "tocar",
+            attrs: {
+              type: "button",
+              "aria-label": `Ouvir ${speaker.default_label}`,
+            },
+            dataset: {
+              playFrom: String(first.start_sec),
+              speakerPlay: speaker.speaker_key,
+              speakerLabel: speaker.default_label,
+              requiresServer: "",
+            },
+          }),
+          el("span", { className: "speaker-quote", text: first.text.split(/(?<=[.!?])\s+/, 1)[0] }),
+        ]),
+      );
+    }
+    form.append(
       el("input", {
         attrs: {
           id,
@@ -882,6 +914,7 @@ function speakersForm(speakers, { onRename }) {
       text: "Salvar nomes",
       attrs: { type: "submit" },
       dataset: { requiresServer: "" },
+      props: { disabled: true },
     })),
     offlineHint("speakers-offline-hint"),
     status,
@@ -1044,7 +1077,7 @@ export function renderMeetingMain(
       supportCard("apoio-participantes", el("summary", {}, el("h2", {
         text: `Participantes (${speakerCount}) · Renomear falantes`,
         attrs: { id: "speakers-heading", tabindex: "-1" },
-      })), [speakersForm(detail.speakers, handlers)]),
+      })), [speakersForm(detail.speakers, detail.segments, handlers)]),
       supportCard("apoio-transcricao", el("summary", { className: "screen-only" }, el("h2", {
         text: `Transcrição completa (${segmentCount} ${segmentCount === 1 ? "fala" : "falas"})`,
         attrs: { id: "transcript-heading" },
