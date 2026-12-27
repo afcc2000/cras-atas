@@ -3789,6 +3789,8 @@ for (const [width, height, inset] of viewports) {
     bar: barBox,
     cancel: cancelBox,
     save: saveBox,
+    cancelOverflow: cancel.scrollWidth > cancel.clientWidth + 1,
+    saveOverflow: save.scrollWidth > save.clientWidth + 1,
     field: fieldBox,
     bottom,
     scrollMargin,
@@ -3809,6 +3811,8 @@ return out;
         assert row["cancelText"] == "Cancelar", row
         assert row["saveText"] == "Salvar ata", row
         assert not row["overflow"], row
+        assert not row["cancelOverflow"], row
+        assert not row["saveOverflow"], row
         assert row["cancel"]["height"] >= 48, row
         assert row["save"]["height"] >= 48, row
         assert row["bottom"] == pytest.approx(row["inset"], abs=0.5), row
@@ -3816,6 +3820,5 @@ return out;
             assert row["bar"]["height"] <= 80.5, row
             assert row["cancel"]["y"] == pytest.approx(row["save"]["y"], abs=1.0), row
             assert row["cancel"]["right"] <= row["save"]["x"] + 1.0, row
-        if row["inset"] > 0:
-            assert row["scrollMargin"] >= row["bar"]["height"] + row["inset"] - 1.0, row
-            assert row["field"]["bottom"] <= row["bar"]["y"] + 1.0, row
+        assert row["scrollMargin"] >= row["bar"]["height"] + row["inset"] - 1.0, row
+        assert row["field"]["bottom"] <= row["bar"]["y"] + 1.0, row
