@@ -99,8 +99,10 @@ def test_engine_selectors_live_inside_closed_advanced_options():
             assert details_id in parsed.ancestors[control], control
 
     assert parsed.ancestors["import-advanced-options"][-1] == "import-form"
+    assert "consent-details" in parsed.ancestors["consent-advanced-options"]
+    assert "open" not in parsed.details["consent-details"]
     assert "consent-form" in parsed.ancestors["consent-advanced-options"]
-    assert INDEX_HTML.count("<summary>Opções avançadas de transcrição</summary>") == 2
+    assert INDEX_HTML.count("<summary>Opções avançadas de transcrição") == 2
 
 
 def test_engine_options_keep_api_values_and_use_benefit_labels():
@@ -223,6 +225,7 @@ def test_history_delete_is_tertiary_and_keeps_accessible_name():
     assert 'className: "btn-tertiary-danger",' in button
     assert 'text: "Excluir",' in button
     assert '"aria-label": `Excluir definitivamente: ${meeting.title || "reunião"}`' in button
+    assert "onDelete(meeting, event.currentTarget)" in button
     assert "btn-primary" not in source
 
 
@@ -244,7 +247,7 @@ def test_processing_card_moves_delete_to_danger_footer_and_offers_safe_exit():
 def test_processing_card_cohere_fallback_uses_plain_language():
     source = _function_source(VIEWS_JS, "export function renderProcessingCard(")
     for marker in (
-        '"O áudio original continua guardado no PC. Processe agora no modo padrão, '
+        '"O áudio continua guardado no PC. Processe agora no modo padrão, '
         'que já está pronto no PC, ou tente o modo alternativo de novo."',
         'text: "Processar no modo padrão (já pronto no PC)"',
         'onReprocess(meeting, event.currentTarget, { asrProvider: "faster_whisper" })',
@@ -260,7 +263,7 @@ def test_processing_card_preserves_wave1_no_speech_markers():
     )[0]
     for marker in (
         'const noSpeech = failed && meeting.error_code === "no_speech_detected";',
-        '"Nenhuma fala detectada"',
+        '"Não encontramos fala neste áudio."',
         'text: "Processar novamente"',
         'text: "Gravar ou importar outro áudio"',
         'href: "#/gravar"',

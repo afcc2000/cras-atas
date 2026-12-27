@@ -34,6 +34,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
   timeStyle: "short",
 });
+const historyMonthFormatter = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
 // Aviso de conclusão (RF-07, #31): "22/12" e "10:00" no fuso do aparelho.
 const notifyDateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
 const notifyTimeFormatter = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -404,25 +405,54 @@ export function unseenBadgeText(meeting) {
   return meeting.status === "failed" ? "Falhou · nova" : "";
 }
 
+const statusIcons = { ready: "ok", failed: "aviso", silent: "gravar", unseen: "historico" };
+
+function statusTag(kind, { className, text }) {
+  const tag = el("span", { className: "status-tag " + className, text, dataset: { status: kind } });
+  const marker = kind === "processing"
+    ? el("span", { className: "status-dot", attrs: { "aria-hidden": "true" } })
+    : icon(statusIcons[kind]);
+  tag.prepend(marker);
+  return tag;
+}
+
+function historyStatus(meeting, badge) {
+  if (badge) return "unseen";
+  if (meeting.status === "completed") return "ready";
+  if (meeting.status === "failed") return meeting.error_code === "no_speech_detected" ? "silent" : "failed";
+  return "processing";
+}
+
+function historyMonth(meeting) {
+  const date = new Date(meeting.created_at);
+  if (!meeting.created_at || Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const month = historyMonthFormatter.format(date);
+  return month[0].toLocaleUpperCase("pt-BR") + month.slice(1);
+}
+
 export function renderHistoryItem(meeting, { onDelete }) {
   const badge = unseenBadgeText(meeting);
-  // Com o selo, o estado já está escrito nele: a linha de detalhes não repete "Ata pronta".
+  // O estado fica escrito na etiqueta (DC-14): a linha de detalhes não o repete.
   const meta = [
     formatDateTime(meeting.created_at),
     formatDuration(meeting.duration_sec),
-    badge ? null : statusLabel(meeting),
   ].filter(Boolean).join(" · ");
   const item = el("li", {
     className: badge ? "history-item history-item-unseen" : "history-item",
-    dataset: { meetingId: meeting.id },
+    dataset: { meetingId: meeting.id, monthKey: historyMonth(meeting) },
   }, [
     el("a", {
       className: "history-link",
       attrs: { href: `#/reuniao/${encodeURIComponent(meeting.id)}` },
     }, [
       el("strong", { text: meeting.title || "Reunião sem título" }),
-      badge ? el("span", { className: "history-badge", text: badge }) : null,
       el("span", { className: "history-meta", text: meta }),
+      statusTag(historyStatus(meeting, badge), {
+        className: "history-badge", text: badge || statusLabel(meeting),
+      }),
+      el("span", { className: "history-arrow" }, [icon("seta")]),
     ]),
     // Ação destrutiva discreta: terciária, sem competir com o link da reunião (RF-05, #44).
     el("button", {
@@ -440,9 +470,31 @@ export function renderHistory(listNode, items, { append = false, onDelete }) {
   if (!append) {
     clear(listNode);
   }
+  let lastMonth = listNode.lastElementChild?.dataset.monthKey;
   for (const meeting of items) {
-    listNode.append(renderHistoryItem(meeting, { onDelete }));
+    const item = renderHistoryItem(meeting, { onDelete });
+    const month = item.dataset.monthKey;
+    if (month && month !== lastMonth) {
+      listNode.append(el("li", { className: "history-month", dataset: { monthKey: month } }, [
+        el("h3", { text: month }),
+      ]));
+    }
+    listNode.append(item);
+    lastMonth = month;
   }
+}
+
+export function removeHistoryItem(listNode, meetingId) {
+  const row = Array.from(listNode.children).find((node) => node.dataset.meetingId === meetingId);
+  if (!row) {
+    return;
+  }
+  const previous = row.previousElementSibling;
+  const next = row.nextElementSibling;
+  if (previous?.matches(".history-month") && next?.dataset.monthKey !== row.dataset.monthKey) {
+    previous.remove();
+  }
+  row.remove();
 }
 
 // --- Reunião: processamento -----------------------------------------------------------------
@@ -501,6 +553,10 @@ const TRANSCRIPTION_ERROR_TEXTS = {
   asr_failed: "Não foi possível transcrever este áudio no modo alternativo. Processe de novo no modo padrão ou tente o modo alternativo outra vez.",
 };
 
+function hasProgressPct(value) {
+  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+}
+
 export function renderProcessingCard(
   meeting,
   { onReprocess, onDelete, canRequestNotification = null, onRequestNotification = null },
@@ -508,12 +564,12 @@ export function renderProcessingCard(
   const failed = meeting.status === "failed";
   const noSpeech = failed && meeting.error_code === "no_speech_detected";
   const cohereFailed = failed && meeting.asr_provider === "cohere_transcribe";
-  const pct = Math.max(0, Math.min(100, Number(meeting.progress_pct || 0)));
+  const hasPct = hasProgressPct(meeting.progress_pct);
+  const pct = hasPct ? Math.max(0, Math.min(100, Number(meeting.progress_pct))) : 0;
+  const stageLabel = meeting.stage_label || "Na fila";
   const card = el("div", { className: "card", attrs: { id: "processamento" } }, [
     el("h2", {
-      text: noSpeech
-        ? "Nenhuma fala detectada"
-        : failed ? "O processamento falhou" : "Processando a reunião",
+      text: failed ? (meeting.title || "Reunião") : "Processando a reunião",
     }),
   ]);
   if (failed) {
@@ -522,23 +578,29 @@ export function renderProcessingCard(
         el("p", {
           className: "notice",
           attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
-          text: meeting.error_message
-            || "Nenhuma fala foi detectada. Verifique o microfone, o volume da gravação ou se o arquivo contém vozes.",
-        }),
+        }, [
+          icon("aviso"),
+          el("span", { text: meeting.error_message || "Não encontramos fala neste áudio." }),
+        ]),
         el("p", {
-          text: "O áudio original continua guardado no PC. Você pode processá-lo novamente ou enviar outro áudio.",
+          text: "O áudio continua guardado no PC.",
         }),
       );
     } else {
       const codedText = TRANSCRIPTION_ERROR_TEXTS[meeting.error_code];
       card.append(
-        el("p", { className: "notice is-error", attrs: { role: "alert" }, text: codedText || meeting.error_message || "Não foi possível processar este áudio." }),
+        el("p", { className: "notice is-error", attrs: { role: "alert" } }, [
+          icon("aviso"),
+          el("span", {
+            text: codedText || meeting.error_message || "Não foi possível transcrever o áudio.",
+          }),
+        ]),
         el("p", {
           text: codedText
-            ? "O áudio original continua guardado no PC."
+            ? "O áudio continua guardado no PC."
             : cohereFailed
-              ? "O áudio original continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
-              : "O áudio original continua guardado no PC. Você pode tentar processar de novo.",
+              ? "O áudio continua guardado no PC. Processe agora no modo padrão, que já está pronto no PC, ou tente o modo alternativo de novo."
+              : "O áudio continua guardado no PC.",
         }),
       );
     }
@@ -546,11 +608,20 @@ export function renderProcessingCard(
     const hint = stageHintText(meeting.status);
     const eta = etaText(meeting.eta);
     card.append(
-      el("p", {
-        attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
-        dataset: { stage: "" },
-        text: `${meeting.stage_label || "Na fila"} · ${pct}%`,
-      }),
+      el("p", { className: "processing-status-row" }, [
+        el("span", {
+          className: "processing-pct",
+          dataset: { progressPct: "" },
+          attrs: { hidden: !hasPct },
+          text: hasPct ? `${pct}%` : "",
+        }),
+        el("span", {
+          className: "processing-stage",
+          attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
+          dataset: { stage: "" },
+          text: stageLabel,
+        }),
+      ]),
       el("progress", {
         attrs: { max: "100", value: String(pct), "aria-label": "Progresso do processamento" },
       }),
@@ -659,10 +730,19 @@ export function updateProcessingCard(card, status) {
   if (!card) {
     return;
   }
-  const pct = Math.max(0, Math.min(100, Number(status.progress_pct || 0)));
+  const hasPct = hasProgressPct(status.progress_pct);
+  const pct = hasPct ? Math.max(0, Math.min(100, Number(status.progress_pct))) : 0;
+  const pctNode = card.querySelector("[data-progress-pct]");
+  if (pctNode) {
+    pctNode.hidden = !hasPct;
+    pctNode.textContent = hasPct ? `${pct}%` : "";
+  }
   const stage = card.querySelector("[data-stage]");
   if (stage) {
-    stage.textContent = `${status.stage_label || "Na fila"} · ${pct}%`;
+    const stageLabel = status.stage_label || "Na fila";
+    if (stage.textContent !== stageLabel) {
+      stage.textContent = stageLabel;
+    }
   }
   const bar = card.querySelector("progress");
   if (bar) {
@@ -694,7 +774,7 @@ function meetingHeader(meeting, { minutes = null } = {}) {
     el("h2", { text: meeting.title || "Reunião sem título", attrs: { tabindex: "-1", "data-meeting-title": "" } }),
   ]);
   if (meeting.status === "completed" && minutes) {
-    header.append(el("p", {
+    header.append(statusTag("ready", {
       className: "meeting-ready-badge",
       text: minutes.is_edited ? "Ata pronta · editada" : "Ata pronta",
     }));
@@ -768,20 +848,52 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
   ]);
 }
 
-function speakersForm(speakers, { onRename }) {
+function speakersForm(speakers, segments, { onRename }) {
+  // O título "Participantes (n)" é o <h2 id="speakers-heading"> do <summary> (DC-07.3).
   const form = el("form", { attrs: { novalidate: true, "aria-labelledby": "speakers-heading" } });
   form.append(
-    el("h2", { text: "Participantes", attrs: { id: "speakers-heading", tabindex: "-1" } }),
     el("p", { text: "Troque “Falante 1”, “Falante 2”… pelo nome ou função. A troca vale para toda a transcrição e para a ata." }),
   );
   if (speakers.length === 0) {
     form.append(el("p", { text: EMPTY_SECTION_PLACEHOLDER }));
     return form;
   }
+  const firstSegments = new Map();
+  for (const segment of segments || []) {
+    const previous = firstSegments.get(segment.speaker_key);
+    if (!previous || segment.seq_index < previous.seq_index) {
+      firstSegments.set(segment.speaker_key, segment);
+    }
+  }
   speakers.forEach((speaker, index) => {
     const id = `speaker-name-${index}`;
+    const first = firstSegments.get(speaker.speaker_key);
     form.append(
       el("label", { attrs: { for: id }, text: `${speaker.default_label} · ${speaker.segment_count} ${speaker.segment_count === 1 ? "fala" : "falas"} · ${formatClock(speaker.talk_time_sec)}` }),
+    );
+    if (first) {
+      form.append(
+        el("div", { className: "speaker-preview" }, [
+          el("button", {
+            className: "speaker-play",
+            text: "Ouvir",
+            icon: "tocar",
+            attrs: {
+              type: "button",
+              "aria-label": `Ouvir ${speaker.default_label}`,
+            },
+            dataset: {
+              playFrom: String(first.start_sec),
+              speakerPlay: speaker.speaker_key,
+              speakerLabel: speaker.default_label,
+              requiresServer: "",
+            },
+          }),
+          el("span", { className: "speaker-quote", text: first.text.split(/(?<=[.!?])\s+/, 1)[0] }),
+        ]),
+      );
+    }
+    form.append(
       el("input", {
         attrs: {
           id,
@@ -802,6 +914,7 @@ function speakersForm(speakers, { onRename }) {
       text: "Salvar nomes",
       attrs: { type: "submit" },
       dataset: { requiresServer: "" },
+      props: { disabled: true },
     })),
     offlineHint("speakers-offline-hint"),
     status,
@@ -833,19 +946,19 @@ function speakersForm(speakers, { onRename }) {
 // Tempo que toca o áudio (RF-10, CA-46.2). O botão some no PDF (`print.css` esconde `button`);
 // o `<span class="print-only">` ao lado leva o mesmo tempo para o papel (CA-46.3). Quem toca
 // é o único ouvinte de clique de app.js em `[data-play-from]`.
-function timeLink(segment) {
+function timeLink(segment, { action = false } = {}) {
   const clock = formatClock(segment.start_sec);
   return [
     el("button", {
       className: "time-link",
-      text: clock,
+      text: action ? `▶ ${clock}` : clock,
       attrs: { type: "button", "aria-label": `Ouvir a partir de ${clock}` },
       dataset: {
         playFrom: String(segment.start_sec),
         segmentAnchor: `trecho-${segment.seq_index + 1}`,
       },
     }),
-    el("span", { className: "print-only", text: clock }),
+    action ? null : el("span", { className: "print-only", text: clock }),
   ];
 }
 
@@ -861,7 +974,8 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
   const section = el("section", {
     className: includeTranscript ? "transcript" : "transcript is-hidden",
     attrs: { "aria-labelledby": "transcript-heading", id: "transcricao" },
-  }, [el("h2", { text: "Transcrição", attrs: { id: "transcript-heading" } })]);
+    // Em tela o título é o do <summary> (DC-07.3); este só abre a transcrição no PDF.
+  }, [el("h2", { className: "print-only", text: "Transcrição" })]);
   if (segments.length === 0) {
     section.append(el("p", { text: EMPTY_SECTION_PLACEHOLDER }));
     return section;
@@ -887,7 +1001,14 @@ function transcriptSection(segments, speakers, { includeTranscript }) {
 }
 
 function supportCard(id, summary, content, { className = "card support-card screen-only", open = false } = {}) {
-  return el("details", { className, attrs: { id }, props: { open } }, [summary, ...content]);
+  summary.append(icon("seta"));
+  const card = el("details", { className, attrs: { id }, props: { open } }, [summary, ...content]);
+  // A seção do acordeão leva o nome do título que está no <summary> (DC-07.3).
+  const heading = summary.querySelector("h2[id]");
+  if (heading) {
+    card.setAttribute("aria-labelledby", heading.id);
+  }
+  return card;
 }
 
 // Tela da reunião em ordem real de DOM (RF-01, #38): cabeçalho compacto → ata (#entrega) →
@@ -952,35 +1073,42 @@ export function renderMeetingMain(
   container.append(
     deliveryNode,
     el("div", { className: "support-section" }, [
-      supportCard("apoio-participantes", el("summary", {
+      // Título de cada acordeão no <summary>, sem repetir dentro (DC-07.3).
+      supportCard("apoio-participantes", el("summary", {}, el("h2", {
         text: `Participantes (${speakerCount}) · Renomear falantes`,
-      }), [speakersForm(detail.speakers, handlers)]),
-      supportCard("apoio-transcricao", el("summary", {
-        className: "screen-only",
+        attrs: { id: "speakers-heading", tabindex: "-1" },
+      })), [speakersForm(detail.speakers, detail.segments, handlers)]),
+      supportCard("apoio-transcricao", el("summary", { className: "screen-only" }, el("h2", {
         text: `Transcrição completa (${segmentCount} ${segmentCount === 1 ? "fala" : "falas"})`,
-      }), [
+        attrs: { id: "transcript-heading" },
+      })), [
         audioPlayerSlot(),
         transcriptSection(detail.segments, detail.speakers, { includeTranscript }),
       ], {
         className: includeTranscript ? "card support-card" : "card support-card print-exclude",
         open: Boolean(includeTranscript),
       }),
-      supportCard("opcoes-avancadas-reuniao", el("summary", {
+      supportCard("opcoes-avancadas-reuniao", el("summary", {}, el("h2", {
         text: "Opções avançadas da reunião",
-      }), advanced),
+        attrs: { id: "advanced-heading" },
+      })), advanced),
     ]),
   );
 }
 
 // --- Ata: leitura ----------------------------------------------------------------------------
 
-// Evidência da ata: "(em 01:05, 02:10)", cada tempo toca a fala (CA-46.2). Evidência que não
-// aponta para uma fala desta reunião não vira botão nem texto, como antes.
-function evidenceNote(ids, segmentIndex) {
-  const found = (ids || [])
+// Evidência que não aponta para uma fala desta reunião não vira botão nem texto.
+function evidenceSegments(ids, segmentIndex) {
+  return (ids || [])
     .map((id) => segmentIndex.get(id))
     .filter((segment) => segment !== undefined)
     .sort((a, b) => a.seq_index - b.seq_index);
+}
+
+// Evidência da ata: "(em 01:05, 02:10)", cada tempo toca a fala (CA-46.2).
+function evidenceNote(ids, segmentIndex) {
+  const found = evidenceSegments(ids, segmentIndex);
   if (found.length === 0) {
     return null;
   }
@@ -993,6 +1121,38 @@ function evidenceNote(ids, segmentIndex) {
   });
   parts.push(")");
   return el("span", { className: "evidence" }, parts);
+}
+
+function actionPrintSentence(item, owner, evidence) {
+  return el("span", { className: "print-only" }, [
+    item.action,
+    ` — Responsável: ${owner}`,
+    item.due_context ? ` — Prazo/contexto: ${item.due_context}` : null,
+    evidence,
+  ]);
+}
+
+function actionDueLine(due, segments) {
+  const label = due || "Não informado";
+  const trimmed = label.trimEnd();
+  const match = trimmed.match(/\S+$/u);
+  if (!segments.length || !match) {
+    return el("span", { className: "minutes-action-due" }, `Prazo: ${label}`);
+  }
+  // O primeiro tempo acompanha a última palavra. Os demais seguem em grupos de dois.
+  const firstCount = segments.length % 2 ? 1 : 2;
+  const groups = [el("span", { className: "minutes-action-times" }, [
+    match[0],
+    ...segments.slice(0, firstCount).flatMap((segment) => timeLink(segment, { action: true })),
+  ])];
+  for (let index = firstCount; index < segments.length; index += 2) {
+    groups.push(" ", el("span", { className: "minutes-action-times" },
+      segments.slice(index, index + 2).flatMap((segment) => timeLink(segment, { action: true }))));
+  }
+  return el("span", { className: "minutes-action-due" }, [
+    `Prazo: ${trimmed.slice(0, match.index)}`,
+    ...groups,
+  ]);
 }
 
 function minutesSection(title, content, { className = "" } = {}) {
@@ -1049,10 +1209,12 @@ function minutesArticle(detail) {
         ? names.get(item.owner_speaker_key)
         : item.owner_label || DEFAULT_OWNER_LABEL;
       return el("li", {}, [
-        item.action,
-        ` — Responsável: ${owner}`,
-        item.due_context ? ` — Prazo/contexto: ${item.due_context}` : null,
-        evidenceNote(item.evidence_segment_ids, segmentIndex),
+        el("div", { className: "minutes-action screen-only" }, [
+          el("span", { className: "minutes-action-task", text: item.action }),
+          el("span", { text: `Responsável: ${owner}` }),
+          actionDueLine(item.due_context, evidenceSegments(item.evidence_segment_ids, segmentIndex)),
+        ]),
+        actionPrintSentence(item, owner, evidenceNote(item.evidence_segment_ids, segmentIndex)),
       ]);
     }))]
     : [placeholder()]));
@@ -1192,7 +1354,7 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
     el("div", { className: "editor-sticky-bar glass", attrs: { id: "editor-sticky-bar" } }, [
       el("div", { className: "btn-row" }, [
         el("button", {
-          text: "Cancelar edição",
+          text: "Cancelar",
           attrs: { type: "button", id: "btn-cancel-edit" },
           on: { click: () => onCancelEdit() },
         }),
@@ -1225,8 +1387,8 @@ function minutesEditor(detail, { onSaveMinutes, onCancelEdit }) {
 
 // --- Ata: superfície de entrega + exportação (RF-09) -------------------------------------------
 
-// Barra de ações no topo da ata (RF-02, #45). No celular, "Compartilhar" (menu nativo) é o
-// destaque; sem `navigator.share` (desktop), "Copiar texto" assume o destaque primário.
+// No celular, "Compartilhar" é o destaque quando há menu nativo. No desktop e como
+// alternativa no celular, "Copiar texto" assume o destaque primário (RF-17).
 function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
@@ -1248,23 +1410,35 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   return el("div", {
     className: "delivery-actions-bar",
     attrs: { role: "group", "aria-label": "Ações da ata" },
+    dataset: { nativeShare: canNativeShare },
   }, [
     el("div", { className: "btn-row" }, [
-      exportButton("Compartilhar", "share", canNativeShare ? "btn-primary btn-primary-mobile" : "btn-primary-mobile"),
-      exportButton("Copiar texto", "copy", canNativeShare ? "" : "btn-primary-desktop-fallback"),
+      exportButton("Compartilhar", "share", "delivery-share"),
+      exportButton("Copiar texto", "copy", "btn-primary delivery-copy"),
+      el("span", {
+        className: "delivery-transcript-tag",
+        text: "Com transcrição",
+        attrs: { id: "delivery-transcript-tag" },
+        props: { hidden: !includeTranscript },
+      }),
       el("button", {
         text: "Editar ata", icon: "editar", short: "Editar",
         attrs: { type: "button" },
         on: { click: () => handlers.onEditMinutes() },
       }),
-      exportButton("Baixar arquivo de texto", "download"),
-      exportButton("Imprimir / PDF", "print"),
+      el("details", { className: "delivery-more", attrs: { id: "delivery-more" } }, [
+        el("summary", { text: "Mais", icon: "mais" }),
+        el("div", { className: "delivery-more-options" }, [
+          exportButton("Baixar arquivo de texto", "download"),
+          exportButton("Imprimir / PDF", "print"),
+          el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
+            checkbox,
+            el("span", { text: "Incluir a transcrição completa no envio, no arquivo e na impressão" }),
+          ]),
+        ]),
+      ]),
     ]),
     offlineHint("delivery-offline-hint"),
-    el("label", { className: "check-row", attrs: { for: "include-transcript" } }, [
-      checkbox,
-      el("span", { text: "Incluir a transcrição completa no envio, no arquivo e na impressão" }),
-    ]),
     status,
   ]);
 }
@@ -1339,6 +1513,10 @@ export function openDialog(dialog, { focus } = {}) {
     return;
   }
   if (!dialog.open) {
+    // Só o corpo rola (DC-12): cada abertura começa do topo, como a rolagem do diálogo antes.
+    for (const body of dialog.querySelectorAll(".dialog-body")) {
+      body.scrollTop = 0;
+    }
     if (typeof dialog.showModal === "function") {
       dialog.showModal();
     } else {
@@ -1361,9 +1539,21 @@ export function closeDialog(dialog) {
   }
 }
 
+// Botão de confirmar no estado do HTML: o diálogo é um só para todos os pedidos.
+const CONFIRM_DEFAULT = { label: "Confirmar", icon: "ok" };
+
+function resetConfirmButton(ok) {
+  ok.classList.remove("btn-danger");
+  ok.classList.add("btn-primary");
+  setButtonLabel(ok, CONFIRM_DEFAULT.label, { icon: CONFIRM_DEFAULT.icon });
+}
+
 // `opener`: para onde o foco volta ao fechar. Sem ele, o elemento focado ao abrir; um toque
 // pode não focar o botão (Safari no iPhone), então quem abre pelo botão o informa.
-export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", cancelLabel = "Cancelar", opener = null }) {
+// `tone: "danger"` (só a exclusão definitiva, DC-19): confirmar vermelho com a lixeira. O foco
+// inicial continua em "Cancelar", e todo fim (confirmar, cancelar, Esc, fechar) volta o botão ao
+// primário com o ícone de ok antes de responder: o próximo pedido nunca herda o vermelho.
+export function confirmWithDialog(dialog, { title, message, confirmLabel = "Confirmar", tone = "default", cancelLabel = "Cancelar", opener = null }) {
   // Já há um diálogo aberto: ele continua valendo e este pedido conta como não confirmado.
   if (dialog.open) {
     return Promise.resolve(false);
@@ -1375,7 +1565,13 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
   const cancel = dialog.querySelector("[data-confirm-cancel]");
   titleNode.textContent = title;
   messageNode.textContent = message;
-  setButtonLabel(ok, confirmLabel);
+  resetConfirmButton(ok);
+  if (tone === "danger") {
+    ok.classList.replace("btn-primary", "btn-danger");
+    setButtonLabel(ok, confirmLabel, { icon: "lixeira" });
+  } else {
+    setButtonLabel(ok, confirmLabel);
+  }
   setButtonLabel(cancel, cancelLabel);
 
   return new Promise((resolve) => {
@@ -1390,6 +1586,7 @@ export function confirmWithDialog(dialog, { title, message, confirmLabel = "Conf
       dialog.removeEventListener("cancel", onEscape);
       dialog.removeEventListener("close", onClose);
       closeDialog(dialog);
+      resetConfirmButton(ok);
       if (returnTo && typeof returnTo.focus === "function" && returnTo.isConnected) {
         returnTo.focus();
       }

@@ -85,12 +85,12 @@ def _code(source: str) -> str:
 
 
 def test_segment_times_are_buttons_with_accessible_name() -> None:
-    link = _code(_function_source(VIEWS_JS, "function timeLink(segment)"))
+    link = _code(_function_source(VIEWS_JS, "function timeLink(segment, { action = false } = {})"))
     _assert_in_order(link, (
         "const clock = formatClock(segment.start_sec);",
         'el("button", {',
         'className: "time-link",',
-        "text: clock,",
+        "text: action ? `▶ ${clock}` : clock,",
         'attrs: { type: "button", "aria-label": `Ouvir a partir de ${clock}` },',
         "playFrom: String(segment.start_sec),",
         "segmentAnchor: `trecho-${segment.seq_index + 1}`,",
@@ -110,10 +110,14 @@ def test_segment_times_are_buttons_with_accessible_name() -> None:
         'el("p", { text: segment.text }),',
     ))
     # Evidência: o mesmo tempo clicável, só para falas desta reunião.
-    note = _code(_function_source(VIEWS_JS, "function evidenceNote(ids, segmentIndex)"))
-    _assert_in_order(note, (
+    segments = _code(_function_source(VIEWS_JS, "function evidenceSegments(ids, segmentIndex)"))
+    _assert_in_order(segments, (
         ".map((id) => segmentIndex.get(id))",
         ".filter((segment) => segment !== undefined)",
+    ))
+    note = _code(_function_source(VIEWS_JS, "function evidenceNote(ids, segmentIndex)"))
+    _assert_in_order(note, (
+        "const found = evidenceSegments(ids, segmentIndex);",
         "if (found.length === 0) {",
         "return null;",
         '" (em "',
@@ -152,8 +156,14 @@ def test_player_sticks_to_the_top_of_the_transcript_on_screen() -> None:
     opener = "@media screen {"
     screen = _balanced(APP_CSS, APP_CSS.index(opener) + len(opener) - 1)
     slot = _css_rule(screen, "#audio-player-slot:has(.audio-player)")
-    for declaration in ("position: sticky;", "top: 0;", "background: var(--bg-ice);"):
+    for declaration in ("position: sticky;", "top: var(--nav-top-space, 0px);",
+                        "background: var(--bg-ice);"):
         assert declaration in slot, declaration
+    # V8: no desktop o player para logo abaixo da barra fixa de 64 px; no celular, no topo.
+    desktop = "@media screen and (min-width: 769px) and (min-height: 480px) {"
+    top_bar = _balanced(APP_CSS, APP_CSS.index(desktop) + len(desktop) - 1)
+    assert "--nav-top-space: 64px;" in top_bar
+    assert APP_CSS.count("--nav-top-space:") == 1
     # Fundo opaco: nada da fala aparece por trás do player.
     assert re.search(r"--bg-ice: #[0-9A-Fa-f]{6};", (FRONTEND / "css" / "tokens.css").read_text(
         encoding="utf-8"))
@@ -169,7 +179,7 @@ def test_player_sticks_to_the_top_of_the_transcript_on_screen() -> None:
     # linhas, dica offline, erro aberto), com teto em `vh` para o zoom de 200%.
     clearance = _css_rule(
         screen, "#apoio-transcricao:has(.audio-player) :is(.segment, .time-link)")
-    assert "scroll-margin-top: min(20rem, 60vh);" in clearance
+    assert "scroll-margin-top: min(16rem, 55vh);" in clearance
 
     # Só na tela: fora do `@media screen` nada toca no slot, e o PDF não ganha faixa nem espaço.
     assert "audio-player-slot" not in APP_CSS.replace(screen, "")
@@ -180,6 +190,7 @@ def test_single_delegated_click_listener() -> None:
     assert APP_JS.count('"[data-play-from]"') == 1
     assert APP_JS.count('dom.meetingView.addEventListener("click"') == 1
     views = _code(VIEWS_JS)
+    assert "playFrom: String(first.start_sec)" in views
     assert "data-play-from" not in views and "playFrom(" not in views
     # views.js não conhece o player: só cria os botões e o slot.
     assert not re.search(r"(?<![\w-])player\b|createMeetingPlayer|player\.js", views)
@@ -289,11 +300,21 @@ def test_no_visible_trecho_label_and_natural_count() -> None:
 
 
 def test_print_keeps_times_as_text() -> None:
-    link = _code(_function_source(VIEWS_JS, "function timeLink(segment)"))
+    link = _code(_function_source(VIEWS_JS, "function timeLink(segment, { action = false } = {})"))
     _assert_in_order(link, (
         'el("button", {',
-        "text: clock,",
-        'el("span", { className: "print-only", text: clock }),',
+        "text: action ? `▶ ${clock}` : clock,",
+        'action ? null : el("span", { className: "print-only", text: clock }),',
+    ))
+    sentence = _code(_function_source(
+        VIEWS_JS, "function actionPrintSentence(item, owner, evidence)"
+    ))
+    _assert_in_order(sentence, (
+        'el("span", { className: "print-only" }',
+        "item.action,",
+        "` — Responsável: ${owner}`",
+        "` — Prazo/contexto: ${item.due_context}`",
+        "evidence,",
     ))
     # No PDF: todo botão some, o span do tempo fica em linha com o texto.
     hidden = PRINT_CSS[:PRINT_CSS.index("display: none !important;")]

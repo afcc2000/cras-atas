@@ -18,7 +18,7 @@ def _rule(source: str, selector: str) -> str:
 
 
 def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy():
-    badge = _rule(APP_CSS, ".meeting-ready-badge")
+    badge = _rule(APP_CSS, ".status-tag")
     assert "border: var(--border-width) solid var(--ink-dark);" in badge
     assert "color: var(--ink-dark);" in badge
 
@@ -36,15 +36,10 @@ def test_meeting_delivery_styles_use_semantic_classes_and_responsive_hierarchy()
     assert "margin: 0 0 var(--space-6);" in delivery
     assert "padding-bottom: var(--space-4);" in delivery
     assert "border-bottom: var(--border-width) solid var(--border-light);" in delivery
+    assert "background: var(--ink-dark);" in _rule(APP_CSS, ".btn-primary")
     assert re.search(
-        r"@media\s*\(max-width:\s*768px\)\s*\{\s*"
-        r"\.delivery-actions-bar\s+\.btn-primary-mobile\s*\{"
-        r"[^}]*background:\s*var\(--ink-dark\);",
-        APP_CSS,
-    )
-    assert re.search(
-        r"@media\s*\(min-width:\s*769px\)\s*\{\s*"
-        r"\.delivery-actions-bar\s+\.btn-primary-desktop-fallback\s*\{"
+        r'\.delivery-actions-bar\[data-native-share="true"\] \.btn-row > \.delivery-share,\s*'
+        r'\.delivery-actions-bar\[data-native-share="false"\] \.btn-row > \.delivery-copy\s*\{'
         r"[^}]*background:\s*var\(--ink-dark\);",
         APP_CSS,
     )
@@ -60,31 +55,33 @@ def test_delivery_actions_buttons_wrap_on_mobile_without_changing_other_rows():
         (
             match.group("body")
             for match in media_blocks
-            if ".delivery-actions-bar .btn-row > button" in match.group("body")
+            if ".delivery-actions-bar .btn-row > :is(button, details)" in match.group("body")
         ),
         None,
     )
     assert mobile_body
 
-    buttons = re.search(
-        r"\.delivery-actions-bar\s+\.btn-row\s*>\s*button\s*\{"
-        r"(?P<body>[^{}]*)\}",
-        mobile_body,
+    assert "grid-template-columns: repeat(6, minmax(0, 1fr));" in _rule(
+        mobile_body, ".delivery-actions-bar .btn-row"
     )
+    assert "grid-column: span 2;" in _rule(
+        mobile_body, ".delivery-actions-bar .btn-row > :is(button, details)"
+    )
+    buttons = re.search(r"\.delivery-actions-bar \.btn-row > button,\s*"
+                        r"\.delivery-more > summary\s*\{(?P<body>[^{}]*)\}", mobile_body)
     assert buttons
-    assert re.search(
-        r"flex:\s*1\s+1\s+calc\(50%\s*-\s*var\(--space-3\)\);",
-        buttons.group("body"),
-    )
+    assert "min-height: 48px;" in buttons.group("body")
     assert re.search(r"min-width:\s*0;", buttons.group("body"))
 
     primary = re.search(
-        r"\.delivery-actions-bar\s+\.btn-row\s*>\s*\.btn-primary-mobile\s*\{"
+        r'\.delivery-actions-bar\[data-native-share="true"\] \.btn-row > \.delivery-share,\s*'
+        r'\.delivery-actions-bar\[data-native-share="false"\] \.btn-row > \.delivery-copy\s*\{'
         r"(?P<body>[^{}]*)\}",
         mobile_body,
     )
     assert primary
-    assert re.search(r"flex-basis:\s*100%;", primary.group("body"))
+    assert "grid-column: span 6;" in primary.group("body")
+    assert "min-height: 56px;" in primary.group("body")
     assert not re.search(
         r"(?m)^\s*\.btn-row\s*>\s*button\s*\{",
         APP_CSS,
@@ -125,13 +122,13 @@ def test_support_editor_and_destructive_actions_preserve_accessibility_contracts
     assert "margin-top: var(--space-6);" in _rule(APP_CSS, ".support-section")
 
     support_card = _rule(APP_CSS, ".support-card")
-    assert "background: var(--bg-ice);" in support_card
+    assert "background: var(--bg-snow);" in support_card
     assert "border: var(--border-width) solid var(--border-light);" in support_card
-    assert "min-height: var(--target-min);" in _rule(APP_CSS, ".support-card > summary")
+    assert "min-height: var(--target-primary);" in _rule(APP_CSS, ".support-card > summary")
 
     sticky_bar = _rule(APP_CSS, ".editor-sticky-bar")
     assert "position: sticky;" in sticky_bar
-    assert "bottom: 0;" in sticky_bar
+    assert "bottom: var(--keyboard-inset, 0px);" in sticky_bar
     assert "z-index: 10;" in sticky_bar
     assert "env(safe-area-inset-bottom)" in sticky_bar
 
@@ -142,14 +139,17 @@ def test_support_editor_and_destructive_actions_preserve_accessibility_contracts
         ".minutes-editor select",
     ):
         assert selector in APP_CSS
-    assert "scroll-margin-bottom: 6.5rem;" in APP_CSS
+    assert "scroll-margin-bottom: calc(5rem + var(--keyboard-inset, 0px));" in APP_CSS
 
     tertiary_danger = _rule(APP_CSS, ".btn-tertiary-danger")
     assert "border-color: transparent;" in tertiary_danger
     assert "background: transparent;" in tertiary_danger
     assert "color: var(--ink-muted-light);" in tertiary_danger
     assert "min-height: var(--target-min);" in tertiary_danger
-    assert "margin-left: auto;" in _rule(APP_CSS, ".history-item .btn-tertiary-danger")
+    history_delete = _rule(APP_CSS, ".history-item .btn-tertiary-danger")
+    assert "align-self: end;" in history_delete
+    assert "justify-self: end;" in history_delete
+    assert "min-height: var(--target-min);" in history_delete
     assert ".btn-tertiary-danger:hover," in APP_CSS
     assert ".btn-tertiary-danger:focus-visible" in APP_CSS
 

@@ -98,6 +98,9 @@ const dom = {
   historyHeading: $("history-heading"),
   historySearch: $("history-search"),
   historyQuery: $("history-q"),
+  historyClear: $("history-clear"),
+  historyEmpty: $("history-empty"),
+  historyEmptyClear: $("history-empty-clear"),
   historyStatus: $("history-status"),
   historyList: $("history-list"),
   historyMore: $("history-more"),
@@ -222,10 +225,11 @@ const player = createMeetingPlayer({
   audioUrl: (meetingId) => api.meetingAudioUrl(meetingId),
   crossOrigin: () => api.isCrossOrigin(),
   onMediaError: (meetingId, source) => handlePlayerMediaError(meetingId, source),
+  onPlaybackChange: handlePlaybackChange,
 });
 // Reunião carregada no player e contador de paradas: um erro de mídia que chega depois de
 // sair, excluir, reprocessar ou desconectar não aparece em outra tela.
-const playerState = { meetingId: null, epoch: 0 };
+const playerState = { meetingId: null, epoch: 0, playing: false, speakerKey: null };
 
 // Aba Ajustes, seção "Ata com IA" (RF-02 a RF-05, RF-11): estado só em memória, ações pelo
 // mesmo `callApi` (pareamento e selo de conexão) e o mesmo bloqueio sem o PC (#43).
@@ -685,6 +689,7 @@ function applyConnectivityLock() {
   }
   syncCaptureLock();
   syncImportLock();
+  syncSpeakersLock();
   aiSettings.syncConnectivity();
   // O player nasce e segue travado sem o PC, com a dica visível do slot (CA-43.1).
   player.setDisabled(offline, "audio-player-offline-hint");
@@ -704,6 +709,8 @@ function syncCaptureLock() {
   if (state.consentHealthWait) {
     dom.consentStart.disabled = true;
   }
+  $("consent-check-hint").hidden = dom.consentCheck.checked;
+  toggleDescribedBy(dom.consentStart, "consent-check-hint", !dom.consentCheck.checked);
   toggleDescribedBy(dom.consentStart, "consent-offline-hint", offline);
 }
 
@@ -1047,6 +1054,7 @@ function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
     delete select.dataset.userChoice;
     if (details) {
       details.open = false;
+      if (details === dom.consentAdvanced) $("consent-details").open = false;
       delete details.dataset.autoOpenDone;
     }
   }
@@ -1063,6 +1071,7 @@ function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
     details.dataset.autoOpenDone = "true";
     if (details && !select.dataset.userChoice && views.requiresAsrDownload(select.value, state.health)) {
       details.open = true;
+      if (details === dom.consentAdvanced) $("consent-details").open = true;
     }
   }
 }
@@ -1178,6 +1187,10 @@ function applyRoute() {
   for (const view of dom.views) {
     view.hidden = view.dataset.view !== route.name;
   }
+  // Troca de aba entra em 240 ms (DC-16.1); a primeira rota não anima.
+  if (!state.firstRoute && previous.name !== route.name) {
+    playViewEnter(dom.views.find((view) => !view.hidden));
+  }
   const activeTab = route.name === "reuniao" ? "historico" : route.name;
   for (const tab of dom.tabs) {
     if (tab.dataset.tab === activeTab) {
@@ -1233,6 +1246,23 @@ function applyRoute() {
   }
 }
 
+// Entrada da aba (DC-16): a classe só anima `opacity` e `transform` e sai ao terminar.
+function playViewEnter(view) {
+  if (!view) {
+    return;
+  }
+  const done = (event) => {
+    if (event.target === view) {
+      view.classList.remove("view-enter");
+      view.removeEventListener("animationend", done);
+    }
+  };
+  view.classList.remove("view-enter");
+  void view.offsetWidth;
+  view.addEventListener("animationend", done);
+  view.classList.add("view-enter");
+}
+
 function navigate(hash) {
   if (window.location.hash === hash) {
     applyRoute();
@@ -1254,7 +1284,12 @@ async function loadHistory({ reset = true } = {}) {
   const seq = ++history.seq;
   if (reset) {
     history.items = [];
+    history.total = 0;
     history.offset = 0;
+    views.clear(dom.historyList);
+    dom.historyList.hidden = true;
+    dom.historyEmpty.hidden = true;
+    dom.historyMore.hidden = true;
   }
   dom.historyStatus.textContent = "Carregando reuniões…";
   dom.historyMore.disabled = true;
@@ -1279,20 +1314,19 @@ async function loadHistory({ reset = true } = {}) {
     if (seq !== history.seq) {
       return;
     }
-    if (reset) {
-      views.clear(dom.historyList);
-    }
     dom.historyStatus.textContent = errorMessage(error, "Não foi possível carregar o histórico.");
   } finally {
     if (seq === history.seq) {
       dom.historyMore.disabled = false;
-      dom.historyMore.hidden = history.offset >= history.total;
     }
   }
 }
 
 function updateHistoryStatus() {
-  const { total, q } = state.history;
+  const { items, total, q, offset } = state.history;
+  dom.historyEmpty.hidden = total !== 0 || !q;
+  dom.historyList.hidden = items.length === 0;
+  dom.historyMore.hidden = offset >= total;
   if (total === 0) {
     dom.historyStatus.textContent = q
       ? `Nenhuma reunião encontrada para “${q}”.`
@@ -1507,6 +1541,7 @@ function replaceHistoryItem(meeting) {
       continue;
     }
     const hadFocus = node.contains(document.activeElement);
+    // Atualizações de status preservam created_at e o cabeçalho do mês.
     const fresh = views.renderHistoryItem(meeting, { onDelete: handleDelete });
     node.replaceWith(fresh);
     if (hadFocus) {
@@ -1626,6 +1661,7 @@ function renderCurrentMeeting() {
   // glass.css usa a marca para nunca ter três superfícies de vidro ao mesmo tempo.
   document.documentElement.toggleAttribute("data-editing", state.editing);
   mountPlayer(detail);
+  syncSpeakerPlayback();
   // Botões com data-requires-server travam sem o PC (#43); os locais seguem livres.
   applyConnectivityLock();
   syncAiNotices();
@@ -1636,7 +1672,10 @@ function renderCurrentMeeting() {
 
 function stopPlayer() {
   playerState.epoch += 1;
+  playerState.playing = false;
+  playerState.speakerKey = null;
   player.stop();
+  syncSpeakerPlayback();
 }
 
 // Depois de cada render: o mesmo elemento volta ao topo de `#apoio-transcricao`. Renomear não
@@ -1653,10 +1692,23 @@ function mountPlayer(detail) {
   slot.prepend(player.element);
 }
 
-// O player fica no topo da transcrição: a fala aparece entre a base dele e o fim da janela.
+// O player fica no topo da transcrição: a fala aparece entre a base dele e o fim da janela,
+// descontada a navegação fixa e visível (V8): a barra do topo no desktop, a cápsula no celular.
 function speechSpace() {
   const playerBase = player.element.getBoundingClientRect().bottom;
-  return { top: Math.max(0, playerBase), bottom: window.innerHeight };
+  let top = Math.max(0, playerBase);
+  let bottom = window.innerHeight;
+  const nav = document.querySelector(".tab-bar");
+  const css = nav && getComputedStyle(nav);
+  if (css && css.position === "fixed" && css.visibility === "visible") {
+    const bar = nav.getBoundingClientRect();
+    if (bar.top <= 0) {
+      top = Math.max(top, bar.bottom);
+    } else {
+      bottom = Math.min(bottom, bar.top);
+    }
+  }
+  return { top, bottom };
 }
 
 // Fala ou tempo da transcrição com o foco e ao menos em parte à vista; senão, null.
@@ -1692,11 +1744,62 @@ function keepSpeechVisible(speech) {
   }
   speech.scrollIntoView({ block: "start" });
   uncoverSpeech(speech);
-  const overflow = speech.getBoundingClientRect().bottom - window.innerHeight;
+  const overflow = speech.getBoundingClientRect().bottom - space.bottom;
   if (overflow > 0) {
     window.scrollBy(0, overflow);
     uncoverSpeech(speech);
   }
+}
+
+function handlePlaybackChange(playing) {
+  playerState.playing = Boolean(playing);
+  if (!playerState.playing) {
+    playerState.speakerKey = null;
+  }
+  syncSpeakerPlayback();
+}
+
+function syncSpeakerPlayback() {
+  const activeKey = playerState.playing ? playerState.speakerKey : null;
+  for (const button of dom.meetingView.querySelectorAll("button[data-speaker-play]")) {
+    const playing = Boolean(activeKey && button.dataset.speakerPlay === activeKey);
+    const label = button.dataset.speakerLabel || "falante";
+    views.setButtonLabel(button, playing ? "Pausar" : "Ouvir", {
+      icon: playing ? "pausar" : "tocar",
+    });
+    button.setAttribute("aria-label", `${playing ? "Pausar" : "Ouvir"} ${label}`);
+    if (playing) {
+      button.dataset.playing = "true";
+    } else {
+      delete button.dataset.playing;
+    }
+  }
+}
+
+function syncSpeakersLock() {
+  const participants = $("apoio-participantes");
+  const form = participants ? participants.querySelector("form") : null;
+  const submit = form ? form.querySelector('button[type="submit"]') : null;
+  if (!form || !submit) {
+    return;
+  }
+  const offline = isOffline();
+  const speakers = state.detail ? state.detail.speakers : [];
+  const saved = new Map(speakers.map((speaker) => [
+    speaker.speaker_key,
+    (speaker.display_name || speaker.default_label || "").replace(/\s+/g, " ").trim(),
+  ]));
+  let changed = false;
+  for (const input of form.querySelectorAll("input[data-speaker-key]")) {
+    const current = input.value.replace(/\s+/g, " ").trim();
+    if (current !== (saved.get(input.dataset.speakerKey) || "")) {
+      changed = true;
+      break;
+    }
+  }
+  delete submit.dataset.offlineLocked;
+  submit.disabled = offline || !changed || form.dataset.busy === "1";
+  toggleDescribedBy(submit, "speakers-offline-hint", offline);
 }
 
 // O elemento de mídia não diz o motivo do erro: o status da reunião diz. 401 abre o
@@ -1744,10 +1847,15 @@ function bindMeetingPlayer() {
     if (!button || !dom.meetingView.contains(button)) {
       return;
     }
+    if (button.dataset.speakerPlay && button.dataset.playing === "true") {
+      player.toggle();
+      return;
+    }
     const seconds = Number(button.dataset.playFrom);
     if (!Number.isFinite(seconds)) {
       return;
     }
+    playerState.speakerKey = button.dataset.speakerPlay || null;
     player.playFrom(seconds);
     const anchor = button.dataset.segmentAnchor ? $(button.dataset.segmentAnchor) : null;
     if (anchor && !anchor.contains(button)) {
@@ -1756,6 +1864,14 @@ function bindMeetingPlayer() {
         transcript.open = true;
       }
       focusElement(anchor);
+      keepSpeechVisible(anchor);
+    } else if (anchor) {
+      uncoverSpeech(anchor);
+    }
+  });
+  dom.meetingView.addEventListener("input", (event) => {
+    if (event.target instanceof Element && event.target.matches("input[data-speaker-key]")) {
+      syncSpeakersLock();
     }
   });
 }
@@ -1796,6 +1912,7 @@ function restoreMeetingUi({ details, names }) {
       input.value = names.get(input.dataset.speakerKey);
     }
   }
+  syncSpeakersLock();
 }
 
 async function loadMeeting(meetingId, { focus = false, announceResult = false, keepUi = false } = {}) {
@@ -1895,12 +2012,8 @@ function purgeMeetingState(meetingId) {
     history.total = Math.max(0, history.total - 1);
     history.offset = Math.max(0, history.offset - 1);
   }
-  for (const node of Array.from(dom.historyList.children)) {
-    if (node.dataset.meetingId === meetingId) {
-      node.remove();
-    }
-  }
-  if (state.route.name === "historico") {
+  views.removeHistoryItem(dom.historyList, meetingId);
+  if (history.items.length !== before && state.route.name === "historico") {
     updateHistoryStatus();
   }
 }
@@ -1913,6 +2026,7 @@ async function handleRename(updates, { form, status }) {
     return;
   }
   const submit = form.querySelector('button[type="submit"]');
+  form.dataset.busy = "1";
   submit.disabled = true;
   status.textContent = "Salvando nomes…";
   try {
@@ -1931,9 +2045,10 @@ async function handleRename(updates, { form, status }) {
     }
     focusElement($("speakers-heading"));
   } catch (error) {
+    delete form.dataset.busy;
     if (form.isConnected) {
       status.textContent = errorMessage(error, "Não foi possível salvar os nomes.");
-      submit.disabled = false;
+      syncSpeakersLock();
     }
   }
 }
@@ -2061,6 +2176,9 @@ async function handleDelete(meeting, opener) {
     title: "Excluir definitivamente?",
     message: `“${title}” será apagada do PC: áudio, transcrição e ata. Não há lixeira e não é possível desfazer.`,
     confirmLabel: "Excluir definitivamente",
+    // DC-19: só aqui o confirmar fica vermelho, com a lixeira; o foco inicial segue em "Cancelar".
+    tone: "danger",
+    opener,
   });
   if (!confirmed) {
     return;
@@ -2317,6 +2435,10 @@ async function recoverRegenerate(meetingId, before, failure) {
 // `order` nem `::details-content`, o <details> precisa estar aberto e sem .print-exclude.
 function handleToggleTranscript(checked) {
   state.includeTranscript = checked;
+  const tag = $("delivery-transcript-tag");
+  if (tag) {
+    tag.hidden = !checked;
+  }
   const transcript = $("transcricao");
   if (transcript) {
     transcript.classList.toggle("is-hidden", !checked);
@@ -2660,7 +2782,7 @@ function updateRecorderUi() {
     text = "Aguardando permissão do microfone…";
   } else if (recState === "recording") {
     indicator.classList.add("is-active");
-    text = "";
+    text = "Gravando";
   } else if (recState === "paused") {
     indicator.classList.add("is-paused");
     text = "Pausada";
@@ -2952,6 +3074,9 @@ function updateFilePicker() {
     : "Nenhum arquivo escolhido";
   dom.btnChooseFile.hidden = Boolean(file);
   dom.filePickerActions.hidden = !file;
+  dom.importAdvanced.hidden = !file;
+  dom.importFileName.hidden = !file;
+  dom.importForm.querySelectorAll(".import-fields").forEach(group => { group.hidden = !file; });
   syncImportLock();
 }
 
@@ -2982,6 +3107,19 @@ function bindExample() {
 // --- Histórico, privacidade e navegação ------------------------------------------------------
 
 function bindHistory() {
+  function clearSearch() {
+    dom.historyQuery.value = "";
+    dom.historyClear.hidden = true;
+    dom.historyQuery.focus();
+    state.history.q = "";
+    loadHistory({ reset: true });
+  }
+
+  dom.historyQuery.addEventListener("input", () => {
+    dom.historyClear.hidden = !dom.historyQuery.value;
+  });
+  dom.historyClear.addEventListener("click", clearSearch);
+  dom.historyEmptyClear.addEventListener("click", clearSearch);
   dom.historySearch.addEventListener("submit", (event) => {
     event.preventDefault();
     state.history.q = dom.historyQuery.value.trim();
@@ -3000,7 +3138,12 @@ function purgeAllState() {
   state.seenPending = null;
   state.history = { items: [], total: 0, offset: 0, q: "", seq: state.history.seq + 1 };
   views.clear(dom.historyList);
+  dom.historyList.hidden = true;
   dom.historyStatus.textContent = "";
+  dom.historyQuery.value = "";
+  dom.historyClear.hidden = true;
+  dom.historyEmpty.hidden = true;
+  dom.historyMore.hidden = true;
   // O último estado da ata com IA também sai da memória.
   aiSettings.reset();
 }

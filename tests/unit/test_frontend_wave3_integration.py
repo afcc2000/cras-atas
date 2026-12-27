@@ -137,7 +137,7 @@ def test_server_buttons_are_marked_and_local_ones_are_free():
         assert f'exportButton("{label}", "{action}"' in bar, label
 
     local_buttons = (
-        'text: "Editar ata"', 'text: "Cancelar edição"', 'text: "Adicionar tópico"',
+        'text: "Editar ata"', 'text: "Cancelar"', 'text: "Adicionar tópico"',
         'text: "Adicionar ação"', 'text: "Remover tópico"', 'text: "Remover ação"',
     )
     for marker in local_buttons:

@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass (gate G3, plano final). Libera V0 e V3 a V17, uma por vez; ver g3.
+# spec-kit.yaml: visual-liquid-glass. Nona emenda ao G3, V15.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto para V5/V9 após o merge da V4 (#206). V5 aguarda o merge da emenda.'
+status: 'G3 reaberto só para V15 após #225 e #223. Estados anteriores são históricos.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: f71acddf1fb7e2e59132b365e6fe509ba334c9fd
+base_sha: a87d3e66a608ba0ef53c61540a5825474b43945e
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-25T16:11:46-03:00'
+locked_at: '2026-12-27T14:16:42-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -79,7 +79,22 @@ g3:
     - {date: '2026-12-25', code_read_sha: b432baff6980c0f608ccdc864362e3cc0a442dc9, slices: [V5, V6, V13, V14], what: 'varredura da V5 a V17: sete linhas entram em allowed_test_changes (cinco testes novos) e duas ganham detalhe; test_fullstack_e2e.py muda uma frase na V13; textos que ficam como estao na secao 4.2 do plano; nenhum requisito muda', evidence: 'plan.md, secao 4.2',
       approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-25', code_read_sha: d2ecbca2c61e78671b7fe49bcc0a3bc809e161ec, slices: [V5, V9], what: 'V5 cria e testa .btn-danger em diálogo simulado. V9 integra só na exclusão definitiva.', evidence: 'plan.md, 4.1, 4.2 e matriz DC-10/DC-19', approval: 'novo G3 por @afcc2000'}
-  until_approved: V5 reservada sem edição até o merge desta emenda
+    - {date: '2026-12-26', code_read_sha: b54d25dcab638b37790236c5b4024d85ee71526f, slices: [V8], what: 'allowed_test_changes da V8 ganha test_capture_tabs_preserve_wrapping_and_example_outline, criado na V5; nenhum requisito muda', evidence: 'plan.md, secao 4.2', approval: 'novo G3 por @afcc2000'}
+    - {date: '2026-12-26', code_read_sha: b6e9a555e5ef5d7bdf700bc0ea764c6aab9eb293, slices: [V8, V14], what: 'abaixo de 320 px, com erro no player, os controles rolam para fora e o erro fica preso no topo; a conta de free em test_long_focused_speech_fits_or_shows_its_start desconta o top do player, sem mudar assercao; V14 troca so --player-controls; nenhum requisito muda e a lista segue com 55 testes', evidence: 'plan.md, secao 4.2, Janela estreita na V8', approval: 'novo G3 por @afcc2000'}
+    - {date: '2026-12-26', code_read_sha: dcd20dd6f810570d0f47018b4975c75b76dee372, slices: [V8, V17], what: 'Antecipar apenas o recolhimento de CA-DC36.2 para preservar CA-DC06.2/.3 sem reordenar. Demais entregas na V17.', evidence: 'plan.md 4.2 e protótipo sobre #216 em 1ac06d98', approval: 'novo G3 por @afcc2000'}
+    - date: '2026-12-27'
+      code_read_sha: 3044eb106c480bfd288e6210a32ce5ef5db7be2b
+      slices: [V14]
+      what: 'G2 #224. RF-19, RF-20 e RNF-06. Transição pela largura do tempo e prévias sob Ouvir/Pausar. Substitui a parada da sexta emenda para linha única. Preserva as cinco provas da V8 e a lista fechada.'
+      evidence: 'plan.md §§4.1, 4.2 e 5. QA do #223 em 2dae9ef9658e9e883d1e1e7f10be1766dda4429e, só leitura.'
+      approval: 'novo G3 por @afcc2000'
+    - date: '2026-12-27'
+      code_read_sha: a87d3e66a608ba0ef53c61540a5825474b43945e
+      slices: [V15]
+      what: 'Nona emenda. Autorizar só o preparo do teste de teclado da V6 na V15.'
+      evidence: 'G3 #225 e V14 #223. plan.md §§4.1, 4.2 e 5.'
+      approval: 'novo G3 por @afcc2000'
+  until_approved: 'V15 pausada até aprovação e merge desta emenda G3 na sandbox.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -646,7 +661,7 @@ slices:
     name: Navegação e teclado do celular
     wave: 8
     released: true
-    status: liberada, na ordem
+    status: 'mergeada, PR 216 após G3 #217'
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -654,16 +669,17 @@ slices:
     touches_f2_or_ajustes_files: true
     branch: feat/visual-v8
     cache_version: v17
-    covers_dcs: [DC-06]
+    covers_dcs: [DC-06, DC-36]
+    partial_scope: somente recolhimento de CA-DC36.2, aceite completo na V17
     covers_cas: [CA-DC06.1, CA-DC06.2, CA-DC06.3, CA-DC06.4, CA-DC06.5, CA-DC06.6, CA-DC32.1]
     files:
-      - {path: frontend/index.html, action: alterado, responsibility: Ícone e rótulo nas abas; cabeçalho}
-      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cápsula embaixo, barra no topo, recuos; sai o min-width: 320px'}
+      - {path: frontend/index.html, action: alterado, responsibility: Ícone e rótulo nas abas e cabeçalho e detalhes nativos em Privacidade}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cápsula embaixo, barra no topo, recuos e título dos detalhes no celular. Sai o min-width: 320px'}
       - {path: frontend/css/glass.css, action: alterado, responsibility: Vidro escuro só na barra}
       - {path: frontend/js/app.js, action: alterado, responsibility: speechSpace() desconta a barra}
       - {path: frontend/js/viewport.js, action: alterado, responsibility: Só se a medida real pedir}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
-      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
+      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas e lista fechada}
       - {path: tests/unit/test_frontend_ai_settings.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave3_transcript.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/integration/test_frontend_wave4_browser.py, action: alterado, responsibility: Lista fechada}
@@ -678,7 +694,11 @@ slices:
       - 'No celular, com data-editing ou data-keyboard="open", a barra some com visibility: hidden: sai da tela e do Tab. Abaixo de 480 px de altura ou 320 px de largura, ela fica no fluxo e opaca, por
         media query.'
       - 'Rolagem lateral em 320 px (achado fora da A1, entra aqui). Tirar min-width: 320px de html e de body (app.css:10 e :20). Com a barra de rolagem clássica do desktop, a janela de 320 px só tem 305 px livres, e o piso de 320 força a página a rolar de lado. Nenhum teste atual fixa esse valor. VB::test_navigation_fits_and_keeps_its_place mede em 320 px com a barra clássica visível, sem o atalho scrollbarWidth = "none" que AL usa, e exige scrollWidth ≤ clientWidth nas cinco rotas.'
-      - speechSpace() em app.js passa a descontar a cápsula no celular e a barra no desktop. É o que mantém a fala tocada visível.
+      - 'Abaixo de 320 px de largura (RNF-06, 195x422): nenhum piso de largura. Recuos menores e .site-header com flex-wrap: wrap. Com o erro do player aberto, #audio-player-slot segue sticky com top: calc(-1 * var(--player-controls)): os controles rolam para fora e o erro com "Tentar de novo" fica preso no topo. Foco de teclado num controle (:focus-visible) devolve top: 0. --player-controls: 8rem, igual ao min-height da linha de controles. CSS exato no plan.md 4.2, "Janela estreita na V8", aninhado no @media screen do player. scroll-margin-top nao muda.'
+      - 'test_short_or_narrow_window_keeps_navigation_in_flow prova, em 195x422 e 640x400 com a barra classica: scrollWidth ≤ clientWidth nas cinco rotas e com erro aberto; erro e "Tentar de novo" inteiros com fala focada; controle focado inteiro e top 0px; linha de controles igual a --player-controls (ate 1 px); sem erro, top 0px.'
+      - speechSpace() em app.js passa a descontar a cápsula no celular e a barra no desktop, e keepSpeechVisible() usa o bottom dela no lugar de window.innerHeight. É o que mantém a fala tocada visível.
+      - 'Privacidade conforme plan.md 4.2. Depois de Acesso e QR, antes do logout, details fechado com summary Detalhes técnicos e seta V6 envolvendo o mesmo dl#privacy-runtime com aria-live polite. Dados, unidades e lógica intactos. Só index.html e app.css para o componente. Até 768 px em tela, summary aberto sticky a 6 px do topo com fundo opaco, sem rolagem interna.'
+      - 'Em VB ampliar só test_last_control_and_focus_stay_clear_of_bars e test_short_or_narrow_window_keeps_navigation_in_flow da V8. Cinco rotas, fim antes de foco ou Tab, dados normais e longos com e sem logout. Fechado, aberto e após fechar. Em 320x640 exigir também Configurar inteiro inicialmente e ao fechar. Sem logout último é summary, com logout é Desconectar. Título aberto inteiro e todos os valores legíveis ao rolar. Tab, Shift+Tab, Enter e Espaço com foco visível. Zoom 195x422 e 640x400 sem overflow ou cobertura. Não ampliar lista de testes anteriores.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place
       - tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars
@@ -691,15 +711,17 @@ slices:
         - {test: 'tests/unit/test_frontend_ai_settings.py::test_settings_route_is_named_ajustes_on_screen', change: O link passa a ter ícone antes do rótulo, guarantee_kept: Rota atual com o nome "Ajustes"}
         - {test: 'tests/unit/test_frontend_wave3_transcript.py::test_player_sticks_to_the_top_of_the_transcript_on_screen', change: top no desktop desconta a barra, guarantee_kept: Player fixo só na tela
             e só na transcrição}
-        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start', change: Espaço livre desconta barra ou cápsula, guarantee_kept: Fala focada visível
-            ou com o começo visível}
-        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error', change: Mesmo desconto, guarantee_kept: Fala continua visível depois do erro}
+        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start', change: 'Só a conta de free, com o trecho do plan.md 4.2: desconta barra ou cápsula e o top calculado do player', guarantee_kept: 'Fala focada visível
+            ou com o começo visível; todas as asserções iguais'}
+        - {test: 'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error', change: 'Mesmo desconto, só se precisar; no protótipo passou sem mudança', guarantee_kept: Fala continua visível depois do erro}
+        - {test: 'tests/integration/test_frontend_visual_browser.py::test_capture_tabs_preserve_wrapping_and_example_outline', change: 'Só a parte das abas, com o trecho do plan.md 4.2: quatro ícones (visíveis até 768 px, escondidos a 1265 px) e os quatro rótulos completos, em uma linha e sem corte, a 360, 375, 390 e 1265 px',
+           guarantee_kept: 'Rótulos completos e legíveis; botão de exemplo com 48 px e borda 1px solid rgb(242, 245, 247), com as duas linhas sem mudança. 320 px segue em test_navigation_fits_and_keeps_its_place'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
-    browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular.
+    browser_check: Quatro abas em 320, 375 e 1265 px; Tab em todas as rotas; editor aberto no celular; 195x422 com erro de áudio e fala tocada.
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V9 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: 'Abas voltam ao topo, no
-        fluxo', data: 'nenhuma reuniao, ata ou audio e apagado'}
+        fluxo e situação do servidor volta a ficar exposta', data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V9
     name: Diálogos, exclusão e impressão
     wave: 9
@@ -899,7 +921,7 @@ slices:
     name: Processando, falha e sem fala
     wave: 13
     released: true
-    status: liberada, na ordem
+    status: 'mergeada, PR 222'
     dev_profile: padrão
     suggested_dev: Dev-3
     risk: médio
@@ -949,8 +971,8 @@ slices:
   - id: V14
     name: Player e nomes dos falantes
     wave: 14
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: 'G4 pausado até merge G3 e sincronização do #223'
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -964,7 +986,7 @@ slices:
       - {path: frontend/js/player.js, action: alterado, responsibility: range nativo e aviso de reprodução}
       - {path: frontend/js/views.js, action: alterado, responsibility: '"Ouvir" e primeira frase por falante'}
       - {path: frontend/js/app.js, action: alterado, responsibility: '"Salvar nomes" e clique em "Ouvir"'}
-      - {path: frontend/css/app.css, action: alterado, responsibility: 'Trilho, ponto e linha do falante'}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Trilho, ponto, relógio adaptável e prévia por falante'}
       - {path: frontend/css/glass.css, action: alterado, responsibility: Player abaixo da barra no desktop}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
@@ -975,14 +997,24 @@ slices:
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
     contract:
       - 'É troca sem regressão: o player já arrasta hoje. role="slider" vira <input type="range" min="0" step="1" aria-label="Posição do áudio"> com aria-valuetext em minutos e segundos.'
-      - 'Linha: tocar ou pausar (44 px), trilho, tempo. 64 px de altura e no máximo 72 sem erro. Trilho 6 px, ponto 20 px, alvo 44 px.'
+      - 'Após merge G3, Dev-1 sincroniza o #223 com a ponta da sandbox, preserva o histórico G2/G3 em Docs/STATE.md e verifica que o merge é ancestral do novo head. Só então retoma a V14. CI e QA novos. V15 continua após merge V14.'
+      - 'Player sem erro de 64 a 72 px com bordas. Tocar/pausar 44×44 px e range ≥ 44×44 px lado a lado, trilho 6 px e ponto 20 px. Preservar fontes, leitura, Tab e foco.'
+      - 'L = largura interna dos controles sem bordas e recuos. M = 44 + 44 + dois espaços computados + largura natural do relógio atual. Uma linha com tempo à direita se L ≥ M. Se L < M, só o relógio passa inteiro para baixo. Reavaliar ao redimensionar e ao mudar o texto. Sem breakpoint fixo nem corte. Tempo 0.875rem, sem teto de 3.1rem.'
       - O preenchimento vem do <progress aria-hidden="true"> que já existe, atrás do range de trilho transparente. Não usar gradiente (G10) nem sombra (G13).
+      - 'Abaixo de 320 px, --player-controls em rem igual à altura do bloco todo (4rem para 64 px, diferença ≤ 1 px). Manter sticky e as cinco provas da V8 (§4.2). A conta da V14 em W3T usa scroll-margin-top de min(16rem, 55vh) como no #223. Com erro, top negativo sem transição, alerta e Tentar de novo visíveis. Foco de teclado no controle devolve top a zero. Sem erro, top zero na janela estreita.'
+      - 'Em 180 px úteis, usar a segunda linha quando L < M. Parar e devolver ao Maestro se falhar altura, alvo, texto, foco, erro ou ausência de rolagem lateral mesmo com a adaptação. Sem piso de largura ou redução de fonte.'
       - 'handleSliderKey continua: setas 5 s, Page Up e Page Down 30 s, ignora tecla com modificador. Parar, trocar de reunião, travar ou soltar o botão termina o arraste.'
-      - Player desabilitado bloqueia toda entrada. Erro abre abaixo da linha, em caixa opaca, com .audio-player-error e .audio-player-error-text. .audio-player-toggle, "Tocar" e "Pausar" ficam.
-      - 'Falante: botão "Ouvir" com data-play-from no primeiro trecho e a primeira frase numa linha com corte visual. Enquanto toca, vira "Pausar": player.js ganha onPlaybackChange. Um só ouvinte de clique,
+      - Player desabilitado bloqueia toda entrada. Erro abre abaixo do conjunto, em caixa opaca, com .audio-player-error e .audio-player-error-text. .audio-player-toggle, "Tocar" e "Pausar" ficam.
+      - 'Falante: botão "Ouvir" com data-play-from no primeiro trecho e a primeira frase inteira no DOM em uma linha com corte visual no fim. Abaixo de 320 px, prévia a 0.9375rem em toda a largura abaixo de Ouvir e Pausar. Enquanto toca, vira "Pausar": player.js ganha onPlaybackChange. Um só ouvinte de clique,
         delegado, como hoje.'
       - '"Salvar nomes" só fica ativo com nome diferente do salvo. applyConnectivityLock, restoreMeetingUi e o catch de handleRename chamam a mesma função de sincronização. Nome digitado sobrevive à reconexão.'
       - 'Textos que ficam como estão (plan.md, 4.2): linha onMediaError em app.js, com onPlaybackChange ao lado; speakersForm sem a classe card e com text: "Salvar nomes".'
+      - '§4.2. Ampliar somente os testes novos de relógio e falantes da V14. Registrar falhas antes e medidas depois. Sem editar fixtures compartilhadas, teste da V8 ou W4B. Aguardar fontes e layout estáveis. Em todos os estados exigir scrollWidth ≤ clientWidth com barra clássica.'
+      - 'Relógio. Conservar matriz de 2400 s, slot ≤ 72 px, bloco de controles 64 ± 1 px e aplicar a mesma regra de transição. Em cópia de longa com meeting.duration_sec = 7200, focar Posição do áudio e acionar End pelo teclado. Exigir foco, valor 7200, aria-valuetext 2 h de 2 h e 02:00:00 / 02:00:00. Janelas 195×422 (180 úteis), 320×640, 375×812, 640×400 e par adjacente.'
+      - 'Medir sem arredondar L e M independentemente das linhas observadas. Usar fonte original e texto sem restrição para a largura natural. Range.getClientRects() do texto real em uma linha, contido e sem corte ou sobreposição. Medir player e alvos por getBoundingClientRect(). Centros alinhados quando couber, senão tempo abaixo dos dois alvos.'
+      - 'Com End, localizar no mesmo frame duas larguras vizinhas a 1 px entre 195 e 320 com sinais L < M e L ≥ M. Provar ida e volta e Home → End → Home na menor largura desse par, sem recarregar. Registrar L, M, área útil, foco e retângulos. Falhar se não exercitar ambos os layouts.'
+      - 'Erro da fonte em reprodução com fala 1 focada em longa de 2 h, 195×422 e 640×400. Conferir alerta, nova tentativa, foco, teclado e fala visível ou início da fala longa. Executar os cinco testes de #99/#100 e o da V8 sem mudanças.'
+      - 'Prévias. Em 195×422, 319×640, 320×640, 640×400, 375 e 1265 px, manter transcrição fechada. Para cada falante, medir antes, durante e após pausar. Botão ≥ 44×44 px. Conferir SENTENCES[:3], Range de Vamos, Pode e A dentro da área visível, reservando largura de … na mesma fonte se houver corte. Abaixo de 320 px, frase sob Ouvir e Pausar. Preservar nomes, áudio, salvar e reconectar.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range
       - tests/integration/test_frontend_visual_browser.py::test_player_moves_by_drag_touch_and_keys
@@ -1006,15 +1038,15 @@ slices:
         - {test: 'tests/unit/test_frontend_wave2_layout.py::test_render_meeting_main_puts_minutes_first_then_three_closed_accordions', change: 'Só a chamada: speakersForm(detail.speakers, detail.segments, handlers)', guarantee_kept: 'Ata primeiro e três acordeões fechados, na mesma ordem'}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
-    browser_check: 'longa: tocar, arrastar, setas, erro de áudio; nomear os 3 falantes com a transcrição fechada; Edge e Firefox.'
+    browser_check: 'Edge e Firefox, longa, tocar, arrastar, teclas, relógio, erro, foco e nomear os três sem abrir transcrição. §5 exige 4 testes VB da V14 + 1 VB da V8 + 5 W4B, 10 passes sem skip. §5.5 separa emulação, zoom nativo 200%, aparelhos reais e leitores.'
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V15 a V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Volta o controle da Onda
         3 e a lista de falantes sem "Ouvir", data: 'nenhuma reuniao, ata ou audio e apagado'}
   - id: V15
     name: Gravar, gravando e aviso de gravação
     wave: 15
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: pausada até aprovação e merge da nona emenda G3
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1041,7 +1073,7 @@ slices:
       - {path: frontend/js/app.js, action: alterado, responsibility: updateFilePicker e explicação do botão apagado}
       - {path: frontend/css/app.css, action: alterado, responsibility: Bloco de gravação}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
-      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas}
+      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Três provas novas e só o preparo da V6 em testes existentes}
       - {path: tests/unit/test_frontend_wave3_capture.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
       - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: Número}
@@ -1056,6 +1088,8 @@ slices:
       - 'Importar: sem arquivo, só formatos e "Escolher arquivo de áudio". Com arquivo, nome, título, participantes e "Enviar arquivo". Trocar o arquivo não apaga o que foi digitado. Mesmo número de passos.'
       - '#import-ai-notice não é campo: com a IA ligada, continua visível mesmo sem arquivo, depois do </details> e antes de #btn-import. AIM fixa o lugar e AIB espera o texto.'
       - 'Textos que ficam como estão (plan.md, 4.2): <div id="importar" class="card" tabindex="-1">; fieldset import-speakers; import-advanced-options filho direto de import-form. Caixa nova não leva id.'
+      - 'Em cenários independentes, test_import_without_file_shows_no_fields começa sem arquivo e comprova ausência de campos. test_consent_order_height_and_lock verifica o aviso com detalhes externos inicialmente fechados, foco em consent-check e bloqueio sem confirmação por clique, Enter e script.'
+      - 'Na implementação, exigir as três provas sem skip: uv run pytest tests/integration/test_frontend_visual_browser.py -k "accordions_open_by_keyboard_with_visible_arrow or import_without_file_shows_no_fields or consent_order_height_and_lock" -v'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock
       - tests/integration/test_frontend_visual_browser.py::test_recording_block_is_opaque_and_steady
@@ -1063,6 +1097,9 @@ slices:
     allowed_test_changes:
       exhaustive: true
       changes:
+        - test: 'tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow'
+          change: 'Só no preparo da V6 em #/gravar, selecionar áudio fictício no harness para expor #import-advanced-options e abrir “Detalhes (opcional)” no diálogo para expor #consent-advanced-options. Usar File, DataTransfer e change em #import-file sem upload. Após showModal(), acionar o summary externo. Aguardar visibilidade antes de cada probe, com os internos fechados.'
+          guarantee_kept: 'Preservar foco, Enter e Espaço reais (trusted) para abrir e fechar, seta, giro e geometria em 360, 375, 390 e 1265 px com movimento normal e reduzido. Sem forçar visibilidade nem mudar probe, KEYS_EXPECTED, asserts ou cenário da reunião.'
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_submit_is_disabled_without_file_and_explains', change: Campos escondidos sem arquivo, guarantee_kept: Enviar travado e explicado}
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_consent_start_and_retry_upload_lock_offline', change: Segunda explicação no botão, guarantee_kept: Trava de consentimento e de conexão}
         - {test: 'tests/unit/test_frontend_wave3_capture.py::test_advanced_options_auto_open_once_per_form_cycle', change: Abre também o <details> de fora, guarantee_kept: Abre uma vez por ciclo}
@@ -1195,7 +1232,7 @@ slices:
       - 'Origem da ata junto da data: mover só o parágrafo className: "minutes-origin screen-only", text: minutesOriginText(minutes) de minutesArticle (views.js:972) para meetingHeader (views.js:655), logo abaixo de .meeting-meta-compact. Mesma classe, mesmo texto, uma vez só na tela. O aviso MINUTES_CHECK_NOTICE, com o seu if (isAiWrittenMinutes(minutes)), fica no artigo.'
       - 'Linha "Acesso" de renderPrivacyRuntime (views.js:349): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".'
       - 'Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. #privacy-intro e #ai-settings-intro continuam no HTML com o texto atual, porque AIM e AIS os leem.'
-      - 'Quatro cards curtos, e "Situação deste servidor" vira "Detalhes técnicos", fechado. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
+      - 'Quatro cards curtos. Preservar Detalhes técnicos da V8 fechado por padrão e repetir as provas de 4.2 nos dois estados. Completar motor e nome do guia. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
         em Privacidade.'
       - 'Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.'
       - 'Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.'
@@ -1215,7 +1252,7 @@ slices:
     browser_check: Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: nada, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Ajustes e Privacidade voltam
-        ao desenho anterior, data: 'nenhuma reuniao, ata ou audio e apagado'}
+        ao desenho anterior com detalhes da V8, data: 'nenhuma reuniao, ata ou audio e apagado'}
 rollback:
   fastest: 'PR de uma linha: preferences.js deixa de por data-glass=''on'', com cache novo; o app fica todo opaco'
   full_order: [V17, V16, V15, V14, V13, V12, V11, V10, V9, V8, V7, V6, V5, V4, V3, V0, V2, V1, V0a]
@@ -1239,8 +1276,8 @@ acceptance_criteria:
       'tests/unit/test_frontend_fonts.py::test_licenses_and_hashes_match_readme', 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', 'tests/integration/test_frontend_visual_browser.py::test_fonts_are_local_and_brand_uses_cinzel'],
     evidence: 'Três @font-face locais (frontend/css/tokens.css:2-26), marca com var(--f-logo) (frontend/css/app.css:124-130), arquivos em frontend/fonts/ e no cache (frontend/sw.js:22-24)'}
   - {id: AC-DC06.1, ca: CA-DC06.1, dc: DC-06, rf: RF-06, slice: V8, description: 'Itens ≥ 44 px em 320, 375 e 1265, sem corte nem rolagem lateral, também com barra de rolagem clássica', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_fits_and_keeps_its_place']}
-  - {id: AC-DC06.2, ca: CA-DC06.2, dc: DC-06, rf: RF-06, slice: V8, description: Último controle de cada rota inteiro acima da barra, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
-  - {id: AC-DC06.3, ca: CA-DC06.3, dc: DC-06, rf: RF-06, slice: V8, description: Volta completa de Tab sem foco escondido, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
+  - {id: AC-DC06.2, ca: CA-DC06.2, dc: DC-06, rf: RF-06, slice: V8, description: 'Último controle inteiro nas cinco rotas antes de Tab. Com cápsula y ≥ 0 e bottom ≤ nav.top nos dois estados. Configurar também no inicial e ao fechar.', tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
+  - {id: AC-DC06.3, ca: CA-DC06.3, dc: DC-06, rf: RF-06, slice: V8, description: Volta completa de Tab sem foco escondido incluindo abertura e fechamento por teclado, tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars']}
   - {id: AC-DC06.4, ca: CA-DC06.4, dc: DC-06, rf: RF-06, slice: V8, description: 'Com editor ou teclado, a barra sai da tela e do Tab', tests: ['tests/integration/test_frontend_visual_browser.py::test_navigation_leaves_when_editing_or_typing',
       'tests/integration/test_frontend_visual_browser.py::test_keyboard_inset_math'], manual: Teclado real no Android e no iPhone}
   - {id: AC-DC06.5, ca: CA-DC06.5, dc: DC-06, rf: RF-06, slice: V8, description: 'Janela baixa ou estreita: no fluxo e opaca', tests: ['tests/integration/test_frontend_visual_browser.py::test_short_or_narrow_window_keeps_navigation_in_flow']}
@@ -1338,15 +1375,25 @@ acceptance_criteria:
   - {id: AC-DC29.2, ca: CA-DC29.2, dc: DC-29, rf: RF-18, slice: V10, description: Cópia e exportação iguais byte a byte, tests: ['tests/integration/test_frontend_visual_browser.py::test_copy_export_and_print_text_do_not_change']}
   - {id: AC-DC29.3, ca: CA-DC29.3, dc: DC-29, rf: RF-18, slice: V10, description: Frase impressa igual, tests: ['tests/integration/test_frontend_visual_browser.py::test_copy_export_and_print_text_do_not_change',
       'tests/unit/test_frontend_wave3_transcript.py::test_print_keeps_times_as_text']}
-  - {id: AC-DC30.1, ca: CA-DC30.1, dc: DC-30, rf: RF-19, slice: V14, description: Até 72 px sem erro, tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
-  - {id: AC-DC30.2, ca: CA-DC30.2, dc: DC-30, rf: RF-19, slice: V14, description: 'range nomeado; trilho 6, ponto 20, alvo 44', tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
+  - {id: AC-DC30.1, ca: CA-DC30.1, dc: DC-30, rf: RF-19, slice: V14, description: '64 a 72 px sem erro. Tempo completo após End em longa de 7200 s, abaixo só se L < M. Provar os dois lados e a mudança de tempo (§4.2).',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
+  - {id: AC-DC30.2, ca: CA-DC30.2, dc: DC-30, rf: RF-19, slice: V14, description: 'Range nomeado, trilho 6 px, ponto 20 px, dois alvos ≥ 44 px',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range']}
   - {id: AC-DC30.3, ca: CA-DC30.3, dc: DC-30, rf: RF-19, slice: V14, description: 'Arrastar, tocar, 5 s e 30 s movem o áudio', tests: ['tests/integration/test_frontend_visual_browser.py::test_player_moves_by_drag_touch_and_keys'],
     manual: TalkBack e VoiceOver}
   - {id: AC-DC30.4, ca: CA-DC30.4, dc: DC-30, rf: RF-19, slice: V14, description: Fala tocada visível abaixo do player, tests: ['tests/integration/test_frontend_visual_browser.py::test_played_speech_stays_below_the_player']}
-  - {id: AC-DC30.5, ca: CA-DC30.5, dc: DC-30, rf: RF-19, slice: V14, description: 'Critérios de #99 e #100', tests: ['tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start',
-      'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error']}
-  - {id: AC-DC31.1, ca: CA-DC31.1, dc: DC-31, rf: RF-20, slice: V14, description: Nomear os 3 com a transcrição fechada, tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
-  - {id: AC-DC31.2, ca: CA-DC31.2, dc: DC-31, rf: RF-20, slice: V14, description: '"Ouvir" toca e vira "Pausar"', tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
+  - {id: AC-DC30.5, ca: CA-DC30.5, dc: DC-30, rf: RF-19, slice: V14, description: '#99 e #100. Erro antigo ignorado, erro atual anunciado, fala e foco preservados. Cinco provas da V8.',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range',
+      'tests/integration/test_frontend_visual_browser.py::test_short_or_narrow_window_keeps_navigation_in_flow',
+      'tests/integration/test_frontend_wave4_browser.py::test_late_error_from_old_source_is_ignored',
+      'tests/integration/test_frontend_wave4_browser.py::test_current_source_errors_still_reach_the_user',
+      'tests/integration/test_frontend_wave4_browser.py::test_focused_speech_stays_visible_after_error',
+      'tests/integration/test_frontend_wave4_browser.py::test_long_focused_speech_fits_or_shows_its_start',
+      'tests/integration/test_frontend_wave4_browser.py::test_error_announcement_and_focus_are_preserved']}
+  - {id: AC-DC31.1, ca: CA-DC31.1, dc: DC-31, rf: RF-20, slice: V14, description: 'Nomear os três com a transcrição fechada e conferir cada primeira palavra inteira, com espaço para reticências quando houver corte (§4.2).',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
+  - {id: AC-DC31.2, ca: CA-DC31.2, dc: DC-31, rf: RF-20, slice: V14, description: 'Ouvir toca o primeiro trecho e vira Pausar. Abaixo de 320 px, prévia em linha própria sob ambos, inclusive após pausar.',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
   - {id: AC-DC31.3, ca: CA-DC31.3, dc: DC-31, rf: RF-20, slice: V14, description: '"Salvar nomes" inativo sem mudança', tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed']}
   - {id: AC-DC31.4, ca: CA-DC31.4, dc: DC-31, rf: RF-20, slice: V14, description: Nome sobrevive à reconexão, tests: ['tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed',
       'tests/unit/test_frontend_wave3_capture.py::test_reconnect_keeps_open_details_and_unsaved_speaker_names']}
@@ -1368,7 +1415,7 @@ acceptance_criteria:
   - {id: AC-DC35.1, ca: CA-DC35.1, dc: DC-35, rf: RF-22, slice: V12, description: Texto e "Limpar busca", tests: ['tests/integration/test_frontend_visual_browser.py::test_empty_search_can_be_cleared']}
   - {id: AC-DC35.2, ca: CA-DC35.2, dc: DC-35, rf: RF-22, slice: V12, description: Devolve as 23 e o foco, tests: ['tests/integration/test_frontend_visual_browser.py::test_empty_search_can_be_cleared']}
   - {id: AC-DC36.1, ca: CA-DC36.1, dc: DC-36, rf: RF-27, slice: V17, description: Card de abertura inteiro em 375 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
-  - {id: AC-DC36.2, ca: CA-DC36.2, dc: DC-36, rf: RF-27, slice: V17, description: Quatro cards; detalhes fechados; "366 GB livres", tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
+  - {id: AC-DC36.2, ca: CA-DC36.2, dc: DC-36, rf: RF-27, slice: V17, description: Quatro cards e detalhes da V8 fechados por padrão com regressão nos dois estados e "366 GB livres", tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
   - {id: AC-DC36.3, ca: CA-DC36.3, dc: DC-36, rf: RF-27, slice: V17, description: Nenhuma informação perdida, manual: Lista antes e depois no PR, expected: 'Registro no G4: aparelho, versao, resultado;
       ou ''nao testado'' com motivo.'}
   - {id: AC-DC36.4, ca: CA-DC36.4, dc: DC-36, rf: RF-27, slice: V17, description: 'Com IA, a frase de envio vem junto', tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
@@ -1379,7 +1426,12 @@ acceptance_criteria:
   - {id: AC-RNF-03, rnf: RNF-03, slice: 'V4, V8', description: 'Tudo opaco, borda ≥ 1 px e aba ativa sublinhada, com --force-high-contrast', tests: ['tests/integration/test_frontend_visual_browser.py::test_forced_high_contrast_is_opaque_and_bordered']}
   - {id: AC-RNF-04, rnf: RNF-04, slice: V4, description: Mesmo resultado opaco depois de deleteRule no @supports, tests: ['tests/integration/test_frontend_visual_browser.py::test_glass_falls_back_to_opaque']}
   - {id: AC-RNF-05, rnf: RNF-05, slice: 'V6, V7, V15', description: 'Duração computada ≤ 0,01 ms em diálogo, aba, seta, toque e gravação', tests: ['tests/integration/test_frontend_visual_browser.py::test_motion_is_short_and_off_when_reduced']}
-  - {id: AC-RNF-06, rnf: RNF-06, slice: 'V8, V17', description: 'Em 640x400 e 195x422, scrollWidth ≤ clientWidth e nada coberto', tests: ['tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus']}
+  - {id: AC-RNF-06, rnf: RNF-06, slice: 'V8, V14, V17', description: 'Em 640×400 e 195×422, scrollWidth ≤ clientWidth, foco livre, relógio e palavras visíveis mesmo em caixas com corte (§4.2).',
+    tests: ['tests/integration/test_frontend_visual_browser.py::test_short_or_narrow_window_keeps_navigation_in_flow',
+      'tests/integration/test_frontend_visual_browser.py::test_player_is_one_line_and_a_native_range',
+      'tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed',
+      'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus'],
+    manual: 'Edge com zoom nativo de 200%. Registrar separadamente emulação, aparelhos e leitores (§5.5).'}
   - {id: AC-RNF-07, rnf: RNF-07, slice: 'V7, V8, V17', description: 'Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px; alvo ≥ 44 px', tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars',
       'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus']}
   - {id: AC-RNF-08, rnf: RNF-08, slice: 'V1, V4', description: 'Desfoque ≤ 20 px no desktop e ≤ 14 px até 768; ≤ 2 superfícies de vidro fora de diálogo; nada animado nelas; arquivos novos ≤ 40 KB. No Android
