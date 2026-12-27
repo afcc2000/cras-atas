@@ -133,7 +133,7 @@ dialog :focus-visible,
 
 .capture-tile {
   border: var(--border-width) solid var(--border-dark);
-  border-radius: var(--radius-surface);
+  border-radius: 32px;
   padding: var(--space-6);
   background: var(--bg-void);
   box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.24);
@@ -232,9 +232,6 @@ time {
   animation: recording-pulse 1.6s ease-in-out infinite;
 }
 
-.recording-indicator.is-active::after {
-  content: "Gravando";
-}
 
 .status-tag {
   display: inline-flex;
@@ -1479,7 +1476,7 @@ legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
 .capture-tile h1 { margin-bottom: var(--space-2); }
 .capture-hint { color: var(--ink-muted-dark); }
 .rec-status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 var(--space-2); }
-.rec-timer { margin: 0; color: var(--ink-on-dark); font-size: clamp(2.25rem, 11vw, 3rem); font-variant-numeric: tabular-nums; font-weight: 300; letter-spacing: 0.02em; }
+.rec-timer { margin: 0; color: var(--ink-on-dark); font-size: 56px; font-variant-numeric: tabular-nums; font-weight: 300; letter-spacing: 0.02em; }
 .recording-indicator.is-paused, .recording-indicator.is-uploading { color: var(--ink-on-dark); }
 .wake-lock-note { margin: var(--space-2) 0 0; color: var(--ink-muted-dark); font-size: 0.9375rem; }
 .capture-tile .notice { border-color: var(--border-dark); background: transparent; color: var(--ink-on-dark); }
@@ -1970,4 +1967,13 @@ button:disabled, .capture-tile button:disabled {
 
 #btn-privacy-connection {
   scroll-margin-block: var(--space-1);
+}
+
+#consent-dialog { padding-block: 12px max(12px, env(safe-area-inset-bottom)); }
+#consent-dialog h2, #consent-text { margin: 0; }
+#consent-dialog .check-row, #consent-details { margin-block: 4px; }
+#consent-dialog .btn-row { margin-top: 4px; gap: 4px; }
+#consent-check-hint { margin: 4px 0 0; }
+@media (min-width: 769px) {
+  #consent-check-hint { text-align: right; }
 }

@@ -709,6 +709,8 @@ function syncCaptureLock() {
   if (state.consentHealthWait) {
     dom.consentStart.disabled = true;
   }
+  $("consent-check-hint").hidden = dom.consentCheck.checked;
+  toggleDescribedBy(dom.consentStart, "consent-check-hint", !dom.consentCheck.checked);
   toggleDescribedBy(dom.consentStart, "consent-offline-hint", offline);
 }
 
@@ -1052,6 +1054,7 @@ function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
     delete select.dataset.userChoice;
     if (details) {
       details.open = false;
+      if (details === dom.consentAdvanced) $("consent-details").open = false;
       delete details.dataset.autoOpenDone;
     }
   }
@@ -1068,6 +1071,7 @@ function syncAsrSelect(select, hint, { reset = false, details = null } = {}) {
     details.dataset.autoOpenDone = "true";
     if (details && !select.dataset.userChoice && views.requiresAsrDownload(select.value, state.health)) {
       details.open = true;
+      if (details === dom.consentAdvanced) $("consent-details").open = true;
     }
   }
 }
@@ -2778,7 +2782,7 @@ function updateRecorderUi() {
     text = "Aguardando permissão do microfone…";
   } else if (recState === "recording") {
     indicator.classList.add("is-active");
-    text = "";
+    text = "Gravando";
   } else if (recState === "paused") {
     indicator.classList.add("is-paused");
     text = "Pausada";
@@ -3070,6 +3074,9 @@ function updateFilePicker() {
     : "Nenhum arquivo escolhido";
   dom.btnChooseFile.hidden = Boolean(file);
   dom.filePickerActions.hidden = !file;
+  dom.importAdvanced.hidden = !file;
+  dom.importFileName.hidden = !file;
+  dom.importForm.querySelectorAll(".import-fields").forEach(group => { group.hidden = !file; });
   syncImportLock();
 }
 

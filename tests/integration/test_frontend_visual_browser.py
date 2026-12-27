@@ -1365,12 +1365,22 @@ for (const width of [360, 375, 390, 1265]) {
   await openApp("#/gravar", {width, height: 812});
   doc = appDocument();
   const inner = await waitFor(() => doc.getElementById("import-advanced-options"), "importar");
+  const win = doc.defaultView;
+  const file = doc.getElementById("import-file");
+  const transfer = new win.DataTransfer();
+  transfer.items.add(new win.File(["teste"], "teste.wav", {type: "audio/wav"}));
+  file.files = transfer.files;
+  file.dispatchEvent(new win.Event("change", {bubbles: true}));
+  await waitFor(() => inner.checkVisibility(), "opções de importação");
   const plain = styleOf(doc.getElementById("importar"));
   // As opções avançadas do consentimento, dentro do diálogo de verdade.
   const consentDialog = doc.getElementById("consent-dialog");
   consentDialog.showModal();
   await settle(doc);
-  const consent = await probe(doc.getElementById("consent-advanced-options"));
+  doc.querySelector("#consent-details > summary").click();
+  const advanced = doc.getElementById("consent-advanced-options");
+  await waitFor(() => advanced.checkVisibility(), "opções de gravação");
+  const consent = await probe(advanced);
   consentDialog.close();
   out[width] = {cards, inner: await probe(inner), consent,
     card: {padding: [plain.paddingTop, plain.paddingLeft], radius: plain.borderTopLeftRadius,
@@ -5660,3 +5670,210 @@ return out;
         for renamed in ("Helena Costa", "Marcos Lima", "Sofia Alves"):
             assert f"Responsável: {renamed}" in row["minutesOwners"], (key, renamed)
     assert not failures, "\n".join(failures)
+
+
+CAPTURE_V15 = r"""
+const win = await openApp("#/gravar", {width: 375, height: 667});
+const doc = appDocument();
+const byId = id => doc.getElementById(id);
+const record = await waitFor(() => !byId("btn-record").disabled && byId("btn-record"), "gravar");
+const mic = [];
+class FakeRecorder extends win.EventTarget {
+  constructor() {
+    super();
+    this.mimeType = "audio/webm";
+    this.state = "inactive";
+  }
+  static isTypeSupported(type) { return type.startsWith("audio/webm"); }
+  start() { this.state = "recording"; }
+  pause() { this.state = "paused"; }
+  resume() { this.state = "recording"; }
+  stop() {
+    this.state = "inactive";
+    const chunk = new win.Event("dataavailable");
+    chunk.data = new win.Blob([new Uint8Array(256)], { type: "audio/webm" });
+    this.dispatchEvent(chunk);
+    this.dispatchEvent(new win.Event("stop"));
+  }
+}
+Object.defineProperty(win, "MediaRecorder", { configurable: true, writable: true,
+  value: FakeRecorder });
+Object.defineProperty(win.navigator, "mediaDevices", { configurable: true, value: {
+  getUserMedia: async () => { mic.push(performance.now()); return new win.MediaStream(); },
+} });
+
+"""
+
+@pytest.mark.parametrize("ai", [False, True])
+def test_consent_order_height_and_lock(browser: Path, ai: bool) -> None:
+    from tests.integration.test_frontend_ai_minutes_browser import ai_health
+
+    health = ai_health("claude" if ai else None)
+    setup = f"await configure({{health: {json.dumps(health)}}});\n"
+    port = _free_port()
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, setup + CAPTURE_V15 + r"""
+record.click();
+const dialog = byId("consent-dialog");
+await waitFor(() => dialog.open, "aviso");
+const check = byId("consent-check");
+const cancel = byId("consent-cancel");
+const start = byId("consent-start");
+const checkHint = byId("consent-check-hint");
+const outer = byId("consent-advanced-options").parentElement.closest("details");
+const summary = outer.querySelector(":scope > summary");
+const readArrow = () => {
+  const arrow = summary.querySelector(":scope > svg.ui-icon");
+  if (!arrow) return null;
+  const a = box(arrow), s = box(summary), css = styleOf(arrow);
+  return {visible: arrow.checkVisibility({visibilityProperty: true}),
+    href: arrow.querySelector("use")?.getAttribute("href"),
+    hidden: arrow.getAttribute("aria-hidden"), focusable: arrow.getAttribute("focusable"),
+    width: a.width, height: a.height, last: summary.lastElementChild === arrow,
+    rightGap: s.right - a.right - parseFloat(styleOf(summary).paddingRight),
+    transform: css.transform};
+};
+const order = [byId("consent-text"), byId("consent-ai-notice"), check, outer, cancel, start,
+  checkHint];
+const ordered = order.slice(1).every((node,i) =>
+  node && (order[i].compareDocumentPosition(node) & 4));
+const row = dialog.querySelector(".dialog-actions > .btn-row");
+const hintAfterRow = checkHint.previousElementSibling === row;
+await waitFor(() => byId("consent-ai-notice").checkVisibility() === __AI__, "linha IA");
+const hint = start.getAttribute("aria-describedby");
+const focused = doc.activeElement === check;
+const enter = new Promise(resolve => doc.addEventListener("keyup", e => resolve(e.isTrusted),
+  {once:true}));
+await step("tecla:Enter:1");
+const trusted = await enter;
+await settle(doc);
+start.click();
+byId("consent-form").requestSubmit();
+const result = {ordered, hintAfterRow, closed: outer && !outer.open, arrowClosed: readArrow(),
+  focused, trusted, height: dialog.getBoundingClientRect().height,
+  locked: start.disabled && dialog.open,
+  visible: [check,start].every(node => {
+    const r = node.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= win.innerHeight &&
+      node.contains(doc.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  }), mic: mic.length, hint};
+check.click();
+result.hintGone = checkHint.hidden &&
+  !(start.getAttribute("aria-describedby") || "").includes("consent-check-hint");
+summary.click();
+await waitFor(() => outer.open, "detalhes abertos");
+const arrowNode = summary.querySelector(":scope > svg.ui-icon");
+if (arrowNode) {
+  await Promise.allSettled(arrowNode.getAnimations().map(item => item.finished));
+}
+await settle(doc);
+result.opened = outer.open;
+result.arrowOpened = readArrow();
+summary.click();
+await waitFor(() => !outer.open, "detalhes fechados");
+return result;
+""".replace("__AI__", json.dumps(ai)), extra_flags=(f"--remote-debugging-port={port}",))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None and keyboard.sent == ["Enter"]
+    assert result["trusted"] and result["visible"] and result["hintGone"], result
+    assert result["ordered"] and result["hintAfterRow"] and result["closed"], result
+    assert result["focused"] and result["opened"], result
+    for state in (result["arrowClosed"], result["arrowOpened"]):
+        assert state is not None and state["visible"], result
+        assert state["href"] == "#i-seta" and state["hidden"] == "true", state
+        assert state["focusable"] == "false" and state["last"], state
+        assert (state["width"], state["height"]) == (20, 20), state
+        assert abs(state["rightGap"]) < 1, state
+    assert result["arrowClosed"]["transform"] == "none", result["arrowClosed"]
+    assert result["arrowOpened"]["transform"] in (ROTATED, "matrix(0, 1, -1, 0, 0, 0)"), result
+    if not ai:
+        assert result["height"] <= 480, result
+    assert result["locked"] and result["mic"] == 0, result
+    assert "consent-check-hint" in result["hint"].split()
+
+
+def test_recording_block_is_opaque_and_steady(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, CAPTURE_V15 + r"""
+record.click();
+await waitFor(() => byId("consent-dialog").open, "aviso");
+byId("consent-check").click();
+await waitFor(() => !byId("consent-start").disabled, "liberado");
+byId("consent-start").click();
+await waitFor(() => !byId("btn-stop").hidden, "gravando");
+const css = node => win.getComputedStyle(node);
+const tile = css(doc.querySelector(".capture-tile"));
+const timer = css(byId("rec-timer"));
+const indicator = byId("rec-indicator");
+const rect = id => byId(id).getBoundingClientRect();
+const gap = rect("btn-discard").top - Math.max(rect("btn-stop").bottom, rect("btn-pause").bottom);
+const pulse = win.getComputedStyle(indicator, "::before");
+const recording = indicator.textContent;
+byId("btn-pause").click();
+const dot = win.getComputedStyle(indicator, "::before");
+const snapshot = {dot: dot.content !== "none" && parseFloat(dot.width) > 0,
+  color: tile.backgroundColor, radius: tile.borderTopLeftRadius,
+  size: timer.fontSize, numeric: timer.fontVariantNumeric, gap, recording,
+  paused: indicator.textContent, animation: pulse.animationDuration, mic: mic.length};
+byId("btn-discard").click();
+doc.querySelector("#confirm-dialog [data-confirm-ok]").click();
+await waitFor(() => !record.hidden, "descartada");
+record.click();
+await waitFor(() => byId("consent-dialog").open, "novo aviso");
+byId("consent-check").click();
+await waitFor(() => !byId("consent-start").disabled, "consentimento");
+byId("consent-start").click();
+await waitFor(() => !byId("btn-stop").hidden, "segunda gravação");
+byId("btn-stop").click();
+await waitFor(async () => (await apiRequests()).some(r =>
+  r.method === "POST" && r.path === "/meetings"), "envio");
+return snapshot;
+""", extra_flags=(REDUCE_MOTION,))
+    assert (result["radius"], result["size"]) == ("32px", "56px"), result
+    assert result["color"] == "rgb(7, 8, 10)" and result["numeric"] == "tabular-nums"
+    assert result["dot"] and result["gap"] >= 24 and result["mic"] == 1
+    assert "Gravando" in result["recording"] and "Pausad" in result["paused"]
+    assert float(result["animation"].removesuffix("s")) <= 0.00001
+
+
+@pytest.mark.parametrize("width", [320, 375, 1265])
+def test_import_without_file_shows_no_fields(browser: Path, width: int) -> None:
+    from tests.integration.test_frontend_ai_minutes_browser import ai_health
+
+    setup = f"await configure({{health:{json.dumps(ai_health('claude'))}}});"
+    with browser_harness(browser) as harness:
+        result = run(harness, setup + r"""
+const win = await openApp("#/gravar", {width: __WIDTH__, height: 667});
+const doc = appDocument();
+const byId = id => doc.getElementById(id);
+const fields = ["import-title","import-speakers","import-advanced-options","btn-import"];
+const visible = () => fields.filter(id => byId(id).checkVisibility());
+await waitFor(() => byId("import-ai-notice").checkVisibility(), "aviso IA sem arquivo");
+const before = visible();
+function choose(name) {
+  const transfer = new win.DataTransfer();
+  transfer.items.add(new win.File(["teste"], name, {type: "audio/wav"}));
+  byId("import-file").files = transfer.files;
+  byId("import-file").dispatchEvent(new win.Event("change", {bubbles:true}));
+}
+choose("um.wav");
+const after = visible();
+byId("import-title").value = "Reunião fictícia";
+const speakers = doc.querySelector('#import-speakers input[value="2"]');
+speakers.click();
+choose("dois.wav");
+const snapshot = {before, after, title: byId("import-title").value, speakers: speakers.checked,
+  file: byId("import-file-name").textContent, ready: !byId("btn-import").disabled};
+byId("btn-import").click();
+await waitFor(async () => (await apiRequests()).some(r =>
+  r.method === "POST" && r.path === "/meetings"), "envio em um clique");
+return snapshot;
+""".replace("__WIDTH__", str(width)))
+    assert result["before"] == [] and len(result["after"]) == 4, result
+    assert result["title"] == "Reunião fictícia" and result["speakers"]
+    assert "dois.wav" in result["file"] and result["ready"]

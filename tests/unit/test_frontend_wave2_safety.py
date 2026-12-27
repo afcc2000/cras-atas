@@ -99,6 +99,8 @@ def test_engine_selectors_live_inside_closed_advanced_options():
             assert details_id in parsed.ancestors[control], control
 
     assert parsed.ancestors["import-advanced-options"][-1] == "import-form"
+    assert "consent-details" in parsed.ancestors["consent-advanced-options"]
+    assert "open" not in parsed.details["consent-details"]
     assert "consent-form" in parsed.ancestors["consent-advanced-options"]
     assert INDEX_HTML.count("<summary>Opções avançadas de transcrição") == 2
 
