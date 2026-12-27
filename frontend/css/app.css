@@ -465,16 +465,6 @@ time {
   display: none;
 }
 
-@media (width < 320px) {
-  .editor-sticky-bar .btn-row {
-    flex-wrap: wrap;
-  }
-
-  .editor-sticky-bar .btn-row > button {
-    white-space: normal;
-  }
-}
-
 .minutes-editor {
   padding-bottom: var(--space-4);
 }
@@ -483,6 +473,23 @@ time {
 .minutes-editor textarea,
 .minutes-editor select {
   scroll-margin-bottom: calc(5rem + var(--keyboard-inset, 0px));
+}
+
+@media (width < 320px) {
+  .editor-sticky-bar .btn-row {
+    flex-wrap: wrap;
+  }
+
+  .editor-sticky-bar .btn-row > button {
+    flex: 1 1 100%;
+    white-space: normal;
+  }
+
+  .minutes-editor input,
+  .minutes-editor textarea,
+  .minutes-editor select {
+    scroll-margin-bottom: calc(9rem + var(--keyboard-inset, 0px));
+  }
 }
 
 /* F2 (§4.9): de onde veio a ata (T2/T3), logo depois do texto dela. */
