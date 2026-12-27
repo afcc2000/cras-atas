@@ -3430,3 +3430,201 @@ def test_print_is_plain_white(browser: Path) -> None:
         assert item["bad"] == [], (where, item["bad"])
         assert item["title"], where
         assert item["transcriptText"] is item["transcript"], where
+
+
+READY_MEETING_JS = r"""
+async function ready(meeting, width, share) {
+  await configure({meetings: [meeting]});
+  const win = await openApp("#/gravar", {width, height: 812});
+  Object.defineProperty(win.navigator, "share", {value: share ? async () => {} : undefined});
+  win.location.hash = `#/reuniao/${meeting.meeting.id}`;
+  const doc = appDocument();
+  const bar = await waitFor(() => doc.querySelector(".delivery-actions-bar"), "barra da ata");
+  return {doc, win, bar};
+}
+"""
+
+
+def test_ready_meeting_starts_with_the_summary(browser: Path) -> None:
+    cases = [["curta", visual_data.curta()], ["longa", visual_data.longa()]]
+    script = READY_MEETING_JS + r"""
+const out = [];
+for (const [name, meeting] of __CASES__) {
+  for (const width of [375, 1265]) {
+    for (const share of [false, true]) {
+      const {doc, win, bar} = await ready(meeting, width, share);
+      win.scrollTo(0, 0);
+      await settle(doc);
+      const heading = [...doc.querySelectorAll(".minutes h3")]
+        .find((node) => node.textContent === "Resumo executivo");
+      const bounds = (selector) => [...bar.querySelectorAll(selector)]
+        .filter((node) => node.checkVisibility()).map(box);
+      const primary = bar.querySelector('[data-export-action="' + (width === 375 && share
+        ? "share" : "copy") + '"]');
+      out.push({name, width, share, summary: box(heading).y, bar: box(bar),
+        primary: box(primary), dark: styleOf(primary).backgroundColor,
+        copy: bounds('[data-export-action="copy"]'), shareButton: bounds('[data-export-action="share"]'),
+        edit: bounds("button:not([data-export-action])"), more: bounds("summary")});
+    }
+  }
+}
+return out;
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASES__", json.dumps(cases)), timeout=120,
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result) == 8
+    for row in result:
+        assert row["dark"] == INK_DARK, row
+        assert len(row["more"]) == len(row["edit"]) == len(row["copy"]) == 1, row
+        if row["width"] == 375:
+            assert 0 < row["summary"] <= {"curta": 500, "longa": 560}[row["name"]], row
+            assert row["primary"]["height"] == pytest.approx(56, abs=0.5), row
+            assert row["primary"]["width"] == pytest.approx(row["bar"]["width"], abs=0.5), row
+            secondary = row["edit"] + row["more"]
+            if row["share"]:
+                secondary += row["copy"]
+            else:
+                assert not row["shareButton"], row
+            for button in secondary:
+                assert button["height"] == pytest.approx(48, abs=0.5), row
+                assert button["y"] == pytest.approx(secondary[0]["y"], abs=0.5), row
+                assert row["primary"]["bottom"] <= button["y"], row
+        else:
+            for button in row["more"] + row["edit"] + row["shareButton"]:
+                center = button["y"] + button["height"] / 2
+                copy = row["primary"]
+                assert center == pytest.approx(copy["y"] + copy["height"] / 2, abs=0.5), row
+
+
+def test_more_menu_and_transcript_tag(browser: Path) -> None:
+    script = READY_MEETING_JS + r"""
+const {doc, bar} = await ready(__CASE__, 375, true);
+const summary = bar.querySelector("details[id] > summary");
+if (!summary) return null;
+const details = summary.parentElement;
+const check = doc.getElementById("include-transcript");
+const tag = () => [...bar.querySelectorAll("span")].some((node) =>
+  node.textContent === "Com transcrição" && node.checkVisibility());
+const states = [tag()];
+summary.focus();
+await step("__KEY_STEP__Enter");
+await waitFor(() => details.open, "Mais aberto com Enter");
+const active = doc.activeElement === summary;
+const items = [...details.querySelectorAll("button, label")]
+  .map((node) => node.textContent.trim());
+check.click();
+states.push(tag());
+check.click();
+states.push(tag());
+await step("__KEY_STEP__Space");
+await waitFor(() => !details.open, "Mais fechado com Espaço");
+return {states, active, items, text: summary.textContent.trim()};
+"""
+    port = _free_port()
+    script = script.replace("__CASE__", json.dumps(visual_data.curta())).replace("__KEY_STEP__", KEY_STEP)
+    with browser_harness(browser) as harness:
+        keyboard = _Keyboard(harness, port)
+        keyboard.start()
+        try:
+            result = run(harness, script, extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            keyboard.join(timeout=10)
+    assert keyboard.error is None, keyboard.error
+    assert result == {
+        "states": [False, True, False], "active": True,
+        "items": ["Baixar arquivo de texto", "Imprimir / PDF",
+                  "Incluir a transcrição completa no envio, no arquivo e na impressão"],
+        "text": "Mais",
+    }
+    assert keyboard.sent == ["Enter", "Space"]
+
+
+def test_actions_show_three_lines_and_times(browser: Path) -> None:
+    script = READY_MEETING_JS + r"""
+const {doc} = await ready(__CASE__, 375, true);
+const section = [...doc.querySelectorAll(".minutes section")].at(-1);
+return [...section.querySelectorAll("li")].map((item) => {
+  const button = item.querySelector("button[data-play-from]");
+  const preceding = button && button.parentElement.firstChild;
+  const range = doc.createRange();
+  if (preceding?.nodeType === 3) range.selectNodeContents(preceding);
+  const word = range.getBoundingClientRect();
+  const target = box(button);
+  return {lines: item.innerText.split("\n"), target,
+    name: button.getAttribute("aria-label"), tied: word.width > 0 && word.y < target.bottom
+      && word.bottom > target.y && word.right <= target.x + 1};
+});
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASE__", json.dumps(visual_data.curta())),
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result) == 2
+    for row in result:
+        assert len(row["lines"]) == 3, row
+        assert row["lines"][1].startswith("Responsável: "), row
+        assert row["lines"][2].startswith("Prazo: "), row
+        assert row["lines"][2].endswith(row["name"].replace("Ouvir a partir de ", "▶ ")), row
+        assert min(row["target"]["width"], row["target"]["height"]) >= 44 and row["tied"], row
+
+
+def test_copy_export_and_print_text_do_not_change(browser: Path) -> None:
+    script = READY_MEETING_JS + r"""
+const meeting = __CASE__;
+const {doc, win, bar} = await ready(meeting, 1265, false);
+let copied;
+let file;
+let printed = 0;
+Object.defineProperty(win.navigator, "clipboard", {value: {writeText: async (text) => { copied = text; }}});
+win.URL.createObjectURL = (blob) => { file = blob; return "blob:ata-de-teste"; };
+win.HTMLAnchorElement.prototype.click = () => {};
+win.print = () => { printed += 1; };
+const more = bar.querySelector("details[id]");
+const check = doc.getElementById("include-transcript");
+const cases = [];
+for (const include of [false, true]) {
+  if (more) more.open = true;
+  if (check.checked !== include) check.click();
+  copied = file = undefined;
+  bar.querySelector('[data-export-action="copy"]').click();
+  await waitFor(() => copied !== undefined, "área de transferência");
+  bar.querySelector('[data-export-action="download"]').click();
+  await waitFor(() => file, "arquivo de texto");
+  const query = `?format=markdown&include_transcript=${include}`;
+  const response = await win.fetch(`/api/v1/meetings/${meeting.meeting.id}/export${query}`);
+  if (!response.ok) throw new Error(`Exportação de referência: HTTP ${response.status}`);
+  const markdown = await response.clone().text();
+  const bytes = (data) => [...new Uint8Array(data)];
+  bar.querySelector('[data-export-action="print"]').click();
+  cases.push({copy: bytes(new TextEncoder().encode(copied).buffer),
+    download: bytes(await file.arrayBuffer()), expected: bytes(await response.arrayBuffer()), printed,
+    expectedCopy: bytes(new TextEncoder().encode(markdown.replace(/^\s{0,3}#+\s+/gm, "")
+      .replace(/^\s*-\s+/gm, "• ").trim()).buffer),
+    transcript: !doc.getElementById("apoio-transcricao").classList.contains("print-exclude")});
+}
+walkRules(doc, (rule) => {
+  if (rule.constructor.name !== "CSSMediaRule") return;
+  if (rule.media.mediaText.includes("print")) rule.media.mediaText = "all";
+  else if (rule.media.mediaText.includes("screen")) rule.media.mediaText = "not all";
+});
+await settle(doc);
+const actions = [...doc.querySelectorAll(".minutes section")].at(-1);
+return {cases, menuHidden: more?.checkVisibility() === false,
+  sentences: [...actions.querySelectorAll("li")].map((item) => item.innerText)};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script.replace("__CASE__", json.dumps(visual_data.curta())),
+                     extra_flags=(REDUCE_MOTION,))
+    assert len(result["cases"]) == 2
+    for index, case in enumerate(result["cases"]):
+        assert case["copy"] == case["expectedCopy"]
+        assert case["download"] == case["expected"]
+        assert case["printed"] == index + 1
+        assert case["transcript"] is bool(index)
+    assert result["cases"][0]["expected"] != result["cases"][1]["expected"]
+    assert result["sentences"] == [
+        "Montar a escala do segundo caixa. — Responsável: Ana — Prazo/contexto: sexta-feira (em 00:00)",
+        "Preparar o aviso sobre o prazo das encomendas. — Responsável: Bruno — Prazo/contexto: amanhã (em 00:30)",
+    ]
+    assert result["menuHidden"]
