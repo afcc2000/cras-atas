@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass. 12ª emenda ao G3, V17.
+# spec-kit.yaml: visual-liquid-glass. 13ª emenda ao G3, V18.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto só para V17 após #232 para DC-08 e RNF-07.'
+status: 'G3 reaberto para formalizar a V18 (2 desvios pontuais do Design Critic após V17 #234).'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: 42d1b9e208fcd21a7e1cc29f7218e89b988b2c8b
+base_sha: 7a354e56f4e0696f199859b5f958d63c26894c9b
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-27T23:36:44-03:00'
+locked_at: '2026-12-28T14:19:29-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -57,7 +57,7 @@ isolation_rules:
     - Sem captura de tela no repositorio
   agents_never: [usar o banco real, tocar em main, mudar arquivo fora da lista da fatia, aprovar ou mergear PR]
 g3:
-  approves: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]
+  approves: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18]
   merged:
     - {slice: V0a, pr: 174, merge: bec26063}
     - {slice: V2, pr: 177, merge: f0d2919c612e25ddd4bfca927f26c658e366f3d0}
@@ -102,7 +102,8 @@ g3:
       approval: 'novo G3 por @afcc2000'
     - {date: '2026-12-27', code_read_sha: fe0361ea3eea37358e7b2ffd816051c88b76832b, slices: [V17], what: 'DC-36 preserva o gerador apenas nos detalhes. Lista fechada intacta.', evidence: 'RF-27, plan.md 4.1 e 4.2, views.js:340 e test_frontend_ai_minutes.py:87', approval: 'novo G3 por @afcc2000'}
     - {date: '2026-12-27', code_read_sha: 42d1b9e208fcd21a7e1cc29f7218e89b988b2c8b, slices: [V17], what: 'Área acionável do link Privacidade sem alterar a caixa visual ou 4.2.', evidence: 'DC-08, RNF-07, CA-DC15.2 e VB:2031–2063', approval: 'novo G3 por @afcc2000'}
-  until_approved: 'V17 pausada até aprovação e merge desta emenda G3 na sandbox.'
+    - {date: '2026-12-28', code_read_sha: 7a354e56f4e0696f199859b5f958d63c26894c9b, slices: [V18], what: '13ª emenda. Formaliza V18 (feat/visual-v18, cache v27, risco baixo, Dev-3) para os 2 desvios pontuais do Design Critic dentro do escopo G1/G2: isentar .time-link do min-width de 160 px no desktop (DC-10 x DC-29) e omitir o <h2> duplicado em #processamento nos estados failed (DC-34 / RF-25). Estende em 4.2 apenas CACHE para v27.', evidence: 'plan.md §§1, 2.3, 3, 4.1, 4.2, 5 e 7; spec.md:66,378,402; app.css:1903-1904; views.js:572-574.', approval: 'novo G3 por @afcc2000'}
+  until_approved: 'V18 pausada até aprovação e merge desta emenda G3 na sandbox.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -168,12 +169,14 @@ waves:
     slices: [V16]
   - wave: 17
     slices: [V17]
+  - wave: 18
+    slices: [V18]
   - wave: final
     slices: [VF]
-critical_path: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, VF]
+critical_path: [V0, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, VF]
 max_parallel_slices: 1
 queue:
-  slices: [V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]
+  slices: [V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18]
   rule: uma aberta por vez; mesmo Dev em cada trecho; troca so com a fila vazia
   stretches:
     - slices: [V3]
@@ -184,12 +187,14 @@ queue:
       dev: Dev-3
     - slices: [V14, V15, V16, V17]
       dev: Dev-1
+    - slices: [V18]
+      dev: Dev-3
 service_worker_cache:
   file: frontend/sw.js
   constant: CACHE_NAME
   n0: v10, lido na origem
   reserved: {v11: rollback da A1 (ajustes-avisos-ui); o visual nunca usa}
-  by_slice: {V0a: v8 herdado, V0: v10 herdado, V1: sem mudanca, V2: sem mudanca, V3: v12, V4: v13, V5: v14, V6: v15, V7: v16, V8: v17, V9: v18, V10: v19, V11: v20, V12: v21, V13: v22, V14: v23, V15: v24, V16: v25, V17: v26}
+  by_slice: {V0a: v8 herdado, V0: v10 herdado, V1: sem mudanca, V2: sem mudanca, V3: v12, V4: v13, V5: v14, V6: v15, V7: v16, V8: v17, V9: v18, V10: v19, V11: v20, V12: v21, V13: v22, V14: v23, V15: v24, V16: v25, V17: v26, V18: v27}
   rule: numero usado nunca volta, nem depois de rollback; rollback usa o proximo numero maior que o ultimo usado, nunca v11
 testable_invariants:
   - Vidro so em nav.tab-bar, dialog, editor-sticky-bar e audio-player
@@ -1214,8 +1219,8 @@ slices:
   - id: V17
     name: Ajustes, Privacidade e varredura final
     wave: 17
-    released: false
-    status: pausada até aprovação e merge do G3 de DC-08 e RNF-07
+    released: true
+    status: mergeada (#234)
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1270,11 +1275,46 @@ slices:
             conferidos juntos}
     browser_check: Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
     test_commands: standard_test_commands
-    rollback: {requires_reverted_first: nada, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Ajustes e Privacidade voltam
+    rollback: {requires_reverted_first: V18, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Ajustes e Privacidade voltam
         ao desenho anterior com detalhes da V8, data: 'nenhuma reuniao, ata ou audio e apagado'}
+  - id: V18
+    name: Correções pontuais do Design Critic (DC-10 × DC-29 e DC-34 / RF-25)
+    wave: 18
+    released: false
+    status: pausada até aprovação e merge da 13ª emenda G3
+    dev_profile: padrão
+    suggested_dev: Dev-3
+    risk: baixo
+    depends_on: [V17]
+    touches_f2_or_ajustes_files: false
+    branch: feat/visual-v18
+    cache_version: v27
+    covers_dcs: [DC-10, DC-29, DC-34]
+    covers_cas: [CA-DC10.3, CA-DC29.1, CA-DC34.1]
+    files:
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Inclui .time-link na lista :not(...) de @media (min-width: 769px) (linhas 1903-1904)'}
+      - {path: frontend/js/views.js, action: alterado, responsibility: 'Omite o <h2> interno em #processamento dentro de renderProcessingCard quando failed (linhas 572-574)'}
+      - {path: frontend/sw.js, action: alterado, responsibility: 'Sobe CACHE_NAME para cras-atas-shell-v27'}
+      - {path: tests/unit/test_frontend_shell_cache.py, action: alterado, responsibility: 'Atualiza EXPECTED_CACHE_NAME para cras-atas-shell-v27'}
+      - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: 'Prova de regressão VB::test_v18_compact_time_links_and_single_failed_title'}
+    contract:
+      - 'Escopo estrito dentro do G1 e G2 aprovados: intent.md e spec.md não mudam.'
+      - 'DC-10 × DC-29: em frontend/css/app.css (@media (min-width: 769px), linhas 1903-1904), incluir .time-link em button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .speaker-play, .health-trigger, .time-link). Preservar min-width: var(--target-min) (44px), min-height: 44px, largura automática e o texto "(em 00:43)" intacto para não tocar em W3T.'
+      - 'DC-34 / RF-25: em frontend/js/views.js (renderProcessingCard, linhas 572-574), omitir o <h2> interno de #processamento quando failed (falha e sem fala), pois o título já aparece no <h2> de meetingHeader. Preservar el("h2", { text: "Processando a reunião" }) quando !failed.'
+      - 'Reservar cras-atas-shell-v27 em frontend/sw.js e estender em 4.2 apenas CACHE::test_shell_has_fonts_and_expected_cache para EXPECTED_CACHE_NAME = "cras-atas-shell-v27".'
+      - 'Prova em VB::test_v18_compact_time_links_and_single_failed_title: .time-link compacto (>= 44 px e < 100 px de largura, >= 44 px de altura) em "Tópicos e decisões" (e na transcrição) a 1265×800 mantendo "(em mm:ss)"; ausência de <h2> dentro de #processamento em falha e sem fala; e preservação de <h2>Processando a reunião</h2> em processamento.'
+    new_tests:
+      - tests/integration/test_frontend_visual_browser.py::test_v18_compact_time_links_and_single_failed_title
+    allowed_test_changes:
+      exhaustive: true
+      changes:
+        - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: 'EXPECTED_CACHE_NAME = "cras-atas-shell-v27"', guarantee_kept: 'Lista de arquivos e número do cache conferidos juntos'}
+    browser_check: 'Tópicos e decisões e transcrição a 1265×800 com .time-link compacto; telas de falha, sem fala e em processamento.'
+    test_commands: standard_test_commands
+    rollback: {requires_reverted_first: nada, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: '.time-link volta à largura anterior no desktop e #processamento volta a renderizar o <h2> interno em failed', data: 'nenhuma reuniao, ata ou audio e apagado'}
 rollback:
   fastest: 'PR de uma linha: preferences.js deixa de por data-glass=''on'', com cache novo; o app fica todo opaco'
-  full_order: [V17, V16, V15, V14, V13, V12, V11, V10, V9, V8, V7, V6, V5, V4, V3, V0, V2, V1, V0a]
+  full_order: [V18, V17, V16, V15, V14, V13, V12, V11, V10, V9, V8, V7, V6, V5, V4, V3, V0, V2, V1, V0a]
   database: nenhum passo
 acceptance_defaults: {command: uv run pytest <tests do criterio> -v, expected: 'Exit 0, zero falha e nenhum skip. Criterio com ''manual'' pede tambem o registro da pessoa no G4.', before_implementing: rodar
     o teste novo sobre o codigo antigo e registrar que falha}
@@ -1313,7 +1353,7 @@ acceptance_criteria:
     manual: PDF no Edge e no Firefox}
   - {id: AC-DC10.1, ca: CA-DC10.1, dc: DC-10, rf: RF-10, slice: V5, description: 'Quatro estilos de 56/48/44 px com as exceções, incluindo .btn-danger simulado de 56 px com cores e contraste da V5', tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
   - {id: AC-DC10.2, ca: CA-DC10.2, dc: DC-10, rf: RF-10, slice: V5, description: Até um principal por bloco, tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
-  - {id: AC-DC10.3, ca: CA-DC10.3, dc: DC-10, rf: RF-10, slice: V5, description: 160 a 320 px em 1265 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary']}
+  - {id: AC-DC10.3, ca: CA-DC10.3, dc: DC-10, rf: RF-10, slice: 'V5, V18', description: '160 a 320 px em 1265 px, isentando .time-link em linha (>= 44 px e < 100 px, V18)', tests: ['tests/integration/test_frontend_visual_browser.py::test_button_heights_widths_and_single_primary', 'tests/integration/test_frontend_visual_browser.py::test_v18_compact_time_links_and_single_failed_title']}
   - {id: AC-DC10.4, ca: CA-DC10.4, dc: DC-10, rf: RF-10, slice: V5, description: 'Desabilitado, inclusive .btn-danger simulado, ≥ 4,5:1 e opacity: 1', tests: ['tests/integration/test_frontend_visual_browser.py::test_disabled_buttons_keep_contrast']}
   - {id: AC-DC11.1, ca: CA-DC11.1, dc: DC-11, rf: RF-11, slice: V6, description: Seta de 20 px visível, tests: ['tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow']}
   - {id: AC-DC11.2, ca: CA-DC11.2, dc: DC-11, rf: RF-11, slice: V6, description: Enter e Espaço abrem, tests: ['tests/integration/test_frontend_visual_browser.py::test_accordions_open_by_keyboard_with_visible_arrow']}
@@ -1389,7 +1429,7 @@ acceptance_criteria:
   - {id: AC-DC28.2, ca: CA-DC28.2, dc: DC-28, rf: RF-22, slice: V12, description: '"Excluir" 44 px, a ≥ 12 px', tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_is_separate_from_the_link']}
   - {id: AC-DC28.3, ca: CA-DC28.3, dc: DC-28, rf: RF-22, slice: V12, description: Clique no link nunca abre exclusão, tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_is_separate_from_the_link']}
   - {id: AC-DC28.4, ca: CA-DC28.4, dc: DC-28, rf: RF-22, slice: V12, description: 'Nome "Excluir definitivamente: título"', tests: ['tests/integration/test_frontend_visual_browser.py::test_delete_is_separate_from_the_link']}
-  - {id: AC-DC29.1, ca: CA-DC29.1, dc: DC-29, rf: RF-18, slice: V10, description: 'Três linhas; tempo ≥ 44 px, nunca sozinho', tests: ['tests/integration/test_frontend_visual_browser.py::test_actions_show_three_lines_and_times']}
+  - {id: AC-DC29.1, ca: CA-DC29.1, dc: DC-29, rf: RF-18, slice: 'V10, V18', description: 'Três linhas; tempo ≥ 44 px, compacto no desktop (< 100 px, V18), nunca sozinho', tests: ['tests/integration/test_frontend_visual_browser.py::test_actions_show_three_lines_and_times', 'tests/integration/test_frontend_visual_browser.py::test_v18_compact_time_links_and_single_failed_title']}
   - {id: AC-DC29.2, ca: CA-DC29.2, dc: DC-29, rf: RF-18, slice: V10, description: Cópia e exportação iguais byte a byte, tests: ['tests/integration/test_frontend_visual_browser.py::test_copy_export_and_print_text_do_not_change']}
   - {id: AC-DC29.3, ca: CA-DC29.3, dc: DC-29, rf: RF-18, slice: V10, description: Frase impressa igual, tests: ['tests/integration/test_frontend_visual_browser.py::test_copy_export_and_print_text_do_not_change',
       'tests/unit/test_frontend_wave3_transcript.py::test_print_keeps_times_as_text']}
@@ -1426,7 +1466,7 @@ acceptance_criteria:
   - {id: AC-DC33.2, ca: CA-DC33.2, dc: DC-33, rf: RF-25, slice: V13, description: '"Voltar ao histórico"', tests: ['tests/integration/test_frontend_visual_browser.py::test_processing_shows_percentage_and_announces_stage_only']}
   - {id: AC-DC33.3, ca: CA-DC33.3, dc: DC-33, rf: RF-25, slice: V13, description: Só a etapa é anunciada, tests: ['tests/integration/test_frontend_visual_browser.py::test_processing_shows_percentage_and_announces_stage_only'],
     manual: TalkBack e VoiceOver}
-  - {id: AC-DC34.1, ca: CA-DC34.1, dc: DC-34, rf: RF-25, slice: V13, description: Frase do problema uma vez, tests: ['tests/integration/test_frontend_visual_browser.py::test_failure_is_said_once_with_its_actions']}
+  - {id: AC-DC34.1, ca: CA-DC34.1, dc: DC-34, rf: RF-25, slice: 'V13, V18', description: 'Frase do problema uma vez e sem <h2> repetindo o título dentro de #processamento (V18)', tests: ['tests/integration/test_frontend_visual_browser.py::test_failure_is_said_once_with_its_actions', 'tests/integration/test_frontend_visual_browser.py::test_v18_compact_time_links_and_single_failed_title']}
   - {id: AC-DC34.2, ca: CA-DC34.2, dc: DC-34, rf: RF-25, slice: V13, description: Textos do intent, tests: ['tests/integration/test_frontend_visual_browser.py::test_failure_is_said_once_with_its_actions']}
   - {id: AC-DC34.3, ca: CA-DC34.3, dc: DC-34, rf: RF-25, slice: V13, description: 'Vermelho 6,67:1 sobre #F2F5F7', tests: ['tests/integration/test_frontend_visual_browser.py::test_failure_is_said_once_with_its_actions']}
   - {id: AC-DC34.4, ca: CA-DC34.4, dc: DC-34, rf: RF-25, slice: V13, description: Botões atuais, tests: ['tests/integration/test_frontend_visual_browser.py::test_failure_is_said_once_with_its_actions']}
