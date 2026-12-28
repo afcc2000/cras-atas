@@ -1900,7 +1900,7 @@ button:disabled, .capture-tile button:disabled {
 }
 @media (min-width: 769px) {
   button, .button-link { max-width: 320px; }
-  button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .speaker-play, .health-trigger),
+  button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .speaker-play, .health-trigger, .time-link),
   .button-link { min-width: min(160px, 100%); }
   form .btn-row { justify-content: flex-end; }
   form > button { display: flex; margin-inline-start: auto; }
