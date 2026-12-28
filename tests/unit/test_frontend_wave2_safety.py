@@ -149,7 +149,9 @@ def test_privacy_runtime_uses_plain_labels():
     rows = _function_source(VIEWS_JS, "function asrAvailabilityRows(health)")
     runtime = _function_source(VIEWS_JS, "export function renderPrivacyRuntime(")
     assert '["Transcrição padrão", asrProviderLabel(defaultAsrProvider(health), health)]' in runtime
-    assert "`Modo: ${asrProviderLabel(item.id, health)}`" in rows
+    assert "asrProviderLabel(item.id, health)" in rows
+    assert "GB livres" in runtime and " / 1024" in runtime
+    assert "Protegido por código (aparelho conectado)" in runtime
     assert "Motor" not in runtime + rows
     assert "asr_model" not in runtime
 

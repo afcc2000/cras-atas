@@ -208,46 +208,57 @@
 
     <section id="view-privacidade" data-view="privacidade" class="privacy-content" aria-labelledby="privacy-heading" hidden>
       <h2 id="privacy-heading" tabindex="-1">Privacidade e dados locais</h2>
-      <p id="privacy-intro">O cras.atas processa as reuniões no seu PC. Por padrão, nenhum áudio, transcrição ou ata é enviado para a internet.</p>
-      <h3>O que é guardado</h3>
-      <ul>
-        <li>O áudio da reunião, a transcrição, os nomes dos participantes e a ata ficam no banco local e na pasta de dados do PC onde o servidor roda.</li>
-        <li>Este aparelho guarda apenas os arquivos do aplicativo. Áudios, transcrições e atas nunca vão para o cache do navegador.</li>
-        <li>O momento em que você confirmou o aviso de gravação fica registrado junto da reunião.</li>
-      </ul>
-      <h3>Microfone</h3>
-      <ul>
-        <li>O microfone só é solicitado depois que você confirma que todas as pessoas presentes foram avisadas da gravação.</li>
-        <li>A gravação acontece apenas enquanto o indicador “Gravando” estiver visível.</li>
-      </ul>
-      <h3>Exclusão definitiva</h3>
-      <ul>
-        <li>No Histórico ou na tela da reunião, “Excluir definitivamente” apaga o áudio, a transcrição e a ata do PC, sem lixeira e sem cópia.</li>
-        <li>Se a reunião ainda estiver em processamento, o processamento é cancelado antes da exclusão.</li>
-        <li id="privacy-delete-where">A exclusão definitiva está sempre disponível no Histórico.</li>
-      </ul>
-      <h3 id="mobile-access-heading">Acesso pelo celular</h3>
-      <p>Para usar no celular, abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC, na janela em que você iniciou o Cras Atas.</p>
-      <div class="btn-row">
-        <button type="button" id="btn-privacy-connection" aria-haspopup="dialog">Configurar endereço do PC</button>
-      </div>
-      <div id="qr-pairing" hidden>
-        <p>No PC, gere um QR code e leia com a câmera do celular. O código vale por 5 minutos e só pode ser usado uma vez.</p>
-        <label for="qr-base-url">Endereço que o celular vai abrir</label>
-        <input id="qr-base-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://endereco-do-pc" aria-describedby="qr-base-hint">
-        <p id="qr-base-hint" class="field-hint">Use o endereço que o celular usa para abrir o app. Em branco, vale o endereço desta página.</p>
+      <section class="card">
+        <h3>Suas reuniões ficam no seu PC.</h3>
+        <p id="privacy-intro">O cras.atas processa as reuniões no seu PC. Por padrão, nenhum áudio, transcrição ou ata é enviado para a internet.</p>
+      </section>
+      <section class="card">
+        <h3>O que é guardado</h3>
+        <ul>
+          <li>O áudio da reunião, a transcrição, os nomes dos participantes e a ata ficam no banco local e na pasta de dados do PC onde o servidor roda.</li>
+          <li>Este aparelho guarda apenas os arquivos do aplicativo. Áudios, transcrições e atas nunca vão para o cache do navegador.</li>
+          <li>O momento em que você confirmou o aviso de gravação fica registrado junto da reunião.</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3>Microfone</h3>
+        <ul>
+          <li>O microfone só é solicitado depois que você confirma que todas as pessoas presentes foram avisadas da gravação.</li>
+          <li>A gravação acontece apenas enquanto o indicador “Gravando” estiver visível.</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3>Exclusão definitiva</h3>
+        <ul>
+          <li>No Histórico ou na tela da reunião, “Excluir definitivamente” apaga o áudio, a transcrição e a ata do PC, sem lixeira e sem cópia.</li>
+          <li>Se a reunião ainda estiver em processamento, o processamento é cancelado antes da exclusão.</li>
+          <li id="privacy-delete-where">A exclusão definitiva está sempre disponível no Histórico.</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3 id="mobile-access-heading">Acesso pelo celular</h3>
+        <p>Para usar no celular, abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC, na janela em que você iniciou o Cras Atas.</p>
         <div class="btn-row">
-          <button type="button" id="btn-show-qr" class="btn-primary">Mostrar QR code para conectar celular</button>
+          <button type="button" id="btn-privacy-connection" aria-haspopup="dialog">Configurar endereço do PC</button>
         </div>
-        <p id="qr-status" class="field-hint" role="status" aria-live="polite"></p>
-        <div id="qr-panel" class="qr-panel" hidden>
-          <div id="qr-svg-host"></div>
-          <p>Expira em <span id="qr-countdown">5:00</span>.</p>
+        <div id="qr-pairing" hidden>
+          <p>No PC, gere um QR code e leia com a câmera do celular. O código vale por 5 minutos e só pode ser usado uma vez.</p>
+          <label for="qr-base-url">Endereço que o celular vai abrir</label>
+          <input id="qr-base-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://endereco-do-pc" aria-describedby="qr-base-hint">
+          <p id="qr-base-hint" class="field-hint">Use o endereço que o celular usa para abrir o app. Em branco, vale o endereço desta página.</p>
           <div class="btn-row">
-            <button type="button" id="btn-hide-qr">Ocultar QR code</button>
+            <button type="button" id="btn-show-qr" class="btn-primary">Mostrar QR code para conectar celular</button>
+          </div>
+          <p id="qr-status" class="field-hint" role="status" aria-live="polite"></p>
+          <div id="qr-panel" class="qr-panel" hidden>
+            <div id="qr-svg-host"></div>
+            <p>Expira em <span id="qr-countdown">5:00</span>.</p>
+            <div class="btn-row">
+              <button type="button" id="btn-hide-qr">Ocultar QR code</button>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
       <details class="privacy-details">
         <summary><h3>Detalhes técnicos</h3><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg></summary>
         <dl id="privacy-runtime" class="meta-list" aria-live="polite"></dl>
@@ -266,6 +277,10 @@
           <span>Reduzir transparência</span>
         </label>
         <p id="reduce-transparency-hint" class="field-hint">Deixa barras e janelas opacas neste aparelho.</p>
+      </section>
+      <section id="connection-settings" class="card" aria-labelledby="connection-settings-heading">
+        <h3 id="connection-settings-heading">Conexão</h3>
+        <button type="button" id="btn-settings-connection" aria-haspopup="dialog">Configurar endereço do PC</button>
       </section>
       <section id="ai-settings" class="card" aria-labelledby="ai-settings-heading">
         <h3 id="ai-settings-heading">Ata com IA</h3>

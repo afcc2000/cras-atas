@@ -6404,3 +6404,153 @@ def test_offline_banner_is_compact_and_in_sync(browser: Path) -> None:
         assert "is-ok" in recovered["labelClass"] and "is-error" not in recovered["labelClass"], (
             where, recovered,
         )
+
+
+# V17: Ajustes e Privacidade, usando apenas respostas fictícias do servidor local.
+def test_settings_has_three_sections(browser: Path) -> None:
+    script = r"""
+const doc = await openRoutes(375, 812);
+await show("#/configuracoes", "view-configuracoes", () => true);
+const sections = [...doc.querySelectorAll("#view-configuracoes > section")];
+const names = sections.map(section => doc.getElementById(section.getAttribute("aria-labelledby"))
+  .innerText);
+const opener = sections[1].querySelector("button");
+opener.focus();
+opener.click();
+const dialog = doc.getElementById("connection-dialog");
+await waitFor(() => dialog.open, "conexão em Ajustes");
+doc.getElementById("connection-cancel").click();
+await waitFor(() => doc.activeElement === opener, "retorno a Ajustes");
+await show(...ROUTES.at(-1));
+const origin = doc.querySelector(".meeting-meta-compact + .minutes-origin");
+return {names, origin: origin?.innerText, count: doc.querySelectorAll(".minutes-origin").length};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + nav_script(script))
+    assert result["names"] == ["Aparência", "Conexão", "Ata com IA"]
+    assert result["count"] == 1 and result["origin"].startswith("Gerada")
+
+
+def test_ai_consent_is_opaque_and_starts_unchecked(browser: Path) -> None:
+    script = r"""
+await openApp("#/configuracoes", {width: 375, height: 812});
+const doc = appDocument();
+const byId = id => doc.getElementById(id);
+const on = () => doc.querySelector('button[data-ai-action="on"][data-ai-provider="claude"]');
+const result = [];
+for (let i = 0; i < 2; i++) {
+  (await waitFor(on, "ligar Claude")).click();
+  await waitFor(() => byId("ai-consent-dialog").open, "aviso");
+  const list = byId("ai-consent-items"), check = byId("ai-consent-training");
+  result.push({checked: check.checked, disabled: byId("ai-consent-confirm").disabled,
+    alpha: parseColor(styleOf(list).backgroundColor)[3],
+    contrasts: [...list.querySelectorAll("li, a")].map(n => contrastOnExtremes(n, list))});
+  check.click();
+  byId("ai-consent-cancel").click();
+}
+return result;
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+    for opening in result:
+        assert not opening["checked"] and opening["disabled"] and opening["alpha"] == 1
+        assert opening["contrasts"] and all(
+            min(pair.values()) >= 4.5 for pair in opening["contrasts"])
+
+
+def test_privacy_opens_with_a_short_card(browser: Path) -> None:
+    from tests.integration.browser_harness import default_health
+
+    script = r"""
+const health = __HEALTH__;
+health.disk_free_mb = 374583;
+await configure({health});
+await openApp("#/privacidade", {width: 375, height: 812});
+const doc = appDocument(), win = doc.defaultView;
+const route = doc.getElementById("view-privacidade"), card = route.querySelector(".card");
+const details = route.querySelector("details"), summary = details.querySelector("summary");
+const dl = details.querySelector("dl"), result = [];
+for (const [i, mode] of ["local_extractive","claude","chatgpt","openai_compatible",
+  "local_extractive"].entries()) {
+  health.minutes_provider = mode;
+  health.external_llm_active = mode !== "local_extractive";
+  health.version = "teste-" + i;
+  await configure({health});
+  doc.dispatchEvent(new Event("visibilitychange"));
+  await waitFor(() => dl.lastElementChild?.textContent === health.version, "atualizar " + mode);
+  win.scrollTo(0,0);
+  await settle(doc);
+  const closed = !details.open && !dl.checkVisibility();
+  const text = card.innerText;
+  const complete = box(card).y >= 0 && box(card).bottom <= box(navOf(doc)).y;
+  summary.click();
+  const rows = Object.fromEntries([...dl.querySelectorAll("dt")].map(dt => {
+    const dd = dt.nextElementSibling;
+    if (!dd.matches("dd") || !dd.checkVisibility()) throw Error(dt.innerText);
+    return [dt.innerText, dd.innerText];
+  }));
+  summary.click();
+  result.push({mode, closed, hiddenAgain: !dl.checkVisibility(), text, complete, rows,
+    cards: route.querySelectorAll(":scope > .card").length, visibleText: route.innerText});
+}
+return result;
+"""
+    with browser_harness(browser) as harness:
+        script = script.replace("__HEALTH__", json.dumps(default_health()))
+        result = run(harness, nav_script(script))
+    for row in result:
+        assert row["cards"] == 5 and row["complete"] and row["closed"] and row["hiddenAgain"], row
+        text, rows, mode = row["text"], row["rows"], row["mode"]
+        assert "Suas reuniões ficam no seu PC." in text
+        engine = rows["Gerador da ata"]
+        assert engine not in row["visibleText"] and "Gerador da ata" not in row["visibleText"]
+        assert rows["Espaço livre no PC"] == "366 GB livres"
+        if mode == "local_extractive":
+            assert engine == "Local extrativo (sem internet)"
+            assert rows["Processamento"] == "100% local no seu PC"
+            assert "nenhum áudio, transcrição ou ata é enviado" in text and "vai para" not in text
+        else:
+            assert "O áudio nunca sai do PC." in text
+            assert "100% local no seu PC" not in rows.values()
+            if mode == "openai_compatible":
+                assert engine == "Serviço compatível com OpenAI configurado no PC"
+                assert "o texto de cada reunião sai do PC" in text and "OpenAI" not in text
+            else:
+                providers = {"claude": ("Claude", "Anthropic"), "chatgpt": ("ChatGPT", "OpenAI")}
+                name, company = providers[mode]
+                assert engine.startswith(name + ",") and "vai para a " + company in text
+
+
+def test_final_sweep_scroll_contrast_target_and_focus(browser: Path) -> None:
+    script = r"""
+const failures = [];
+for (const [width,height] of __SIZES__) {
+  const doc = await openRoutes(width,height);
+  for (const [route,view,ready] of ROUTES) {
+    await show(route,view,ready);
+    const fail = detail => failures.push([width,height,route,detail]);
+    if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth) fail("rolagem lateral");
+    const controls = tabbables(doc.body);
+    for (const node of controls) {
+      const hit = node.labels?.[0] || node;
+      if (box(hit).width < 44 || box(hit).height < 44) fail(["alvo",describe(node),box(hit)]);
+      node.focus({focusVisible:true});
+      await settle(doc);
+      const focus = focusState(node);
+      if (!focus.inside || focus.covered || doc.activeElement !== node ||
+          styleOf(node).outlineWidth !== "2px") fail(["foco",describe(node),focus]);
+    }
+    for (const node of doc.querySelectorAll("#" + view + " h2, #" + view + " h3, nav a")) {
+      if (!node.checkVisibility()) continue;
+      const ratio = contrastOnExtremes(node);
+      if (Math.min(ratio.black,ratio.white) < 4.5) fail(["contraste",describe(node),ratio]);
+    }
+  }
+}
+return failures;
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + nav_script(
+            script.replace("__SIZES__", json.dumps(WINDOWS))), timeout=300,
+            extra_flags=(REDUCE_MOTION,))
+    assert result == [], result

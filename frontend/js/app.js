@@ -875,6 +875,7 @@ async function saveConnection(event) {
 function bindConnection() {
   dom.health.addEventListener("click", openConnectionDialog);
   dom.btnOpenConnection.addEventListener("click", openConnectionDialog);
+  $("btn-settings-connection").addEventListener("click", openConnectionDialog);
   dom.btnPrivacyConnection.addEventListener("click", openConnectionDialog);
   dom.btnRetryConnection.addEventListener("click", () => retryConnection());
   dom.connectionForm.addEventListener("submit", saveConnection);

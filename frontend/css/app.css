@@ -489,8 +489,8 @@ time {
   }
 }
 
-/* F2 (§4.9): de onde veio a ata (T2/T3), logo depois do texto dela. */
-.minutes .minutes-origin {
+/* Origem da ata junto da data no cabeçalho. */
+.meeting-meta-compact + .minutes-origin {
   margin-top: var(--space-4);
   font-size: 0.9375rem;
 }
@@ -1711,6 +1711,14 @@ progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 
 /* Acesso pelo celular (RF-M03): QR de pareamento gerado sob demanda no PC. */
 .qr-panel { margin-top: var(--space-4); text-align: center; }
 .qr-panel p { margin: var(--space-3) 0 0; }
+
+.privacy-content > .card { margin-block: var(--space-3); overflow-wrap: anywhere; }
+#ai-consent-items {
+  padding: var(--space-4);
+  padding-inline-start: var(--space-6);
+  background-color: var(--bg-snow);
+  color: var(--ink-body);
+}
 
 .privacy-content ul { padding-left: 1.25rem; }
 .privacy-content li { margin-bottom: var(--space-2); }

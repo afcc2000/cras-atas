@@ -282,6 +282,10 @@ def test_settings_route_is_named_ajustes_on_screen() -> None:
 
 
 def test_settings_view_is_accessible() -> None:
+    sections = re.findall(
+        r'<section id="([a-z-]+-settings)" class="card" aria-labelledby="([^"]+)"', INDEX)
+    assert sections == [(name, name + "-heading") for name in (
+        "appearance-settings", "connection-settings", "ai-settings")]
     assert re.search(r'id="ai-settings-error" class="notice is-error" role="alert" hidden', INDEX)
     assert re.search(r'id="ai-settings-status" class="field-hint" role="status"', INDEX)
     # Ações travam sem o PC como as demais, com a dica visível do grupo (#43).
