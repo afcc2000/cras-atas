@@ -6404,3 +6404,317 @@ def test_offline_banner_is_compact_and_in_sync(browser: Path) -> None:
         assert "is-ok" in recovered["labelClass"] and "is-error" not in recovered["labelClass"], (
             where, recovered,
         )
+
+
+# V17: Ajustes e Privacidade, usando apenas respostas fictícias do servidor local.
+def test_settings_has_three_sections(browser: Path) -> None:
+    script = r"""
+const doc = await openRoutes(375, 812);
+await show("#/configuracoes", "view-configuracoes", () => true);
+const sections = [...doc.querySelectorAll("#view-configuracoes > section")];
+const names = sections.map(section => doc.getElementById(section.getAttribute("aria-labelledby"))
+  .innerText);
+const opener = sections[1].querySelector("button");
+opener.focus();
+opener.click();
+const dialog = doc.getElementById("connection-dialog");
+await waitFor(() => dialog.open, "conexão em Ajustes");
+doc.getElementById("connection-cancel").click();
+await waitFor(() => doc.activeElement === opener, "retorno a Ajustes");
+await show(...ROUTES.at(-1));
+const origin = doc.querySelector(".meeting-meta-compact + .minutes-origin");
+return {names, origin: origin?.innerText, count: doc.querySelectorAll(".minutes-origin").length};
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, V7_HELPERS_JS + nav_script(script))
+    assert result["names"] == ["Aparência", "Conexão", "Ata com IA"]
+    assert result["count"] == 1 and result["origin"].startswith("Gerada")
+
+
+def test_ai_consent_is_opaque_and_starts_unchecked(browser: Path) -> None:
+    script = r"""
+await openApp("#/configuracoes", {width: 375, height: 812});
+const doc = appDocument();
+const byId = id => doc.getElementById(id);
+const on = () => doc.querySelector('button[data-ai-action="on"][data-ai-provider="claude"]');
+const result = [];
+for (let i = 0; i < 2; i++) {
+  (await waitFor(on, "ligar Claude")).click();
+  await waitFor(() => byId("ai-consent-dialog").open, "aviso");
+  const list = byId("ai-consent-items"), check = byId("ai-consent-training");
+  result.push({checked: check.checked, disabled: byId("ai-consent-confirm").disabled,
+    alpha: parseColor(styleOf(list).backgroundColor)[3],
+    contrasts: [...list.querySelectorAll("li, a")].map(n => contrastOnExtremes(n, list))});
+  check.click();
+  byId("ai-consent-cancel").click();
+}
+return result;
+"""
+    with browser_harness(browser) as harness:
+        result = run(harness, script)
+    for opening in result:
+        assert not opening["checked"] and opening["disabled"] and opening["alpha"] == 1
+        assert opening["contrasts"] and all(
+            min(pair.values()) >= 4.5 for pair in opening["contrasts"])
+
+
+def test_privacy_opens_with_a_short_card(browser: Path) -> None:
+    from tests.integration.browser_harness import default_health
+
+    script = r"""
+const health = __HEALTH__;
+health.disk_free_mb = 374583;
+await configure({health});
+await openApp("#/privacidade", {width: 375, height: 812});
+const doc = appDocument(), win = doc.defaultView;
+const route = doc.getElementById("view-privacidade"), card = route.querySelector(".card");
+const details = route.querySelector("details"), summary = details.querySelector("summary");
+const dl = details.querySelector("dl"), result = [];
+for (const [i, mode] of ["local_extractive","claude","chatgpt","openai_compatible",
+  "local_extractive"].entries()) {
+  health.minutes_provider = mode;
+  health.external_llm_active = mode !== "local_extractive";
+  health.version = "teste-" + i;
+  await configure({health});
+  doc.dispatchEvent(new Event("visibilitychange"));
+  await waitFor(() => dl.lastElementChild?.textContent === health.version, "atualizar " + mode);
+  win.scrollTo(0,0);
+  await settle(doc);
+  const closed = !details.open && !dl.checkVisibility();
+  const text = card.innerText;
+  const complete = box(card).y >= 0 && box(card).bottom <= box(navOf(doc)).y;
+  summary.click();
+  const rows = Object.fromEntries([...dl.querySelectorAll("dt")].map(dt => {
+    const dd = dt.nextElementSibling;
+    if (!dd.matches("dd") || !dd.checkVisibility()) throw Error(dt.innerText);
+    return [dt.innerText, dd.innerText];
+  }));
+  summary.click();
+  result.push({mode, closed, hiddenAgain: !dl.checkVisibility(), text, complete, rows,
+    cards: route.querySelectorAll(":scope > .card").length, visibleText: route.innerText});
+}
+return result;
+"""
+    with browser_harness(browser) as harness:
+        script = script.replace("__HEALTH__", json.dumps(default_health()))
+        result = run(harness, nav_script(script))
+    for row in result:
+        assert row["cards"] == 5 and row["complete"] and row["closed"] and row["hiddenAgain"], row
+        text, rows, mode = row["text"], row["rows"], row["mode"]
+        assert "Suas reuniões ficam no seu PC." in text
+        engine = rows["Gerador da ata"]
+        assert engine not in row["visibleText"] and "Gerador da ata" not in row["visibleText"]
+        assert rows["Espaço livre no PC"] == "366 GB livres"
+        if mode == "local_extractive":
+            assert engine == "Local extrativo (sem internet)"
+            assert rows["Processamento"] == "100% local no seu PC"
+            assert "nenhum áudio, transcrição ou ata é enviado" in text and "vai para" not in text
+        else:
+            assert "O áudio nunca sai do PC." in text
+            assert "100% local no seu PC" not in rows.values()
+            if mode == "openai_compatible":
+                assert engine == "Serviço compatível com OpenAI configurado no PC"
+                assert "o texto de cada reunião sai do PC" in text and "OpenAI" not in text
+            else:
+                providers = {"claude": ("Claude", "Anthropic"), "chatgpt": ("ChatGPT", "OpenAI")}
+                name, company = providers[mode]
+                assert engine.startswith(name + ",") and "vai para a " + company in text
+
+
+def test_final_sweep_scroll_contrast_target_and_focus(browser: Path) -> None:
+    from tests.integration.browser_harness import default_health
+
+    script = r"""
+const failures = [];
+{
+  const health = __HEALTH__;
+  health.auth_required = true;
+  await configure({health});
+  await openApp("#/privacidade", {width:195,height:422});
+  const doc = appDocument(), win = doc.defaultView;
+  const button = doc.getElementById("btn-show-qr"), address = doc.getElementById("qr-base-url");
+  await waitFor(() => button.checkVisibility() && !button.disabled, "QR na sessão conectada");
+  await doc.fonts.ready;
+  win.focus();
+  const order = tabbables(doc.body);
+  order[0].focus({focusVisible:true});
+  for (const [i,node] of order.slice(1).entries()) {
+    await step("tecla:Tab:qr"+i);
+    await waitFor(() => doc.activeElement === node,"Tab para "+describe(node));
+    await settle(doc);
+    if (node !== button) continue;
+    if (order[i] !== address) throw Error("ordem do endereço ao QR");
+    break;
+  }
+  const r = button.getBoundingClientRect(), css = styleOf(button);
+  const pad = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+  const right = r.right+pad, bottom = r.bottom+pad;
+  if (doc.activeElement !== button || !button.matches(":focus-visible") ||
+      css.outlineWidth !== "2px" || css.outlineOffset !== "4px" ||
+      r.width < 44 || r.height < 56 || !doc.getElementById("qr-panel").hidden ||
+      r.left-pad < 0 || r.top-pad < 0 || right > doc.documentElement.clientWidth ||
+      bottom > win.innerHeight) throw Error("anel QR: "+JSON.stringify({r,bottom,right}));
+  await step("anel QR inferior "+bottom);
+}
+function footerTarget(doc, link) {
+  const visual = link.getBoundingClientRect(), win = doc.defaultView;
+  const style = win.getComputedStyle(link,"::before");
+  if (style.content !== "none" && (style.position !== "absolute" ||
+      styleOf(link).position !== "relative" ||
+      Math.abs(link.clientWidth-visual.width) > .5)) throw Error("referência do alvo");
+  const height = style.content === "none" ? visual.height : parseFloat(style.height);
+  const width = style.content === "none" ? visual.width : parseFloat(style.width);
+  const bottom = visual.bottom - (parseFloat(style.bottom) || 0);
+  const x = visual.left + (parseFloat(style.left) || 0), y = bottom-height;
+  const area = new DOMRect(x,y,width,height);
+  if (width < 44 || height < 44) throw Error("dimensão " + height);
+  if (x < 0 || y < 0 || area.right > doc.documentElement.clientWidth || bottom > win.innerHeight)
+    throw Error("fora da janela");
+  const axis = (start,end) => {
+    const points = [start+.5,end-.5];
+    for (let v=start+.5;v<end-.5;v++) points.push(v);
+    return points;
+  };
+  for (const px of axis(x,area.right)) for (const py of axis(y,bottom)) {
+    const hit = doc.elementFromPoint(px,py);
+    if (hit !== link) throw Error(hit?.id === "obstruction" ? "obstruído" : "recortado");
+  }
+  for (const [px,py] of [[x-1,y+1],[area.right+1,y+1],[x+1,y-1],[x+1,bottom+1]])
+    if (doc.elementFromPoint(px,py) === link) throw Error("fora do alvo");
+  for (const node of [...tabbables(doc.body),doc.getElementById("site-footer-text")]) {
+    if (node === link) continue;
+    const n = node.getBoundingClientRect();
+    if (x < n.right && area.right > n.left && y < n.bottom && bottom > n.top)
+      throw Error("sobreposição: " + describe(node));
+  }
+  return area;
+}
+async function end(doc) {
+  await doc.fonts.ready;
+  doc.defaultView.scrollTo(0,doc.documentElement.scrollHeight);
+  await settle(doc);
+}
+for (const width of [769,1265]) for (const active of [false,true]) {
+  const doc = await openRoutes(width,800);
+  const health = __HEALTH__;
+  health.minutes_provider = active ? "claude" : "local_extractive";
+  health.external_llm_active = active;
+  await configure({meetings:[...HISTORY,LONG],health});
+  doc.dispatchEvent(new Event("visibilitychange"));
+  const link = doc.querySelector(".site-footer-link");
+  const footerText = doc.getElementById("site-footer-text");
+  await waitFor(() => footerText.innerText.includes("Claude") === active,
+    "estado do rodapé");
+  for (const args of ROUTES) {
+    await show(...args);
+    await end(doc);
+    footerTarget(doc,link);
+    doc.defaultView.focus();
+    link.focus({focusVisible:true});
+    await settle(doc);
+    footerTarget(doc,link);
+    const v = link.getBoundingClientRect();
+    if (styleOf(link).outlineWidth !== "2px" || styleOf(link).outlineOffset !== "4px"
+        || v.bottom+6 > 800.5 || v.top-6 < 0) throw Error("anel cortado "+width+" "+args[0]);
+    const footer = link.parentElement.getBoundingClientRect();
+    if (footer.height !== 40 || v.y < footer.y-.5 || v.bottom > footer.bottom+.5)
+      throw Error("caixa visual fora da linha");
+    for (const x of [v.left-5,v.left+v.width/2,v.right+5])
+      for (const y of [v.top-5,v.bottom+5]) {
+        const hit = doc.elementFromPoint(x,y);
+        if (!hit || !(hit === link || hit.contains(link))) throw Error("anel obstruído");
+      }
+    link.blur();
+  }
+}
+for (const width of [320,375,768]) {
+  const doc = await openRoutes(width,812), link = doc.querySelector(".site-footer-link");
+  if (styleOf(link.parentElement).display !== "none" || box(link).height || tabbables(doc.body)
+      .includes(link)) throw Error("rodapé móvel");
+}
+for (const [change,cause] of [["content:none","dimensão 39"],["height:43px","dimensão 43"],
+    ["clip-path:inset(2px 0 0)","recortado"],["obstruction","obstruído"]]) {
+  const doc = await openRoutes(1265,800), link = doc.querySelector(".site-footer-link");
+  await end(doc);
+  const area = footerTarget(doc,link);
+  if (change === "obstruction") {
+    const cover = doc.createElement("button");
+    cover.id = change;
+    cover.style.cssText = "position:fixed;z-index:100;left:"+area.x+"px;top:"+area.y+"px";
+    doc.body.append(cover);
+  } else {
+    const css = doc.createElement("style");
+    css.textContent = ".site-footer-link::before{"+change+" !important}";
+    doc.head.append(css);
+  }
+  await settle(doc);
+  let reason;
+  try { footerTarget(doc,link); } catch(e) { reason = e.message; }
+  if (reason !== cause) throw Error(change + ": " + reason);
+}
+const doc = await openRoutes(1265,800), link = doc.querySelector(".site-footer-link");
+for (const fx of [0,.5,1]) for (const fy of [0,.5,1]) {
+  await show(...ROUTES[0]);
+  await end(doc);
+  const r = footerTarget(doc,link), frame = doc.defaultView.frameElement;
+  const x = box(frame).x + frame.clientLeft + r.x + .5 + fx*(r.width-1);
+  const y = box(frame).y + frame.clientTop + r.y + .5 + fy*(r.height-1);
+  await step("clique:rodape:0:"+x+":"+y);
+  await waitFor(() => doc.defaultView.location.hash === "#/privacidade" &&
+    !doc.getElementById("view-privacidade").hidden,"clique no rodapé");
+}
+await show(...ROUTES[0]);
+const prior = tabbables(doc.body).at(-2);
+prior.focus();
+for (const [key,node] of [["Tab",link],["ShiftTab",prior],["Tab",link]]) {
+  await step("tecla:"+key+":"+Math.random());
+  await waitFor(() => doc.activeElement === node,"foco "+key);
+}
+await step("tecla:Enter:abrir");
+await waitFor(() => !doc.getElementById("view-privacidade").hidden,"Enter");
+
+for (const [width,height] of __SIZES__) {
+  const doc = await openRoutes(width,height);
+  for (const [route,view,ready] of ROUTES) {
+    await show(route,view,ready);
+    const fail = detail => failures.push([width,height,route,detail]);
+    if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth) fail("rolagem lateral");
+    const controls = tabbables(doc.body);
+    for (const node of controls) {
+      if (node.matches(".site-footer-link")) await end(doc);
+      const hit = node.matches(".site-footer-link") ? footerTarget(doc,node)
+        : box(node.closest("label") || node);
+      const minimum = node.matches(".btn-primary") && !node.closest(
+        ".editor-sticky-bar, #history-search") && !(width <= 768 &&
+        node.matches('.delivery-actions-bar[data-native-share="true"] .delivery-copy')) ? 56 : 44;
+      if (hit.width < 44 || hit.height < minimum) fail(["alvo",describe(node),hit]);
+      node.focus({focusVisible:true});
+      await settle(doc);
+      const focus = focusState(node);
+      if (!focus.inside || focus.covered || doc.activeElement !== node ||
+          styleOf(node).outlineWidth !== "2px") fail(["foco",describe(node),focus]);
+    }
+    for (const node of doc.querySelectorAll("#" + view + " h2, #" + view + " h3, nav a")) {
+      if (!node.checkVisibility()) continue;
+      const ratio = contrastOnExtremes(node);
+      if (Math.min(ratio.black,ratio.white) < 4.5) fail(["contraste",describe(node),ratio]);
+    }
+  }
+}
+return failures;
+"""
+    port = _free_port()
+    script = script.replace("__HEALTH__", json.dumps(default_health()))
+    script = script.replace("__SIZES__", json.dumps(WINDOWS))
+    with browser_harness(browser) as harness, pytest.MonkeyPatch.context() as patch:
+        patch.setitem(DEVTOOLS_KEYS, "ShiftTab", {**DEVTOOLS_KEYS["Tab"], "modifiers": 8})
+        pointer = _RealInput(harness, port)
+        pointer.start()
+        try:
+            result = run(harness, V7_HELPERS_JS + nav_script(script), timeout=300,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            pointer.join(timeout=10)
+        assert pointer.error is None
+    assert result == [], result

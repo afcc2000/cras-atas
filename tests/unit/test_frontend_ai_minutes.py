@@ -106,7 +106,9 @@ def test_engine_labels() -> None:
     written = _function_source(AI_TEXT, "export function isAiWrittenMinutes(minutes)")
     assert 'minutes.provider !== "local_extractive"' in written
     article = _function_source(VIEWS_JS, "function minutesArticle(detail)")
-    assert 'className: "minutes-origin screen-only", text: minutesOriginText(minutes)' in article
+    header = _function_source(VIEWS_JS, "function meetingHeader(")
+    assert 'className: "minutes-origin screen-only", text: minutesOriginText(minutes)' in header
+    assert "minutesOriginText(minutes)" not in article
     assert "if (isAiWrittenMinutes(minutes)) {" in article
     assert "MINUTES_CHECK_NOTICE" in article
     # A Privacidade não chama mais o Claude ou o ChatGPT de "Serviço compatível com OpenAI".

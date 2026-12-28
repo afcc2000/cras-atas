@@ -489,8 +489,8 @@ time {
   }
 }
 
-/* F2 (§4.9): de onde veio a ata (T2/T3), logo depois do texto dela. */
-.minutes .minutes-origin {
+/* Origem da ata junto da data no cabeçalho. */
+.meeting-meta-compact + .minutes-origin {
   margin-top: var(--space-4);
   font-size: 0.9375rem;
 }
@@ -1712,6 +1712,16 @@ progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 
 .qr-panel { margin-top: var(--space-4); text-align: center; }
 .qr-panel p { margin: var(--space-3) 0 0; }
 
+/* Reserva o contorno de foco ao navegar até o QR pelo teclado. */
+#btn-show-qr { scroll-margin-block: 7px; }
+.privacy-content > .card { margin-block: var(--space-3); overflow-wrap: anywhere; }
+#ai-consent-items {
+  padding: var(--space-4);
+  padding-inline-start: var(--space-6);
+  background-color: var(--bg-snow);
+  color: var(--ink-body);
+}
+
 .privacy-content ul { padding-left: 1.25rem; }
 .privacy-content li { margin-bottom: var(--space-2); }
 
@@ -1812,7 +1822,14 @@ summary h2 { min-width: 0; margin: 0; flex: 1 1 auto; pointer-events: none; }
 }
 
 @media (min-width: 769px) {
-  .site-footer { display: flex; height: 40px; align-items: center; justify-content: center; gap: var(--space-4); padding-block: 0; }
+  .site-footer-link { position: relative; }
+  .site-footer-link::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 44px;
+  }
+  .site-footer { margin-block: 6px; display: flex; height: 40px; align-items: center; justify-content: center; gap: var(--space-4); padding-block: 0; }
 }
 
 /* Movimento (DC-16): diálogo e aba entram em 240 ms; toque reduz a 0,98 em 140 ms. Só

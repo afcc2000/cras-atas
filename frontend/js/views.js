@@ -314,7 +314,7 @@ function asrAvailabilityRows(health) {
       ? "Pronto no PC, 100% local"
       : `Sob demanda: baixa ~${size} MB no primeiro uso, depois 100% local`;
     return [
-      `Modo: ${asrProviderLabel(item.id, health)}`,
+      asrProviderLabel(item.id, health),
       `${availability}${item.is_default ? " · padrão do servidor" : ""}`,
     ];
   });
@@ -381,9 +381,10 @@ export function renderPrivacyRuntime(dl, health, { paired = false } = {}) {
     ...asrAvailabilityRows(health),
     ["Separação de vozes", health.diarization_ready ? "Disponível" : "Indisponível neste PC"],
     ["Acesso", health.auth_required
-      ? (paired ? "Protegido por código de pareamento (aparelho pareado)" : "Protegido por código de pareamento")
+      ? (paired ? "Protegido por código (aparelho conectado)" : "Protegido por código")
       : "Aberto na rede privada configurada"],
-    ["Espaço livre no PC", `${Number(health.disk_free_mb || 0).toLocaleString("pt-BR")} MB`],
+    ["Espaço livre no PC", `${Math.round(Number(health.disk_free_mb || 0) / 1024).toLocaleString("pt-BR")} GB livres`],
+    ["Guia de acesso pelo celular", "Como rodar e acessar do celular (ACESSO-MOBILE.md)"],
     ["Versão", health.version],
   ];
   for (const [term, value] of rows) {
@@ -783,6 +784,9 @@ function meetingHeader(meeting, { minutes = null } = {}) {
     el("time", { attrs: { datetime: meeting.created_at }, text: formatDateTime(meeting.created_at) }),
     ` · ${formatDuration(meeting.duration_sec)} · ${origin}`,
   ]));
+  if (minutes) {
+    header.append(el("p", { className: "minutes-origin screen-only", text: minutesOriginText(minutes) }));
+  }
   return header;
 }
 
@@ -1174,7 +1178,6 @@ function minutesArticle(detail) {
     article.append(el("p", { className: "edited-flag print-only", text: "Ata editada manualmente." }));
   }
   // T2/T3 e T4 (§4.9): de onde veio a ata e, se veio de IA, o lembrete de conferir.
-  article.append(el("p", { className: "minutes-origin screen-only", text: minutesOriginText(minutes) }));
   if (isAiWrittenMinutes(minutes)) {
     article.append(el("p", { className: "field-hint minutes-check screen-only", text: MINUTES_CHECK_NOTICE }));
   }
