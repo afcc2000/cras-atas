@@ -6526,6 +6526,36 @@ def test_final_sweep_scroll_contrast_target_and_focus(browser: Path) -> None:
 
     script = r"""
 const failures = [];
+{
+  const health = __HEALTH__;
+  health.auth_required = true;
+  await configure({health});
+  await openApp("#/privacidade", {width:195,height:422});
+  const doc = appDocument(), win = doc.defaultView;
+  const button = doc.getElementById("btn-show-qr"), address = doc.getElementById("qr-base-url");
+  await waitFor(() => button.checkVisibility() && !button.disabled, "QR na sessão conectada");
+  await doc.fonts.ready;
+  win.focus();
+  const order = tabbables(doc.body);
+  order[0].focus({focusVisible:true});
+  for (const [i,node] of order.slice(1).entries()) {
+    await step("tecla:Tab:qr"+i);
+    await waitFor(() => doc.activeElement === node,"Tab para "+describe(node));
+    await settle(doc);
+    if (node !== button) continue;
+    if (order[i] !== address) throw Error("ordem do endereço ao QR");
+    break;
+  }
+  const r = button.getBoundingClientRect(), css = styleOf(button);
+  const pad = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+  const right = r.right+pad, bottom = r.bottom+pad;
+  if (doc.activeElement !== button || !button.matches(":focus-visible") ||
+      css.outlineWidth !== "2px" || css.outlineOffset !== "4px" ||
+      r.width < 44 || r.height < 56 || !doc.getElementById("qr-panel").hidden ||
+      r.left-pad < 0 || r.top-pad < 0 || right > doc.documentElement.clientWidth ||
+      bottom > win.innerHeight) throw Error("anel QR: "+JSON.stringify({r,bottom,right}));
+  await step("anel QR inferior "+bottom);
+}
 function footerTarget(doc, link) {
   const visual = link.getBoundingClientRect(), win = doc.defaultView;
   const style = win.getComputedStyle(link,"::before");
