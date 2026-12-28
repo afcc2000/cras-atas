@@ -568,11 +568,11 @@ export function renderProcessingCard(
   const hasPct = hasProgressPct(meeting.progress_pct);
   const pct = hasPct ? Math.max(0, Math.min(100, Number(meeting.progress_pct))) : 0;
   const stageLabel = meeting.stage_label || "Na fila";
-  const card = el("div", { className: "card", attrs: { id: "processamento" } }, [
-    el("h2", {
-      text: failed ? (meeting.title || "Reunião") : "Processando a reunião",
-    }),
-  ]);
+  const card = el(
+    "div",
+    { className: "card", attrs: { id: "processamento" } },
+    failed ? [] : [el("h2", { text: "Processando a reunião" })],
+  );
   if (failed) {
     if (noSpeech) {
       card.append(

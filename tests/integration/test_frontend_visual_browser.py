@@ -15,6 +15,7 @@ import http.client
 import itertools
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -6718,3 +6719,82 @@ return failures;
             pointer.join(timeout=10)
         assert pointer.error is None
     assert result == [], result
+
+
+# --- V18: .time-link compacto no desktop e título único em falha (DC-10, DC-29, DC-34) ----------
+
+
+def test_v18_compact_time_links_and_single_failed_title(browser: Path) -> None:
+    completed_script = READY_MEETING_JS + r"""
+const {doc} = await ready(__CASE__, 1265, true);
+const topicSection = [...doc.querySelectorAll(".minutes section")]
+  .find((section) => section.querySelector("h3")?.textContent.includes("Tópicos e decisões"));
+const topicButtons = topicSection ? [...topicSection.querySelectorAll("button.time-link")] : [];
+const transcriptButtons = [...doc.querySelectorAll("#transcricao button.time-link")];
+const measure = (btn) => {
+  const rect = box(btn);
+  return {
+    text: btn.textContent.trim(),
+    parentText: btn.parentElement ? btn.parentElement.textContent.trim() : "",
+    width: rect.width,
+    height: rect.height,
+  };
+};
+return {
+  topics: topicButtons.map(measure),
+  transcript: transcriptButtons.map(measure),
+};
+"""
+    processing_script = PROCESSING_JS + r"""
+const out = [];
+for (const [name, detail] of __CASES__) {
+  const {doc, card} = await openMeetingCase(detail, 1265, 800);
+  const title = detail.meeting.title;
+  const headerH2 = [...doc.querySelectorAll("header.screen-only h2")]
+    .map((node) => node.textContent.trim());
+  const cardH2 = [...card.querySelectorAll("h2")]
+    .map((node) => node.textContent.trim());
+  const allH2WithTitle = [...doc.querySelectorAll("h2")]
+    .filter((node) => node.textContent.trim() === title).length;
+  out.push({name, title, headerH2, cardH2, allH2WithTitle});
+}
+return out;
+"""
+    cases = [
+        ("falha", visual_data.falha()),
+        ("sem-fala", visual_data.sem_fala()),
+        ("processando", visual_data.processando()),
+    ]
+    with browser_harness(browser) as harness:
+        times = run(
+            harness,
+            completed_script.replace("__CASE__", json.dumps(visual_data.curta())),
+            extra_flags=(REDUCE_MOTION,),
+        )
+        states = run(
+            harness,
+            processing_script.replace("__CASES__", json.dumps(cases)),
+            timeout=60,
+            extra_flags=(REDUCE_MOTION,),
+        )
+
+    assert times["topics"], times
+    assert times["transcript"], times
+    for row in times["topics"]:
+        assert 44 <= row["width"] < 100, row
+        assert row["height"] >= 44, row
+        assert re.search(r"\(em \d{2}:\d{2}", row["parentText"]), row
+    for row in times["transcript"]:
+        assert 44 <= row["width"] < 100, row
+        assert row["height"] >= 44, row
+        assert re.fullmatch(r"\d{2}:\d{2}", row["text"]), row
+
+    by_name = {row["name"]: row for row in states}
+    for name in ("falha", "sem-fala"):
+        row = by_name[name]
+        assert row["cardH2"] == [], row
+        assert row["headerH2"] == [row["title"]], row
+        assert row["allH2WithTitle"] == 1, row
+    proc = by_name["processando"]
+    assert proc["cardH2"] == ["Processando a reunião"], proc
+    assert proc["headerH2"] == [proc["title"]], proc
