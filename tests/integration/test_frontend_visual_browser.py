@@ -6530,7 +6530,7 @@ function footerTarget(doc, link) {
   const visual = link.getBoundingClientRect(), win = doc.defaultView;
   const style = win.getComputedStyle(link,"::before");
   if (style.content !== "none" && (style.position !== "absolute" ||
-      styleOf(link).position !== "relative" || 
+      styleOf(link).position !== "relative" ||
       Math.abs(link.clientWidth-visual.width) > .5)) throw Error("referência do alvo");
   const height = style.content === "none" ? visual.height : parseFloat(style.height);
   const width = style.content === "none" ? visual.width : parseFloat(style.width);
