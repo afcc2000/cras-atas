@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **12ª emenda, G3 reaberto só para V17 (#115).** A DC-36 entrou pelo #232. V17 aguarda aprovação e merge desta emenda sobre a área acionável de Privacidade. G1, G2, V7 e a lista fechada permanecem intactos.
+> **13ª emenda, G3 para formalizar a V18 (#115).** Após o merge da V17 (#234, `7a354e56`) e a validação ao vivo do Design Critic (31/36 resolvidos ao vivo, 0 bloqueantes, 2 desvios pontuais de esforço 1), esta emenda formaliza a fatia `V18` (`feat/visual-v18`, cache `v27`, risco baixo, Dev-3) dentro do escopo já aprovado de G1 e G2: isentar `.time-link` do `min-width: min(160px, 100%)` no desktop (`DC-10 × DC-29`, `CA-DC10.3`) e omitir o `<h2>` duplicado dentro de `#processamento` nos estados `failed` (`DC-34 / RF-25`). G1, G2 e os demais testes existentes permanecem intactos; §4.2 estende apenas `CACHE::test_shell_has_fonts_and_expected_cache` para `cras-atas-shell-v27`. V18 aguarda aprovação e merge desta emenda.
+
+> **12ª emenda, mergeada (#233).** A DC-36 entrou pelo #232 e a V17 pelo #234 (`7a354e56`). G1, G2, V7 e a lista fechada permaneceram intactos.
 
 > **Nona emenda de 27/12/2026, mergeada (#226).** Após G3 #225 e V14 #223, a lista de 4.2 passou a permitir apenas o preparo do teste de teclado da V6 descrito na V15. Aprovada e mergeada em `e3c92e12`.
 
@@ -26,6 +28,7 @@
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
+| Base da emenda V18 (G3) | `sandbox/visual-liquid-glass` @ `7a354e56f4e0696f199859b5f958d63c26894c9b` |
 | Base da emenda V17 (G3) | `sandbox/visual-liquid-glass` @ `42d1b9e208fcd21a7e1cc29f7218e89b988b2c8b` |
 | Base da emenda V15 | `sandbox/visual-liquid-glass` @ `a87d3e66a608ba0ef53c61540a5825474b43945e` |
 | Base da emenda V14 (G2 #224) | `sandbox/visual-liquid-glass` @ `3044eb106c480bfd288e6210a32ce5ef5db7be2b` |
@@ -45,13 +48,13 @@
 | Item | Total |
 | --- | --- |
 | Escopo original do G3 #200 | 16: V0 e V3 a V17 |
-| Já mergeadas até o #228 | 18: V0a e V0 a V16. V17 aguarda G3 |
-| Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
+| Já mergeadas até o #234 | 19: V0a e V0 a V17. V18 aguarda G3 |
+| Fatias no total | 20 (V0a e V0 a V18), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
-| Testes novos | 62, em 3 arquivos: 11 de V1 e V2 e 51 previstos de V3 a V17 |
+| Testes novos | 63, em 3 arquivos: 11 de V1 e V2, 51 de V3 a V17 e 1 da V18 |
 | Testes atuais que mudam | 56, em lista fechada (seção 4.2). Um teste que muda em mais de uma fatia conta uma vez |
-| Em paralelo | nenhuma: V0 e V3 a V17 entram uma por vez (matriz na seção 3) |
+| Em paralelo | nenhuma: V0 e V3 a V18 entram uma por vez (matriz na seção 3) |
 | Banco, API e dependências | nada muda |
 
 ### Palavras usadas
@@ -89,7 +92,7 @@
 
 | Caminho | Ação | Fatias |
 | --- | --- | --- |
-| `frontend/css/app.css` | alterado | V3 a V17 |
+| `frontend/css/app.css` | alterado | V3 a V18 |
 | `frontend/css/glass.css` | novo | V1, V4, V8, V14 |
 | `frontend/css/print.css` | alterado | V3 a V6, V9, V10 |
 | `frontend/css/tokens.css` | alterado | V1, V4 |
@@ -99,8 +102,8 @@
 | `frontend/js/player.js` | alterado | V4, V5, V14 |
 | `frontend/js/preferences.js` | novo | V1, V4 |
 | `frontend/js/viewport.js` | novo | V1, V4, V8 |
-| `frontend/js/views.js` | alterado | V4 a V7, V9 a V14, V17 |
-| `frontend/sw.js` | alterado | V3 a V17 |
+| `frontend/js/views.js` | alterado | V4 a V7, V9 a V14, V17, V18 |
+| `frontend/sw.js` | alterado | V3 a V18 |
 | `Docs/ACESSO-MOBILE.md` | alterado | V16 |
 | `Docs/PRIVACY.md` | alterado | V4, V16 |
 | `Docs/STATE.md` | alterado | V0a, este PR, V0 |
@@ -108,7 +111,7 @@
 | `scripts/verify-frontend-static.ps1` | alterado | V1, V4 |
 | `tests/integration/browser_harness.py` | alterado | V2 |
 | `tests/integration/test_frontend_alerts_browser.py` | alterado | V16 |
-| `tests/integration/test_frontend_visual_browser.py` | novo | V2, V4 a V17 |
+| `tests/integration/test_frontend_visual_browser.py` | novo | V2, V4 a V18 |
 | `tests/integration/test_frontend_wave4_browser.py` | alterado | V8 |
 | `tests/integration/test_fullstack_e2e.py` | alterado | V13, uma frase |
 | `tests/integration/visual_data.py` | novo | V2 |
@@ -116,7 +119,7 @@
 | `tests/unit/test_frontend_ai_settings.py` | alterado | V4, V8, V17 |
 | `tests/unit/test_frontend_glass_rule.py` | novo | V1, V3, V4; V13 só se 4.2 pedir |
 | `tests/unit/test_frontend_preferences.py` | novo | V1 |
-| `tests/unit/test_frontend_shell_cache.py` | alterado | V3 a V17 |
+| `tests/unit/test_frontend_shell_cache.py` | alterado | V3 a V18 |
 | `tests/unit/test_frontend_static_and_contracts.py` | alterado | V1 |
 | `tests/unit/test_frontend_wave2_css.py` | alterado | V5, V6, V9 a V12 |
 | `tests/unit/test_frontend_wave2_layout.py` | alterado | V3, V4, V10, V11, V14 |
@@ -280,7 +283,7 @@ CONFLICT (content): Merge conflict in intent/BACKLOG.md
 | V3 | `v12` | V9 | `v18` | V15 | `v24` |
 | V4 | `v13` | V10 | `v19` | V16 | `v25` |
 | V5 | `v14` | V11 | `v20` | V17 | `v26` |
-| V6 | `v15` | V12 | `v21` | | |
+| V6 | `v15` | V12 | `v21` | V18 | `v27` |
 
 **Por que o `v11` fica de fora.** O plano dos ajustes desfaz a `A1` com um número novo, o `v11`, e nunca com o `v9`. Se a V3 também usasse `v11`, dois apps diferentes teriam o mesmo nome de cache, e o celular poderia ficar com o errado. Regras:
 
@@ -315,12 +318,13 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | G4 pausado até merge G3 e sync do #223 | alto | Dev-1 (sênior) |
 | **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | pausada até aprovação e merge da nona emenda G3 | alto | Dev-1 (sênior) |
 | **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | mergeada (#228) | alto | Dev-1 (sênior) |
-| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | pausada até aprovação e merge do G3 de DC-08 e RNF-07 | alto | Dev-1 (sênior) |
-| **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | depois da V17 | alto | Maestro, Design Critic e André |
+| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | mergeada (#234) | alto | Dev-1 (sênior) |
+| **V18** | Correções pontuais do Design Critic (DC-10 × DC-29 e DC-34 / RF-25) | `app.css`, `views.js` | V17 | pausada até aprovação e merge da 13ª emenda G3 | baixo | Dev-3 (padrão) |
+| **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V18 | revalidação depois da V18 | alto | Maestro, Design Critic e André |
 
 ### O que pode correr em paralelo
 
-**Entre as fatias que faltam, nada.** Todas de V3 a V17 mexem em `app.css`, `sw.js` e `CACHE`, e da V4 em diante também em `VB`. Marcado = a fatia altera o arquivo.
+**Entre as fatias que faltam, nada.** Todas de V3 a V18 mexem em `app.css`, `sw.js` e `CACHE`, e da V4 em diante também em `VB`. Marcado = a fatia altera o arquivo.
 
 | Fatia | Depende de | `app.css` | `index.html` | `app.js` | `views.js` | `player.js` | `glass.css` | `print.css` | `sw.js` e `CACHE` | `VB` | Junto com outra fatia? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -339,15 +343,16 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | V15 | V14 | ✓ | ✓ | ✓ | — | — | — | — | ✓ | ✓ | não |
 | V16 | V15 | ✓ | ✓ | ✓ | — | — | — | — | ✓ | ✓ | não |
 | V17 | V16 | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ | ✓ | não |
+| V18 | V17 | ✓ | — | — | ✓ | — | — | — | ✓ | ✓ | não |
 
 - **V0 e V3** também não: o V0 traz da origem `app.css`, `index.html` e `sw.js`, e a V3 parte deles.
 - Arquivos de uma ou duas fatias, fora da matriz: `tokens.css`, `preferences.js` e `verify-frontend-static.ps1` (V4), `viewport.js` (V4 e V8), `ai-settings.js` (V17), `Docs/PRIVACY.md` (V4 e V16) e `Docs/ACESSO-MOBILE.md` (V16).
 - **O que pode andar ao lado da fila, sem arquivo em comum:** o PR do Release que divide o job do CI (seção 2.2) e o `M1` da #105, que é roteiro do André. Outra iniciativa só pode andar ao lado se não tocar em `frontend/`, em `browser_harness.py` nem nos testes da seção 4.2.
 - Dentro de uma fatia dá para adiantar **leitura**: o próximo Dev lê o contrato e prepara os roteiros de teste no papel. Branch, só depois do merge da anterior.
 
-**Sobre o Dev da fila:** o pedido traz duas regras que se chocam. Fatias que dividem arquivo ficam com o mesmo Dev, e fatias simples vão para Dev-2 ou Dev-3. Leitura adotada: **mesmo Dev dentro de cada trecho seguido, com troca só quando a fila está vazia.** Trechos: V3 (Dev-3); V4 a V9 (Dev-1); V10 a V13 (Dev-3); V14 a V17 (Dev-1). Como só uma fica aberta por vez, não há conflito de merge. Se o Maestro preferir a regra ao pé da letra, V3 e V10 a V13 também vão para o Dev-1, sem mudar mais nada.
+**Sobre o Dev da fila:** o pedido traz duas regras que se chocam. Fatias que dividem arquivo ficam com o mesmo Dev, e fatias simples vão para Dev-2 ou Dev-3. Leitura adotada: **mesmo Dev dentro de cada trecho seguido, com troca só quando a fila está vazia.** Trechos: V3 (Dev-3); V4 a V9 (Dev-1); V10 a V13 (Dev-3); V14 a V17 (Dev-1); V18 (Dev-3). Como só uma fica aberta por vez, não há conflito de merge. Se o Maestro preferir a regra ao pé da letra, V3, V10 a V13 e V18 também vão para o Dev-1, sem mudar mais nada.
 
-**Caminho mais longo:** este G3, V0, V3, V4, V5 … V17, VF. São 16 merges em sequência antes da validação final.
+**Caminho mais longo:** este G3, V0, V3, V4, V5 … V18, VF. São 17 merges em sequência antes da revalidação final.
 
 ## 4. Contratos travados
 
@@ -878,7 +883,31 @@ DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17
 - **Testes novos:** `VB::test_settings_has_three_sections`, `VB::test_ai_consent_is_opaque_and_starts_unchecked`, `VB::test_privacy_opens_with_a_short_card`, `VB::test_final_sweep_scroll_contrast_target_and_focus`.
 - **Conferir no navegador:** Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
 
+#### V18: Correções pontuais do Design Critic (DC-10 × DC-29 e DC-34 / RF-25)
+
+DC-10, DC-29, DC-34 (RF-10, RF-18, RF-25). Dev-3 (padrão), risco baixo, cache: `v27`. Branch `feat/visual-v18`. Base `sandbox/visual-liquid-glass` após merge da V17 (#234, `7a354e56`) e aprovação desta emenda G3.
+
+| Arquivo | Ação | O que muda |
+| --- | --- | --- |
+| `frontend/css/app.css` | alterado | Inclui `.time-link` na lista `:not(...)` da regra desktop (`@media (min-width: 769px)`, linhas 1903–1904) |
+| `frontend/js/views.js` | alterado | Omite o `<h2>` interno em `#processamento` dentro de `renderProcessingCard` (linhas 572–574) quando `failed` |
+| `frontend/sw.js` | alterado | Sobe `CACHE_NAME` para `"cras-atas-shell-v27"` |
+| `tests/unit/test_frontend_shell_cache.py` | alterado | Atualiza `EXPECTED_CACHE_NAME = "cras-atas-shell-v27"` (e comentário da faixa `v12 a v27`) |
+| `tests/integration/test_frontend_visual_browser.py` | alterado | Prova de regressão `VB::test_v18_compact_time_links_and_single_failed_title` |
+
+- **Escopo estrito dentro do G1 e G2 aprovados:** `intent.md` e `spec.md` não mudam. `spec.md:378` (`CA-DC10.3`) já isenta "textos menores em linha" do `min-width` de 160 px em 1265 px, e `spec.md:66,402` (`RF-25` e `DC-34`) já exigem uma informação principal, uma vez só.
+- **Desvio 1 — DC-10 × DC-29 (botões `.time-link` no desktop):** em `@media (min-width: 769px)` (`frontend/css/app.css:1903-1904`), trocar `button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .speaker-play, .health-trigger)` por `button:not(.btn-tertiary, .btn-tertiary-danger, .audio-player-toggle, .speaker-play, .health-trigger, .time-link)`. Os botões `.time-link` em "Tópicos e decisões" e na transcrição deixam de herdar `min-width: min(160px, 100%)`, preservando `min-width: var(--target-min)` (`44px`), `min-height: 44px` e largura automática. Manter o formato textual `"(em 00:43)"` intacto para não alterar `W3T` (`tests/unit/test_frontend_wave3_transcript.py`).
+- **Desvio 2 — DC-34 / RF-25 (`<h2>` duplicado em `#processamento` nos estados `failed`):** em `renderProcessingCard` (`frontend/js/views.js:572-574`), criar `#processamento` com `el("h2", { text: "Processando a reunião" })` apenas quando `!failed`, omitindo o `<h2>` interno quando `failed` (falha e sem fala), porque o título da reunião já aparece logo acima no `<h2>` de `meetingHeader`. Não alterar avisos, ícones, botões, `role="alert"` / `role="status"` ou a frase `"O áudio continua guardado no PC."`. Nenhum unitário existente (`W2S`, `W2L`, `W3G`, `W3P`, `W4F`, `E2E`) nem `VB::test_failure_is_said_once_with_its_actions` exige o `<h2>` duplicado em `failed`.
+- **Cache:** reservar `cras-atas-shell-v27` em `frontend/sw.js` e atualizar apenas `EXPECTED_CACHE_NAME = "cras-atas-shell-v27"` em `tests/unit/test_frontend_shell_cache.py`.
+- **Teste novo:** `VB::test_v18_compact_time_links_and_single_failed_title` em `tests/integration/test_frontend_visual_browser.py`. Deve abrir a reunião concluída em `1265×800` e comprovar que os botões `.time-link` em "Tópicos e decisões" (e na transcrição) medem `>= 44 px` e `< 100 px` de largura, `>= 44 px` de altura e preservam o texto `"(em mm:ss)"`; e abrir os estados `falha`, `sem-fala` e `processando` comprovando zero `<h2>` dentro de `#processamento` em `falha` e `sem-fala` (com o título presente uma única vez no cabeçalho da tela) e `<h2>Processando a reunião</h2>` preservado em `processando`.
+- **Comandos no G4 (sem skips):**
+  - `uv run pytest tests/unit/test_frontend_shell_cache.py tests/unit/test_frontend_wave3_transcript.py tests/unit/test_frontend_wave2_safety.py tests/unit/test_frontend_wave2_layout.py tests/unit/test_frontend_wave4_finish.py -v`
+  - `uv run pytest tests/integration/test_frontend_visual_browser.py -k "v18_compact_time_links_and_single_failed_title or failure_is_said_once_with_its_actions or actions_show_three_lines_and_times or button_heights_widths_and_single_primary" -v`
+- **Conferir no navegador:** "Tópicos e decisões" e transcrição a `1265×800` com `.time-link` compacto, e telas de falha, sem fala e em processamento.
+
 ### 4.2 Testes atuais que podem mudar (lista fechada)
+
+A 13ª emenda (V18) estende apenas `CACHE::test_shell_has_fonts_and_expected_cache` para `cras-atas-shell-v27`. Nenhum outro teste existente pode mudar na V18 (`W3T`, `W2S`, `W2L`, `W3G`, `W3P`, `W4F`, `E2E` e `VB::test_failure_is_said_once_with_its_actions` permanecem intactos).
 
 V17 (DC-08 e RNF-07) usa apenas a nova varredura de 4.1 para essa prova. Nenhuma linha adicional. `VB::test_footer_only_on_desktop` e as provas de foco e rolagem da V7/V8 permanecem intactas.
 
@@ -959,7 +988,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V17 | `W2S::test_privacy_runtime_uses_plain_labels` | Rótulos e unidade em GB | Linguagem clara e nenhum dado a menos |
 | V17 | `AIS::test_settings_view_is_accessible` | Três seções | Nomes, títulos e estrutura acessível |
 | V17 | `AIM::test_engine_labels` | A linha da origem passa a ser lida em `meetingHeader`; o resto continua lido em `minutesArticle` | Origem certa da ata na tela, uma vez, e aviso de conferência só em ata da IA |
-| V3, V5 a V17 | `CACHE::test_shell_has_fonts_and_expected_cache` | Só o número da fatia, em `EXPECTED_CACHE_NAME` | Lista de arquivos e número conferidos juntos |
+| V3, V5 a V18 | `CACHE::test_shell_has_fonts_and_expected_cache` | Só o número da fatia, em `EXPECTED_CACHE_NAME` | Lista de arquivos e número conferidos juntos |
 
 **Não mudam em nenhuma fatia:** `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM`, `AL`, `W4F` e `E2E` muda só um teste cada um, o da tabela. Em `E2E` é uma frase; o resto do arquivo não muda. Em V17, `AIM::test_privacy_text_is_local_when_ai_is_off` é prova obrigatória, sem permissão de edição, inclusive na asserção de `tests/unit/test_frontend_ai_minutes.py:87`. A mudança em `W2S` não autoriza renomear o gerador.
 
@@ -1249,7 +1278,7 @@ git diff --check
 | **DC-07** Títulos | RF-07 | V7 | `app.css`, `index.html`, `views.js` | `.1` 30, 40, 24 e 18 px<br>`.2` Nenhum nível pulado<br>`.3` Acordeão sem título repetido, com `aria-labelledby` | `VB::test_heading_sizes_levels_and_names_on_every_route` |
 | **DC-08** Rodapé | RF-08 | V7 | `index.html`, `app.css` | `.1` Altura 0 em 375 px<br>`.2` 40 px em 1265 px, `#43494F`, link<br>`.3` Informação em Privacidade | `VB::test_footer_only_on_desktop` |
 | **DC-09** Impressão | RF-09 | V9 | `print.css` | `.1` Branco, sem desfoque nem sombra, raio 0, texto preto<br>`.2` Barras, botões e ícones fora<br>`.3` PDF de `curta` e `longa`, com e sem transcrição | `VB::test_print_is_plain_white`; H (`.3`): PDF no Edge e no Firefox |
-| **DC-10** Botões | RF-10 | V5 | `app.css`, `views.js`, `index.html` | `.1` Quatro estilos de 56/48/44 px com as exceções, incluindo .btn-danger simulado de 56 px com cores e contraste da V5<br>`.2` Até um principal por bloco<br>`.3` 160 a 320 px em 1265 px | `VB::test_button_heights_widths_and_single_primary` |
+| **DC-10** Botões | RF-10 | V5, V18 | `app.css`, `views.js`, `index.html` | `.1` Quatro estilos de 56/48/44 px com as exceções, incluindo .btn-danger simulado de 56 px com cores e contraste da V5<br>`.2` Até um principal por bloco<br>`.3` 160 a 320 px em 1265 px, isentando `.time-link` em linha (`>= 44 px` e `< 100 px`, V18) | `VB::test_button_heights_widths_and_single_primary`, `VB::test_v18_compact_time_links_and_single_failed_title` |
 |  |  | V5 |  | `.4` Desabilitado, inclusive .btn-danger simulado, ≥ 4,5:1 e `opacity: 1` | `VB::test_disabled_buttons_keep_contrast` |
 | **DC-11** Cards e acordeões | RF-11 | V6 | `app.css`, `views.js`, `index.html` | `.1` Seta de 20 px visível<br>`.2` Enter e Espaço abrem<br>`.3` Cabeçalho ≥ 56, raio 24, recuo 20 e 24<br>`.4` Giro em 140 ms ou imediato | `VB::test_accordions_open_by_keyboard_with_visible_arrow` |
 | **DC-12** Diálogos | RF-12 | V9 | `index.html`, `app.css` | `.1` Seis abrem em 320 e 1265, até 90dvh, botões visíveis<br>`.2` Esc e foco de volta<br>`.3` Ordem dos botões no celular e no desktop<br>`.4` Fundo a 0,48 sem desfoque | `VB::test_six_dialogs_fit_order_and_return_focus` |
@@ -1277,7 +1306,7 @@ git diff --check
 |  |  | V15 |  | `.2` Sem arquivo, nenhum campo<br>`.3` Mesmo número de passos<br>`.4` Trocar arquivo não apaga o digitado | `VB::test_import_without_file_shows_no_fields` |
 | **DC-28** Lista | RF-22 | V12 | `views.js`, `app.js`, `app.css` | `.1` Linhas ≥ 72 px, um card, meses certos | `VB::test_history_is_one_card_grouped_by_month` |
 |  |  | V12 |  | `.2` "Excluir" 44 px, a ≥ 12 px<br>`.3` Clique no link nunca abre exclusão<br>`.4` Nome "Excluir definitivamente: título" | `VB::test_delete_is_separate_from_the_link` |
-| **DC-29** Ações | RF-18 | V10 | `views.js`, `app.css`, `print.css` | `.1` Três linhas; tempo ≥ 44 px, nunca sozinho | `VB::test_actions_show_three_lines_and_times` |
+| **DC-29** Ações | RF-18 | V10, V18 | `views.js`, `app.css`, `print.css` | `.1` Três linhas; tempo ≥ 44 px, compacto no desktop (`< 100 px`, V18), nunca sozinho | `VB::test_actions_show_three_lines_and_times`, `VB::test_v18_compact_time_links_and_single_failed_title` |
 |  |  | V10 |  | `.2` Cópia e exportação iguais byte a byte | `VB::test_copy_export_and_print_text_do_not_change` |
 |  |  | V10 |  | `.3` Frase impressa igual | `VB::test_copy_export_and_print_text_do_not_change`, `W3T::test_print_keeps_times_as_text` |
 | **DC-30** Player | RF-19 | V14 | `player.js`, `app.css`, `glass.css` | `.1` 64 a 72 px sem erro. Relógio inteiro após End a 7.200 s, abaixo só se `L < M`. Provar os dois lados (§4.2)<br>`.2` `range` nomeado, trilho 6, ponto 20, dois alvos ≥ 44 px | `VB::test_player_is_one_line_and_a_native_range` |
@@ -1292,7 +1321,7 @@ git diff --check
 |  |  | V17 |  | `.4` Aviso da IA opaco, ≥ 4,5:1, desmarcado | `VB::test_ai_consent_is_opaque_and_starts_unchecked` |
 |  |  | V17 |  | `.6` Testes da F1 e da F2 passam | `AIS` inteiro, `AIM` inteiro, `AIB` inteiro |
 | **DC-33** Processando | RF-25 | V13 | `views.js`, `app.css` | `.1` "45%" em 40 px, etapa ao lado, barra 12 px<br>`.2` "Voltar ao histórico"<br>`.3` Só a etapa é anunciada | `VB::test_processing_shows_percentage_and_announces_stage_only`; H (`.3`): TalkBack e VoiceOver |
-| **DC-34** Falha e sem fala | RF-25 | V13 | `views.js`, `app.css` | `.1` Frase do problema uma vez<br>`.2` Textos do intent<br>`.3` Vermelho 6,67:1 sobre `#F2F5F7`<br>`.4` Botões atuais | `VB::test_failure_is_said_once_with_its_actions` |
+| **DC-34** Falha e sem fala | RF-25 | V13, V18 | `views.js`, `app.css` | `.1` Frase do problema uma vez e sem `<h2>` repetindo o título dentro de `#processamento` (V18)<br>`.2` Textos do intent<br>`.3` Vermelho 6,67:1 sobre `#F2F5F7`<br>`.4` Botões atuais | `VB::test_failure_is_said_once_with_its_actions`, `VB::test_v18_compact_time_links_and_single_failed_title` |
 | **DC-35** Busca sem resultado | RF-22 | V12 | `app.js` | `.1` Texto e "Limpar busca"<br>`.2` Devolve as 23 e o foco | `VB::test_empty_search_can_be_cleared` |
 | **DC-36** Privacidade | RF-27 | V17 | `index.html`, `views.js` | `.1` Card de abertura inteiro em 375 px<br>`.2` Quatro cards, preservar detalhes fechados da V8, "366 GB livres", gerador só nos detalhes<br>`.4` Aviso de envio no primeiro card conforme o serviço ativo | `VB::test_privacy_opens_with_a_short_card` e `AIM::test_privacy_text_is_local_when_ai_is_off` (inalterado) |
 |  |  | V17 |  | `.3` Nenhuma informação perdida | H (`.3`): Lista antes e depois no PR, incluindo gerador, processamento e destino do texto por modo |
@@ -1310,7 +1339,7 @@ git diff --check
 | RF-07 | DC-07, DC-15 | V7, V1 |
 | RF-08 | DC-08 | V7 |
 | RF-09 | DC-09 | V9 |
-| RF-10 | DC-10 | V5 |
+| RF-10 | DC-10 | V5, V18 |
 | RF-11 | DC-11 | V6 |
 | RF-12 | DC-12 | V9 |
 | RF-13 | DC-19 | V9 |
@@ -1318,14 +1347,14 @@ git diff --check
 | RF-15 | DC-14 | V6 |
 | RF-16 | DC-16 | V7 |
 | RF-17 | DC-18 | V10 |
-| RF-18 | DC-29 | V10 |
+| RF-18 | DC-29 | V10, V18 |
 | RF-19 | DC-30 | V14 (§4.2, RNF-06) |
 | RF-20 | DC-31 | V14 (§4.2, RNF-06) |
 | RF-21 | DC-24 | V11 |
 | RF-22 | DC-20, DC-28, DC-35 | V12 |
 | RF-23 | DC-23, DC-26, DC-27 | V15 |
 | RF-24 | DC-21, DC-22, DC-25 | V16 |
-| RF-25 | DC-33, DC-34 | V13 |
+| RF-25 | DC-33, DC-34 | V13, V18 |
 | RF-26 | DC-32 | V8, V17, V4 |
 | RF-27 | DC-36 | V8 só recolhimento de .2, V17 conclui |
 | RF-28 | DC-05, DC-17 | Onda 4 |
@@ -1452,7 +1481,8 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | V14 | V15 a V17 | Volta o controle da Onda 3 e a lista de falantes sem "Ouvir" |
 | V15 | V16 e V17 | Volta a tela anterior; a trava de consentimento é a mesma nas duas versões |
 | V16 | V17 | Voltam os textos anteriores; aparelhos conectados continuam conectados |
-| V17 | nada | Ajustes e Privacidade voltam ao desenho anterior com detalhes da V8 |
+| V17 | V18 | Ajustes e Privacidade voltam ao desenho anterior com detalhes da V8 |
+| V18 | nada | `.time-link` volta à largura anterior no desktop e `#processamento` volta a renderizar o `<h2>` interno em `failed` |
 
 - V1 e V2 não mudaram a tela: não pedem cache novo.
 - Refazer um sync depois de reverter o V0a ou o V0 exige reverter o revert; o Git não traz de novo commits que já viu.
