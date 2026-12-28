@@ -28,6 +28,7 @@ from tests.integration import visual_data
 from tests.integration.browser_harness import (
     BrowserHarness,
     browser_harness,
+    default_health,
     find_browser,
     silent_wav,
 )
@@ -6068,6 +6069,21 @@ await waitFor(() => dialog.open, "reabrir pareamento");
 await settle(doc);
 const reopened = { ...fresh(), value: token.value, open: dialog.open,
   focus: doc.activeElement === token };
+token.value = "";
+submit.click();
+await waitFor(() => error.innerText.trim().startsWith("Digite o código"), "erro de campo vazio");
+await settle(doc);
+const empty = {
+  text: error.innerText.trim(),
+  belowField: box(error).y >= box(token).bottom - 0.5,
+  adjacent: token.nextElementSibling === error,
+  describedBy: token.getAttribute("aria-describedby"),
+  visible: error.checkVisibility({visibilityProperty: true}),
+  open: dialog.open,
+  focus: doc.activeElement === token,
+  dialogText: dialog.innerText.replace(/\s+/g, " ").trim(),
+  ...fresh(),
+};
 token.value = "000000";
 submit.click();
 await waitFor(() => error.innerText.trim().startsWith("Código incorreto."), "erro de código");
@@ -6103,18 +6119,55 @@ const done = {
   stored,
   pairCalls,
 };
-return {opened, revealed, hiddenAgain, revealedAgain, beforeCancel, reopened, wrong, done};
+const privacyAccessText = doc.querySelector("#mobile-access-heading + p")
+  .textContent.replace(/\s+/g, " ").trim();
+await step("aviso: aparelho ainda não conectado");
+await configure({
+  meetings: [MEETING],
+  health: __HEALTH__,
+  failures: [{method: "GET", path: "/meetings", status: 401, code: "unauthorized",
+    message: "Pareie o aparelho."}],
+});
+await openApp("#/historico", {width, height});
+const doc2 = appDocument();
+const dialog2 = doc2.getElementById("pair-dialog");
+await waitFor(() => dialog2.open, "diálogo após recusa");
+await settle(doc2);
+doc2.getElementById("pair-cancel").click();
+const alert = doc2.getElementById("app-alert");
+await waitFor(() => alert.innerText.trim().startsWith("Este aparelho ainda não foi conectado."),
+  "aviso de aparelho ainda não conectado");
+await settle(doc2);
+const disconnected = {
+  text: alert.innerText.trim(),
+  visible: alert.checkVisibility({visibilityProperty: true}),
+  dialogClosed: !dialog2.open,
+};
+return {opened, revealed, hiddenAgain, revealedAgain, beforeCancel, reopened, empty, wrong,
+  done, privacyAccessText, disconnected};
 """
 
 
 def test_pairing_dialog_explains_and_shows_the_code(browser: Path) -> None:
-    script = PAIRING_DIALOG_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+    health = {**default_health(), "auth_required": True}
+    script = (
+        PAIRING_DIALOG_JS
+        .replace("__MEETING__", json.dumps(visual_data.curta()))
+        .replace("__HEALTH__", json.dumps(health))
+    )
     with browser_harness(browser) as harness:
         result = run(harness, script, extra_flags=(REDUCE_MOTION,))
     wrong_code, right_code = "000000", "654321"
+    window_hint = "na janela em que você iniciou o Cras Atas"
+    dialog_text = f"No PC, procure o código {window_hint}. Digite o código aqui."
+    empty_text = f"Digite o código que aparece no PC, {window_hint}."
+    wrong_text = f"Código incorreto. Confira o código que aparece no PC, {window_hint}."
+    not_connected_text = (
+        f"Este aparelho ainda não foi conectado. Use o código que aparece no PC, {window_hint}."
+    )
     opened = result["opened"]
     assert opened["heading"] == "Conectar este celular", opened
-    assert opened["text"] == "Digite o código que aparece no PC, na janela do cras.atas.", opened
+    assert opened["text"] == dialog_text, opened
     assert opened["label"] == "Código", opened
     assert opened["describedBy"] == "pair-error", opened
     assert opened["toggleControls"] == "pair-token", opened
@@ -6132,20 +6185,35 @@ def test_pairing_dialog_explains_and_shows_the_code(browser: Path) -> None:
     assert result["reopened"] == {"pressed": "false", "toggleText": "Mostrar código",
                                  "type": "password", "value": "", "open": True,
                                  "focus": True}, result["reopened"]
+    empty = result["empty"]
+    assert empty["text"] == empty_text, empty
+    assert empty["belowField"] and empty["adjacent"] and empty["visible"], empty
+    assert empty["describedBy"] == "pair-error", empty
+    assert empty["open"] and empty["focus"], empty
+    assert (empty["pressed"], empty["toggleText"], empty["type"]) == (
+        "false", "Mostrar código", "password",
+    ), empty
     wrong = result["wrong"]
-    assert wrong["text"] == (
-        "Código incorreto. Confira o código que aparece no PC, na janela do cras.atas."
-    ), wrong
+    assert wrong["text"] == wrong_text, wrong
     assert wrong["belowField"] and wrong["adjacent"] and wrong["visible"], wrong
     assert wrong["describedBy"] == "pair-error", wrong
     assert wrong["background"] == "rgb(242, 245, 247)" and wrong["height"] > 0, wrong
     assert wrong["open"], wrong
     assert wrong["pressed"] == "false" and wrong["type"] == "password", wrong
-    forbidden = ("origem", "tailnet", "tailscale", "parear", "pareamento", "terminal", "docs/")
-    for text in (opened["dialogText"], wrong["dialogText"]):
+    disconnected = result["disconnected"]
+    assert disconnected["text"] == not_connected_text, disconnected
+    assert disconnected["visible"] and disconnected["dialogClosed"], disconnected
+    forbidden = ("origem", "tailnet", "tailscale", "parear", "pareamento", "terminal",
+                 "console", "prompt", "token", "script", "variável", "docs/")
+    for text in (opened["dialogText"], empty["dialogText"], wrong["dialogText"],
+                 disconnected["text"]):
         lowered = text.lower()
         for word in forbidden:
             assert word not in lowered, (word, text)
+    assert result["privacyAccessText"] == (
+        "Para usar no celular, abra o endereço do PC e conecte o aparelho com o QR code "
+        f"ou com o código que aparece no PC, {window_hint}."
+    ), result["privacyAccessText"]
     done = result["done"]
     assert done["closed"] and done["spoken"] == "Aparelho conectado ao PC.", done
     assert wrong_code not in done["href"] and right_code not in done["href"], done["href"]

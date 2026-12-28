@@ -413,7 +413,7 @@ function requestPairing() {
       }
       const token = dom.pairToken.value.trim();
       if (!token) {
-        dom.pairError.textContent = "Digite o código que aparece no PC.";
+        dom.pairError.textContent = "Digite o código que aparece no PC, na janela em que você iniciou o Cras Atas.";
         focusElement(dom.pairToken);
         return;
       }
@@ -428,7 +428,7 @@ function requestPairing() {
         finish(true);
       } catch (error) {
         dom.pairError.textContent = error.status === 401
-          ? "Código incorreto. Confira o código que aparece no PC, na janela do cras.atas."
+          ? "Código incorreto. Confira o código que aparece no PC, na janela em que você iniciou o Cras Atas."
           : errorMessage(error);
         dom.pairToken.select();
       } finally {
@@ -1134,7 +1134,7 @@ async function ensurePaired({ quiet = false } = {}) {
         noteBackendResult(error);
       }
     } else if (error.status === 401) {
-      showAlert("Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela do cras.atas.");
+      showAlert("Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela em que você iniciou o Cras Atas.");
     }
   }
   refreshAuthUi();
