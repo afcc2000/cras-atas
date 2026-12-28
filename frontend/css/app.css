@@ -1712,6 +1712,8 @@ progress { display: block; width: 100%; height: 0.75rem; margin: var(--space-3) 
 .qr-panel { margin-top: var(--space-4); text-align: center; }
 .qr-panel p { margin: var(--space-3) 0 0; }
 
+/* Reserva o contorno de foco ao navegar até o QR pelo teclado. */
+#btn-show-qr { scroll-margin-block: 7px; }
 .privacy-content > .card { margin-block: var(--space-3); overflow-wrap: anywhere; }
 #ai-consent-items {
   padding: var(--space-4);

@@ -16,7 +16,7 @@
 
 ## Iniciativas ativas
 
-**V17 (#115), G4, risco alto.** A DC-36 entrou pelo [#232](https://github.com/afcc2000/cras-atas/pull/232). A 12ª emenda separa a caixa visual do link Privacidade da área acionável. G3 integrado pelo #233. A V17 valida 44×44 px com cliques nas bordas, foco íntegro e controles negativos, mantendo a linha de 40 px e os testes V7/V8. Lista fechada intacta.
+**V17 (#115), G4, risco alto.** A DC-36 entrou pelo [#232](https://github.com/afcc2000/cras-atas/pull/232). A 12ª emenda separa a caixa visual do link Privacidade da área acionável. G3 integrado pelo #233. A V17 valida 44×44 px com cliques nas bordas, foco íntegro e controles negativos, mantendo a linha de 40 px e os testes V7/V8. Lista fechada intacta. No draft #234, a correção de RNF-07 reserva espaço para o anel de foco de Mostrar QR code ao navegar por Tab desde o endereço em 195×422. A regressão usa uma sessão simulada conectada com proteção ativa e painel QR fechado.
 
 **V15 (#115), em G4.** Nona emenda G3 integrada via #226 em `e3c92e12`. A branch `feat/visual-v15` ([#227](https://github.com/afcc2000/cras-atas/pull/227)) implementa o aviso, a importação e o bloco de gravação com cache v24. A verificação em Android e iPhone físicos permanece pendente.
 
