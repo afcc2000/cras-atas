@@ -6522,8 +6522,127 @@ return result;
 
 
 def test_final_sweep_scroll_contrast_target_and_focus(browser: Path) -> None:
+    from tests.integration.browser_harness import default_health
+
     script = r"""
 const failures = [];
+function footerTarget(doc, link) {
+  const visual = link.getBoundingClientRect(), win = doc.defaultView;
+  const style = win.getComputedStyle(link,"::before");
+  if (style.content !== "none" && (style.position !== "absolute" ||
+      styleOf(link).position !== "relative" || 
+      Math.abs(link.clientWidth-visual.width) > .5)) throw Error("referência do alvo");
+  const height = style.content === "none" ? visual.height : parseFloat(style.height);
+  const width = style.content === "none" ? visual.width : parseFloat(style.width);
+  const bottom = visual.bottom - (parseFloat(style.bottom) || 0);
+  const x = visual.left + (parseFloat(style.left) || 0), y = bottom-height;
+  const area = new DOMRect(x,y,width,height);
+  if (width < 44 || height < 44) throw Error("dimensão " + height);
+  if (x < 0 || y < 0 || area.right > doc.documentElement.clientWidth || bottom > win.innerHeight)
+    throw Error("fora da janela");
+  const axis = (start,end) => {
+    const points = [start+.5,end-.5];
+    for (let v=start+.5;v<end-.5;v++) points.push(v);
+    return points;
+  };
+  for (const px of axis(x,area.right)) for (const py of axis(y,bottom)) {
+    const hit = doc.elementFromPoint(px,py);
+    if (hit !== link) throw Error(hit?.id === "obstruction" ? "obstruído" : "recortado");
+  }
+  for (const [px,py] of [[x-1,y+1],[area.right+1,y+1],[x+1,y-1],[x+1,bottom+1]])
+    if (doc.elementFromPoint(px,py) === link) throw Error("fora do alvo");
+  for (const node of [...tabbables(doc.body),doc.getElementById("site-footer-text")]) {
+    if (node === link) continue;
+    const n = node.getBoundingClientRect();
+    if (x < n.right && area.right > n.left && y < n.bottom && bottom > n.top)
+      throw Error("sobreposição: " + describe(node));
+  }
+  return area;
+}
+async function end(doc) {
+  await doc.fonts.ready;
+  doc.defaultView.scrollTo(0,doc.documentElement.scrollHeight);
+  await settle(doc);
+}
+for (const width of [769,1265]) for (const active of [false,true]) {
+  const doc = await openRoutes(width,800);
+  const health = __HEALTH__;
+  health.minutes_provider = active ? "claude" : "local_extractive";
+  health.external_llm_active = active;
+  await configure({meetings:[...HISTORY,LONG],health});
+  doc.dispatchEvent(new Event("visibilitychange"));
+  const link = doc.querySelector(".site-footer-link");
+  const footerText = doc.getElementById("site-footer-text");
+  await waitFor(() => footerText.innerText.includes("Claude") === active,
+    "estado do rodapé");
+  for (const args of ROUTES) {
+    await show(...args);
+    await end(doc);
+    footerTarget(doc,link);
+    doc.defaultView.focus();
+    link.focus({focusVisible:true});
+    await settle(doc);
+    footerTarget(doc,link);
+    const v = link.getBoundingClientRect();
+    if (styleOf(link).outlineWidth !== "2px" || styleOf(link).outlineOffset !== "4px"
+        || v.bottom+6 > 800.5 || v.top-6 < 0) throw Error("anel cortado "+width+" "+args[0]);
+    const footer = link.parentElement.getBoundingClientRect();
+    if (footer.height !== 40 || v.y < footer.y-.5 || v.bottom > footer.bottom+.5)
+      throw Error("caixa visual fora da linha");
+    for (const x of [v.left-5,v.left+v.width/2,v.right+5])
+      for (const y of [v.top-5,v.bottom+5]) {
+        const hit = doc.elementFromPoint(x,y);
+        if (!hit || !(hit === link || hit.contains(link))) throw Error("anel obstruído");
+      }
+    link.blur();
+  }
+}
+for (const width of [320,375,768]) {
+  const doc = await openRoutes(width,812), link = doc.querySelector(".site-footer-link");
+  if (styleOf(link.parentElement).display !== "none" || box(link).height || tabbables(doc.body)
+      .includes(link)) throw Error("rodapé móvel");
+}
+for (const [change,cause] of [["content:none","dimensão 39"],["height:43px","dimensão 43"],
+    ["clip-path:inset(2px 0 0)","recortado"],["obstruction","obstruído"]]) {
+  const doc = await openRoutes(1265,800), link = doc.querySelector(".site-footer-link");
+  await end(doc);
+  const area = footerTarget(doc,link);
+  if (change === "obstruction") {
+    const cover = doc.createElement("button");
+    cover.id = change;
+    cover.style.cssText = "position:fixed;z-index:100;left:"+area.x+"px;top:"+area.y+"px";
+    doc.body.append(cover);
+  } else {
+    const css = doc.createElement("style");
+    css.textContent = ".site-footer-link::before{"+change+" !important}";
+    doc.head.append(css);
+  }
+  await settle(doc);
+  let reason;
+  try { footerTarget(doc,link); } catch(e) { reason = e.message; }
+  if (reason !== cause) throw Error(change + ": " + reason);
+}
+const doc = await openRoutes(1265,800), link = doc.querySelector(".site-footer-link");
+for (const fx of [0,.5,1]) for (const fy of [0,.5,1]) {
+  await show(...ROUTES[0]);
+  await end(doc);
+  const r = footerTarget(doc,link), frame = doc.defaultView.frameElement;
+  const x = box(frame).x + frame.clientLeft + r.x + .5 + fx*(r.width-1);
+  const y = box(frame).y + frame.clientTop + r.y + .5 + fy*(r.height-1);
+  await step("clique:rodape:0:"+x+":"+y);
+  await waitFor(() => doc.defaultView.location.hash === "#/privacidade" &&
+    !doc.getElementById("view-privacidade").hidden,"clique no rodapé");
+}
+await show(...ROUTES[0]);
+const prior = tabbables(doc.body).at(-2);
+prior.focus();
+for (const [key,node] of [["Tab",link],["ShiftTab",prior],["Tab",link]]) {
+  await step("tecla:"+key+":"+Math.random());
+  await waitFor(() => doc.activeElement === node,"foco "+key);
+}
+await step("tecla:Enter:abrir");
+await waitFor(() => !doc.getElementById("view-privacidade").hidden,"Enter");
+
 for (const [width,height] of __SIZES__) {
   const doc = await openRoutes(width,height);
   for (const [route,view,ready] of ROUTES) {
@@ -6532,8 +6651,13 @@ for (const [width,height] of __SIZES__) {
     if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth) fail("rolagem lateral");
     const controls = tabbables(doc.body);
     for (const node of controls) {
-      const hit = node.labels?.[0] || node;
-      if (box(hit).width < 44 || box(hit).height < 44) fail(["alvo",describe(node),box(hit)]);
+      if (node.matches(".site-footer-link")) await end(doc);
+      const hit = node.matches(".site-footer-link") ? footerTarget(doc,node)
+        : box(node.closest("label") || node);
+      const minimum = node.matches(".btn-primary") && !node.closest(
+        ".editor-sticky-bar, #history-search") && !(width <= 768 &&
+        node.matches('.delivery-actions-bar[data-native-share="true"] .delivery-copy')) ? 56 : 44;
+      if (hit.width < 44 || hit.height < minimum) fail(["alvo",describe(node),hit]);
       node.focus({focusVisible:true});
       await settle(doc);
       const focus = focusState(node);
@@ -6549,8 +6673,18 @@ for (const [width,height] of __SIZES__) {
 }
 return failures;
 """
-    with browser_harness(browser) as harness:
-        result = run(harness, V7_HELPERS_JS + nav_script(
-            script.replace("__SIZES__", json.dumps(WINDOWS))), timeout=300,
-            extra_flags=(REDUCE_MOTION,))
+    port = _free_port()
+    script = script.replace("__HEALTH__", json.dumps(default_health()))
+    script = script.replace("__SIZES__", json.dumps(WINDOWS))
+    with browser_harness(browser) as harness, pytest.MonkeyPatch.context() as patch:
+        patch.setitem(DEVTOOLS_KEYS, "ShiftTab", {**DEVTOOLS_KEYS["Tab"], "modifiers": 8})
+        pointer = _RealInput(harness, port)
+        pointer.start()
+        try:
+            result = run(harness, V7_HELPERS_JS + nav_script(script), timeout=300,
+                         extra_flags=(REDUCE_MOTION, f"--remote-debugging-port={port}"))
+        finally:
+            harness.done.set()
+            pointer.join(timeout=10)
+        assert pointer.error is None
     assert result == [], result
