@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass. Décima emenda ao G3, V16.
+# spec-kit.yaml: visual-liquid-glass. 11ª emenda ao G3, V17.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto só para V16 após #230, #229 e #228. Estados anteriores são históricos.'
+status: 'G3 reaberto só para V17 após #231 e #228.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: c833266777f33854ffb5c263c9a0d75abd5cf4df
+base_sha: fe0361ea3eea37358e7b2ffd816051c88b76832b
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-27T21:42:17-03:00'
+locked_at: '2026-12-27T22:58:23-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -100,7 +100,8 @@ g3:
       what: 'Décima emenda. Alinhar a V16 à emenda G1 da DC-22 (intent, PR #229) e à emenda G2 da spec (PR #230): diálogo e mensagens de recuperação (campo vazio, código incorreto e aparelho ainda não conectado) indicam o código na janela em que o Cras Atas foi iniciado no PC, sem jargão; CA-DC22.2 a .4 preservados; CA-DC22.5 exige localizar e usar o código sem QR e conectar também por QR em segundo aparelho real, sem expor o código.'
       evidence: 'plan.md §§4.1, 4.2, 5 e 5.5; spec.md RF-24, CA-DC22.1–.5 e seção V16; revisão do #228.'
       approval: 'novo G3 por @afcc2000'
-  until_approved: 'V16 pausada em G4 (#228) até aprovação e merge desta emenda G3 na sandbox; depois, sincronizar o #228 antes de retomar o G4.'
+    - {date: '2026-12-27', code_read_sha: fe0361ea3eea37358e7b2ffd816051c88b76832b, slices: [V17], what: 'DC-36 preserva o gerador apenas nos detalhes. Lista fechada intacta.', evidence: 'RF-27, plan.md 4.1 e 4.2, views.js:340 e test_frontend_ai_minutes.py:87', approval: 'novo G3 por @afcc2000'}
+  until_approved: 'V17 pausada até aprovação e merge desta emenda G3 na sandbox.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -1120,8 +1121,8 @@ slices:
   - id: V16
     name: Conexão, pareamento e aviso sem conexão
     wave: 16
-    released: false
-    status: pausada em G4 (#228) até aprovação e merge da décima emenda G3
+    released: true
+    status: 'mergeada (#228)'
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1212,8 +1213,8 @@ slices:
   - id: V17
     name: Ajustes, Privacidade e varredura final
     wave: 17
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: pausada até aprovação e merge do G3 da DC-36
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1241,8 +1242,10 @@ slices:
       - 'Origem da ata junto da data: mover só o parágrafo className: "minutes-origin screen-only", text: minutesOriginText(minutes) de minutesArticle (views.js:972) para meetingHeader (views.js:655), logo abaixo de .meeting-meta-compact. Mesma classe, mesmo texto, uma vez só na tela. O aviso MINUTES_CHECK_NOTICE, com o seu if (isAiWrittenMinutes(minutes)), fica no artigo.'
       - 'Linha "Acesso" de renderPrivacyRuntime (views.js:349): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".'
       - 'Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. #privacy-intro e #ai-settings-intro continuam no HTML com o texto atual, porque AIM e AIS os leem.'
-      - 'Quatro cards curtos. Preservar Detalhes técnicos da V8 fechado por padrão e repetir as provas de 4.2 nos dois estados. Completar motor e nome do guia. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
+      - 'Quatro cards curtos. Preservar Detalhes técnicos da V8 fechado por padrão e repetir as provas de 4.2 nos dois estados. Mostrar o nome do guia e preservar o gerador nos detalhes. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua
         em Privacidade.'
+      - 'Gerador da ata: preservar “Local extrativo (sem internet)” apenas em #privacy-runtime dentro de Detalhes técnicos. Manter minutesEngineRuntimeText e AIM::test_privacy_text_is_local_when_ai_is_off intactos. A única mudança de AIM continua em test_engine_labels.'
+      - 'Em VB::test_privacy_opens_with_a_short_card, simular sem conta nem envio. Fechado: nenhum rótulo técnico nos cards. Aberto: conferir o valor visível associado a Gerador da ata. local_extractive sem serviço externo exige “Local extrativo (sem internet)” e “100% local no seu PC”. Claude/Anthropic, ChatGPT/OpenAI e openai_compatible com serviço externo ativo exigem identificação distinta, sem os dois textos locais. Mesmo fechado, o primeiro card informa o envio do texto e preserva o aviso de áudio no PC nos três casos externos. Voltar ao local limpa o aviso de envio. Verificar dt/dd, ocultação ao fechar e serviço compatível sem atribuir destino à OpenAI.'
       - 'Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.'
       - 'Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.'
     new_tests:
@@ -1423,10 +1426,10 @@ acceptance_criteria:
   - {id: AC-DC35.1, ca: CA-DC35.1, dc: DC-35, rf: RF-22, slice: V12, description: Texto e "Limpar busca", tests: ['tests/integration/test_frontend_visual_browser.py::test_empty_search_can_be_cleared']}
   - {id: AC-DC35.2, ca: CA-DC35.2, dc: DC-35, rf: RF-22, slice: V12, description: Devolve as 23 e o foco, tests: ['tests/integration/test_frontend_visual_browser.py::test_empty_search_can_be_cleared']}
   - {id: AC-DC36.1, ca: CA-DC36.1, dc: DC-36, rf: RF-27, slice: V17, description: Card de abertura inteiro em 375 px, tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
-  - {id: AC-DC36.2, ca: CA-DC36.2, dc: DC-36, rf: RF-27, slice: V17, description: Quatro cards e detalhes da V8 fechados por padrão com regressão nos dois estados e "366 GB livres", tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
-  - {id: AC-DC36.3, ca: CA-DC36.3, dc: DC-36, rf: RF-27, slice: V17, description: Nenhuma informação perdida, manual: Lista antes e depois no PR, expected: 'Registro no G4: aparelho, versao, resultado;
+  - {id: AC-DC36.2, ca: CA-DC36.2, dc: DC-36, rf: RF-27, slice: V17, description: Quatro cards e detalhes da V8 fechados por padrão com regressão nos dois estados e "366 GB livres", gerador só no detalhe conforme contrato V17, tests: ['tests/unit/test_frontend_ai_minutes.py::test_privacy_text_is_local_when_ai_is_off', 'tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
+  - {id: AC-DC36.3, ca: CA-DC36.3, dc: DC-36, rf: RF-27, slice: V17, description: Nenhuma informação perdida, manual: Lista antes e depois no PR com gerador e processamento por modo e destino do texto, expected: 'Registro no G4: aparelho, versao, resultado;
       ou ''nao testado'' com motivo.'}
-  - {id: AC-DC36.4, ca: CA-DC36.4, dc: DC-36, rf: RF-27, slice: V17, description: 'Com IA, a frase de envio vem junto', tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
+  - {id: AC-DC36.4, ca: CA-DC36.4, dc: DC-36, rf: RF-27, slice: V17, description: 'Primeiro card com aviso de envio conforme serviço ativo mesmo com detalhes fechados', tests: ['tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card']}
   - {id: AC-RNF-01, rnf: RNF-01, slice: 'V4, V17', description: 'Texto ≥ 4,5:1; anel, ícone e borda de controle ≥ 3:1. Sobre vidro, medir com branco e preto puros atrás. Texto vermelho nunca em barra de
       vidro', tests: ['tests/integration/test_frontend_visual_browser.py::test_text_on_glass_keeps_contrast', 'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus']}
   - {id: AC-RNF-02, rnf: RNF-02, slice: V4, description: 'Alfa 1, backdrop-filter: none e box-shadow: none em todas as superfícies, pela preferência do sistema e pela opção do app', tests: ['tests/integration/test_frontend_visual_browser.py::test_glass_falls_back_to_opaque',

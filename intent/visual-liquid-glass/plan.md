@@ -1,6 +1,6 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Décima emenda de 27/12/2026, G3 reaberto só para V16 (#115).** A V16 está em G4 no draft [#228](https://github.com/afcc2000/cras-atas/pull/228), parado pela revisão. O [G1 #229](https://github.com/afcc2000/cras-atas/pull/229) corrigiu a DC-22 no intent e o [G2 #230](https://github.com/afcc2000/cras-atas/pull/230) alinhou a spec: o código aparece na janela em que o Cras Atas foi iniciado no PC, não na janela do app. Esta emenda alinha a seção V16, a tabela "Textos que mudam", os critérios e a verificação manual. Implementação pausada até aprovação e merge desta emenda por @afcc2000. Os estados das emendas anteriores são históricos.
+> **11ª emenda de 27/12/2026, G3 reaberto só para V17 (#115).** A décima emenda da DC-22 entrou pelo #231 e a V16 pelo #228. V17 pausada até aprovação e merge desta proposta. A DC-36 separa a promessa principal do detalhe técnico. O nome do gerador permanece no detalhe, com o teste atual intacto. Estados anteriores são históricos.
 
 > **Nona emenda de 27/12/2026, mergeada (#226).** Após G3 #225 e V14 #223, a lista de 4.2 passou a permitir apenas o preparo do teste de teclado da V6 descrito na V15. Aprovada e mergeada em `e3c92e12`.
 
@@ -26,7 +26,7 @@
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
-| Base da emenda V16 (G3) | `sandbox/visual-liquid-glass` @ `c833266777f33854ffb5c263c9a0d75abd5cf4df` |
+| Base da emenda V17 (G3) | `sandbox/visual-liquid-glass` @ `fe0361ea3eea37358e7b2ffd816051c88b76832b` |
 | Base da emenda V15 | `sandbox/visual-liquid-glass` @ `a87d3e66a608ba0ef53c61540a5825474b43945e` |
 | Base da emenda V14 (G2 #224) | `sandbox/visual-liquid-glass` @ `3044eb106c480bfd288e6210a32ce5ef5db7be2b` |
 | Base original (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
@@ -45,7 +45,7 @@
 | Item | Total |
 | --- | --- |
 | Escopo original do G3 #200 | 16: V0 e V3 a V17 |
-| Já mergeadas na base do #230 inclusive | 17: V0a e V0 a V15. V16 pausada em G4 e V17 na fila |
+| Já mergeadas até o #228 | 18: V0a e V0 a V16. V17 aguarda G3 |
 | Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
@@ -146,16 +146,16 @@ flowchart LR
   V3 --> V4[V4 vidro ligado]
   V4 --> C[V5 a V9 componentes]
   C --> T1[V10 a V13 telas simples]
-  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9["G3 #226"] --> V15M["V15 #227"] --> G1V["G1 #229"] --> G2V16["G2 #230"] --> G3V16["G3 V16"] --> T2[V16 e V17]
+  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9["G3 #226"] --> V15M["V15 #227"] --> G1V["G1 #229"] --> G2V16["G2 #230"] --> G3V16["G3 #231"] --> V16M["V16 #228"] --> G3V17["G3 DC-36"] --> T2[V17]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
   classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
   classDef feito fill:#eceff1,stroke:#43494f,color:#0f1113
-  class G3V16,T2 livre
-  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V,G3V,SYNC,G3N9,V15M,G1V,G2V16 feito
+  class G3V17,T2 livre
+  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V,G3V,SYNC,G3N9,V15M,G1V,G2V16,G3V16,V16M feito
 ```
 
-Em cinza, o que já está mergeado. Em verde, os próximos passos. A V16 aguarda aprovação e merge da décima emenda G3.
+Em cinza, etapas integradas. Em verde, a emenda G3 e a V17, que depende do merge da emenda.
 
 **A ordem DC-01/02/03/17 primeiro está respeitada:** DC-17 já está no código; DC-01 é a V1; DC-02 e DC-03 são a V4, junto com a DC-04. Só entram antes delas V2 (teste) e V3 (mudança sem efeito na tela).
 
@@ -166,7 +166,7 @@ Em cinza, o que já está mergeado. Em verde, os próximos passos. A V16 aguarda
 | 2 | V0 | este G3 aprovado; origem no SHA cravado | liberada por este G3 |
 | 3 | V3 | V0 mergeado, com CI verde | liberada, na ordem |
 | 4 | V4 | V3 mergeada; V1 e V2 reconferidas depois do V0 | liberada, na ordem |
-| 5 a 17 | V5 a V17, uma por leva, nesta ordem | a anterior mergeada | liberadas, na ordem |
+| 5 a 17 | V5 a V17, uma por leva, nesta ordem | a anterior mergeada | V5 a V16 integradas, V17 aguarda G3 |
 | final | VF | V17 mergeada e G4 de cada fatia aprovado | depois da V17 |
 
 - **Checagens de cada PR, nesta ordem: CI verde, QA e só depois o Revisor.** Se o Revisor pedir mudança, o QA confere de novo o commit novo. O merge é do André.
@@ -314,8 +314,8 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | mergeada (#222) | médio | Dev-3 (padrão) |
 | **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | G4 pausado até merge G3 e sync do #223 | alto | Dev-1 (sênior) |
 | **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | pausada até aprovação e merge da nona emenda G3 | alto | Dev-1 (sênior) |
-| **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | pausada em G4 (#228) até aprovação e merge da décima emenda G3 | alto | Dev-1 (sênior) |
-| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | mergeada (#228) | alto | Dev-1 (sênior) |
+| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | pausada até aprovação e merge do G3 da DC-36 | alto | Dev-1 (sênior) |
 | **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | depois da V17 | alto | Maestro, Design Critic e André |
 
 ### O que pode correr em paralelo
@@ -862,7 +862,10 @@ DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17
 - Origem da ata junto da data: mover **só** o parágrafo `className: "minutes-origin screen-only", text: minutesOriginText(minutes)` de `minutesArticle` (`views.js:972`) para `meetingHeader` (`views.js:655`), logo abaixo de `.meeting-meta-compact`. Mesma classe, mesmo texto, uma vez só na tela. O aviso `MINUTES_CHECK_NOTICE`, com o seu `if (isAiWrittenMinutes(minutes))`, **fica** no artigo.
 - Linha "Acesso" de `renderPrivacyRuntime` (`views.js:349`): "Protegido por código de pareamento (aparelho pareado)" vira "Protegido por código (aparelho conectado)", e a versão curta vira "Protegido por código".
 - Privacidade abre com "Suas reuniões ficam no seu PC.", inteiro sem rolar em 375 px. Com a IA ligada, esse card inclui a frase de envio já aprovada na F1 e na F2. `#privacy-intro` e `#ai-settings-intro` continuam no HTML com o texto atual, porque `AIM` e `AIS` os leem.
-- Quatro cards curtos. Manter “Detalhes técnicos” da V8 na mesma posição, fechado por padrão, com as provas da seção 4.2 nos dois estados. Só aqui entram os ajustes de conteúdo de DC-36, inclusive motor e nome do guia. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua em Privacidade.
+- Quatro cards curtos. Manter “Detalhes técnicos” da V8 na mesma posição, fechado por padrão, com as provas da seção 4.2 nos dois estados. Mostrar ali o nome do guia e manter a linha “Gerador da ata” conforme o contrato abaixo. Espaço livre em GB inteiros, 1 GB = 1.024 MB: 374.583 MB aparece como "366 GB livres". O QR de conexão continua em Privacidade.
+- **DC-36, RF-27.** A crítica e o intent citam o rótulo no diagnóstico. A spec coloca o motor em “Detalhes técnicos” e exige informação sem perda. A V8 já contém `#privacy-runtime` nesse bloco (`index.html:251–253`). Manter `minutesEngineRuntimeText` e a linha de `renderPrivacyRuntime` (`views.js:334–341,379`). “Gerador da ata” mostra “Local extrativo (sem internet)” só ali no modo local. Trocar por “No PC” perderia o método e a indicação de funcionamento sem internet. Não confundir configuração com origem de uma ata após fallback.
+- **Prova de tela.** Em VB::test_privacy_opens_with_a_short_card, simular sem conta nem envio. Fechado: nenhum rótulo técnico nos cards. Aberto: conferir o valor visível associado a Gerador da ata. local_extractive sem serviço externo exige “Local extrativo (sem internet)” e “100% local no seu PC”. Claude/Anthropic, ChatGPT/OpenAI e openai_compatible com serviço externo ativo exigem identificação distinta, sem os dois textos locais. Mesmo fechado, o primeiro card informa o envio do texto e preserva o aviso de áudio no PC nos três casos externos. Voltar ao local limpa o aviso de envio. Verificar o par `dt`/`dd` no DOM renderizado, fechar de novo e conferir que o valor fica oculto. Para o serviço compatível, exigir “Serviço compatível com OpenAI configurado no PC”, sem atribuir o envio à OpenAI.
+- **Comandos no G4.** `uv run pytest tests/unit/test_frontend_ai_minutes.py::test_privacy_text_is_local_when_ai_is_off -v` e `uv run pytest tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card -v`. Ambos devem passar sem skips. A busca por literal no fonte sozinha não prova o que o usuário lê.
 - Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.
 - Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.
 - **Testes novos:** `VB::test_settings_has_three_sections`, `VB::test_ai_consent_is_opaque_and_starts_unchecked`, `VB::test_privacy_opens_with_a_short_card`, `VB::test_final_sweep_scroll_contrast_target_and_focus`.
@@ -949,7 +952,7 @@ Teste fora desta lista que quebrar é defeito da fatia, não do teste. O PR most
 | V17 | `AIM::test_engine_labels` | A linha da origem passa a ser lida em `meetingHeader`; o resto continua lido em `minutesArticle` | Origem certa da ata na tela, uma vez, e aviso de conferência só em ata da IA |
 | V3, V5 a V17 | `CACHE::test_shell_has_fonts_and_expected_cache` | Só o número da fatia, em `EXPECTED_CACHE_NAME` | Lista de arquivos e número conferidos juntos |
 
-**Não mudam em nenhuma fatia:** `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM`, `AL`, `W4F` e `E2E` muda só um teste cada um, o da tabela. Em `E2E` é uma frase; o resto do arquivo não muda.
+**Não mudam em nenhuma fatia:** `W4R`, `FONT`, `AIB`, `AVI` e `AIE`, inteiros. De `AIM`, `AL`, `W4F` e `E2E` muda só um teste cada um, o da tabela. Em `E2E` é uma frase; o resto do arquivo não muda. Em V17, `AIM::test_privacy_text_is_local_when_ai_is_off` é prova obrigatória, sem permissão de edição, inclusive na asserção de `tests/unit/test_frontend_ai_minutes.py:87`. A mudança em `W2S` não autoriza renomear o gerador.
 
 **`GR`, caso a caso (emenda de 25/12/2026).** O teste estraga uma cópia do `frontend/` procurando um texto. Quando a fatia tira ou muda esse texto, o defeito não entra na cópia e o caso fica vermelho sem haver defeito no app.
 
@@ -1130,7 +1133,7 @@ Nas outras fatias, `GR` não muda.
 
 | Teste | O que a fatia precisa respeitar | Fatias |
 | --- | --- | --- |
-| `AIM` | Parágrafos `#privacy-intro`, `#site-footer-text`, `#consent-ai-notice` e `#import-ai-notice` com a marcação exata e no mesmo lugar; `<button type="submit" id="btn-import" class="btn-primary">`; `replaceMinutesPrompt(action, detail)` sem mudança | V5, V7, V9, V15, V17 |
+| `AIM` | Parágrafos `#privacy-intro`, `#site-footer-text`, `#consent-ai-notice` e `#import-ai-notice` com a marcação exata e no mesmo lugar; `<button type="submit" id="btn-import" class="btn-primary">`; `replaceMinutesPrompt(action, detail)` sem mudança. V17 mantém “Local extrativo (sem internet)” em `minutesEngineRuntimeText` | V5, V7, V9, V15, V17 |
 | `AIB` | A linha de aviso da IA é irmã direta dos botões que ela explica: `syncAiNotices` usa `previousElementSibling`. Não pôr caixa nova entre os dois | V5, V6, V13 |
 | `AL` e `AIB` | `textContent` completo dos botões: "Gerar ata novamente", "Editar ata", "Copiar texto", "Excluir definitivamente" | V5, V9, V10 |
 | `AVI` | Frases de `Docs/PRIVACY.md` sobre o modelo de voz, descrição do app e README | V4, V16 |
@@ -1151,7 +1154,7 @@ Nas outras fatias, `GR` não muda.
 | V14 | `onMediaError: (meetingId, source) => handlePlayerMediaError(meetingId, source),`: `onPlaybackChange` entra ao lado. `speakersForm` sem a classe `card` e com `text: "Salvar nomes"` | `W3T`, `W4P`, `W2L`, `W3C` |
 | V15 | `<div id="importar" class="card" tabindex="-1">`; `<fieldset id="import-speakers" class="speaker-choice"`; `import-advanced-options` filho direto de `import-form`. Quem esconde campos usa uma caixa sem `id` | `W3C`, `W4S`, `W2S` |
 
-V8, V11, V16 e V17 não têm texto fixado além do que já está na 4.2 e nas tabelas acima.
+V8, V11 e V16 não têm texto fixado além do que já está na 4.2 e nas tabelas acima. Para V17, preservar também o literal da seção 4.1.
 
 ### 4.3 Siglas dos testes
 
@@ -1282,8 +1285,8 @@ git diff --check
 | **DC-33** Processando | RF-25 | V13 | `views.js`, `app.css` | `.1` "45%" em 40 px, etapa ao lado, barra 12 px<br>`.2` "Voltar ao histórico"<br>`.3` Só a etapa é anunciada | `VB::test_processing_shows_percentage_and_announces_stage_only`; H (`.3`): TalkBack e VoiceOver |
 | **DC-34** Falha e sem fala | RF-25 | V13 | `views.js`, `app.css` | `.1` Frase do problema uma vez<br>`.2` Textos do intent<br>`.3` Vermelho 6,67:1 sobre `#F2F5F7`<br>`.4` Botões atuais | `VB::test_failure_is_said_once_with_its_actions` |
 | **DC-35** Busca sem resultado | RF-22 | V12 | `app.js` | `.1` Texto e "Limpar busca"<br>`.2` Devolve as 23 e o foco | `VB::test_empty_search_can_be_cleared` |
-| **DC-36** Privacidade | RF-27 | V17 | `index.html`, `views.js` | `.1` Card de abertura inteiro em 375 px<br>`.2` Quatro cards, preservar detalhes fechados da V8, "366 GB livres"<br>`.4` Com IA, a frase de envio vem junto | `VB::test_privacy_opens_with_a_short_card` |
-|  |  | V17 |  | `.3` Nenhuma informação perdida | H (`.3`): Lista antes e depois no PR |
+| **DC-36** Privacidade | RF-27 | V17 | `index.html`, `views.js` | `.1` Card de abertura inteiro em 375 px<br>`.2` Quatro cards, preservar detalhes fechados da V8, "366 GB livres", gerador só nos detalhes<br>`.4` Aviso de envio no primeiro card conforme o serviço ativo | `VB::test_privacy_opens_with_a_short_card` e `AIM::test_privacy_text_is_local_when_ai_is_off` (inalterado) |
+|  |  | V17 |  | `.3` Nenhuma informação perdida | H (`.3`): Lista antes e depois no PR, incluindo gerador, processamento e destino do texto por modo |
 
 ### 5.2 RF-01 a RF-28
 
