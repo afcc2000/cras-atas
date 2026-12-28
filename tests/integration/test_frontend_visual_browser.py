@@ -28,6 +28,7 @@ from tests.integration import visual_data
 from tests.integration.browser_harness import (
     BrowserHarness,
     browser_harness,
+    default_health,
     find_browser,
     silent_wav,
 )
@@ -5877,3 +5878,529 @@ return snapshot;
     assert result["before"] == [] and len(result["after"]) == 4, result
     assert result["title"] == "Reunião fictícia" and result["speakers"]
     assert "dois.wav" in result["file"] and result["ready"]
+
+
+# --- V16: conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) -------------------------
+
+CONNECTION_PLAIN_JS = r"""
+const out = [];
+for (const [width, height] of [[375, 812], [1265, 800]]) {
+  await step("conexão:" + width);
+  await configure({meetings: []});
+  const win = await openApp("#/privacidade", {width, height});
+  const doc = appDocument();
+  const byId = id => doc.getElementById(id);
+  const opener = await waitFor(() => {
+    const node = byId("btn-privacy-connection");
+    return node && node.checkVisibility({visibilityProperty: true}) ? node : null;
+  }, "abrir conexão " + width);
+  opener.focus();
+  opener.click();
+  const dialog = byId("connection-dialog");
+  await waitFor(() => dialog.open, "diálogo de conexão " + width);
+  await settle(doc);
+  const url = byId("connection-url");
+  const save = byId("connection-save");
+  const cancel = byId("connection-cancel");
+  const reset = byId("connection-reset");
+  const hint = byId("connection-hint");
+  const current = byId("connection-current");
+  const button = (node) => {
+    const css = styleOf(node);
+    return {
+      text: node.innerText.trim(),
+      height: box(node).height,
+      background: css.backgroundColor,
+      color: css.color,
+      borderWidth: css.borderTopWidth,
+      borderStyle: css.borderTopStyle,
+      decoration: css.textDecorationLine,
+    };
+  };
+  const read = () => ({
+    heading: byId("connection-heading").innerText.trim(),
+    currentLabel: current.previousElementSibling.innerText.trim(),
+    current: current.innerText.trim(),
+    hint: hint.innerText.trim(),
+    placeholder: url.placeholder,
+    describedBy: url.getAttribute("aria-describedby"),
+    save: button(save), cancel: button(cancel), reset: button(reset),
+    primary: save.classList.contains("btn-primary"),
+    secondary: cancel.classList.contains("btn-secondary"),
+    tertiary: reset.classList.contains("btn-tertiary"),
+    focus: doc.activeElement === url,
+    text: dialog.innerText.replace(/\s+/g, " ").trim(),
+  });
+  const opened = read();
+  save.click();
+  const empty = {
+    status: byId("connection-status").innerText.trim(),
+    invalid: url.getAttribute("aria-invalid"),
+    focus: doc.activeElement === url,
+    open: dialog.open,
+    text: dialog.innerText.replace(/\s+/g, " ").trim(),
+  };
+  url.value = "nao-e-endereco";
+  save.click();
+  const invalid = {
+    status: byId("connection-status").innerText.trim(),
+    invalid: url.getAttribute("aria-invalid"),
+    focus: doc.activeElement === url,
+    open: dialog.open,
+    text: dialog.innerText.replace(/\s+/g, " ").trim(),
+  };
+  out.push({width, opened, empty, invalid});
+  cancel.click();
+  await waitFor(() => !dialog.open, "fechar conexão " + width);
+}
+return out;
+"""
+
+
+def test_connection_dialog_uses_plain_words(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, CONNECTION_PLAIN_JS, extra_flags=(REDUCE_MOTION,))
+    assert [item["width"] for item in result] == [375, 1265]
+    forbidden = ("origem", "tailnet", "tailscale", "parear", "pareamento", "terminal", "docs/")
+    for item in result:
+        where = item["width"]
+        opened = item["opened"]
+        assert opened["heading"] == "Conexão com o PC", where
+        assert opened["currentLabel"] == "Servidor em uso", where
+        assert opened["current"] == "este computador (padrão)", where
+        assert opened["hint"] == (
+            "Só preencha se o app foi aberto por outro endereço. "
+            "Copie o endereço mostrado no PC."
+        ), where
+        assert opened["placeholder"] == "https://endereco-do-pc", where
+        assert opened["describedBy"].split() == ["connection-hint", "connection-status"], where
+        assert (
+            opened["focus"] and opened["primary"] and opened["secondary"]
+            and opened["tertiary"]
+        ), (where, opened)
+        assert opened["save"]["text"] == "Testar e salvar", where
+        assert opened["cancel"]["text"] == "Fechar", where
+        assert opened["reset"]["text"] == "Voltar ao padrão", where
+        assert abs(opened["save"]["height"] - 56) <= 0.5, (where, opened["save"])
+        assert abs(opened["cancel"]["height"] - 48) <= 0.5, (where, opened["cancel"])
+        assert abs(opened["reset"]["height"] - 44) <= 0.5, (where, opened["reset"])
+        assert opened["save"]["background"] == "rgb(15, 17, 19)", (where, opened["save"])
+        for name in ("cancel", "reset"):
+            assert opened[name]["background"] in ("rgba(0, 0, 0, 0)", "transparent"), (
+                where, opened[name],
+            )
+        assert opened["cancel"]["borderWidth"] == "1px", (where, opened["cancel"])
+        assert opened["cancel"]["borderStyle"] == "solid", (where, opened["cancel"])
+        assert opened["reset"]["borderWidth"] == "0px", (where, opened["reset"])
+        assert "underline" in opened["reset"]["decoration"], (where, opened["reset"])
+        assert opened["cancel"]["background"] != opened["save"]["background"], where
+        for text in (opened["text"], item["empty"]["text"], item["invalid"]["text"]):
+            lowered = text.lower()
+            for word in forbidden:
+                assert word not in lowered, (where, word, text)
+        assert item["empty"]["status"] == (
+            "Informe o endereço do PC ou use “Voltar ao padrão”."
+        ), where
+        assert item["empty"]["invalid"] == "true" and item["empty"]["focus"], where
+        assert item["empty"]["open"], where
+        assert item["invalid"]["status"] == (
+            "Informe uma URL http:// ou https:// válida, sem usuário, senha ou caminho adicional."
+        ), where
+        assert item["invalid"]["invalid"] == "true" and item["invalid"]["focus"], where
+        assert item["invalid"]["open"], where
+
+
+PAIRING_DIALOG_JS = r"""
+const MEETING = __MEETING__;
+await configure({meetings: [MEETING]});
+const width = 375, height = 812;
+const win = await openApp("#/historico", {width, height});
+const doc = appDocument();
+const byId = id => doc.getElementById(id);
+const search = await waitFor(() => doc.querySelector('#history-search button[type="submit"]'),
+  "busca");
+await waitFor(async () => (await apiRequests()).some(item => item.path === "/meetings"),
+  "lista carregada");
+await sleep(150);
+const failure = {meetings: [MEETING], pair_secret: "654321",
+  failures: [{method: "GET", path: "/meetings", status: 401, code: "unauthorized",
+    message: "Pareie o aparelho."}]};
+await configure(failure);
+search.focus();
+search.click();
+const dialog = byId("pair-dialog");
+await waitFor(() => dialog.open, "diálogo de pareamento");
+await settle(doc);
+const token = byId("pair-token");
+const error = byId("pair-error");
+const toggle = byId("pair-toggle");
+const submit = byId("pair-submit");
+const announcer = byId("announcer");
+const fresh = () => ({
+  pressed: toggle.getAttribute("aria-pressed"),
+  toggleText: toggle.innerText.trim(),
+  type: token.type,
+});
+const opened = {
+  heading: byId("pair-heading").innerText.trim(),
+  text: byId("pair-text").innerText.trim(),
+  label: doc.querySelector('label[for="pair-token"]').innerText.trim(),
+  describedBy: token.getAttribute("aria-describedby"),
+  toggleControls: toggle.getAttribute("aria-controls"),
+  submit: submit.innerText.trim(),
+  cancel: byId("pair-cancel").innerText.trim(),
+  errorEmpty: error.innerText.trim() === "",
+  errorAfterField: token.nextElementSibling === error,
+  dialogText: dialog.innerText.replace(/\s+/g, " ").trim(),
+  ...fresh(),
+};
+toggle.click();
+const revealed = fresh();
+toggle.click();
+const hiddenAgain = fresh();
+toggle.click();
+const revealedAgain = fresh();
+const beforeCancel = { ...fresh(), value: token.value };
+byId("pair-cancel").click();
+await waitFor(() => !dialog.open, "cancelar pareamento");
+search.focus();
+search.click();
+await waitFor(() => dialog.open, "reabrir pareamento");
+await settle(doc);
+const reopened = { ...fresh(), value: token.value, open: dialog.open,
+  focus: doc.activeElement === token };
+token.value = "";
+submit.click();
+await waitFor(() => error.innerText.trim().startsWith("Digite o código"), "erro de campo vazio");
+await settle(doc);
+const empty = {
+  text: error.innerText.trim(),
+  belowField: box(error).y >= box(token).bottom - 0.5,
+  adjacent: token.nextElementSibling === error,
+  describedBy: token.getAttribute("aria-describedby"),
+  visible: error.checkVisibility({visibilityProperty: true}),
+  open: dialog.open,
+  focus: doc.activeElement === token,
+  dialogText: dialog.innerText.replace(/\s+/g, " ").trim(),
+  ...fresh(),
+};
+token.value = "000000";
+submit.click();
+await waitFor(() => error.innerText.trim().startsWith("Código incorreto."), "erro de código");
+await settle(doc);
+const wrong = {
+  text: error.innerText.trim(),
+  belowField: box(error).y >= box(token).bottom - 0.5,
+  adjacent: token.nextElementSibling === error,
+  describedBy: token.getAttribute("aria-describedby"),
+  visible: error.checkVisibility({visibilityProperty: true}),
+  background: styleOf(error).backgroundColor,
+  height: box(error).height,
+  open: dialog.open,
+  dialogText: dialog.innerText.replace(/\s+/g, " ").trim(),
+  ...fresh(),
+};
+token.value = "654321";
+submit.click();
+await waitFor(() => !dialog.open, "conexão concluída");
+await waitFor(() => announcer.innerText.trim() === "Aparelho conectado ao PC.", "anúncio");
+await settle(doc);
+const pairCalls = (await apiRequests()).filter(item => item.path === "/auth/pair");
+const stored = [];
+for (let index = 0; index < win.localStorage.length; index += 1) {
+  const key = win.localStorage.key(index);
+  stored.push([key, win.localStorage.getItem(key)]);
+}
+const done = {
+  closed: !dialog.open,
+  spoken: announcer.innerText.trim(),
+  href: win.location.href,
+  hash: win.location.hash,
+  stored,
+  pairCalls,
+};
+const privacyAccessText = doc.querySelector("#mobile-access-heading + p")
+  .textContent.replace(/\s+/g, " ").trim();
+await step("aviso: aparelho ainda não conectado");
+await configure({
+  meetings: [MEETING],
+  health: __HEALTH__,
+  failures: [{method: "GET", path: "/meetings", status: 401, code: "unauthorized",
+    message: "Pareie o aparelho."}],
+});
+await openApp("#/historico", {width, height});
+const doc2 = appDocument();
+const dialog2 = doc2.getElementById("pair-dialog");
+await waitFor(() => dialog2.open, "diálogo após recusa");
+await settle(doc2);
+doc2.getElementById("pair-cancel").click();
+const alert = doc2.getElementById("app-alert");
+await waitFor(() => alert.innerText.trim().startsWith("Este aparelho ainda não foi conectado."),
+  "aviso de aparelho ainda não conectado");
+await settle(doc2);
+const disconnected = {
+  text: alert.innerText.trim(),
+  visible: alert.checkVisibility({visibilityProperty: true}),
+  dialogClosed: !dialog2.open,
+};
+return {opened, revealed, hiddenAgain, revealedAgain, beforeCancel, reopened, empty, wrong,
+  done, privacyAccessText, disconnected};
+"""
+
+
+def test_pairing_dialog_explains_and_shows_the_code(browser: Path) -> None:
+    health = {**default_health(), "auth_required": True}
+    script = (
+        PAIRING_DIALOG_JS
+        .replace("__MEETING__", json.dumps(visual_data.curta()))
+        .replace("__HEALTH__", json.dumps(health))
+    )
+    with browser_harness(browser) as harness:
+        result = run(harness, script, extra_flags=(REDUCE_MOTION,))
+    wrong_code, right_code = "000000", "654321"
+    window_hint = "na janela em que você iniciou o Cras Atas"
+    dialog_text = f"No PC, procure o código {window_hint}. Digite o código aqui."
+    empty_text = f"Digite o código que aparece no PC, {window_hint}."
+    wrong_text = f"Código incorreto. Confira o código que aparece no PC, {window_hint}."
+    not_connected_text = (
+        f"Este aparelho ainda não foi conectado. Use o código que aparece no PC, {window_hint}."
+    )
+    opened = result["opened"]
+    assert opened["heading"] == "Conectar este celular", opened
+    assert opened["text"] == dialog_text, opened
+    assert opened["label"] == "Código", opened
+    assert opened["describedBy"] == "pair-error", opened
+    assert opened["toggleControls"] == "pair-token", opened
+    assert opened["submit"] == "Conectar" and opened["cancel"] == "Cancelar", opened
+    assert opened["errorEmpty"] and opened["errorAfterField"], opened
+    assert (opened["pressed"], opened["toggleText"], opened["type"]) == (
+        "false", "Mostrar código", "password",
+    ), opened
+    assert result["revealed"] == {"pressed": "true", "toggleText": "Esconder código",
+                                 "type": "text"}, result["revealed"]
+    assert result["hiddenAgain"] == {"pressed": "false", "toggleText": "Mostrar código",
+                                    "type": "password"}, result["hiddenAgain"]
+    assert result["revealedAgain"]["pressed"] == "true", result["revealedAgain"]
+    assert result["beforeCancel"]["type"] == "text", result["beforeCancel"]
+    assert result["reopened"] == {"pressed": "false", "toggleText": "Mostrar código",
+                                 "type": "password", "value": "", "open": True,
+                                 "focus": True}, result["reopened"]
+    empty = result["empty"]
+    assert empty["text"] == empty_text, empty
+    assert empty["belowField"] and empty["adjacent"] and empty["visible"], empty
+    assert empty["describedBy"] == "pair-error", empty
+    assert empty["open"] and empty["focus"], empty
+    assert (empty["pressed"], empty["toggleText"], empty["type"]) == (
+        "false", "Mostrar código", "password",
+    ), empty
+    wrong = result["wrong"]
+    assert wrong["text"] == wrong_text, wrong
+    assert wrong["belowField"] and wrong["adjacent"] and wrong["visible"], wrong
+    assert wrong["describedBy"] == "pair-error", wrong
+    assert wrong["background"] == "rgb(242, 245, 247)" and wrong["height"] > 0, wrong
+    assert wrong["open"], wrong
+    assert wrong["pressed"] == "false" and wrong["type"] == "password", wrong
+    disconnected = result["disconnected"]
+    assert disconnected["text"] == not_connected_text, disconnected
+    assert disconnected["visible"] and disconnected["dialogClosed"], disconnected
+    forbidden = ("origem", "tailnet", "tailscale", "parear", "pareamento", "terminal",
+                 "console", "prompt", "token", "script", "variável", "docs/")
+    for text in (opened["dialogText"], empty["dialogText"], wrong["dialogText"],
+                 disconnected["text"]):
+        lowered = text.lower()
+        for word in forbidden:
+            assert word not in lowered, (word, text)
+    assert result["privacyAccessText"] == (
+        "Para usar no celular, abra o endereço do PC e conecte o aparelho com o QR code "
+        f"ou com o código que aparece no PC, {window_hint}."
+    ), result["privacyAccessText"]
+    done = result["done"]
+    assert done["closed"] and done["spoken"] == "Aparelho conectado ao PC.", done
+    assert wrong_code not in done["href"] and right_code not in done["href"], done["href"]
+    assert all(wrong_code not in value and right_code not in value
+               for _, value in done["stored"]), done["stored"]
+    assert all(wrong_code not in call["query"] and right_code not in call["query"]
+               for call in done["pairCalls"]), done["pairCalls"]
+    assert sorted(call["body"]["token"] for call in done["pairCalls"]) == sorted(
+        [wrong_code, right_code]
+    ), done["pairCalls"]
+
+
+OFFLINE_BANNER_JS = r"""
+const out = [];
+for (const [width, height] of [[320, 640], [375, 812], [1265, 800]]) {
+  await step("banner:" + width);
+  await configure({meetings: []});
+  const win = await openApp("#/gravar", {width, height});
+  const doc = appDocument();
+  const byId = id => doc.getElementById(id);
+  await waitFor(() => !byId("btn-record").disabled, "gravar " + width);
+  await waitFor(() => byId("health-status").innerText.includes("Conectado ao PC local"),
+    "status " + width);
+  await settle(doc);
+  const banner = byId("offline-banner");
+  const health = byId("health-status");
+  const retry = byId("btn-retry-connection");
+  const open = byId("btn-open-connection");
+  const announcer = byId("announcer");
+  const before = {hidden: banner.hidden, label: health.innerText.trim(),
+    labelClass: health.className};
+  const realFetch = win.fetch.bind(win);
+  win.fetch = (input, init) => String(input.url || input).includes("/api/v1/health")
+    ? Promise.reject(new win.TypeError("Failed to fetch")) : realFetch(input, init);
+  win.dispatchEvent(new win.Event("offline"));
+  await waitFor(() => !banner.hidden, "banner offline " + width);
+  await settle(doc);
+  retry.focus({focusVisible: true});
+  await settle(doc);
+  const rect = box(banner);
+  const css = styleOf(banner);
+  const icon = banner.querySelector(".offline-banner-message > svg.ui-icon");
+  const use = icon && icon.querySelector("use");
+  const retryBox = box(retry);
+  const openBox = box(open);
+  const focusStyle = styleOf(retry);
+  const visibleInside = (node, nodeBox) => nodeBox.x >= rect.x - 0.5
+    && nodeBox.right <= rect.right + 0.5 && nodeBox.y >= rect.y - 0.5
+    && nodeBox.bottom <= rect.bottom + 0.5
+    && node.checkVisibility({visibilityProperty: true});
+  const offline = {
+    role: banner.getAttribute("role"),
+    height: rect.height,
+    background: css.backgroundColor,
+    opacity: css.opacity,
+    backdropFilter: css.backdropFilter,
+    text: banner.innerText.replace(/\s+/g, " ").trim(),
+    icon: icon ? {
+      href: use ? use.getAttribute("href") : null,
+      hidden: icon.getAttribute("aria-hidden"),
+      focusable: icon.getAttribute("focusable"),
+      visible: visibleInside(icon, box(icon)),
+      width: box(icon).width,
+      height: box(icon).height,
+    } : null,
+    retry: {
+      text: retry.innerText.trim(),
+      primary: retry.classList.contains("btn-primary"),
+      icon: retry.querySelector("use")?.getAttribute("href"),
+      height: retryBox.height,
+      width: retryBox.width,
+      inside: visibleInside(retry, retryBox),
+    },
+    open: {
+      text: open.innerText.trim(),
+      tertiary: open.classList.contains("btn-tertiary"),
+      haspopup: open.getAttribute("aria-haspopup"),
+      background: styleOf(open).backgroundColor,
+      height: openBox.height,
+      width: openBox.width,
+      inside: visibleInside(open, openBox),
+    },
+    label: health.innerText.trim(),
+    labelClass: health.className,
+    overflow: banner.scrollWidth > banner.clientWidth + 1,
+    pageOverflow: doc.documentElement.scrollWidth > doc.documentElement.clientWidth,
+    focus: {
+      active: doc.activeElement === retry,
+      visible: retry.matches(":focus-visible"),
+      outlineWidth: focusStyle.outlineWidth,
+      outlineStyle: focusStyle.outlineStyle,
+      outlineColor: focusStyle.outlineColor,
+      outlineOffset: focusStyle.outlineOffset,
+    },
+  };
+  open.click();
+  const connection = byId("connection-dialog");
+  await waitFor(() => connection.open, "ajustar conexão " + width);
+  const openedConnection = connection.open;
+  byId("connection-cancel").click();
+  await waitFor(() => !connection.open, "fechar conexão " + width);
+  retry.click();
+  await waitFor(() => announcer.innerText.trim() === "Ainda sem conexão com o PC local.",
+    "aviso offline " + width);
+  await waitFor(() => !retry.disabled, "tentar de novo liberado " + width);
+  const stillOffline = {hidden: banner.hidden, label: health.innerText.trim()};
+  win.fetch = realFetch;
+  retry.click();
+  await waitFor(() => banner.hidden, "reconectado " + width);
+  await waitFor(() => health.innerText.trim().includes("Conectado ao PC local")
+    && health.classList.contains("is-ok"), "etiqueta voltou " + width);
+  await waitFor(() => !retry.disabled, "reconectado liberado " + width);
+  out.push({width, before, offline, openedConnection, stillOffline,
+    recovered: {hidden: banner.hidden, label: health.innerText.trim(),
+      labelClass: health.className}});
+}
+return out;
+"""
+
+
+def test_offline_banner_is_compact_and_in_sync(browser: Path) -> None:
+    with browser_harness(browser) as harness:
+        result = run(harness, OFFLINE_BANNER_JS, extra_flags=(REDUCE_MOTION,))
+    assert [item["width"] for item in result] == [320, 375, 1265]
+    forbidden = ("origem", "tailnet", "tailscale", "parear", "pareamento", "terminal",
+                 "docs/", "servidor")
+    for item in result:
+        where = item["width"]
+        before = item["before"]
+        assert before["hidden"] and "is-ok" in before["labelClass"], (where, before)
+        assert before["label"].startswith("Conectado ao PC local"), (where, before)
+        offline = item["offline"]
+        assert offline["role"] == "alert", where
+        assert offline["height"] <= 150, (where, offline["height"])
+        assert offline["background"] == "rgb(242, 245, 247)", (where, offline["background"])
+        assert offline["opacity"] == "1" and offline["backdropFilter"] == "none", (
+            where, offline["opacity"], offline["backdropFilter"],
+        )
+        assert not offline["overflow"] and not offline["pageOverflow"], (where, offline)
+        text = offline["text"]
+        for phrase in ("Sem conexão com o PC",
+                       "Veja se o PC está ligado e com o cras.atas aberto.",
+                       "Tentar de novo", "Ajustar conexão"):
+            assert phrase in text, (where, phrase, text)
+        for word in forbidden:
+            assert word not in text.lower(), (where, word, text)
+        icon = offline["icon"]
+        assert icon is not None and icon["href"] == "#i-aviso", (where, icon)
+        assert icon["hidden"] == "true" and icon["focusable"] == "false", (where, icon)
+        assert icon["visible"] and icon["width"] == 24 and icon["height"] == 24, (where, icon)
+        retry = offline["retry"]
+        assert retry["text"] == "Tentar de novo" and retry["primary"], (where, retry)
+        assert retry["icon"] == "#i-seta" and retry["inside"], (where, retry)
+        assert abs(retry["height"] - 44) <= 0.5 and retry["width"] > 0, (where, retry)
+        open_button = offline["open"]
+        assert open_button["text"] == "Ajustar conexão" and open_button["tertiary"], (
+            where, open_button,
+        )
+        assert open_button["haspopup"] == "dialog" and open_button["inside"], (
+            where, open_button,
+        )
+        assert open_button["background"] in ("rgba(0, 0, 0, 0)", "transparent"), (
+            where, open_button,
+        )
+        assert abs(open_button["height"] - 44) <= 0.5 and open_button["width"] > 0, (
+            where, open_button,
+        )
+        assert offline["label"] == "PC local inacessível. Verifique a conexão.", (
+            where, offline["label"],
+        )
+        assert "is-error" in offline["labelClass"] and "is-ok" not in offline["labelClass"], (
+            where, offline["labelClass"],
+        )
+        focus = offline["focus"]
+        assert focus["active"] and focus["visible"], (where, focus)
+        assert focus["outlineWidth"] == "2px" and focus["outlineStyle"] == "solid", (
+            where, focus,
+        )
+        assert focus["outlineColor"] == "rgb(15, 17, 19)", (where, focus)
+        assert focus["outlineOffset"] == "4px", (where, focus)
+        assert item["openedConnection"], where
+        assert item["stillOffline"] == {
+            "hidden": False, "label": "PC local inacessível. Verifique a conexão.",
+        }, (where, item["stillOffline"])
+        recovered = item["recovered"]
+        assert recovered["hidden"], (where, recovered)
+        assert recovered["label"] == "Conectado ao PC local", (where, recovered)
+        assert "is-ok" in recovered["labelClass"] and "is-error" not in recovered["labelClass"], (
+            where, recovered,
+        )

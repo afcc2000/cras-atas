@@ -50,10 +50,10 @@
   </nav>
 
   <div id="offline-banner" class="offline-banner" role="alert" hidden>
-    <p><strong>Sem conexão com o PC local.</strong> Confira se o servidor está rodando no computador e se você está no Tailscale ou no mesmo Wi-Fi.</p>
+    <p class="offline-banner-message"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-aviso"></use></svg><span><strong>Sem conexão com o PC</strong> <span class="offline-banner-guidance">Veja se o PC está ligado e com o cras.atas aberto.</span></span></p>
     <div class="btn-row">
       <button type="button" id="btn-retry-connection" class="btn-primary"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-seta"></use></svg><span class="btn-label">Tentar de novo</span></button>
-      <button type="button" id="btn-open-connection" aria-haspopup="dialog">Configurar conexão</button>
+      <button type="button" id="btn-open-connection" class="btn-tertiary" aria-haspopup="dialog">Ajustar conexão</button>
     </div>
   </div>
 
@@ -62,7 +62,7 @@
       <h1 id="capture-title" tabindex="-1">Nova reunião presencial</h1>
       <p class="capture-hint">Mantenha esta tela aberta sobre a mesa durante a gravação. Para reuniões longas com a tela bloqueada, use o gravador do celular e importe o arquivo.</p>
       <div id="secure-context-alert" class="notice" role="alert" hidden>
-        <p><strong>O microfone direto exige conexão segura (HTTPS).</strong> Abra o app pelo endereço HTTPS do Tailscale Serve ou use <a href="#importar">Escolher arquivo de áudio</a>, que funciona normalmente.</p>
+        <p><strong>O microfone direto exige conexão segura (HTTPS).</strong> Abra o app pelo endereço HTTPS do PC ou use <a href="#importar">Escolher arquivo de áudio</a>, que funciona normalmente.</p>
       </div>
       <div class="rec-status-row">
         <p id="rec-indicator" class="recording-indicator"><span id="rec-state-text">Pronto para gravar</span></p>
@@ -227,17 +227,17 @@
         <li id="privacy-delete-where">A exclusão definitiva está sempre disponível no Histórico.</li>
       </ul>
       <h3 id="mobile-access-heading">Acesso pelo celular</h3>
-      <p>Para usar no celular, abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+      <p>Para usar no celular, abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC, na janela em que você iniciou o Cras Atas.</p>
       <div class="btn-row">
         <button type="button" id="btn-privacy-connection" aria-haspopup="dialog">Configurar endereço do PC</button>
       </div>
       <div id="qr-pairing" hidden>
         <p>No PC, gere um QR code e leia com a câmera do celular. O código vale por 5 minutos e só pode ser usado uma vez.</p>
         <label for="qr-base-url">Endereço que o celular vai abrir</label>
-        <input id="qr-base-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="qr-base-hint">
-        <p id="qr-base-hint" class="field-hint">Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco, vale o endereço desta página.</p>
+        <input id="qr-base-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://endereco-do-pc" aria-describedby="qr-base-hint">
+        <p id="qr-base-hint" class="field-hint">Use o endereço que o celular usa para abrir o app. Em branco, vale o endereço desta página.</p>
         <div class="btn-row">
-          <button type="button" id="btn-show-qr" class="btn-primary">Mostrar QR code para parear celular</button>
+          <button type="button" id="btn-show-qr" class="btn-primary">Mostrar QR code para conectar celular</button>
         </div>
         <p id="qr-status" class="field-hint" role="status" aria-live="polite"></p>
         <div id="qr-panel" class="qr-panel" hidden>
@@ -368,17 +368,18 @@
 
   <dialog id="pair-dialog" class="glass-sheet" aria-labelledby="pair-heading" aria-describedby="pair-text">
     <form id="pair-form" novalidate>
-      <h2 id="pair-heading">Parear este aparelho</h2>
+      <h2 id="pair-heading">Conectar este celular</h2>
       <div class="dialog-body">
-        <p id="pair-text">Este servidor exige o código de pareamento exibido no terminal do PC ao iniciar o cras.atas.</p>
-        <label for="pair-token">Código de pareamento</label>
+        <p id="pair-text">No PC, procure o código na janela em que você iniciou o Cras Atas. Digite o código aqui.</p>
+        <label for="pair-token">Código</label>
         <input id="pair-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="pair-error">
         <p id="pair-error" class="field-hint" role="alert"></p>
+        <button type="button" id="pair-toggle" class="btn-tertiary" aria-pressed="false" aria-controls="pair-token">Mostrar código</button>
       </div>
       <div class="dialog-actions">
         <div class="btn-row">
           <button type="button" id="pair-cancel">Cancelar</button>
-          <button type="submit" id="pair-submit" class="btn-primary">Parear</button>
+          <button type="submit" id="pair-submit" class="btn-primary">Conectar</button>
         </div>
       </div>
     </form>
@@ -392,20 +393,20 @@
           <dt>Este app</dt>
           <dd id="connection-origin"></dd>
           <dt>Servidor em uso</dt>
-          <dd id="connection-current">Mesma origem (padrão)</dd>
+          <dd id="connection-current">este computador (padrão)</dd>
         </dl>
         <label for="connection-url">Endereço do PC</label>
-        <input id="connection-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://&lt;seu-pc&gt;.&lt;sua-tailnet&gt;.ts.net" aria-describedby="connection-hint connection-status">
-        <p id="connection-hint" class="field-hint">Só é preciso quando o app foi aberto por outro endereço. Veja o guia <code>Docs/ACESSO-MOBILE.md</code>.</p>
+        <input id="connection-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://endereco-do-pc" aria-describedby="connection-hint connection-status">
+        <p id="connection-hint" class="field-hint">Só preencha se o app foi aberto por outro endereço. Copie o endereço mostrado no PC.</p>
         <p id="connection-status" class="field-hint" role="status" aria-live="polite"></p>
       </div>
       <div class="dialog-actions">
         <div class="btn-row">
-          <button type="button" id="connection-cancel">Fechar</button>
+          <button type="button" id="connection-cancel" class="btn-secondary">Fechar</button>
           <button type="submit" id="connection-save" class="btn-primary">Testar e salvar</button>
         </div>
         <div class="btn-row">
-          <button type="button" id="connection-reset">Usar mesma origem (padrão)</button>
+          <button type="button" id="connection-reset" class="btn-tertiary">Voltar ao padrão</button>
         </div>
       </div>
     </form>

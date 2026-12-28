@@ -1054,21 +1054,57 @@ time {
 .offline-banner {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-surface);
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   background: var(--bg-snow);
   color: var(--ink-dark);
 }
 
+.offline-banner-message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.offline-banner-message > .ui-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -0.1em;
+}
+
+.offline-banner-message strong,
+.offline-banner-guidance {
+  display: block;
+}
+
 .offline-banner .btn-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
 }
 
 .offline-banner .btn-row > * {
   min-width: 0;
   min-height: var(--target-min);
-  flex: 1 1 10rem;
+  flex: 1 1 auto;
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .offline-banner {
+    padding-inline: var(--space-3);
+  }
+
+  .offline-banner .btn-row > * {
+    padding-inline: 2px;
+    gap: 2px;
+    font-size: 0.875rem;
+  }
 }
 
 .health-trigger {
@@ -1439,7 +1475,7 @@ legend { padding: 0 var(--space-2); color: var(--ink-dark); font-weight: 500; }
 /* Banner offline (#43) logo abaixo das abas. */
 .offline-banner { width: min(100% - 2rem, var(--content-max)); margin: var(--space-4) auto 0; }
 .offline-banner p { margin: 0; }
-.offline-banner .btn-row { margin-top: var(--space-3); }
+.offline-banner .btn-row { margin-top: var(--space-2); }
 .offline-action-hint:empty { display: none; }
 .capture-tile .offline-action-hint { color: var(--ink-muted-dark); }
 
@@ -1701,6 +1737,9 @@ dialog h2, dialog .example-badge, .dialog-actions { flex: none; }
 .dialog-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding: 6px; }
 .dialog-actions > .btn-row { align-items: center; }
 .dialog-actions > .btn-row + .btn-row { margin-top: var(--space-3); }
+dialog .btn-secondary { background: transparent; border: 1px solid currentColor; }
+#pair-error:not(:empty) { margin: var(--space-2) 0 0; }
+#pair-toggle { margin-top: var(--space-2); padding-inline: 0; }
 dialog::backdrop { background: rgba(7, 8, 10, 0.48); }
 @media (min-width: 769px) {
   .dialog-actions > .btn-row { justify-content: flex-end; }
@@ -1819,7 +1858,15 @@ h3[tabindex="-1"]:focus { outline: none; }
 .capture-tile #btn-example,
 .capture-tile .btn-secondary { align-self: center; background: transparent; border: 1px solid currentColor; }
 .capture-tile button:not(.btn-primary):enabled { color: var(--ink-on-dark); }
-.btn-tertiary, .btn-tertiary-danger { min-height: 44px; background: transparent; }
+.btn-tertiary-danger { min-height: 44px; background: transparent; }
+.btn-tertiary {
+  min-height: var(--target-min);
+  padding-inline: var(--space-2);
+  background: transparent;
+  color: var(--ink-dark);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
 .audio-player-toggle, .speaker-play, #btn-retry-connection, #history-search button[type="submit"] { min-height: 44px; }
 .editor-sticky-bar .btn-primary { min-height: 48px; }
 button:disabled, .capture-tile button:disabled {

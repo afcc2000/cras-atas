@@ -126,6 +126,7 @@ const dom = {
   pairForm: $("pair-form"),
   pairToken: $("pair-token"),
   pairError: $("pair-error"),
+  pairToggle: $("pair-toggle"),
   pairSubmit: $("pair-submit"),
   pairCancel: $("pair-cancel"),
   offlineBanner: $("offline-banner"),
@@ -342,7 +343,7 @@ function errorMessage(error, fallback = "Algo deu errado. Tente novamente.") {
     return fallback;
   }
   if (error.status === 401) {
-    return "Este aparelho precisa ser pareado com o PC para continuar.";
+    return "Este aparelho precisa ser conectado ao PC para continuar.";
   }
   if (error.status === 429) {
     return "Muitas tentativas. Aguarde um minuto e tente de novo.";
@@ -372,6 +373,12 @@ function focusMeetingTitle() {
 
 // --- Pareamento (401) ------------------------------------------------------------------------
 
+function setPairTokenRevealed(revealed) {
+  dom.pairToken.type = revealed ? "text" : "password";
+  dom.pairToggle.setAttribute("aria-pressed", revealed ? "true" : "false");
+  dom.pairToggle.textContent = revealed ? "Esconder código" : "Mostrar código";
+}
+
 function requestPairing() {
   if (state.pairing) {
     return state.pairing;
@@ -381,13 +388,16 @@ function requestPairing() {
     dom.pairToken.value = "";
     dom.pairError.textContent = "";
     dom.pairSubmit.disabled = false;
+    setPairTokenRevealed(false);
     let busy = false;
 
     const finish = (paired) => {
       dom.pairForm.removeEventListener("submit", onSubmit);
       dom.pairCancel.removeEventListener("click", onCancel);
       dom.pairDialog.removeEventListener("cancel", onEscape);
+      dom.pairToggle.removeEventListener("click", onToggle);
       dom.pairToken.value = "";
+      setPairTokenRevealed(false);
       views.closeDialog(dom.pairDialog);
       state.pairing = null;
       if (opener && opener.isConnected) {
@@ -395,6 +405,7 @@ function requestPairing() {
       }
       resolve(paired);
     };
+    const onToggle = () => setPairTokenRevealed(dom.pairToken.type === "password");
     const onSubmit = async (event) => {
       event.preventDefault();
       if (busy) {
@@ -402,7 +413,7 @@ function requestPairing() {
       }
       const token = dom.pairToken.value.trim();
       if (!token) {
-        dom.pairError.textContent = "Digite o código de pareamento.";
+        dom.pairError.textContent = "Digite o código que aparece no PC, na janela em que você iniciou o Cras Atas.";
         focusElement(dom.pairToken);
         return;
       }
@@ -412,12 +423,12 @@ function requestPairing() {
       try {
         await api.pairToken(token);
         state.paired = true;
-        announce("Aparelho pareado com o PC.");
+        announce("Aparelho conectado ao PC.");
         refreshAuthUi();
         finish(true);
       } catch (error) {
         dom.pairError.textContent = error.status === 401
-          ? "Código incorreto. Confira o código exibido no terminal do PC."
+          ? "Código incorreto. Confira o código que aparece no PC, na janela em que você iniciou o Cras Atas."
           : errorMessage(error);
         dom.pairToken.select();
       } finally {
@@ -433,6 +444,7 @@ function requestPairing() {
     dom.pairForm.addEventListener("submit", onSubmit);
     dom.pairCancel.addEventListener("click", onCancel);
     dom.pairDialog.addEventListener("cancel", onEscape);
+    dom.pairToggle.addEventListener("click", onToggle);
     views.openDialog(dom.pairDialog, { focus: dom.pairToken });
   });
   return state.pairing;
@@ -764,7 +776,7 @@ function reloadCurrentView() {
 
 function describeCurrentBase() {
   const base = api.getApiBase();
-  return base || "Mesma origem (padrão)";
+  return base || "este computador (padrão)";
 }
 
 function openConnectionDialog() {
@@ -809,7 +821,7 @@ async function saveConnection(event) {
   const raw = dom.connectionUrl.value.trim();
   dom.connectionUrl.removeAttribute("aria-invalid");
   if (!raw) {
-    dom.connectionStatus.textContent = "Informe o endereço do PC ou use “Usar mesma origem (padrão)”.";
+    dom.connectionStatus.textContent = "Informe o endereço do PC ou use “Voltar ao padrão”.";
     dom.connectionUrl.setAttribute("aria-invalid", "true");
     focusElement(dom.connectionUrl);
     return;
@@ -847,7 +859,7 @@ async function saveConnection(event) {
       return;
     }
     dom.connectionStatus.textContent = isAbort(error) || isNetworkError(error)
-      ? "Não foi possível conectar a esse endereço. Confira se o servidor está rodando e se o celular está no Tailscale ou no mesmo Wi-Fi."
+      ? "Não foi possível conectar a esse endereço. Confira se o servidor está rodando e se o celular está na mesma rede do PC."
       : errorMessage(error, "O endereço respondeu, mas não parece ser o cras.atas.");
     dom.connectionUrl.setAttribute("aria-invalid", "true");
     focusElement(dom.connectionUrl);
@@ -875,7 +887,7 @@ function bindConnection() {
     api.resetApiBase();
     stopPlayer();
     closeConnectionDialog();
-    announce("Usando a mesma origem desta página.");
+    announce("Usando este computador (padrão).");
     await retryConnection();
   });
   window.addEventListener("online", () => retryConnection({ announceFailure: false }));
@@ -919,7 +931,7 @@ async function showPairingQr() {
   const raw = dom.qrBaseUrl.value.trim();
   dom.qrBaseUrl.removeAttribute("aria-invalid");
   if (!raw && isLoopbackHost(window.location.hostname)) {
-    dom.qrStatus.textContent = "No PC, 127.0.0.1 só funciona no próprio PC. Informe o endereço do Tailscale ou do Wi-Fi.";
+    dom.qrStatus.textContent = "No PC, 127.0.0.1 só funciona no próprio PC. Informe o endereço que o celular usa para abrir o app.";
     dom.qrBaseUrl.setAttribute("aria-invalid", "true");
     focusElement(dom.qrBaseUrl);
     return;
@@ -934,7 +946,7 @@ async function showPairingQr() {
     views.renderQrSvg(dom.qrSvgHost, {
       size: result.qr_size,
       path: result.qr_svg_path,
-      label: "QR code de pareamento do celular",
+      label: "QR code para conectar o celular",
     });
     const expiresInSec = Math.max(1, Number(result.expires_in_sec) || 300);
     state.qr = { expiresAt: Date.now() + expiresInSec * 1000, timer: null };
@@ -949,7 +961,7 @@ async function showPairingQr() {
       dom.qrBaseUrl.setAttribute("aria-invalid", "true");
       focusElement(dom.qrBaseUrl);
     } else if (error.status === 401) {
-      dom.qrStatus.textContent = "Só é possível gerar o QR code no próprio PC (ou em um aparelho já pareado).";
+      dom.qrStatus.textContent = "Só é possível gerar o QR code no próprio PC (ou em um aparelho já conectado).";
     } else if (isNetworkError(error)) {
       dom.qrStatus.textContent = "Sem conexão com o PC local.";
     } else {
@@ -995,18 +1007,18 @@ async function redeemPairTicket(ticket) {
     noteBackendResult();
     state.paired = true;
     paired = true;
-    announce("Aparelho pareado com o PC.");
+    announce("Aparelho conectado ao PC.");
   } catch (error) {
     noteBackendResult(error);
     if (error.status === 401) {
-      showAlert("Link de pareamento expirado ou já usado. Gere um novo QR code no PC.", "pair-ticket");
+      showAlert("Link de conexão expirado ou já usado. Gere um novo QR code no PC.", "pair-ticket");
     } else if (isNetworkError(error)) {
       showAlert(
         "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo.",
         "pair-ticket",
       );
     } else {
-      showAlert(errorMessage(error, "Não foi possível parear este aparelho."), "pair-ticket");
+      showAlert(errorMessage(error, "Não foi possível conectar este aparelho."), "pair-ticket");
     }
   }
   refreshAuthUi();
@@ -1024,7 +1036,7 @@ async function pairWithTicket(ticket) {
   const confirmed = await ensurePaired({ quiet: true });
   if (confirmed && !dom.alert.hidden && dom.alert.dataset.source === "pair-ticket") {
     clearAlert();
-    announce("Este aparelho já está pareado com o PC.");
+    announce("Este aparelho já está conectado ao PC.");
   }
 }
 
@@ -1122,7 +1134,7 @@ async function ensurePaired({ quiet = false } = {}) {
         noteBackendResult(error);
       }
     } else if (error.status === 401) {
-      showAlert("Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC.");
+      showAlert("Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela em que você iniciou o Cras Atas.");
     }
   }
   refreshAuthUi();
