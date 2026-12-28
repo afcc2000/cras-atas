@@ -1,6 +1,6 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **11ª emenda de 27/12/2026, G3 reaberto só para V17 (#115).** A décima emenda da DC-22 entrou pelo #231 e a V16 pelo #228. V17 pausada até aprovação e merge desta proposta. A DC-36 separa a promessa principal do detalhe técnico. O nome do gerador permanece no detalhe, com o teste atual intacto. Estados anteriores são históricos.
+> **12ª emenda, G3 reaberto só para V17 (#115).** A DC-36 entrou pelo #232. V17 aguarda aprovação e merge desta emenda sobre a área acionável de Privacidade. G1, G2, V7 e a lista fechada permanecem intactos.
 
 > **Nona emenda de 27/12/2026, mergeada (#226).** Após G3 #225 e V14 #223, a lista de 4.2 passou a permitir apenas o preparo do teste de teclado da V6 descrito na V15. Aprovada e mergeada em `e3c92e12`.
 
@@ -26,7 +26,7 @@
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
-| Base da emenda V17 (G3) | `sandbox/visual-liquid-glass` @ `fe0361ea3eea37358e7b2ffd816051c88b76832b` |
+| Base da emenda V17 (G3) | `sandbox/visual-liquid-glass` @ `42d1b9e208fcd21a7e1cc29f7218e89b988b2c8b` |
 | Base da emenda V15 | `sandbox/visual-liquid-glass` @ `a87d3e66a608ba0ef53c61540a5825474b43945e` |
 | Base da emenda V14 (G2 #224) | `sandbox/visual-liquid-glass` @ `3044eb106c480bfd288e6210a32ce5ef5db7be2b` |
 | Base original (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
@@ -146,7 +146,7 @@ flowchart LR
   V3 --> V4[V4 vidro ligado]
   V4 --> C[V5 a V9 componentes]
   C --> T1[V10 a V13 telas simples]
-  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9["G3 #226"] --> V15M["V15 #227"] --> G1V["G1 #229"] --> G2V16["G2 #230"] --> G3V16["G3 #231"] --> V16M["V16 #228"] --> G3V17["G3 DC-36"] --> T2[V17]
+  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9["G3 #226"] --> V15M["V15 #227"] --> G1V["G1 #229"] --> G2V16["G2 #230"] --> G3V16["G3 #231"] --> V16M["V16 #228"] --> G3V17["G3 #232"] --> G3A["G3 DC-08 e RNF-07"] --> T2[V17]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
   classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
@@ -315,7 +315,7 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | G4 pausado até merge G3 e sync do #223 | alto | Dev-1 (sênior) |
 | **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | pausada até aprovação e merge da nona emenda G3 | alto | Dev-1 (sênior) |
 | **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | mergeada (#228) | alto | Dev-1 (sênior) |
-| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | pausada até aprovação e merge do G3 da DC-36 | alto | Dev-1 (sênior) |
+| **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | pausada até aprovação e merge do G3 de DC-08 e RNF-07 | alto | Dev-1 (sênior) |
 | **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | depois da V17 | alto | Maestro, Design Critic e André |
 
 ### O que pode correr em paralelo
@@ -852,7 +852,7 @@ DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17
 | `frontend/js/views.js` | alterado | `renderPrivacyRuntime`; origem da ata vai de `minutesArticle` para `meetingHeader` |
 | `frontend/js/app.js` | alterado | Conexão dentro de Ajustes |
 | `frontend/js/ai-settings.js` | alterado | Aviso da IA em card opaco |
-| `frontend/css/app.css` | alterado | Cards e seções |
+| `frontend/css/app.css` | alterado | Cards, seções e alvo do link do rodapé |
 | `frontend/sw.js` | alterado | Número |
 | `tests/integration/test_frontend_visual_browser.py` | alterado | Provas e varredura final |
 | Testes: `W2S`, `AIS`, `AIM`, `CACHE` | alterado | Os outros, só o que está em 4.2 |
@@ -868,10 +868,19 @@ DC-32, DC-36. Dev-1 (sênior), risco alto, cache: `v26`. Branch `feat/visual-v17
 - **Comandos no G4.** `uv run pytest tests/unit/test_frontend_ai_minutes.py::test_privacy_text_is_local_when_ai_is_off -v` e `uv run pytest tests/integration/test_frontend_visual_browser.py::test_privacy_opens_with_a_short_card -v`. Ambos devem passar sem skips. A busca por literal no fonte sozinha não prova o que o usuário lê.
 - Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.
 - Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.
+- **DC-08 e RNF-07.** A linha visual mede 40 px. A V7 contém a caixa do link dentro dela (até 0,5 px de tolerância por lado, logo no máximo 41 px). O G2 mede o alvo e não prescreve a caixa DOM para esse teste. A regra de getBoundingClientRect().top da spec trata de posições iniciais. Medir separadamente a caixa visual e a superfície contínua que ativa o mesmo link, sem excluir nenhum controle da varredura.
+- **Somente em tela acima de 768 px**, ampliar em app.css a área do próprio .site-footer-link com pseudo-elemento transparente retangular, posicionado em relação ao link, mesma largura, alinhado pela base e com pelo menos 44 px de altura. Com borda superior de 1 px no rodapé, 39 px do link mais 5 px acima dão 44 px. Reservar espaço livre acima e abaixo no fluxo fora da linha para a extensão e o anel (2 px com recuo de 4 px, CA-DC15.2). Não deslocar controles sobre o conteúdo, duplicar link, mudar ordem, interceptar cliques por script ou criar rolagem lateral. Preservar texto, cor, destino e informação de CA-DC08.1–3.
+- **Prova em VB::test_final_sweep_scroll_contrast_target_and_focus.** Manter a matriz completa e a regra geral 44×44 px (56 px onde exigido). Nas cinco rotas, incluir 769×800 e 1265×800, IA simulada ligada e desligada, fontes prontas e rolagem no fim sem Tab. Registrar caixa do link e rodapé e limites efetivos do alvo em px CSS. Derivar o retângulo do pseudo-elemento pelos estilos computados e bloco de referência real, sem arredondar, descontar recortes e exigir largura e altura ≥44, inteiro na janela. A declaração CSS sozinha não prova o alvo.
+- **Bordas e interior.** No documento do app, exigir que elementFromPoint devolva o próprio link em toda a malha de centros de pixels (passo ≤1 px), incluindo uma faixa a 0,5 px por dentro das quatro bordas e os cantos. Verificar ausência de interseção com texto, controles vizinhos e barras pelos retângulos, inclusive sob a extensão. Checar que pontos 1 px por fora não acionam o link e que os vizinhos seguem acessíveis. Repetir com foco. Até 768 px, inclusive 320, 375 e 768, exigir display none, altura zero, sem alvo ou parada de Tab.
+- **Ativação.** Usar o mecanismo de entrada real do navegador de VB, compensando a posição do iframe. A partir de Gravar, clicar no centro, nos quatro cantos e nos pontos médios das quatro bordas internas, inclusive acima da caixa visual. Restaurar rota e rolagem e medir novamente antes de cada clique. Exigir #/privacidade e tela visível em cada caso. Tab e Shift+Tab alcançam e deixam o link na ordem, com anel inteiro sem corte ou cobertura, e Enter abre Privacidade. Não usar link.click() como prova da área.
+- **Controles negativos na mesma prova**, em páginas isoladas e descartáveis. Remover a extensão (39 px), reduzi-la para altura total de 43 px, cortar a faixa superior e cobrir um canto com outro alvo, um caso por vez. Exigir que a mesma verificação detecte cada defeito pela causa esperada. A página sem mutação deve passar. Se o espaço livre ou a prova faltar, parar G4 e devolver ao G3.
+- **G4, sem skips.** `uv run pytest tests/integration/test_frontend_visual_browser.py -k "footer_only_on_desktop or heading_focus_is_silent or last_control_and_focus or final_sweep_scroll_contrast_target_and_focus" -v` deve passar nos quatro testes.
 - **Testes novos:** `VB::test_settings_has_three_sections`, `VB::test_ai_consent_is_opaque_and_starts_unchecked`, `VB::test_privacy_opens_with_a_short_card`, `VB::test_final_sweep_scroll_contrast_target_and_focus`.
 - **Conferir no navegador:** Ajustes e Privacidade com a IA desligada e ligada (simulada, sem conta).
 
 ### 4.2 Testes atuais que podem mudar (lista fechada)
+
+V17 (DC-08 e RNF-07) usa apenas a nova varredura de 4.1 para essa prova. Nenhuma linha adicional. `VB::test_footer_only_on_desktop` e as provas de foco e rolagem da V7/V8 permanecem intactas.
 
 A emenda V5/V9 usa os testes novos de `VB` já previstos em 4.1. A simulação da V5 continua válida na V9. Nenhuma permissão adicional para alterar testes existentes, inclusive `W4R`.
 
@@ -1331,7 +1340,7 @@ git diff --check
 | RNF-04 | Sem suporte ao vidro | Mesmo resultado opaco depois de `deleteRule` no `@supports` | V4 | `VB::test_glass_falls_back_to_opaque` |
 | RNF-05 | Movimento reduzido | Duração computada ≤ 0,01 ms em diálogo, aba, seta, toque e gravação | V6, V7, V15 | `VB::test_motion_is_short_and_off_when_reduced` |
 | RNF-06 | Zoom | Em 640×400 e 195×422, `scrollWidth ≤ clientWidth`, foco livre, relógio e palavras visíveis (§4.2). Zoom real de 200% em §5.5 | V8, V14, V17 | `VB::test_short_or_narrow_window_keeps_navigation_in_flow`, `VB::test_player_is_one_line_and_a_native_range`, `VB::test_speakers_can_be_heard_and_named_with_transcript_closed`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
-| RNF-07 | Foco e alvo | Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px; alvo ≥ 44 px | V7, V8, V17 | `VB::test_last_control_and_focus_stay_clear_of_bars`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
+| RNF-07 | Foco e alvo | Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px e recuo de 4 px. Alvo ≥ 44×44 px, inclusive bordas acionáveis de Privacidade na linha de 40 px, sem corte ou sobreposição | V7, V8, V17 | `VB::test_last_control_and_focus_stay_clear_of_bars`, `VB::test_final_sweep_scroll_contrast_target_and_focus` |
 | RNF-08 | Desempenho | Desfoque ≤ 20 px no desktop e ≤ 14 px até 768; ≤ 2 superfícies de vidro fora de diálogo; nada animado nelas; arquivos novos ≤ 40 KB. No Android intermediário, ver a seção 5.4 | V1, V4 | `VB::test_blur_and_surface_limits`, `GR::test_new_files_stay_within_40_kb` |
 | RNF-09 | Segurança | CSP igual, nenhum pedido externo, DOM só por `textContent` e `createElementNS` | todas | `VB::test_icons_are_local_named_and_share_one_style`, `STATIC` inteiro |
 | RNF-10 | LGPD | Nenhum dado de reunião no navegador; trava de consentimento igual; só dado fictício em teste | V1, V15 | `W3G::test_no_meeting_data_in_local_storage`, `VB::test_consent_order_height_and_lock` |
