@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass. 11ª emenda ao G3, V17.
+# spec-kit.yaml: visual-liquid-glass. 12ª emenda ao G3, V17.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto só para V17 após #231 e #228.'
+status: 'G3 reaberto só para V17 após #232 para DC-08 e RNF-07.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: fe0361ea3eea37358e7b2ffd816051c88b76832b
+base_sha: 42d1b9e208fcd21a7e1cc29f7218e89b988b2c8b
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-27T22:58:23-03:00'
+locked_at: '2026-12-27T23:36:44-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -101,6 +101,7 @@ g3:
       evidence: 'plan.md §§4.1, 4.2, 5 e 5.5; spec.md RF-24, CA-DC22.1–.5 e seção V16; revisão do #228.'
       approval: 'novo G3 por @afcc2000'
     - {date: '2026-12-27', code_read_sha: fe0361ea3eea37358e7b2ffd816051c88b76832b, slices: [V17], what: 'DC-36 preserva o gerador apenas nos detalhes. Lista fechada intacta.', evidence: 'RF-27, plan.md 4.1 e 4.2, views.js:340 e test_frontend_ai_minutes.py:87', approval: 'novo G3 por @afcc2000'}
+    - {date: '2026-12-27', code_read_sha: 42d1b9e208fcd21a7e1cc29f7218e89b988b2c8b, slices: [V17], what: 'Área acionável do link Privacidade sem alterar a caixa visual ou 4.2.', evidence: 'DC-08, RNF-07, CA-DC15.2 e VB:2031–2063', approval: 'novo G3 por @afcc2000'}
   until_approved: 'V17 pausada até aprovação e merge desta emenda G3 na sandbox.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
@@ -1214,7 +1215,7 @@ slices:
     name: Ajustes, Privacidade e varredura final
     wave: 17
     released: false
-    status: pausada até aprovação e merge do G3 da DC-36
+    status: pausada até aprovação e merge do G3 de DC-08 e RNF-07
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1229,7 +1230,7 @@ slices:
       - {path: frontend/js/views.js, action: alterado, responsibility: 'renderPrivacyRuntime; origem da ata vai de minutesArticle para meetingHeader'}
       - {path: frontend/js/app.js, action: alterado, responsibility: Conexão dentro de Ajustes}
       - {path: frontend/js/ai-settings.js, action: alterado, responsibility: Aviso da IA em card opaco}
-      - {path: frontend/css/app.css, action: alterado, responsibility: Cards e seções}
+      - {path: frontend/css/app.css, action: alterado, responsibility: 'Cards, seções e alvo do link do rodapé'}
       - {path: frontend/sw.js, action: alterado, responsibility: Número}
       - {path: tests/integration/test_frontend_visual_browser.py, action: alterado, responsibility: Provas e varredura final}
       - {path: tests/unit/test_frontend_wave2_safety.py, action: alterado, responsibility: Lista fechada}
@@ -1248,6 +1249,12 @@ slices:
       - 'Em VB::test_privacy_opens_with_a_short_card, simular sem conta nem envio. Fechado: nenhum rótulo técnico nos cards. Aberto: conferir o valor visível associado a Gerador da ata. local_extractive sem serviço externo exige “Local extrativo (sem internet)” e “100% local no seu PC”. Claude/Anthropic, ChatGPT/OpenAI e openai_compatible com serviço externo ativo exigem identificação distinta, sem os dois textos locais. Mesmo fechado, o primeiro card informa o envio do texto e preserva o aviso de áudio no PC nos três casos externos. Voltar ao local limpa o aviso de envio. Verificar dt/dd, ocultação ao fechar e serviço compatível sem atribuir destino à OpenAI.'
       - 'Nada some: o PR traz a lista de informações antes e depois, uma por linha, com o lugar novo.'
       - 'Fecha com a varredura final das cinco rotas nas cinco janelas: rolagem lateral, contraste, alvo e foco.'
+      - 'DC-08 e RNF-07. A linha visual mede 40 px. A V7 contém a caixa do link dentro dela (até 0,5 px de tolerância por lado, logo no máximo 41 px). O G2 mede o alvo e não prescreve a caixa DOM para esse teste. A regra de getBoundingClientRect().top da spec trata de posições iniciais. Medir separadamente a caixa visual e a superfície contínua que ativa o mesmo link, sem excluir nenhum controle da varredura.'
+      - 'Somente em tela acima de 768 px, ampliar em app.css a área do próprio .site-footer-link com pseudo-elemento transparente retangular, posicionado em relação ao link, mesma largura, alinhado pela base e com pelo menos 44 px de altura. Com borda superior de 1 px no rodapé, 39 px do link mais 5 px acima dão 44 px. Reservar espaço livre acima e abaixo no fluxo fora da linha para a extensão e o anel (2 px com recuo de 4 px, CA-DC15.2). Não deslocar controles sobre o conteúdo, duplicar link, mudar ordem, interceptar cliques por script ou criar rolagem lateral. Preservar texto, cor, destino e informação de CA-DC08.1–3.'
+      - 'Prova em VB::test_final_sweep_scroll_contrast_target_and_focus. Manter a matriz completa e a regra geral 44×44 px (56 px onde exigido). Nas cinco rotas, incluir 769×800 e 1265×800, IA simulada ligada e desligada, fontes prontas e rolagem no fim sem Tab. Registrar caixa do link e rodapé e limites efetivos do alvo em px CSS. Derivar o retângulo do pseudo-elemento pelos estilos computados e bloco de referência real, sem arredondar, descontar recortes e exigir largura e altura ≥44, inteiro na janela. A declaração CSS sozinha não prova o alvo.'
+      - 'Bordas e interior. No documento do app, exigir que elementFromPoint devolva o próprio link em toda a malha de centros de pixels (passo ≤1 px), incluindo uma faixa a 0,5 px por dentro das quatro bordas e os cantos. Verificar ausência de interseção com texto, controles vizinhos e barras pelos retângulos, inclusive sob a extensão. Checar que pontos 1 px por fora não acionam o link e que os vizinhos seguem acessíveis. Repetir com foco. Até 768 px, inclusive 320, 375 e 768, exigir display none, altura zero, sem alvo ou parada de Tab.'
+      - 'Ativação. Usar o mecanismo de entrada real do navegador de VB, compensando a posição do iframe. A partir de Gravar, clicar no centro, nos quatro cantos e nos pontos médios das quatro bordas internas, inclusive acima da caixa visual. Restaurar rota e rolagem e medir novamente antes de cada clique. Exigir #/privacidade e tela visível em cada caso. Tab e Shift+Tab alcançam e deixam o link na ordem, com anel inteiro sem corte ou cobertura, e Enter abre Privacidade. Não usar link.click() como prova da área.'
+      - 'Controles negativos na mesma prova, em páginas isoladas e descartáveis. Remover a extensão (39 px), reduzi-la para altura total de 43 px, cortar a faixa superior e cobrir um canto com outro alvo, um caso por vez. Exigir que a mesma verificação detecte cada defeito pela causa esperada. A página sem mutação deve passar. Se o espaço livre ou a prova faltar, parar G4 e devolver ao G3.'
     new_tests:
       - tests/integration/test_frontend_visual_browser.py::test_settings_has_three_sections
       - tests/integration/test_frontend_visual_browser.py::test_ai_consent_is_opaque_and_starts_unchecked
@@ -1443,7 +1450,7 @@ acceptance_criteria:
       'tests/integration/test_frontend_visual_browser.py::test_speakers_can_be_heard_and_named_with_transcript_closed',
       'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus'],
     manual: 'Edge com zoom nativo de 200%. Registrar separadamente emulação, aparelhos e leitores (§5.5).'}
-  - {id: AC-RNF-07, rnf: RNF-07, slice: 'V7, V8, V17', description: 'Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px; alvo ≥ 44 px', tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars',
+  - {id: AC-RNF-07, rnf: RNF-07, slice: 'V7, V8, V17', description: 'Todo controle alcançado por Tab, focado, inteiro e com anel de 2 px e recuo de 4 px. Alvo ≥ 44×44 px, inclusive bordas acionáveis de Privacidade na linha de 40 px, sem corte ou sobreposição', tests: ['tests/integration/test_frontend_visual_browser.py::test_last_control_and_focus_stay_clear_of_bars',
       'tests/integration/test_frontend_visual_browser.py::test_final_sweep_scroll_contrast_target_and_focus']}
   - {id: AC-RNF-08, rnf: RNF-08, slice: 'V1, V4', description: 'Desfoque ≤ 20 px no desktop e ≤ 14 px até 768; ≤ 2 superfícies de vidro fora de diálogo; nada animado nelas; arquivos novos ≤ 40 KB. No Android
       intermediário, ver a seção 5.4', tests: ['tests/integration/test_frontend_visual_browser.py::test_blur_and_surface_limits', 'tests/unit/test_frontend_glass_rule.py::test_new_files_stay_within_40_kb']}
