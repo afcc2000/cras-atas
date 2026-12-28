@@ -6,6 +6,7 @@
 - **ADRs relacionadas:** ADR-0001 (PWA sem Node), ADR-0007 (conexão e pareamento), ADR-0008 (entregável primeiro), ADR-0010 (áudio)
 - **Planos de que depende:** Onda 4 (`demo-e-acabamento-ui`, `plan.md` @ `f438d598`) e Ata com IA (`ata-ia-assinatura`, `plan.md` @ `f5eb7f62`)
 - **Data:** 2026-12-23 · **Autor:** Arquiteto (Gate G2)
+- **Emenda G1 da DC-22:** [`intent.md`](intent.md) alterado pelo [PR #229](https://github.com/afcc2000/cras-atas/pull/229) (`bce983e6`) e incorporado a esta spec na emenda G2 da V16 (2026-12-27)
 
 > **Em uma frase:** o conteúdo continua papel opaco; só a navegação, a barra do editor, o player e os diálogos viram vidro, e cada um deles nasce opaco e só fica translúcido quando é seguro.
 >
@@ -61,7 +62,7 @@ Todos vêm da tabela de itens do intent. O rastreio completo, item por item, est
 | **RF-21** | A barra do editor é baixa e fica acima do teclado do celular. | DC-24 |
 | **RF-22** | No Histórico, as reuniões aparecem antes dos controles pesarem, agrupadas por mês, com exclusão longe do toque principal e saída quando a busca não acha nada. | DC-20, DC-28, DC-35 |
 | **RF-23** | Em Gravar, o aviso vem antes dos campos opcionais, a importação só pede dados depois do arquivo e a gravação é visível de longe. | DC-23, DC-26, DC-27 |
-| **RF-24** | Conexão, pareamento e falta de conexão usam palavras de quem está com o celular na mão. | DC-21, DC-22, DC-25 |
+| **RF-24** | Conexão, pareamento e falta de conexão usam palavras de quem está com o celular na mão. O diálogo de pareamento e as mensagens de recuperação dizem onde está o código sem jargão: no PC, na janela em que você iniciou o Cras Atas; a conexão funciona por código ou por QR. | DC-21, DC-22, DC-25 |
 | **RF-25** | Processamento, falha e ausência de fala mostram uma informação principal, uma vez só. | DC-33, DC-34 |
 | **RF-26** | Ajustes reúne Aparência, Conexão e Ata com IA na aba que a `F1` já cria. | DC-32 |
 | **RF-27** | Privacidade abre com a promessa principal e guarda o detalhe técnico fechado, sem perder informação. | DC-36 |
@@ -332,6 +333,15 @@ São **seis**, não quatro: consentimento, confirmação, pareamento, conexão, 
 | **Ajustes** | Três seções: Aparência, Conexão e Ata com IA. Reaproveita a tela e a rota `configuracoes` da `F1`; não cria outra |
 | **Privacidade** | Card "Suas reuniões ficam no seu PC." seguido de quatro cards. Com a IA ligada, o primeiro card inclui a frase de envio já aprovada em F1/F2, para a promessa não ficar falsa. "Detalhes técnicos" recebe espaço livre em GB inteiros (1 GB = 1.024 MB), motor e o nome do guia |
 
+### V16: onde está o código (emenda G1 da DC-22, #115)
+
+- **Onde o código aparece.** `scripts/start-local.ps1:193` imprime o código no bloco `CODIGO DE PAREAMENTO` da janela em que o script foi iniciado no PC (o terminal), quando o app é aberto para o celular (`-ExposeTailscale` ou `-ExposeLan`). Ele não aparece na janela do Cras Atas. Logo, "a janela em que você iniciou o Cras Atas" é a janela do PC em que o app foi iniciado, não a janela do app.
+- **Diálogo de pareamento.** Título "Conectar este celular". Texto exato do intent: "No PC, procure o código na janela em que você iniciou o Cras Atas. Digite o código aqui." O botão mostra e esconde o código (`CA-DC22.2`), o erro fica logo abaixo do campo (`CA-DC22.3`) e o restante do fluxo mantém o verbo "conectar".
+- **Mensagens de recuperação.** O campo vazio, o código incorreto e o aviso de aparelho ainda não conectado usam a mesma indicação de onde está o código, em palavras do dia a dia. Nenhuma delas aponta "a janela do cras.atas" nem usa jargão de linha de comando ("terminal", "console", "prompt", "token", "script", "variável"). As frases exatas ficam no G3.
+- **Os dois caminhos continuam.** A conexão por código manual, sem QR, precisa funcionar sozinha, e a conexão por QR continua disponível. O código é senha: não vai para log, URL, armazenamento local nem evidência.
+- **Prova no G4 (`CA-DC22.5`).** Em um segundo aparelho real, seguindo apenas o texto do diálogo e das mensagens de recuperação, localizar e usar o código no PC sem usar o QR e concluir a conexão. Depois, conectar também por QR. Registrar aparelho, versão, resultado e se o texto bastou, sem expor o código.
+- **Reflexos no G3.** O plano (§V16 e tabela "Textos que mudam"), os critérios e o `spec-kit.yaml` trocam "na janela do cras.atas" pela indicação do intent, alinham as mensagens de recuperação e a lista fechada de testes que podem mudar; a verificação da V16 passa a cobrir diálogo, recuperação e os dois caminhos no segundo aparelho. O código e os testes só mudam na retomada do G4, depois do G3 mergeado.
+
 ### V14 em janela estreita (decisão de André, #115)
 
 - **DC-30.** Compare a largura interna disponível, descontados bordas e recuos, com a soma de dois alvos de 44 px, ambos os espaços entre itens e a largura natural do texto atual completo na fonte original. Na igualdade ou acima, mantenha tudo em uma linha, tempo à direita. Abaixo, mantenha botão e barra juntos e mova apenas o relógio. Reavalie ao redimensionar e ao mudar o tempo. Preserve fontes, foco, ordem de teclado e leitura. Com erro, mantenha o alerta e a ação de tentar novamente acessíveis, sem encobrir a fala focada (#99 e #100).
@@ -377,7 +387,7 @@ Os 34 itens de dentro têm requisito, critério e medida. DC-05 e DC-17 são da 
 | **DC-19** Exclusão | RF-13 | `CA-DC19.1` Fundo `#9E2F1B`, texto `#F2F5F7`, 6,67:1, lixeira. `CA-DC19.2` Foco em "Cancelar"; Enter logo ao abrir cancela e nenhuma exclusão é enviada. `CA-DC19.3` Depois de fechar, outro uso do diálogo não é vermelho | N |
 | **DC-20** Busca | RF-22 | `CA-DC20.1` Primeira reunião até 300 px. `CA-DC20.2` Campo 56 px, "Buscar" 44 px dentro. `CA-DC20.3` Contagem 16 px abaixo. `CA-DC20.4` "Limpar" em `#43494F`, com nome. `CA-DC20.5` Enter e botão buscam | N |
 | **DC-21** Conexão | RF-24 | `CA-DC21.1` Nenhum "origem", "tailnet" ou `Docs/` no texto visível. `CA-DC21.2` "Servidor em uso: este computador (padrão)" e a dica da crítica. `CA-DC21.3` Testar e salvar, Fechar e Voltar ao padrão com os três tipos | N, U |
-| **DC-22** Pareamento | RF-24 | `CA-DC22.1` Título e texto do intent. `CA-DC22.2` Botão mostra e esconde o código, com `aria-pressed`. `CA-DC22.3` Erro logo abaixo do campo, ligado por `aria-describedby`. `CA-DC22.4` Nenhum "parear" ou "terminal" no texto visível. `CA-DC22.5` Conexão real com segundo aparelho | N, U; H para 22.5 |
+| **DC-22** Pareamento | RF-24 | `CA-DC22.1` Título e texto do intent ("No PC, procure o código na janela em que você iniciou o Cras Atas. Digite o código aqui."); as mensagens de recuperação do código (campo vazio, código incorreto e aparelho ainda não conectado) repetem a mesma indicação, sem jargão e sem apontar a janela do app. `CA-DC22.2` Botão mostra e esconde o código, com `aria-pressed`. `CA-DC22.3` Erro logo abaixo do campo, ligado por `aria-describedby`. `CA-DC22.4` Nenhum "parear" ou "terminal" no texto visível. `CA-DC22.5` Em segundo aparelho real, localizar e usar o código seguindo o texto, sem usar o QR, e conectar também por QR, sem expor o código na evidência | N, U; H para 22.5 |
 | **DC-23** Aviso de gravação | RF-23 | `CA-DC23.1` Ordem do design. `CA-DC23.2` ≤ 480 px sem a linha da IA. `CA-DC23.3` Com a linha da IA, confirmação e "Iniciar gravação" visíveis sem rolar em 375 x 667. `CA-DC23.4` Sem a marca não inicia por clique, Enter ou script de teste | N |
 | **DC-24** Editor | RF-21 | `CA-DC24.1` Barra ≤ 80 px sem área segura, dois botões de 48 px lado a lado. `CA-DC24.2` Com `--keyboard-inset` simulado, a barra sobe o mesmo valor e o último campo cabe inteiro acima dela. `CA-DC24.3` Igual com teclado real | N; H para 24.3 |
 | **DC-25** Sem conexão | RF-24 | `CA-DC25.1` ≤ 150 px, opaco. `CA-DC25.2` Textos do intent, `role="alert"` mantido. `CA-DC25.3` Etiqueta do topo muda junto. `CA-DC25.4` A regra de foco da Onda 3 continua | N |
@@ -430,7 +440,7 @@ Nenhum pode perder garantia. O PR de cada fatia mostra, para cada teste alterado
 | **iPhone, Safari** | Vidro com prefixo; área segura; teclado no editor; opção própria; VoiceOver no player (ajuste por gesto); app instalado |
 | **Windows, Edge** | Zoom real de 200%; tema de contraste; teclado em todas as telas e seis diálogos; Narrador ou NVDA; PDF de `curta` e `longa`; dois tons atrás do vidro |
 | **Windows, Firefox** | Tela completa, com vidro ou opaca; `range`; impressão |
-| **Segundo aparelho** | Conexão por código e QR; rede desligada e religada |
+| **Segundo aparelho** | Seguindo o texto do diálogo e das mensagens de recuperação, localizar e usar o código no PC sem usar o QR e conectar; conectar também por QR; registrar sem expor o código; rede desligada e religada |
 
 O registro diz aparelho, versão, resultado e medida. Sem captura, nome de aparelho pessoal, endereço ou dado real. O que não puder ser testado entra como **não testado**, nunca como aprovado.
 
@@ -482,7 +492,7 @@ flowchart LR
 5. **Som sem controle.** "Ouvir" toca com o player escondido no acordeão. Por isso o botão vira "Pausar" (CA-DC31.2).
 6. **`backdrop-filter` cria novo referencial de posição** para filhos fixos e absolutos. Nada fixo pode morar dentro de barra de vidro; o menu "Mais" está fora por isso também.
 7. **Documentos históricos repetem o veto** (specs do MVP, do acesso móvel e da Onda 2, e o `spec-kit.yaml` do MVP). Não são reescritos. A ADR-0014 diz o que vale daqui em diante.
-8. **Textos de ajuda ficam desatualizados** com DC-21 e DC-22: `Docs/ACESSO-MOBILE.md` cita "Parear este aparelho" e `Docs/PRIVACY.md` cita "Usar mesma origem (padrão)". A fatia que muda a tela muda o guia. Se a tela impressa pelo `start-local.ps1` não mostrar o código "na janela do cras.atas", o texto da DC-22 confunde: conferir no G4.
+8. **Textos de ajuda ficam desatualizados** com DC-21 e DC-22: `Docs/ACESSO-MOBILE.md` cita "Parear este aparelho" e `Docs/PRIVACY.md` cita "Usar mesma origem (padrão)". A fatia que muda a tela muda o guia. **Emenda G1 da DC-22:** o código é impresso por `scripts/start-local.ps1:193` na janela em que o script foi iniciado no PC, não na janela do app; o texto antigo "na janela do cras.atas" levava ao lugar errado. O diálogo e as mensagens de recuperação passam a usar "na janela em que você iniciou o Cras Atas", como no intent. O G3 alinha as frases e a verificação; o G4 prova o caminho manual sem QR e o QR em segundo aparelho real, sem expor o código.
 9. **O visual herda atrasos.** Pela Onda 4, a #100 pode sair da `W5` se faltar tempo. O player do visual não começa sem ela.
 10. **Dois erros em `/audio`** vistos no console pela crítica seguem sem causa conhecida. Não são do visual, mas podem confundir o G4 do player.
 11. **Nada foi medido no visual novo**, porque ele ainda não existe. Contraste é cálculo, e os limites de desempenho são proposta.
@@ -537,6 +547,7 @@ Nenhuma trava este G2. As cinco decisões dele já estão no intent e não se re
 | Gravar sem confirmação ou excluir por engano | Baixa | Alto | CA-DC23.4, CA-DC19.2 e CA-DC28.3; fatias com Dev sênior e revisão dedicada |
 | Checagem nova deixar vidro escapar | Média | Médio | 22 defeitos propositais e veto antigo mantido |
 | Leitura ruim sobre vidro | Baixa | Alto | Alfa travado, pior fundo, conteúdo sempre opaco, opção própria |
+| Código procurado na janela errada | Média | Médio | Diálogo e recuperação com a indicação do intent e prova manual sem QR em segundo aparelho real (CA-DC22.5) |
 | Celular lento | Média | Médio | Limites de projeto, medida comparativa e plano B |
 | Teclado cobrir o editor no iPhone | Média | Médio | `--keyboard-inset` e teste em aparelho |
 | Teste perder garantia ao ser ajustado | Média | Alto | Tabela de garantias por PR |

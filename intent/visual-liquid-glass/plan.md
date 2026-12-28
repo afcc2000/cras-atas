@@ -1,6 +1,8 @@
 # plan.md: `visual-liquid-glass` (gate G3)
 
-> **Nona emenda de 27/12/2026, G3 reaberto só para V15 (#115).** Após G3 #225 e V14 #223, a lista de 4.2 passa a permitir apenas o preparo do teste de teclado da V6 descrito na V15. Implementação pausada até aprovação e merge desta emenda por @afcc2000. Os estados das emendas anteriores são históricos.
+> **Décima emenda de 27/12/2026, G3 reaberto só para V16 (#115).** A V16 está em G4 no draft [#228](https://github.com/afcc2000/cras-atas/pull/228), parado pela revisão. O [G1 #229](https://github.com/afcc2000/cras-atas/pull/229) corrigiu a DC-22 no intent e o [G2 #230](https://github.com/afcc2000/cras-atas/pull/230) alinhou a spec: o código aparece na janela em que o Cras Atas foi iniciado no PC, não na janela do app. Esta emenda alinha a seção V16, a tabela "Textos que mudam", os critérios e a verificação manual. Implementação pausada até aprovação e merge desta emenda por @afcc2000. Os estados das emendas anteriores são históricos.
+
+> **Nona emenda de 27/12/2026, mergeada (#226).** Após G3 #225 e V14 #223, a lista de 4.2 passou a permitir apenas o preparo do teste de teclado da V6 descrito na V15. Aprovada e mergeada em `e3c92e12`.
 
 > **Oitava emenda de 27/12/2026, mergeada (#225).** A V13 entrou pelo #222. O G2 do [#224](https://github.com/afcc2000/cras-atas/pull/224) corrige RF-19/DC-30, RF-20/DC-31 e RNF-06 após o [QA do #223](https://github.com/afcc2000/cras-atas/pull/223#issuecomment-8120818741) em `2dae9ef9658e9e883d1e1e7f10be1766dda4429e`.
 
@@ -24,6 +26,7 @@
 | --- | --- |
 | Slug | `visual-liquid-glass` |
 | Issue | #115 |
+| Base da emenda V16 (G3) | `sandbox/visual-liquid-glass` @ `c833266777f33854ffb5c263c9a0d75abd5cf4df` |
 | Base da emenda V15 | `sandbox/visual-liquid-glass` @ `a87d3e66a608ba0ef53c61540a5825474b43945e` |
 | Base da emenda V14 (G2 #224) | `sandbox/visual-liquid-glass` @ `3044eb106c480bfd288e6210a32ce5ef5db7be2b` |
 | Base original (G2) | `sandbox/visual-liquid-glass` @ `f71acddf1fb7e2e59132b365e6fe509ba334c9fd` (spec: PR #123; WSJF: PR #124) |
@@ -42,7 +45,7 @@
 | Item | Total |
 | --- | --- |
 | Escopo original do G3 #200 | 16: V0 e V3 a V17 |
-| Já mergeadas na base do #223 inclusive | 16: V0a e V0 a V14. V15 pausada e V16 a V17 na fila |
+| Já mergeadas na base do #230 inclusive | 17: V0a e V0 a V15. V16 pausada em G4 e V17 na fila |
 | Fatias no total | 19 (V0a e V0 a V17), mais a etapa final `VF` |
 | Itens da crítica | 36: 34 feitos aqui, DC-05 e DC-17 já feitos na Onda 4 |
 | Critérios de aceite | 126 dos 34 itens, 6 da DC-17 e a conferência da DC-05 |
@@ -75,7 +78,7 @@
 | 7 | "Devolve as 23 reuniões" | O histórico carrega 20 por página | A contagem volta a 23 e "Carregar mais" traz o resto (V12) |
 | 8 | Botões com ícone | Quatro lugares trocam o texto com `textContent`, o que apaga o ícone | `setButtonLabel()` (V5) |
 | 9 | Cache: "próximo número livre" | `v10` na origem. O rollback da `A1` reserva o `v11` | A fila vai de `v12` a `v26`; o `v11` nunca é do visual (seção 2.3) |
-| 10 | "Na janela do cras.atas" | `start-local.ps1:193` mostra o código num terminal, sem esse nome na janela | Texto da spec fica; conferir no G4 (seção 5.5) |
+| 10 | "Na janela do cras.atas" | `scripts/start-local.ps1:193` imprime o código no bloco `CODIGO DE PAREAMENTO` da janela em que o script foi iniciado no PC (o console), não na janela do Cras Atas | Emenda G1 da DC-22 (#229) e G2 (#230): diálogo e mensagens de recuperação dizem "na janela em que você iniciou o Cras Atas"; prova manual sem QR e por QR em segundo aparelho real (CA-DC22.5, seção 5.5) |
 | 11 | 320 px sem rolagem lateral | `html` e `body` têm `min-width: 320px` (`app.css:10` e `:20`). Com a barra de rolagem clássica do desktop sobram 305 px, e a página rola de lado. Já era assim antes da `A1` | A V8 tira os dois (DC-06.1 e RNF-06) |
 | 12 | Nenhum "parear", "terminal", "origem" ou "tailnet" visível, e `ai-text.js` sem mudança | A crítica dá só parte das frases novas. Duas frases de `ai-text.js` dizem "pareados" e "Pareie" (linhas 47 e 107) | Tabela com todas as trocas na V16. As duas de `ai-text.js` ficam, pela regra da própria spec |
 | 13 | Origem da ata junto da data | A `F2` pôs a origem no começo do artigo da ata, e `AIM::test_engine_labels` fixa o lugar | A V17 move só essa linha para o cabeçalho, com o mesmo texto e a mesma classe |
@@ -143,16 +146,16 @@ flowchart LR
   V3 --> V4[V4 vidro ligado]
   V4 --> C[V5 a V9 componentes]
   C --> T1[V10 a V13 telas simples]
-  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9[G3 V15] --> T2[V15 a V17]
+  T1 --> G2V["G2 #224"] --> G3V["G3 #225"] --> SYNC["V14 #223"] --> G3N9["G3 #226"] --> V15M["V15 #227"] --> G1V["G1 #229"] --> G2V16["G2 #230"] --> G3V16["G3 V16"] --> T2[V16 e V17]
   T2 --> VF[VF aparelhos reais e Design Critic]
   VF --> R[Release e G5 do André]
   classDef livre fill:#e6f4ea,stroke:#1e7e34,color:#0f1113
   classDef feito fill:#eceff1,stroke:#43494f,color:#0f1113
-  class G3N9,T2 livre
-  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V,G3V,SYNC feito
+  class G3V16,T2 livre
+  class V0a,V1,V2,F2,AJ,G3N,V0,V3,V4,C,T1,G2V,G3V,SYNC,G3N9,V15M,G1V,G2V16 feito
 ```
 
-Em cinza, o que já está mergeado. Em verde, os próximos passos. A V15 aguarda aprovação e merge da nona emenda G3.
+Em cinza, o que já está mergeado. Em verde, os próximos passos. A V16 aguarda aprovação e merge da décima emenda G3.
 
 **A ordem DC-01/02/03/17 primeiro está respeitada:** DC-17 já está no código; DC-01 é a V1; DC-02 e DC-03 são a V4, junto com a DC-04. Só entram antes delas V2 (teste) e V3 (mudança sem efeito na tela).
 
@@ -311,7 +314,7 @@ Arquivos por nome curto; o caminho completo está nas seções 1 e 4. Da V3 em d
 | **V13** | Processando, falha e sem fala (DC-33, DC-34) | `views.js`, `app.css`, `app.js` | V12 | mergeada (#222) | médio | Dev-3 (padrão) |
 | **V14** | Player e nomes dos falantes (DC-30, DC-31) | `player.js`, `views.js`, `app.js`, `app.css`, `glass.css` | V13 | G4 pausado até merge G3 e sync do #223 | alto | Dev-1 (sênior) |
 | **V15** | Gravar, gravando e aviso de gravação (DC-27, DC-26, DC-23) | `index.html`, `app.js`, `app.css` | V14 | pausada até aprovação e merge da nona emenda G3 | alto | Dev-1 (sênior) |
-| **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | liberada, na ordem | alto | Dev-1 (sênior) |
+| **V16** | Conexão, pareamento e aviso sem conexão (DC-21, DC-22, DC-25) | `index.html`, `app.js`, `app.css`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md` | V15 | pausada em G4 (#228) até aprovação e merge da décima emenda G3 | alto | Dev-1 (sênior) |
 | **V17** | Ajustes, Privacidade e varredura final (DC-32, DC-36) | `index.html`, `views.js`, `app.js`, `ai-settings.js`, `app.css` | V16 | liberada, na ordem | alto | Dev-1 (sênior) |
 | **VF** | Aparelhos reais, Design Critic e correções | nenhum; correção vira fatia nova | V17 | depois da V17 | alto | Maestro, Design Critic e André |
 
@@ -796,18 +799,20 @@ DC-21, DC-22, DC-25. Dev-1 (sênior), risco alto, cache: `v25`. Branch `feat/vis
 | `frontend/sw.js` | alterado | Número |
 | Testes: `VB`, `W3C`, `AL`, `CACHE` | alterado | `VB` ganha os testes novos; os outros, só o que está em 4.2 |
 
+- **Emenda G1 da DC-22 (G2 #230).** `scripts/start-local.ps1:193` imprime o código no bloco `CODIGO DE PAREAMENTO` da janela em que o script foi iniciado no PC (o console), quando o app é aberto para o celular (`-ExposeTailscale` ou `-ExposeLan`). Ele não aparece na janela do Cras Atas. Diálogo e mensagens de recuperação usam a indicação do intent, sem jargão, e não apontam a janela do app.
 - **Só texto e aparência.** Rotas `/auth/*`, cookie, código, limite de tentativas e `localStorage["cras_api_base"]` não mudam.
 - Conexão: "Servidor em uso: este computador (padrão)"; dica "Só preencha se o app foi aberto por outro endereço. Copie o endereço mostrado no PC."; botões "Testar e salvar" (principal), "Fechar" (secundário) e "Voltar ao padrão" (discreto).
-- Pareamento: "Conectar este celular" e "Digite o código que aparece no PC, na janela do cras.atas."; botão mostra e esconde o código com `aria-pressed`; ao fechar, volta a esconder; erro logo abaixo do campo, por `aria-describedby`.
+- Pareamento: "Conectar este celular" e "No PC, procure o código na janela em que você iniciou o Cras Atas. Digite o código aqui."; botão mostra e esconde o código com `aria-pressed`; ao fechar, volta a esconder; erro logo abaixo do campo, por `aria-describedby`.
+- **Recuperação com a mesma indicação.** O campo vazio (`app.js:398`), o código incorreto (`app.js:413`) e o aviso de aparelho ainda não conectado (`app.js:1113`) repetem onde está o código, sem jargão e sem apontar a janela do app. As frases exatas estão na tabela abaixo; `CA-DC22.2` a `CA-DC22.4` continuam valendo.
 - Banner: "Sem conexão com o PC", "Veja se o PC está ligado e com o cras.atas aberto.", "Tentar de novo" e "Ajustar conexão". Até 150 px, opaco, `role="alert"`. A etiqueta do topo muda junto. A regra de foco da Onda 3 fica.
 - **Textos que mudam, um a um.** Linhas da origem `3005e6b7`. O que a crítica não escreveu está aqui, e **aprovar este G3 aprova estas frases**. Copiar sem mudar palavra.
 
 | Onde | Hoje | Passa a ser |
 | --- | --- | --- |
 | `app.js:338` | Este aparelho precisa ser pareado com o PC para continuar. | Este aparelho precisa ser conectado ao PC para continuar. |
-| `app.js:398` | Digite o código de pareamento. | Digite o código que aparece no PC. |
+| `app.js:398` | Digite o código de pareamento. | Digite o código que aparece no PC, na janela em que você iniciou o Cras Atas. |
 | `app.js:408` e `988` | Aparelho pareado com o PC. | Aparelho conectado ao PC. |
-| `app.js:413` | Código incorreto. Confira o código exibido no terminal do PC. | Código incorreto. Confira o código que aparece no PC, na janela do cras.atas. |
+| `app.js:413` | Código incorreto. Confira o código exibido no terminal do PC. | Código incorreto. Confira o código que aparece no PC, na janela em que você iniciou o Cras Atas. |
 | `app.js:757` e `index.html:536` | Mesma origem (padrão) | este computador (padrão) |
 | `app.js:802` | Informe o endereço do PC ou use “Usar mesma origem (padrão)”. | Informe o endereço do PC ou use “Voltar ao padrão”. |
 | `app.js:840` | …e se o celular está no Tailscale ou no mesmo Wi-Fi. | …e se o celular está na mesma rede do PC. |
@@ -818,9 +823,9 @@ DC-21, DC-22, DC-25. Dev-1 (sênior), risco alto, cache: `v25`. Branch `feat/vis
 | `app.js:992` | Link de pareamento expirado ou já usado. Gere um novo QR code no PC. | Link de conexão expirado ou já usado. Gere um novo QR code no PC. |
 | `app.js:999` | Não foi possível parear este aparelho. | Não foi possível conectar este aparelho. |
 | `app.js:1017` | Este aparelho já está pareado com o PC. | Este aparelho já está conectado ao PC. |
-| `app.js:1113` | Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC. | Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela do cras.atas. |
+| `app.js:1113` | Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC. | Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela em que você iniciou o Cras Atas. |
 | `index.html:245` | …pelo endereço HTTPS do Tailscale Serve ou use… | …pelo endereço HTTPS do PC ou use… |
-| `index.html:399` | …abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia `Docs/ACESSO-MOBILE.md`. | …abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC. |
+| `index.html:399` | …abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia `Docs/ACESSO-MOBILE.md`. | …abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC, na janela em que você iniciou o Cras Atas. |
 | `index.html:406` e `539` (texto de exemplo) | `https://<seu-pc>.<sua-tailnet>.ts.net` | `https://endereco-do-pc` |
 | `index.html:407` | Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco… | Use o endereço que o celular usa para abrir o app. Em branco… |
 | `index.html:409` | Mostrar QR code para parear celular | Mostrar QR code para conectar celular |
@@ -831,9 +836,11 @@ DC-21, DC-22, DC-25. Dev-1 (sênior), risco alto, cache: `v25`. Branch `feat/vis
 - `index.html:233`, `517`, `518` e `540` recebem os textos dos três itens acima (Banner, Pareamento e Conexão).
 - Nada visível nesses fluxos com "origem", "tailnet", "Tailscale", "parear", "terminal" ou `Docs/`. **Três exceções, que esta fatia não toca:** `ai-text.js:47` ("Celulares pareados também usam a sua conta. Pareie só aparelhos seus."), texto do aviso de consentimento da #105, guardado por hash e por versão; `ai-text.js:107` ("Pareie este aparelho com o PC para ver o estado da ata com IA."), porque a spec proíbe o visual de tocar em `ai-text.js`; e mensagem que vem pronta do servidor, porque `backend/` não muda. A linha "Acesso" de `views.js:349` muda na V17, que já é dona desse trecho.
 - O aviso "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo." é da `A1` e fica como está.
-- O código não vai para log, URL, `localStorage` nem captura.
-- **Testes novos:** `VB::test_connection_dialog_uses_plain_words`, `VB::test_pairing_dialog_explains_and_shows_the_code`, `VB::test_offline_banner_is_compact_and_in_sync`.
-- **Conferir no navegador:** Derrubar e voltar o servidor simulado; código errado, código certo e endereço inválido.
+- O código não vai para log, URL, `localStorage` nem captura. **Também não vai para evidência:** o registro da prova manual não mostra o código.
+- **Prova manual no G4 (`CA-DC22.5`).** Em segundo aparelho real, seguindo apenas o texto do diálogo e das mensagens de recuperação, localizar e usar o código no PC sem ler nem usar o QR e concluir a conexão. Depois, conectar o aparelho também por QR. Registrar aparelho, versão, resultado, se o texto bastou e os dois caminhos, sem expor o código (seção 5.5). Se o texto confundir, volta ao Maestro.
+- **Lista fechada (4.2).** Nenhum teste atual fixa as frases do diálogo ou das mensagens de recuperação; a lista fechada da V16 continua com as três linhas da seção 4.2, sem linha nova.
+- **Testes novos:** `VB::test_connection_dialog_uses_plain_words`, `VB::test_pairing_dialog_explains_and_shows_the_code`, `VB::test_offline_banner_is_compact_and_in_sync`. `test_pairing_dialog_explains_and_shows_the_code` confere o título e o texto do intent, o campo vazio, o código incorreto e o aviso de aparelho ainda não conectado, todos com a indicação de onde está o código, sem "parear", "terminal" ou jargão, além de mostrar e esconder com `aria-pressed`, erro ligado por `aria-describedby`, foco e a conexão real no harness; o aviso de aparelho ainda não conectado pode ser um segundo cenário no mesmo teste.
+- **Conferir no navegador:** Derrubar e voltar o servidor simulado; campo vazio, código errado, código certo e endereço inválido; aviso de aparelho ainda não conectado. No G4, a prova manual em segundo aparelho real (`CA-DC22.5`) fica com o registro da seção 5.5.
 
 #### V17: Ajustes, Privacidade e varredura final
 
@@ -1246,8 +1253,8 @@ git diff --check
 | **DC-19** Exclusão | RF-13 | V9 | `views.js`, `app.js` (CSS da V5) | `.1` Só handleDelete ativa o estilo da V5, #9E2F1B com #F2F5F7, 6,67:1 e lixeira<br>`.2` Foco em "Cancelar"; Enter cancela e nada é enviado<br>`.3` Classe, ícone e rótulo restaurados ao fechar. Substituir ata sem vermelho nem lixeira | `VB::test_delete_confirmation_is_red_safe_and_resets` |
 | **DC-20** Busca | RF-22 | V12 | `index.html`, `app.css`, `app.js` | `.1` Primeira reunião até 300 px<br>`.2` Campo 56 px e "Buscar" 44 px dentro<br>`.3` Contagem a 16 px<br>`.4` "Limpar" em `#43494F`, com nome<br>`.5` Enter e botão buscam | `VB::test_search_field_is_compact_and_clearable` |
 | **DC-21** Conexão | RF-24 | V16 | `index.html`, `app.js` | `.1` Sem "origem", "tailnet" ou `Docs/` visível<br>`.2` Servidor em uso e dica<br>`.3` Três botões com os três tipos | `VB::test_connection_dialog_uses_plain_words` |
-| **DC-22** Pareamento | RF-24 | V16 | `index.html`, `app.js` | `.1` Título e texto do intent<br>`.2` Mostrar e esconder com `aria-pressed`<br>`.3` Erro abaixo do campo, ligado<br>`.4` Sem "parear" ou "terminal" visível | `VB::test_pairing_dialog_explains_and_shows_the_code` |
-|  |  | V16 |  | `.5` Conexão real | H (`.5`): Segundo aparelho, com código e com QR |
+| **DC-22** Pareamento | RF-24 | V16 | `index.html`, `app.js` | `.1` Título e texto do intent ("No PC, procure o código na janela em que você iniciou o Cras Atas. Digite o código aqui."); campo vazio, código incorreto e aparelho ainda não conectado repetem a indicação, sem jargão<br>`.2` Mostrar e esconder com `aria-pressed`<br>`.3` Erro abaixo do campo, ligado<br>`.4` Sem "parear" ou "terminal" visível | `VB::test_pairing_dialog_explains_and_shows_the_code` |
+|  |  | V16 |  | `.5` Conexão real | H (`.5`): Em segundo aparelho real, localizar e usar o código seguindo o texto, sem usar o QR, e conectar; conectar também por QR; registrar sem expor o código |
 | **DC-23** Aviso de gravação | RF-23 | V15 | `index.html`, `app.js` | `.1` Ordem do aviso<br>`.2` Até 480 px sem a linha da IA<br>`.3` Com a linha da IA, tudo visível em 375x667<br>`.4` Sem a marca não inicia por clique, Enter ou script | `VB::test_consent_order_height_and_lock` |
 | **DC-24** Editor | RF-21 | V11 | `views.js`, `app.css` | `.1` Barra até 80 px, dois botões de 48<br>`.2` Barra sobe com `--keyboard-inset`; último campo inteiro | `VB::test_editor_bar_is_short_and_rises_with_the_keyboard` |
 |  |  | V11 |  | `.3` Igual com teclado real | H (`.3`): Android e iPhone |
@@ -1352,6 +1359,8 @@ Medido por pessoa, no fim da V8 (primeiro sinal, sem bloquear) e no `VF` (vale p
 
 **V14.** Registrar separadamente a emulação por viewport (§4.2), o zoom nativo de 200% no Edge (partir de 1280×800 e 390×844 e anotar a área útil resultante), o teste em aparelho físico e a leitura assistiva. No zoom, repetir End, transição, prévias, Tab, erro e foco sem rolagem lateral. No celular, verificar toque e ajuste do range e ouvir o nome, valor, troca Ouvir/Pausar e anúncio de erro com TalkBack ou VoiceOver conforme o aparelho. Emulação e `role="alert"` não comprovam a fala do leitor.
 
+**V16 (`CA-DC22.5`).** Em segundo aparelho real, abrir o app sem ler o QR e seguir apenas o texto do diálogo e das mensagens de recuperação para localizar e usar o código no PC, na janela em que o Cras Atas foi iniciado, concluindo a conexão manual sem QR. Depois, conectar também por QR. Registrar aparelho, versão, resultado, se o texto bastou e os dois caminhos; nenhum código na evidência. O teste no harness não substitui essa prova manual.
+
 O André tem um Android e um iPhone para os testes. Modelo e versão do iOS ainda não foram informados: anotar no dia.
 
 | Aparelho | Conferir |
@@ -1360,9 +1369,9 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | **iPhone, Safari** | Vidro aparece (prefixo `-webkit-`); área segura embaixo e no topo; teclado no editor; "Reduzir transparência" do app deixa tudo opaco; VoiceOver no player; gravação fictícia; app instalado |
 | **Windows, Edge** | Zoom real de 200%; tema de contraste; teclado nas cinco telas e nos seis diálogos; Narrador ou NVDA; PDF; dois tons de fundo atrás do vidro |
 | **Windows, Firefox** | Cinco telas, `range` do player e impressão |
-| **Segundo aparelho** | Conectar com código e com QR; o texto "na janela do cras.atas" faz sentido para quem lê?; derrubar e voltar a rede |
+| **Segundo aparelho** | Seguindo o texto do diálogo e das mensagens de recuperação, localizar e usar o código no PC sem usar o QR e conectar; conectar também por QR; registrar aparelho, versão, resultado e se o texto bastou, sem expor o código; derrubar e voltar a rede |
 
-- Registro: aparelho, versão, resultado e medida. **Sem captura, nome, endereço ou dado pessoal** no repositório.
+- Registro: aparelho, versão, resultado e medida. **Sem captura, nome, endereço, código ou dado pessoal** no repositório.
 - O que não der para testar entra como "não testado", com o motivo. Nunca como aprovado.
 - No iPhone, o sistema não avisa o site que a pessoa reduziu a transparência. Vale a opção do app, e isso não é defeito.
 
@@ -1386,7 +1395,7 @@ O André tem um Android e um iPhone para os testes. Modelo e versão do iOS aind
 | 6 | CI passa de 30 min com tantos roteiros. Depois do V0 já são perto de 22 min | Um navegador por roteiro, várias medidas em cada um; todo PR anota o tempo; aviso ao Maestro a partir de 25 min; job dividido antes da V8 (seção 2.2) |
 | 7 | Fila longa: 15 fatias, uma por vez | Fatias pequenas; V1 e V2 já entraram; próximo Dev adianta a leitura |
 | 8 | Vidro em barra muda a posição de filhos fixos | Nada `fixed` dentro de superfície de vidro; "Mais" fica fora |
-| 9 | Texto da DC-22 não bate com o que aparece no PC | Conferência no G4; se confundir, volta ao Maestro |
+| 9 | Texto da DC-22 não bate com o que aparece no PC. O código é impresso por `scripts/start-local.ps1:193` na janela em que o Cras Atas foi iniciado, não na janela do app | A indicação do intent na spec, no plano e no kit, sem jargão; prova manual sem QR e por QR em segundo aparelho real no G4 (`CA-DC22.5`, seção 5.5); se confundir, volta ao Maestro |
 | 10 | Vidro pesa no Android | Limites no script, medida na V8 e no `VF`, duas saídas já definidas |
 | 11 | V1 ou V2 quebra quando a `F2` e os ajustes chegarem | Nenhum arquivo em comum; ensaio da árvore unida já feito (seção 2.1); reconferência obrigatória no PR do V0 |
 | 12 | Rollback da `A1` e fila do visual usarem o mesmo número de cache | `v11` reservado e reprovado pelo teste desde a V3 (seção 2.3) |
