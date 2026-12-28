@@ -16,6 +16,8 @@
 
 ## Iniciativas ativas
 
+**V16 (#115), emenda G1 da DC-22.** A revisão do [PR #228](https://github.com/afcc2000/cras-atas/pull/228#pullrequestreview-6524509887) mantém a V16 bloqueada pela indicação incorreta de onde buscar o código. Após o G1, alinhar no G2 o texto de RF-24 e CA-DC22.1, preservando CA-DC22.4 e CA-DC22.5. No G3, alinhar o diálogo, as mensagens de recuperação e a verificação da V16. No G4, comprovar a conexão manual sem QR e a conexão por QR em segundo aparelho real, sem expor o código na evidência.
+
 **V15 (#115), em G4.** Nona emenda G3 integrada via #226 em `e3c92e12`. A branch `feat/visual-v15` ([#227](https://github.com/afcc2000/cras-atas/pull/227)) implementa o aviso, a importação e o bloco de gravação com cache v24. A verificação em Android e iPhone físicos permanece pendente.
 
 **Histórico da V14 (#115, G4 ciclo 2).** Após a `V13` no [PR #222](https://github.com/afcc2000/cras-atas/pull/222) (`7f27d30e`), as emendas G2 ([#224](https://github.com/afcc2000/cras-atas/pull/224), `3044eb10`) e G3 ([#225](https://github.com/afcc2000/cras-atas/pull/225), `25021ade`) foram integradas na sandbox. A `V14` (player, relógio adaptável e prévias dos falantes, DC-30 e DC-31 / RF-19, RF-20 e RNF-06) retomou o G4 em `feat/visual-v14` ([#223](https://github.com/afcc2000/cras-atas/pull/223), cache `v23`).
