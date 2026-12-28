@@ -1,8 +1,8 @@
-# spec-kit.yaml: visual-liquid-glass. Nona emenda ao G3, V15.
+# spec-kit.yaml: visual-liquid-glass. Décima emenda ao G3, V16.
 # Os contratos sao os mesmos do plan.md, secao 4. Criterios de aceite = testes que provam.
 schema_version: 1
 spec_version: 1
-status: 'G3 reaberto só para V15 após #225 e #223. Estados anteriores são históricos.'
+status: 'G3 reaberto só para V16 após #230, #229 e #228. Estados anteriores são históricos.'
 slug: visual-liquid-glass
 title: 'Visual com vidro na navegacao, dialogos e player'
 issue: 115
@@ -10,13 +10,13 @@ related_issues: [36, 99, 100, 101, 105, 133, 147, 148]
 repository: afcc2000/cras-atas
 repository_visibility: public
 base_branch: sandbox/visual-liquid-glass
-base_sha: a87d3e66a608ba0ef53c61540a5825474b43945e
+base_sha: c833266777f33854ffb5c263c9a0d75abd5cf4df
 code_read_at: {branch: sandbox/ajustes-avisos-ui, sha: 3005e6b752a9bceaf8882a6581de3bcfb128e1af, has: 'Onda 4, F1, F2, Q2, A0 e A1', missing: nada}
 sync_target: {branch: sandbox/visual-liquid-glass, sha: 20f9ba03d6832e0878e2768149216496979496a1, has: 'V0a, V1 e V2'}
 risk: alto
 effort: 5
 wsjf: 2.2
-locked_at: '2026-12-27T14:16:42-03:00'
+locked_at: '2026-12-27T21:42:17-03:00'
 artifacts:
   intent: intent/visual-liquid-glass/intent.md
   critique: intent/visual-liquid-glass/critica-design.md
@@ -94,7 +94,13 @@ g3:
       what: 'Nona emenda. Autorizar só o preparo do teste de teclado da V6 na V15.'
       evidence: 'G3 #225 e V14 #223. plan.md §§4.1, 4.2 e 5.'
       approval: 'novo G3 por @afcc2000'
-  until_approved: 'V15 pausada até aprovação e merge desta emenda G3 na sandbox.'
+    - date: '2026-12-27'
+      code_read_sha: c833266777f33854ffb5c263c9a0d75abd5cf4df
+      slices: [V16]
+      what: 'Décima emenda. Alinhar a V16 à emenda G1 da DC-22 (intent, PR #229) e à emenda G2 da spec (PR #230): diálogo e mensagens de recuperação (campo vazio, código incorreto e aparelho ainda não conectado) indicam o código na janela em que o Cras Atas foi iniciado no PC, sem jargão; CA-DC22.2 a .4 preservados; CA-DC22.5 exige localizar e usar o código sem QR e conectar também por QR em segundo aparelho real, sem expor o código.'
+      evidence: 'plan.md §§4.1, 4.2, 5 e 5.5; spec.md RF-24, CA-DC22.1–.5 e seção V16; revisão do #228.'
+      approval: 'novo G3 por @afcc2000'
+  until_approved: 'V16 pausada em G4 (#228) até aprovação e merge desta emenda G3 na sandbox; depois, sincronizar o #228 antes de retomar o G4.'
   partial_g3_history: 'PR 160 (eb76bcd3) liberou V0a, V1 e V2 por excecao do Maestro em 24/12/2026; ja usada e encerrada'
   rehearsal:
     what: arvore unida gerada pelo git merge-tree, em copia descartavel, sem branch e sem commit
@@ -1114,8 +1120,8 @@ slices:
   - id: V16
     name: Conexão, pareamento e aviso sem conexão
     wave: 16
-    released: true
-    status: liberada, na ordem
+    released: false
+    status: pausada em G4 (#228) até aprovação e merge da décima emenda G3
     dev_profile: sênior
     suggested_dev: Dev-1
     risk: alto
@@ -1152,20 +1158,23 @@ slices:
       - Só texto e aparência. Rotas /auth/*, cookie, código, limite de tentativas e localStorage["cras_api_base"] não mudam.
       - 'Conexão: "Servidor em uso: este computador (padrão)"; dica "Só preencha se o app foi aberto por outro endereço. Copie o endereço mostrado no PC."; botões "Testar e salvar" (principal), "Fechar"
         (secundário) e "Voltar ao padrão" (discreto).'
-      - 'Pareamento: "Conectar este celular" e "Digite o código que aparece no PC, na janela do cras.atas."; botão mostra e esconde o código com aria-pressed; ao fechar, volta a esconder; erro logo abaixo
-        do campo, por aria-describedby.'
+      - 'Onde o código aparece: scripts/start-local.ps1:193 imprime o código no bloco CODIGO DE PAREAMENTO da janela em que o script foi iniciado no PC (o console), não na janela do Cras Atas.'
+      - 'Pareamento: "Conectar este celular" e "No PC, procure o código na janela em que você iniciou o Cras Atas. Digite o código aqui."; botão mostra e esconde o código com aria-pressed; ao fechar, volta a esconder; erro logo abaixo do campo, por aria-describedby.'
+      - 'Recuperação: campo vazio, código incorreto e aparelho ainda não conectado repetem a indicação ("no PC, na janela em que você iniciou o Cras Atas"), sem jargão e sem apontar a janela do app, nas linhas app.js:398, 413 e 1113 de text_changes.'
+      - 'Prova manual (CA-DC22.5): em segundo aparelho real, localizar e usar o código seguindo o texto do diálogo e das mensagens de recuperação, sem usar o QR, e conectar; conectar também por QR; registrar aparelho, versão, resultado e se o texto bastou, sem expor o código (plan.md §5.5).'
       - 'Banner: "Sem conexão com o PC", "Veja se o PC está ligado e com o cras.atas aberto.", "Tentar de novo" e "Ajustar conexão". Até 150 px, opaco, role="alert". A etiqueta do topo muda junto. A regra
         de foco da Onda 3 fica.'
       - 'Textos que mudam, um a um. Linhas da origem 3005e6b7. O que a crítica não escreveu está aqui, e aprovar este G3 aprova estas frases. Lista em text_changes. Copiar sem mudar palavra.'
       - 'index.html:233, 517, 518 e 540 recebem os textos dos três itens acima (Banner, Pareamento e Conexão).'
       - 'Nada visível nesses fluxos com "origem", "tailnet", "Tailscale", "parear", "terminal" ou Docs/. Três exceções, que esta fatia não toca: ai-text.js:47 ("Celulares pareados também usam a sua conta. Pareie só aparelhos seus."), texto do aviso de consentimento da #105, guardado por hash e por versão; ai-text.js:107 ("Pareie este aparelho com o PC para ver o estado da ata com IA."), porque a spec proíbe o visual de tocar em ai-text.js; e mensagem que vem pronta do servidor, porque backend/ não muda. A linha "Acesso" de views.js:349 muda na V17, que já é dona desse trecho.'
       - 'O aviso "Sem conexão com o PC local. Confira o servidor e a rede e leia o QR code de novo." é da A1 e fica como está.'
-      - O código não vai para log, URL, localStorage nem captura.
+      - 'O código não vai para log, URL, localStorage nem captura. Também não vai para evidência: o registro da prova manual não mostra o código.'
+      - 'Nenhum teste atual fixa as frases do diálogo ou das mensagens de recuperação; a lista fechada de 4.2 continua sem linha nova.'
     text_changes:
       - {where: 'app.js:338', from: 'Este aparelho precisa ser pareado com o PC para continuar.', to: 'Este aparelho precisa ser conectado ao PC para continuar.'}
-      - {where: 'app.js:398', from: 'Digite o código de pareamento.', to: 'Digite o código que aparece no PC.'}
+      - {where: 'app.js:398', from: 'Digite o código de pareamento.', to: 'Digite o código que aparece no PC, na janela em que você iniciou o Cras Atas.'}
       - {where: 'app.js:408 e 988', from: 'Aparelho pareado com o PC.', to: 'Aparelho conectado ao PC.'}
-      - {where: 'app.js:413', from: 'Código incorreto. Confira o código exibido no terminal do PC.', to: 'Código incorreto. Confira o código que aparece no PC, na janela do cras.atas.'}
+      - {where: 'app.js:413', from: 'Código incorreto. Confira o código exibido no terminal do PC.', to: 'Código incorreto. Confira o código que aparece no PC, na janela em que você iniciou o Cras Atas.'}
       - {where: 'app.js:757 e index.html:536', from: 'Mesma origem (padrão)', to: 'este computador (padrão)'}
       - {where: 'app.js:802', from: 'Informe o endereço do PC ou use “Usar mesma origem (padrão)”.', to: 'Informe o endereço do PC ou use “Voltar ao padrão”.'}
       - {where: 'app.js:840', from: '…e se o celular está no Tailscale ou no mesmo Wi-Fi.', to: '…e se o celular está na mesma rede do PC.'}
@@ -1176,9 +1185,9 @@ slices:
       - {where: 'app.js:992', from: 'Link de pareamento expirado ou já usado. Gere um novo QR code no PC.', to: 'Link de conexão expirado ou já usado. Gere um novo QR code no PC.'}
       - {where: 'app.js:999', from: 'Não foi possível parear este aparelho.', to: 'Não foi possível conectar este aparelho.'}
       - {where: 'app.js:1017', from: 'Este aparelho já está pareado com o PC.', to: 'Este aparelho já está conectado ao PC.'}
-      - {where: 'app.js:1113', from: 'Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC.', to: 'Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela do cras.atas.'}
+      - {where: 'app.js:1113', from: 'Este aparelho ainda não foi pareado. Use o código exibido no terminal do PC.', to: 'Este aparelho ainda não foi conectado. Use o código que aparece no PC, na janela em que você iniciou o Cras Atas.'}
       - {where: 'index.html:245', from: '…pelo endereço HTTPS do Tailscale Serve ou use…', to: '…pelo endereço HTTPS do PC ou use…'}
-      - {where: 'index.html:399', from: '…abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia Docs/ACESSO-MOBILE.md.', to: '…abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC.'}
+      - {where: 'index.html:399', from: '…abra o endereço do PC (Tailscale ou Wi-Fi) e pareie o aparelho. O passo a passo está no guia Docs/ACESSO-MOBILE.md.', to: '…abra o endereço do PC e conecte o aparelho com o QR code ou com o código que aparece no PC, na janela em que você iniciou o Cras Atas.'}
       - {where: 'index.html:406 e 539 (texto de exemplo)', from: 'https://<seu-pc>.<sua-tailnet>.ts.net', to: 'https://endereco-do-pc'}
       - {where: 'index.html:407', from: 'Use o endereço HTTPS do Tailscale ou o endereço do PC no Wi-Fi. Em branco…', to: 'Use o endereço que o celular usa para abrir o app. Em branco…'}
       - {where: 'index.html:409', from: 'Mostrar QR code para parear celular', to: 'Mostrar QR code para conectar celular'}
@@ -1196,7 +1205,7 @@ slices:
         - {test: 'tests/integration/test_frontend_alerts_browser.py::test_pairing_link_only_confirms_with_the_server', change: 'Três frases: EXPIRED, "Aparelho conectado ao PC." e "Este aparelho já está conectado ao PC."', guarantee_kept: O link só confirma depois de o servidor responder; mesmos quatro casos}
         - {test: 'tests/unit/test_frontend_shell_cache.py::test_shell_has_fonts_and_expected_cache', change: EXPECTED_CACHE_NAME recebe o número da fatia, guarantee_kept: Lista de arquivos e número do cache
             conferidos juntos}
-    browser_check: Derrubar e voltar o servidor simulado; código errado, código certo e endereço inválido.
+    browser_check: 'Derrubar e voltar o servidor simulado; campo vazio, código errado, código certo e endereço inválido; aviso de aparelho ainda não conectado. Prova manual em segundo aparelho real (CA-DC22.5) no G4, sem expor o código.'
     test_commands: standard_test_commands
     rollback: {requires_reverted_first: V17, command: git revert -m 1 --no-edit <merge da fatia>, then: 'proximo numero de cache, maior que o ultimo usado e nunca v11, em frontend/sw.js e no teste', effect: Voltam os textos anteriores; aparelhos
         conectados continuam conectados, data: 'nenhuma reuniao, ata ou audio e apagado'}
@@ -1339,12 +1348,11 @@ acceptance_criteria:
   - {id: AC-DC21.1, ca: CA-DC21.1, dc: DC-21, rf: RF-24, slice: V16, description: 'Sem "origem", "tailnet" ou Docs/ visível', tests: ['tests/integration/test_frontend_visual_browser.py::test_connection_dialog_uses_plain_words']}
   - {id: AC-DC21.2, ca: CA-DC21.2, dc: DC-21, rf: RF-24, slice: V16, description: Servidor em uso e dica, tests: ['tests/integration/test_frontend_visual_browser.py::test_connection_dialog_uses_plain_words']}
   - {id: AC-DC21.3, ca: CA-DC21.3, dc: DC-21, rf: RF-24, slice: V16, description: Três botões com os três tipos, tests: ['tests/integration/test_frontend_visual_browser.py::test_connection_dialog_uses_plain_words']}
-  - {id: AC-DC22.1, ca: CA-DC22.1, dc: DC-22, rf: RF-24, slice: V16, description: Título e texto do intent, tests: ['tests/integration/test_frontend_visual_browser.py::test_pairing_dialog_explains_and_shows_the_code']}
+  - {id: AC-DC22.1, ca: CA-DC22.1, dc: DC-22, rf: RF-24, slice: V16, description: 'Título "Conectar este celular" e texto do intent; campo vazio, código incorreto e aparelho ainda não conectado repetem a indicação, sem jargão e sem apontar a janela do app', tests: ['tests/integration/test_frontend_visual_browser.py::test_pairing_dialog_explains_and_shows_the_code']}
   - {id: AC-DC22.2, ca: CA-DC22.2, dc: DC-22, rf: RF-24, slice: V16, description: Mostrar e esconder com aria-pressed, tests: ['tests/integration/test_frontend_visual_browser.py::test_pairing_dialog_explains_and_shows_the_code']}
   - {id: AC-DC22.3, ca: CA-DC22.3, dc: DC-22, rf: RF-24, slice: V16, description: 'Erro abaixo do campo, ligado', tests: ['tests/integration/test_frontend_visual_browser.py::test_pairing_dialog_explains_and_shows_the_code']}
   - {id: AC-DC22.4, ca: CA-DC22.4, dc: DC-22, rf: RF-24, slice: V16, description: Sem "parear" ou "terminal" visível, tests: ['tests/integration/test_frontend_visual_browser.py::test_pairing_dialog_explains_and_shows_the_code']}
-  - {id: AC-DC22.5, ca: CA-DC22.5, dc: DC-22, rf: RF-24, slice: V16, description: Conexão real, manual: 'Segundo aparelho, com código e com QR', expected: 'Registro no G4: aparelho, versao, resultado; ou
-      ''nao testado'' com motivo.'}
+  - {id: AC-DC22.5, ca: CA-DC22.5, dc: DC-22, rf: RF-24, slice: V16, description: Conexão real, manual: 'Em segundo aparelho real, localizar e usar o código seguindo o texto do diálogo e das mensagens de recuperação, sem usar o QR, e conectar; conectar também por QR; registrar sem expor o código', expected: 'Registro no G4: aparelho, versao, resultado, se o texto bastou e os dois caminhos; nenhum codigo na evidencia; ou ''nao testado'' com motivo.'}
   - {id: AC-DC23.1, ca: CA-DC23.1, dc: DC-23, rf: RF-23, slice: V15, description: Ordem do aviso, tests: ['tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock']}
   - {id: AC-DC23.2, ca: CA-DC23.2, dc: DC-23, rf: RF-23, slice: V15, description: Até 480 px sem a linha da IA, tests: ['tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock']}
   - {id: AC-DC23.3, ca: CA-DC23.3, dc: DC-23, rf: RF-23, slice: V15, description: 'Com a linha da IA, tudo visível em 375x667', tests: ['tests/integration/test_frontend_visual_browser.py::test_consent_order_height_and_lock']}
