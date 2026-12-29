@@ -1334,6 +1334,10 @@ def test_experimental_minutes_are_marked(
             assert minutes.provider_experimental is False
             assert minutes.requested_provider is None
             assert minutes.fallback_reason is None
+            regenerated = _regenerate(client, meeting_id)
+            assert regenerated.status_code == 200
+            assert regenerated.json()["minutes"]["provider"] == LOCAL
+            assert regenerated.json()["minutes"]["provider_experimental"] is False
             assert all(fake.calls == 0 for fake in fakes.values())
             assert _rt(app).active()[0] == MinutesProvider.LOCAL_EXTRACTIVE
             return
