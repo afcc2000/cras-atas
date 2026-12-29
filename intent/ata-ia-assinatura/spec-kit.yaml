@@ -33,7 +33,7 @@ amendment_g3:
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-29T10:53:49-03:00"
+locked_at: "2026-12-29T11:36:52-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -704,7 +704,8 @@ experimental_contract:
     done: "so a rodada 1: isolamento 2/2 e 10/10 respostas validas por provedor, sem nota de qualidade"
     waived: "rodadas 2 e 3, so para o teste pessoal na sandbox: https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880"
     rule: "ready continua exigindo a D9 inteira; o teste nao conta como rodada nem como relatorio"
-    unchanged: ["scripts/run_minutes_eval.py", "tests/fixtures/minutes_eval/**", "Docs/avaliacoes/ata-ia/local.json", "PROVIDER_PROFILES"]
+    unchanged: ["scripts/run_minutes_eval.py", "tests/fixtures/minutes_eval/**", "PROVIDER_PROFILES"]
+    local_report: "Docs/avaliacoes/ata-ia/local.json muda so na regeneracao mecanica da X1 (ver X1.regenerated_files); nao e rodada nem relatorio novo"
   owner_test:
     guide: "plan.md 5.4, teste experimental do dono (7 passos)"
     after: [X1, X2, X3]
@@ -1218,6 +1219,7 @@ slices:
       - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
       - { path: "tests/unit/test_minutes_and_export.py", action: alterado }
       - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "Docs/avaliacoes/ata-ia/local.json", action: alterado, only: "regenerated_files" }
     allowed_test_changes:
       - path: "tests/unit/test_ai_contracts.py"
         exhaustive: false
@@ -1226,6 +1228,7 @@ slices:
           - { test: "valores de AIAvailability", action: acrescentar, from: "ready, not_evaluated", to: "ready, not_evaluated, experimental" }
           - { test: "_base_schema()", action: ajustar, from: "desconta as colunas novas da K1", to: "desconta tambem provider_experimental" }
           - { test: "lista de colunas da migracao", action: acrescentar, from: "colunas atuais", to: "colunas atuais + provider_experimental" }
+          - { test: "test_migration_is_additive_and_idempotent: assert [row[7:] for row in after]", action: ajustar, from: "== [(None, None)]", to: "== [(None, None, 0)]", keep: "row[:7] == before, o recorte row[7:], integrity_check e o segundo init_db" }
       - path: "tests/unit/test_db_and_lgpd.py"
         exhaustive: true
         changes:
@@ -1234,11 +1237,21 @@ slices:
         exhaustive: true
         changes:
           - { test: "PLAN_DEFAULTS", action: acrescentar, from: "chaves atuais", to: "chaves atuais + CRAS_AI_EXPERIMENTAL = 'false'" }
+    regenerated_files:
+      - path: "Docs/avaliacoes/ata-ia/local.json"
+        command: 'uv run --locked python -c "from tests.unit.test_minutes_eval import write_local_report as w; w()"'
+        requires: "MinutesOut.provider_experimental declarado depois de fallback_reason"
+        acceptance:
+          - "entram exatamente 10 chaves provider_experimental = false, uma em cada por_caso[*].saida"
+          - "nenhum outro valor muda: schema, revisao, gabarito_sha256, metricas, pior_rodada e folha_cega iguais"
+          - "git diff --numstat = 20 10 (a linha fallback_reason ganha virgula)"
+          - "tests/unit/test_minutes_eval.py nao muda e test_local_report_is_reproducible passa"
+        otherwise: "parar e devolver ao Maestro"
     covers_rfs: [RF-03, RF-07, RF-12]
     covers_cas: [CA-ATA-15, CA-ATA-17, CA-ATA-18, CA-ATA-19]
     behavior_in_use: "nenhuma mudanca: o runtime ainda usa PROVIDER_PROFILES"
     regression_proofs: "plan.md 3.1, X1"
-    focused_commands: ["uv run --locked pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_connector.py tests/unit/test_db_and_lgpd.py tests/unit/test_minutes_and_export.py tests/unit/test_auth_and_config.py"]
+    focused_commands: ["uv run --locked pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_connector.py tests/unit/test_db_and_lgpd.py tests/unit/test_minutes_and_export.py tests/unit/test_auth_and_config.py tests/unit/test_minutes_eval.py"]
     test_commands: *std
     rollback: { requires_reverted_first: [X3, X2], command: "git revert -m 1 --no-edit <merge>", data: "a coluna provider_experimental fica; sem DROP e sem script de banco" }
 
