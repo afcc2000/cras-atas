@@ -120,6 +120,7 @@ def resolve_engine(
         provider is not None
         and is_usable(profiles, provider)
         and row.consent_version == expected_consent_version(profiles, provider)
+        and (row.consent_version != AI_EXPERIMENTAL_CONSENT_VERSION or bool(row.consent_at))
         and bool(row.training_checked_at)
     ):
         return MinutesProvider(provider)

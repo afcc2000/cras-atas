@@ -88,6 +88,17 @@ StopReason = Literal["turned_off", "cancelled", "shutdown"]
 CallKind = Literal["generate", "check", "test"]
 
 
+class _GenerationEpoch(int):
+    """Valor numerico usado pelo banco, com os perfis da selecao que iniciou o pedido."""
+
+    profiles: Mapping[AIProvider, ProviderProfile]
+
+    def __new__(cls, epoch: int, profiles: Mapping[AIProvider, ProviderProfile]):
+        selected = super().__new__(cls, epoch)
+        selected.profiles = profiles
+        return selected
+
+
 class AiTestTooSoonError(Exception):
     """`test` repetido antes de 30 s (`429 ai_test_too_soon`)."""
 
@@ -204,7 +215,9 @@ class AiRuntime:
 
     def active(self) -> tuple[MinutesProvider, int]:
         """Motor efetivo e `epoch`. Qualquer duvida: `local_extractive`."""
-        return read_engine(self._settings, self._db, self._snapshot_profiles())
+        profiles = self._snapshot_profiles()
+        provider, epoch = read_engine(self._settings, self._db, profiles)
+        return provider, _GenerationEpoch(epoch, profiles)
 
     def state(
         self,
@@ -279,7 +292,11 @@ class AiRuntime:
             self._acquire(call, cancelled, wait=wait)
             try:
                 deadline = self._clock() + self._settings.ai_timeout_sec
-                profiles = self._snapshot_profiles()
+                profiles = (
+                    epoch.profiles
+                    if isinstance(epoch, _GenerationEpoch)
+                    else self._snapshot_profiles()
+                )
                 # Regra 2 e 4.12: uma fotografia por pedido confere o motor/epoch, monta o
                 # conector e marca a ata.
                 if read_engine(self._settings, self._db, profiles) != (
