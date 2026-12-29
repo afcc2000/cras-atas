@@ -10,7 +10,10 @@ import hashlib
 import re
 from pathlib import Path
 
-from cras_atas.services.ai.contracts import AI_CONSENT_VERSION
+from cras_atas.services.ai.contracts import (
+    AI_CONSENT_VERSION,
+    AI_EXPERIMENTAL_CONSENT_VERSION,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
@@ -33,6 +36,7 @@ SW_JS = _read("sw.js")
 # Suba AI_CONSENT_VERSION no front e no backend e acrescente a linha nova: nunca troque a antiga.
 NOTICE_SHA256_BY_VERSION = {
     "2026-12": "fe39b09dc3955e248545e7c6800c8c752ecba7d7e1fd6095fe1d41ee2f157643",
+    "2026-12-exp": "dad0c240280c353217951105a653733d71888f94d480dca27881d996569da7de",
 }
 
 # F1b (review do PR #126, ai-text.js:95): resumo com o `.env` valendo, verdadeiro com e sem
@@ -154,8 +158,8 @@ def test_phone_sees_pc_only_hint_and_keeps_turn_off() -> None:
 
 def test_turn_on_only_when_ready_and_not_managed_by_env() -> None:
     item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
-    assert "const canTurnOn = ready && !active && !data.managedByEnv" in item
-    assert "&& data.consentVersion === AI_CONSENT_VERSION;" in item
+    assert "const canTurnOn = available && !active && !data.managedByEnv" in item
+    assert "&& item.consentVersion === expectedConsentVersion(item.availability);" in item
     assert 'managedByEnv: "Definido no arquivo de configuração do PC."' in AI_TEXT
 
 
@@ -190,7 +194,7 @@ def test_not_now_has_no_side_effect() -> None:
     # Só o envio do formulário grava, e só pelo PUT com a versão do aviso.
     assert AI_SETTINGS.count("api.turnOnAi(") == 1
     confirm = _function_body(AI_SETTINGS, "async function confirmConsent()")
-    assert "api.turnOnAi(consent.providerId, AI_CONSENT_VERSION)" in confirm
+    assert "api.turnOnAi(consent.providerId, consent.version)" in confirm
     opened = _function_body(AI_SETTINGS, "function openConsent(providerId)")
     assert "openDialog(dom.consentDialog, { focus: dom.consentCancel });" in opened
     assert "AI_NOTICE_NOT_NOW" in opened
@@ -471,3 +475,59 @@ def test_shell_cache_lists_the_new_files() -> None:
         assert f'  "{path}",\n' in SW_JS
     assert (FRONTEND / "js" / "ai-settings.js").is_file()
     assert (FRONTEND / "js" / "ai-text.js").is_file()
+
+
+# --- Teste experimental (X3; RF-02, CA-ATA-16) ------------------------------------------------
+
+EXPERIMENTAL_LABEL = "Em teste — qualidade não avaliada"
+
+
+def _experimental_excerpt() -> str:
+    match = re.search(
+        r"// aviso-experimental:inicio\n(.*?)// aviso-experimental:fim\n", AI_TEXT, re.S)
+    assert match, "bloco experimental sem os marcadores próprios"
+    return match.group(1)
+
+
+def test_experimental_notice_has_n1_to_n8_and_test_item() -> None:
+    # Fora do trecho oficial: o texto e o hash de `2026-12` não mudam.
+    assert AI_TEXT.index("// aviso:fim") < AI_TEXT.index("// aviso-experimental:inicio")
+    notice = _experimental_excerpt()
+    assert (
+        '{ id: "X0", text: `${AI_EXPERIMENTAL_LABEL}. O ${provider.name} ainda não passou na '
+        "avaliação de qualidade; as atas podem conter erros e servem só para teste.` },\n"
+        "    ...aiNoticeItems(provider),"
+    ) in notice
+    assert f'AI_EXPERIMENTAL_LABEL = "{EXPERIMENTAL_LABEL}";' in notice
+    opened = _function_body(AI_SETTINGS, "function openConsent(providerId)")
+    assert "experimental ? aiExperimentalNoticeItems(provider) : aiNoticeItems(provider)" in opened
+
+
+def test_experimental_notice_is_tied_to_its_own_version() -> None:
+    notice = _experimental_excerpt()
+    match = re.search(
+        r'^export const AI_EXPERIMENTAL_CONSENT_VERSION = "([^"]+)";$', notice, re.M)
+    assert match, "a versão experimental fica dentro do bloco experimental"
+    version = match.group(1)
+    assert version == AI_EXPERIMENTAL_CONSENT_VERSION, "front e backend com a mesma versão"
+    # O aviso em teste repete N1 a N8: a versão oficial nova obriga uma versão de teste nova.
+    assert version == f"{AI_CONSENT_VERSION}-exp"
+    digest = hashlib.sha256(notice.encode("utf-8")).hexdigest()
+    assert digest == NOTICE_SHA256_BY_VERSION[version], (
+        "o texto do aviso em teste mudou: suba a versão e registre o novo hash"
+    )
+
+
+def test_experimental_provider_uses_its_own_consent_version() -> None:
+    normalize = _function_body(AI_SETTINGS, "function normalizeProvider(id, raw, fallbackVersion)")
+    assert 'AVAILABILITIES.includes(item.availability) ? item.availability : "not_evaluated"' in (
+        normalize)
+    assert "item.consent_version" in normalize
+    # Sem versão no provedor em teste, não vale a do topo: "Ligar" não aparece.
+    assert 'availability === "experimental" ? "" : fallbackVersion' in normalize
+    expected = _function_body(AI_SETTINGS, "function expectedConsentVersion(availability)")
+    assert '"experimental" ? AI_EXPERIMENTAL_CONSENT_VERSION : AI_CONSENT_VERSION' in expected
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    assert "text: AI_EXPERIMENTAL_LABEL" in item
+    assert "T.consentOutdated" in item
+    assert "AI_EXPERIMENTAL_SENTENCE" in _function_body(AI_SETTINGS, "function summaryText(data)")

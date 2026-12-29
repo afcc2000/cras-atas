@@ -219,7 +219,7 @@ def test_completion_only_changes_the_message() -> None:
     complete = _function_source(AI_TEXT, "export function completeReplacePrompt(")
     assert complete.startswith(
         'export function completeReplacePrompt(prompt, { type, engine = "active", provider = '
-        "null, minutes = null } = {}) {")
+        "null, minutes = null, experimental = false } = {}) {")
     assert "const ai = aiMinutesProvider(provider);" in complete
     assert "if (!prompt || !ai) {\n    return prompt;\n  }" in complete
     assert complete.count("return ") == 2
@@ -390,3 +390,55 @@ def test_results_are_announced() -> None:
     # Sem `innerHTML` em nenhum texto novo.
     for source in (AI_TEXT, APP_JS, VIEWS_JS, AI_SETTINGS):
         assert "innerHTML" not in source
+
+
+# --- Teste experimental (X3; CA-ATA-16 a CA-ATA-18) ----------------------------------------------
+
+TEST_LABEL = "Em teste — qualidade não avaliada"
+
+
+def test_experimental_origin_label_and_send_line() -> None:
+    """X2-L e X3-A: a frase de teste segue o T1 e o rótulo da ata vem do registro dela."""
+    assert _const("AI_EXPERIMENTAL_LABEL") == TEST_LABEL
+    assert "export const AI_EXPERIMENTAL_SENTENCE = `${AI_EXPERIMENTAL_LABEL}.`;" in AI_TEXT
+    # A frase de T1 não muda: em teste, a frase entra depois dela.
+    send = _function_source(AI_TEXT, "export function aiSendNotice(provider)")
+    assert "provider.experimental" in send
+    assert "`${text} ${AI_EXPERIMENTAL_SENTENCE}`" in send
+    # O rótulo da ata depende só de `provider_experimental`, nunca do estado atual do provedor.
+    origin = _function_source(AI_TEXT, "export function minutesOriginText(minutes)")
+    assert "if (minutes.provider_experimental === true) {" in origin
+    assert (
+        "return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)})${edited}`;") in origin
+    assert "availability" not in origin
+    # Confirmação: a frase fecha a mensagem, menos com o motor local (T6, sem envio).
+    complete = _function_source(AI_TEXT, "export function completeReplacePrompt(")
+    assert (
+        'if (experimental && engine !== "local") {\n'
+        "    message = `${message} ${AI_EXPERIMENTAL_SENTENCE}`;\n  }\n"
+        "  return { ...prompt, message };"
+    ) in complete
+
+
+def test_experimental_state_comes_from_ai_settings() -> None:
+    """Só com IA ativa consulta `GET /ai`; falha ou provedor ausente vale como em teste."""
+    refresh = _function_source(APP_JS, "async function refreshHealth()")
+    order = [
+        "const health = await api.getHealth();",
+        "const experimental = await readAiExperimental(health.minutes_provider);",
+        "state.health = health;",
+        "state.aiExperimental = experimental;",
+        "syncAiNotices();",
+    ]
+    positions = [refresh.index(item) for item in order]
+    assert positions == sorted(positions)
+    read = _function_source(APP_JS, "async function readAiExperimental(providerId)")
+    assert read.index("if (!aiMinutesProvider(providerId)) {\n    return false;") < read.index(
+        "api.getAiSettings({ signal: ")
+    assert "} catch {" in read
+    assert "return true;" in read[read.index("} catch {"):]
+    # O erro desta consulta não muda o selo de conexão nem abre o pareamento.
+    assert "callApi" not in read and "setBackendStatus" not in read
+    assert "experimental: state.aiExperimental" in _function_source(APP_JS, "function aiProvider()")
+    for signature in ("async function handleRegenerate(", "async function handleReprocess("):
+        assert "experimental: state.aiExperimental," in _function_source(APP_JS, signature)

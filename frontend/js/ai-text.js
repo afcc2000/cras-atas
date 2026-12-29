@@ -52,6 +52,23 @@ export function aiNoticeItems(provider) {
 }
 // aviso:fim
 
+// aviso-experimental:inicio
+// Aviso ao ligar um provedor em teste (§4.9 e §4.12): X0 no topo e, sem mudar nada, N1 a N8. Fica
+// fora do trecho acima, que segue com a versão oficial. Mudou algo aqui, ou mudou N1 a N8: suba
+// AI_EXPERIMENTAL_CONSENT_VERSION aqui e em contracts.py; o teste guarda o SHA-256 por versão.
+export const AI_EXPERIMENTAL_CONSENT_VERSION = "2026-12-exp";
+
+export const AI_EXPERIMENTAL_LABEL = "Em teste — qualidade não avaliada";
+export const AI_EXPERIMENTAL_SENTENCE = `${AI_EXPERIMENTAL_LABEL}.`;
+
+export function aiExperimentalNoticeItems(provider) {
+  return [
+    { id: "X0", text: `${AI_EXPERIMENTAL_LABEL}. O ${provider.name} ainda não passou na avaliação de qualidade; as atas podem conter erros e servem só para teste.` },
+    ...aiNoticeItems(provider),
+  ];
+}
+// aviso-experimental:fim
+
 // Estado de cada provedor (D5). `unknown` e `connected` não têm texto no backend: a tela define.
 export const AI_STATUS_TEXT = Object.freeze({
   unknown: "Ainda não verificado neste PC.",
@@ -146,8 +163,14 @@ export function aiMinutesProvider(id) {
 }
 
 // T1: gravação, importar, gerar de novo e reprocessar.
-export function aiSendNotice(provider) {
+function sendNoticeText(provider) {
   return `O texto desta reunião será enviado à ${provider.company} para escrever a ata.`;
+}
+
+// `provider.experimental` vem de `aiProvider()`, em app.js: em teste, a linha diz isso (X2-L).
+export function aiSendNotice(provider) {
+  const text = sendNoticeText(provider);
+  return provider.experimental ? `${text} ${AI_EXPERIMENTAL_SENTENCE}` : text;
 }
 
 // T2 e T3: de onde veio a ata. A tela nunca mostra o texto de erro do servidor, só o código.
@@ -171,6 +194,10 @@ export function minutesOriginText(minutes) {
   const edited = minutes.is_edited ? MINUTES_EDITED_SUFFIX : "";
   const ai = aiMinutesProvider(minutes.provider);
   if (ai) {
+    // Vale o registro da ata, não o estado de hoje: ata em teste guarda o rótulo (X3-A).
+    if (minutes.provider_experimental === true) {
+      return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)})${edited}`;
+    }
     return `Gerada por ${ai.name}${edited}`;
   }
   if (minutes.provider === "openai_compatible") {
@@ -209,8 +236,9 @@ export const KEPT_MINUTES_ENDING = "A ata atual ficou como está.";
 export const EDITOR_KEPT_ENDING = "O texto que você digitou continua no editor.";
 
 // Completa a mensagem do diálogo decidido por `replaceMinutesPrompt` (§4.9). Pura: sem `prompt`
-// ou com a IA desligada devolve o próprio `prompt`; nos outros casos troca só `message`.
-export function completeReplacePrompt(prompt, { type, engine = "active", provider = null, minutes = null } = {}) {
+// ou com a IA desligada devolve o próprio `prompt`; nos outros casos troca só `message`. Com o
+// provedor em teste, toda mensagem que termina no T1 ganha a frase de teste (X2-L).
+export function completeReplacePrompt(prompt, { type, engine = "active", provider = null, minutes = null, experimental = false } = {}) {
   const ai = aiMinutesProvider(provider);
   if (!prompt || !ai) {
     return prompt;
@@ -224,6 +252,9 @@ export function completeReplacePrompt(prompt, { type, engine = "active", provide
     message = `${prompt.message.replace(ONDA4_REPLACED_ENDING, AI_KEEPS_CURRENT_ENDING)} ${aiSendNotice(ai)}`;
   } else {
     message = `${prompt.message} ${aiSendNotice(ai)}`;
+  }
+  if (experimental && engine !== "local") {
+    message = `${message} ${AI_EXPERIMENTAL_SENTENCE}`;
   }
   return { ...prompt, message };
 }

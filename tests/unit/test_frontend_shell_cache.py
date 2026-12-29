@@ -3,7 +3,7 @@
 Este e o **unico** teste com o numero exato. Os demais exigem so `cras-atas-shell-v\\d+`.
 Sequencia reservada: Onda 4 = v5, S1 = v6, F1 = v7, sync = v8, F2 = v9,
 ajustes = v10;
-v11 reservado ao rollback da A1; visual = v12 a v27. Nunca reutilizar
+v11 reservado ao rollback da A1; visual = v12 a v28. Nunca reutilizar
 numero: a CSP so chega ao navegador que ja tem a casca em cache quando o nome do cache muda.
 """
 
@@ -17,7 +17,7 @@ FRONTEND = ROOT / "frontend"
 SW_JS = (FRONTEND / "sw.js").read_text(encoding="utf-8")
 TOKENS_CSS = (FRONTEND / "css" / "tokens.css").read_text(encoding="utf-8")
 
-EXPECTED_CACHE_NAME = "cras-atas-shell-v27"
+EXPECTED_CACHE_NAME = "cras-atas-shell-v28"
 FONT_PATHS = (
     "/fonts/CinzelDecorative-Regular.ttf",
     "/fonts/CormorantGaramond-MediumItalic-latin.woff2",

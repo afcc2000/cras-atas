@@ -77,6 +77,48 @@ Se o arquivo de configuração do PC (`.env`) usa `CRAS_MINUTES_PROVIDER=openai_
 - As atas que a IA já escreveu continuam no seu PC.
 - Desligar não sai da sua conta. Para apagar o login do PC, rode no terminal `claude auth logout` ou `codex logout`.
 
+## Teste experimental
+
+O dono do PC pode liberar o Claude e o ChatGPT só para teste, antes da aprovação oficial. A tela mostra "Em teste — qualidade não avaliada". As atas podem conter erros: use **só reuniões fictícias**.
+
+### Liberar o teste
+
+1. Confira as versões no terminal, com `claude --version` e `codex --version`. Só são aceitas exatamente estas, sem sufixo:
+
+   | Programa | Versão aceita no teste |
+   | --- | --- |
+   | Claude Code | `2.1.332` |
+   | Codex CLI | `0.180.0` |
+
+   Outra versão fica bloqueada, mesmo que seja mais nova. O app não atualiza nem volta a versão do programa.
+2. No arquivo `.env` do PC, escreva `CRAS_AI_EXPERIMENTAL=true` e deixe `CRAS_AI_CLAUDE_MODEL` e `CRAS_AI_CHATGPT_MODEL` vazios.
+3. Reinicie o app.
+4. Siga [Ligar](#ligar-só-no-pc). O aviso tem um item a mais, no topo, e o aceite vale só para o teste.
+
+A opção libera, mas não liga: a IA continua desligada até você aceitar o aviso na aba "Ajustes".
+
+### O que muda na tela
+
+- O cartão do provedor, o resumo da aba e o aviso ao ligar mostram "Em teste — qualidade não avaliada".
+- A linha de envio e as confirmações terminam com a mesma frase.
+- A ata mostra `Gerada por Claude (em teste — qualidade não avaliada)` ou `Gerada por ChatGPT (em teste — qualidade não avaliada)`.
+- O celular pareado vê o rótulo, gera atas e desliga. Ligar, verificar e testar só funcionam no PC.
+
+### Desligar o teste
+
+- Toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado; ou
+- volte para `CRAS_AI_EXPERIMENTAL=false` no `.env` e reinicie o app.
+
+A próxima ata é escrita no PC. As atas feitas em teste continuam no PC e mantêm o rótulo.
+
+### O que foi medido e o que não foi
+
+- **Medido:** só a rodada 1. Cada provedor passou nos 2 testes de isolamento e deu 10 de 10 respostas válidas. Resposta válida quer dizer que o formato passou na conferência automática, não que a ata está certa.
+- **Dispensado:** As rodadas 2 e 3 foram dispensadas pelo dono do projeto, só para este teste pessoal ([decisão](https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880)).
+- **Não foi medido:** a qualidade das atas. Faltam as metas da D9 e a leitura às cegas pela QA.
+
+`ready` continua exigindo a avaliação completa (D9), com as três rodadas do [roteiro](#roteiro-de-avaliação-etapa-manual-do-dono-do-pc). O teste não aprova nenhum provedor.
+
 ## Na tela
 
 **Linha de envio**, ao gravar, ao importar um áudio, ao gerar a ata de novo e ao reprocessar. Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de envio aparece também no formulário de importar, antes de enviar o arquivo.

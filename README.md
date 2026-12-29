@@ -154,6 +154,16 @@ Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados. Na aba "
 - **Como desligar:** toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado.
 - **Depois de desligar:** Desligar não recolhe o que já foi enviado.
 
+### Teste experimental
+
+O dono do PC pode liberar o Claude e o ChatGPT só para teste, com reuniões fictícias. É uma escolha feita no próprio PC, não uma aprovação, e vem desligada.
+
+- **Rótulo:** a tela mostra "Em teste — qualidade não avaliada" no cartão do provedor, no aviso ao ligar, na linha de envio, nas confirmações e na ata.
+- **Como liberar:** `CRAS_AI_EXPERIMENTAL=true` no `.env` do PC, e reiniciar o app. Depois disso, ainda é preciso ligar o provedor na aba "Ajustes".
+- **Versões aceitas:** exatamente Claude Code `2.1.332` e Codex CLI `0.180.0`. Outra versão fica bloqueada.
+- **Como desligar:** toque em "Desligar", ou volte para `CRAS_AI_EXPERIMENTAL=false` e reinicie o app.
+- **Estado oficial:** `ready` continua exigindo a avaliação completa (D9).
+
 Passo a passo, limites e roteiro de avaliação: [Ata com IA](Docs/ATA-COM-IA.md).
 
 ## Testes e verificações

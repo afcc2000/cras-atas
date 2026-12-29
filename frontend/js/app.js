@@ -182,6 +182,8 @@ const REGENERATE_RECOVERY_LIMIT_MS = 200000;
 // F2 (§4.9): o `T1` aparece antes do toque que envia. O consentimento de gravação espera o
 // `/health` por até 3 s antes de liberar o confirmar; sem resposta, libera e o envio relê o motor.
 const CONSENT_HEALTH_WAIT_MS = 3000;
+// Limite da leitura de `GET /ai` dentro do `refreshHealth()`: menor que a espera acima.
+const AI_STATE_WAIT_MS = 2000;
 const TAP_AGAIN_TEXT = "Confira o aviso de envio e toque de novo.";
 const TAP_AGAIN_SOURCE = "ai-send-notice";
 // Textos de fábrica da Privacidade e do rodapé (ata escrita no PC), lidos do index.html.
@@ -192,6 +194,8 @@ const state = {
   route: { name: "gravar", id: null },
   firstRoute: true,
   health: null,
+  // Motor de IA ativo em teste (§4.12). Muda junto com `health`, em `refreshHealth()`.
+  aiExperimental: false,
   paired: false,
   detail: null,
   editing: false,
@@ -425,6 +429,7 @@ function requestPairing() {
         state.paired = true;
         announce("Aparelho conectado ao PC.");
         refreshAuthUi();
+        refreshAiAfterPairing();
         finish(true);
       } catch (error) {
         dom.pairError.textContent = error.status === 401
@@ -495,12 +500,16 @@ function refreshAuthUi() {
 async function refreshHealth() {
   let failure = null;
   try {
-    state.health = await api.getHealth();
+    const health = await api.getHealth();
+    const experimental = await readAiExperimental(health.minutes_provider);
+    state.health = health;
+    state.aiExperimental = experimental;
     setBackendStatus("online");
     views.renderHealth(dom.health, state.health);
   } catch (error) {
     failure = error;
     state.health = null;
+    state.aiExperimental = false;
     if (isNetworkError(error)) {
       setBackendStatus("offline");
     } else if (!isAbort(error)) {
@@ -516,9 +525,37 @@ async function refreshHealth() {
 
 // --- Avisos da ata com IA (F2, §4.9) -----------------------------------------------------------
 
+// O `/health` diz qual motor está ativo, não se ele está em teste: isso vem de `GET /ai`, lido só
+// com a IA ligada. Na dúvida (consulta falhou, demorou ou não trouxe o provedor), vale como em
+// teste. O erro fica aqui: não muda o selo de conexão nem abre o pareamento.
+async function readAiExperimental(providerId) {
+  if (!aiMinutesProvider(providerId)) {
+    return false;
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), AI_STATE_WAIT_MS);
+  try {
+    const { providers } = await api.getAiSettings({ signal: controller.signal });
+    const item = providers.find(({ id }) => id === providerId);
+    return !item || item.availability === "experimental";
+  } catch {
+    return true;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 // Empresa e nome do motor da ata, de `/health`. Só Claude e ChatGPT contam como IA ligada.
 function aiProvider() {
-  return aiMinutesProvider(state.health && state.health.minutes_provider);
+  const ai = aiMinutesProvider(state.health && state.health.minutes_provider);
+  return ai && { ...ai, experimental: state.aiExperimental };
+}
+
+// Antes de parear, `GET /ai` é recusado e o motor vale como em teste: pareou, lê de novo.
+function refreshAiAfterPairing() {
+  if (aiProvider()) {
+    refreshHealth();
+  }
 }
 
 function minutesProviderId() {
@@ -1009,6 +1046,7 @@ async function redeemPairTicket(ticket) {
     state.paired = true;
     paired = true;
     announce("Aparelho conectado ao PC.");
+    refreshAiAfterPairing();
   } catch (error) {
     noteBackendResult(error);
     if (error.status === 401) {
@@ -2136,6 +2174,7 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
     type: "reprocess",
     provider: minutesProviderId(),
     minutes: detail ? detail.minutes : null,
+    experimental: state.aiExperimental,
   });
   if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
@@ -2282,6 +2321,7 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     engine,
     provider: minutesProviderId(),
     minutes: state.detail ? state.detail.minutes : null,
+    experimental: state.aiExperimental,
   });
   // Com ata, pergunta antes; sem ata, segue com 1 toque. Só o diálogo forte (edição salva ou
   // aberta) envia `force: true`. O botão só é desabilitado fora do diálogo, para o foco voltar
