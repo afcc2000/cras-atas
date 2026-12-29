@@ -29,6 +29,7 @@ from cras_atas.config import Settings
 from cras_atas.db import Database, DatabaseError, now_iso
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.schemas import (
+    AIAvailability,
     AIStatus,
     MeetingSourceType,
     MeetingStatus,
@@ -42,19 +43,21 @@ from cras_atas.services.ai import minutes_ai
 from cras_atas.services.ai.connector import CliConnector
 from cras_atas.services.ai.contracts import (
     AI_PROVIDERS,
-    PROVIDER_PROFILES,
     AiBusyError,
     AiCancelledError,
     AIProvider,
     ConnectorError,
+    ExperimentalProfile,
     MinutesConnector,
     ProviderProfile,
+    resolve_profiles,
 )
 from cras_atas.services.ai.settings import (
     AIProviderOut,
     AIStateOut,
     build_state,
-    is_ready,
+    expected_consent_version,
+    is_usable,
     profile_availability,
     read_engine,
 )
@@ -87,6 +90,10 @@ CallKind = Literal["generate", "check", "test"]
 
 class AiTestTooSoonError(Exception):
     """`test` repetido antes de 30 s (`429 ai_test_too_soon`)."""
+
+
+class AiNotAvailableError(Exception):
+    """Provedor fora de `ready`/`experimental` (`409 ai_not_available`)."""
 
 
 @dataclass(eq=False, slots=True)
@@ -168,9 +175,7 @@ class AiRuntime:
         self._settings = settings
         self._db = db
         self._connectors = dict(connectors) if connectors is not None else None
-        self._profiles: Mapping[AIProvider, ProviderProfile] = (
-            profiles if profiles is not None else PROVIDER_PROFILES
-        )
+        self._injected_profiles = profiles
         self._clock = clock
         self._slot = threading.Lock()
         self._state = threading.Lock()  # protege _calls, _closed e _last_test
@@ -183,19 +188,37 @@ class AiRuntime:
 
     # --- Leitura -------------------------------------------------------------------------
 
+    def _snapshot_profiles(self) -> Mapping[AIProvider, ProviderProfile]:
+        """Uma fotografia dos perfis por pedido (4.12); testes com `profiles` usam o injetado."""
+        if self._injected_profiles is not None:
+            return self._injected_profiles
+        return resolve_profiles(self._settings)
+
     @property
     def profiles(self) -> Mapping[AIProvider, ProviderProfile]:
-        return self._profiles
+        return self._snapshot_profiles()
 
     def active(self) -> tuple[MinutesProvider, int]:
         """Motor efetivo e `epoch`. Qualquer duvida: `local_extractive`."""
-        return read_engine(self._settings, self._db, self._profiles)
+        return read_engine(self._settings, self._db, self._snapshot_profiles())
 
-    def state(self, *, can_manage: bool) -> AIStateOut:
-        return build_state(self._settings, self._db, self._profiles, can_manage=can_manage)
+    def state(
+        self,
+        *,
+        can_manage: bool,
+        profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+    ) -> AIStateOut:
+        snapshot = self._snapshot_profiles() if profiles is None else profiles
+        return build_state(self._settings, self._db, snapshot, can_manage=can_manage)
 
-    def is_ready(self, provider: str) -> bool:
-        return is_ready(self._profiles, provider)
+    def is_usable(
+        self,
+        provider: str,
+        *,
+        profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+    ) -> bool:
+        snapshot = self._snapshot_profiles() if profiles is None else profiles
+        return is_usable(snapshot, provider)
 
     # --- Ligar e desligar ----------------------------------------------------------------
 
@@ -252,11 +275,16 @@ class AiRuntime:
             self._acquire(call, cancelled, wait=wait)
             try:
                 deadline = self._clock() + self._settings.ai_timeout_sec
-                # Regra 2: o epoch e conferido de novo com a vaga na mao, antes do processo.
-                if self.active() != (MinutesProvider(ai_provider), epoch):
+                profiles = self._snapshot_profiles()
+                # Regra 2 e 4.12: uma fotografia por pedido confere o motor/epoch, monta o
+                # conector e marca a ata.
+                if read_engine(self._settings, self._db, profiles) != (
+                    MinutesProvider(ai_provider),
+                    epoch,
+                ):
                     raise ConnectorError(AIStatus.TURNED_OFF)
                 return self._run_generate(
-                    call, ai_provider, meeting, speakers, segments, cancelled, deadline
+                    call, ai_provider, profiles, meeting, speakers, segments, cancelled, deadline
                 )
             finally:
                 self._slot.release()
@@ -271,23 +299,32 @@ class AiRuntime:
         try:
             self._acquire(call, _never, wait=False)
             try:
+                profiles = self._snapshot_profiles()
                 try:
-                    code = AIStatus(self._connector(ai_provider).check())
+                    code = AIStatus(self._connector(ai_provider, profiles).check())
                 except ConnectorError as exc:
                     code = exc.code
                 except Exception:  # nada do conector sobe, nem texto
                     code = AIStatus.UNAVAILABLE
                 if call.reason is not None:
                     code = AIStatus.UNKNOWN
-                return self._record(ai_provider, code)
+                return self._record(ai_provider, code, profiles)
             finally:
                 self._slot.release()
         finally:
             self._unregister(call)
 
-    def test(self, provider: AIProvider) -> AIProviderOut:
+    def test(
+        self,
+        provider: AIProvider,
+        *,
+        profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+    ) -> AIProviderOut:
         """Uma chamada minima com frase ficticia; guarda so o codigo. 30 s entre testes."""
         ai_provider = self._ai_provider(provider)
+        snapshot = self._snapshot_profiles() if profiles is None else profiles
+        if not is_usable(snapshot, ai_provider):
+            raise AiNotAvailableError
         call = _Call("test")
         self._register(call)
         try:
@@ -299,8 +336,10 @@ class AiRuntime:
                     raise AiBusyError
                 self._last_test = now
             try:
-                code = self._run_test(call, ai_provider, deadline=now + self._test_timeout())
-                return self._record(ai_provider, code)
+                code = self._run_test(
+                    call, ai_provider, snapshot, deadline=now + self._test_timeout()
+                )
+                return self._record(ai_provider, code, snapshot)
             finally:
                 self._slot.release()
         finally:
@@ -319,21 +358,39 @@ class AiRuntime:
             raise ValueError("provedor de IA desconhecido")
         return value  # type: ignore[return-value]
 
-    def _connector(self, provider: AIProvider) -> MinutesConnector:
+    def _connector(
+        self,
+        provider: AIProvider,
+        profiles: Mapping[AIProvider, ProviderProfile],
+    ) -> MinutesConnector:
+        profile = profiles.get(provider)
+        if provider == "claude":
+            cli_path, raw_model = self._settings.ai_claude_cli_path, self._settings.ai_claude_model
+        else:
+            cli_path, raw_model = self._settings.ai_codex_cli_path, self._settings.ai_chatgpt_model
+        configured_model = raw_model.strip() or None
+        if isinstance(profile, ExperimentalProfile) and configured_model is not None:
+            raise ConnectorError(AIStatus.TURNED_OFF)
         if self._connectors is not None:
             connector = self._connectors.get(provider)
             if connector is None:
                 raise ConnectorError(AIStatus.CLI_MISSING)
+            if isinstance(connector, CliConnector):
+                return CliConnector(
+                    provider,
+                    cli_path=connector._cli_path,
+                    model=configured_model or connector._model,
+                    profile=profile,
+                    command_prefix=connector._prefix,
+                    work_parent=connector._work_parent,
+                    environ=connector._environ,
+                )
             return connector
-        if provider == "claude":
-            cli_path, model = self._settings.ai_claude_cli_path, self._settings.ai_claude_model
-        else:
-            cli_path, model = self._settings.ai_codex_cli_path, self._settings.ai_chatgpt_model
         return CliConnector(
             provider,
             cli_path=cli_path,
-            model=model.strip() or None,
-            profile=self._profiles.get(provider),
+            model=configured_model,
+            profile=profile,
         )
 
     def _register(self, call: _Call) -> None:
@@ -378,6 +435,7 @@ class AiRuntime:
         self,
         call: _Call,
         provider: AIProvider,
+        profiles: Mapping[AIProvider, ProviderProfile],
         meeting: MeetingSummaryOut,
         speakers: Sequence[SpeakerOut],
         segments: Sequence[SegmentOut],
@@ -391,7 +449,7 @@ class AiRuntime:
         result: MinutesOut | None = None
         try:
             result = minutes_ai.generate(
-                self._connector(provider),
+                self._connector(provider, profiles),
                 meeting,
                 speakers,
                 segments,
@@ -412,14 +470,22 @@ class AiRuntime:
         if result is None:  # conector cancelou sem pedido de parada: nao gravar
             raise AiCancelledError
         self._save_status(provider, AIStatus.CONNECTED)
-        return result
+        experimental = profile_availability(profiles, provider) == AIAvailability.EXPERIMENTAL
+        return result.model_copy(update={"provider_experimental": experimental})
 
-    def _run_test(self, call: _Call, provider: AIProvider, *, deadline: float) -> AIStatus:
+    def _run_test(
+        self,
+        call: _Call,
+        provider: AIProvider,
+        profiles: Mapping[AIProvider, ProviderProfile],
+        *,
+        deadline: float,
+    ) -> AIStatus:
         meeting, speakers, segments = _test_request()
         code = AIStatus.CONNECTED
         try:
             minutes_ai.generate(
-                self._connector(provider),
+                self._connector(provider, profiles),
                 meeting,
                 speakers,
                 segments,
@@ -452,7 +518,12 @@ class AiRuntime:
             return False
         return True
 
-    def _record(self, provider: AIProvider, code: AIStatus) -> AIProviderOut:
+    def _record(
+        self,
+        provider: AIProvider,
+        code: AIStatus,
+        profiles: Mapping[AIProvider, ProviderProfile],
+    ) -> AIProviderOut:
         """Grava se for codigo de conexao e devolve o objeto do provedor desta tentativa."""
         saved = None
         if self._save_status(provider, code):
@@ -463,9 +534,10 @@ class AiRuntime:
         checked_at = saved.checked_at if saved is not None else now_iso()
         return AIProviderOut(
             id=provider,
-            availability=profile_availability(self._profiles, provider),
+            availability=profile_availability(profiles, provider),
             status=code,
             checked_at=checked_at,
+            consent_version=expected_consent_version(profiles, provider),
         )
 
 
