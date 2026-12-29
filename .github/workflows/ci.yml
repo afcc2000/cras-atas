@@ -53,11 +53,9 @@ jobs:
               $baseSha = $env:BASE_SHA
               $headSha = $env:HEAD_SHA
 
-              $sandboxBranches = @(
-                  "sandbox/mvp-cras-atas",
-                  "sandbox/demo-e-acabamento-ui",
-                  "sandbox/ata-ia-assinatura",
-                  "sandbox/ajustes-avisos-ui",
+              # Only this sandbox has the documentation validation files required by verify-docs.
+              # The other branches in on.*.branches keep the full suite whenever they trigger CI.
+              $fastPathBranches = @(
                   "sandbox/visual-liquid-glass"
               )
               $allowed = @(
@@ -70,7 +68,7 @@ jobs:
               $shaPattern = '^[0-9a-f]{40}$'
 
               if ($eventName -notin @("pull_request", "push")) { throw "unsupported event" }
-              if ($targetBranch -cnotin $sandboxBranches) { throw "branch requires full suite" }
+              if ($targetBranch -cnotin $fastPathBranches) { throw "branch requires full suite" }
               if ($baseSha -cnotmatch $shaPattern -or $headSha -cnotmatch $shaPattern) { throw "invalid revision" }
               if ($baseSha -match '^0+$' -or $headSha -match '^0+$') { throw "missing revision" }
 
