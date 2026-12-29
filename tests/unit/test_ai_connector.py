@@ -945,3 +945,48 @@ def test_build_connector_uses_settings(tmp_path: Path) -> None:
     assert codex._model is None
     assert codex._allow_untested is True
     assert repr(codex) == "CliConnector(provider='chatgpt')"
+
+
+@pytest.mark.parametrize(("provider", "version"), [("claude", "2.1.332"), ("chatgpt", "0.180.0")])
+def test_experimental_version_must_match_exactly(tmp_path, provider, version):
+    from cras_atas.services.ai.contracts import EXPERIMENTAL_INSTRUCTION_PATH, EXPERIMENTAL_PROFILES
+
+    response = ({"stdout": _claude_result(structured_output={})} if provider == "claude"
+                else {"lines": _codex_lines(_agent_message("{}"))})
+    fake = _fake(tmp_path, provider, version={"stdout": version}, call=response)
+    connector = _connector(tmp_path, provider, fake, profile=EXPERIMENTAL_PROFILES[provider],
+                           allow_untested_version=True)
+    prompt = MinutesPrompt(EXPERIMENTAL_INSTRUCTION_PATH, "{}", SCHEMA)
+    assert connector.check() == AIStatus.CONNECTED
+    assert _complete(connector, prompt) == "{}"
+    for output in ["2.1.331", "2.1.333", "0.180.1", version+".1", version+"-beta.1", "", "abc"]:
+        fake.set(version={"stdout": output})
+        assert connector.check() == AIStatus.CLI_UNSUPPORTED
+        assert _error(connector, prompt).code == AIStatus.CLI_UNSUPPORTED
+    fake.set(version={"stdout": version, "exit": 1})
+    assert _error(connector, prompt).code == AIStatus.CLI_UNSUPPORTED
+    fake.set(version={"stdout": version})
+    with pytest.raises(ConnectorError) as expired:
+        connector.complete(prompt, deadline=time.monotonic() - 1, cancelled=lambda: False)
+    assert expired.value.code == AIStatus.TIMEOUT
+    assert fake.kinds().count("call") == 1
+
+
+@pytest.mark.parametrize("provider", ["claude", "chatgpt"])
+def test_instruction_change_after_preflight_blocks_send(tmp_path, provider, monkeypatch):
+    from cras_atas.services.ai.contracts import EXPERIMENTAL_INSTRUCTION_PATH, EXPERIMENTAL_PROFILES
+
+    profile = EXPERIMENTAL_PROFILES[provider]
+    fake = _fake(tmp_path, provider, version={"stdout": profile.exact_version})
+    connector = _connector(tmp_path, provider, fake, profile=profile)
+    prompt = _prompt(tmp_path)
+    prompt.instruction_path.write_bytes(EXPERIMENTAL_INSTRUCTION_PATH.read_bytes())
+    preflight = connector._preflight
+
+    def change_after_check(*args):
+        preflight(*args)
+        prompt.instruction_path.write_bytes(b"alterada")
+
+    monkeypatch.setattr(connector, "_preflight", change_after_check)
+    assert _error(connector, prompt).code == AIStatus.UNAVAILABLE
+    assert "call" not in fake.kinds()

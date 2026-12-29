@@ -162,7 +162,7 @@ def test_provider_profiles_are_locked_and_not_evaluated() -> None:
 
 def test_status_codes_and_texts_match_plan() -> None:
     assert {s.value for s in AIStatus} == {"unknown", "connected", *STATUS_TEXTS}
-    assert {s.value for s in AIAvailability} == {"ready", "not_evaluated"}
+    assert {s.value for s in AIAvailability} == {"ready", "not_evaluated", "experimental"}
     assert {str(k): v for k, v in AI_STATUS_TEXTS.items()} == STATUS_TEXTS
 
 
@@ -270,9 +270,11 @@ def _base_schema() -> str:
     lines = SCHEMA_SQL.splitlines()
     kept = [
         line for line in lines
-        if "requested_provider" not in line and "fallback_reason" not in line
+        if "requested_provider" not in line
+        and "fallback_reason" not in line
+        and "provider_experimental" not in line
     ]
-    assert len(kept) == len(lines) - 2
+    assert len(kept) == len(lines) - 3
     base = "\n".join(kept)
     marker = "    is_edited INTEGER NOT NULL DEFAULT 0,\n    updated_at TEXT NOT NULL,\n);"
     assert marker in base
@@ -317,7 +319,9 @@ def test_migration_is_additive_and_idempotent(tmp_path: Path) -> None:
 
     with database.connect() as conn:
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(minutes)").fetchall()]
-        assert columns == [*BASE_MINUTES_COLUMNS, "requested_provider", "fallback_reason"]
+        assert columns == [
+            *BASE_MINUTES_COLUMNS, "requested_provider", "fallback_reason", "provider_experimental",
+        ]
         after = [tuple(r) for r in conn.execute("SELECT * FROM minutes").fetchall()]
         tables = {
             r["name"]
@@ -326,7 +330,7 @@ def test_migration_is_additive_and_idempotent(tmp_path: Path) -> None:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("SELECT COUNT(*) FROM ai_settings").fetchone()[0] == 0
     assert [row[:7] for row in after] == before
-    assert [row[7:] for row in after] == [(None, None)]
+    assert [row[7:] for row in after] == [(None, None, 0)]
     assert {"ai_settings", "ai_provider_status"} <= tables
     assert "ai_settings" not in TABLES and "ai_provider_status" not in TABLES
 
@@ -836,3 +840,71 @@ def test_rollback_script_integrity_message_has_copy_path(
     assert f"restaure a copia {copy}\n" in err
     assert "APAGUE" in err
     _assert_no_traceback(err)
+
+def test_resolve_profiles_needs_flag_default_model_and_hash(tmp_path, monkeypatch):
+    from cras_atas.services.ai import contracts, minutes_ai
+
+    settings = Settings(_env_file=None)
+    assert contracts.resolve_profiles(settings) is PROVIDER_PROFILES
+    path = contracts.EXPERIMENTAL_INSTRUCTION_PATH
+    assert path == minutes_ai.INSTRUCTION_PATH
+    source = path.read_bytes().replace(b"\r\n", b"\n")
+    copy = tmp_path / "ata.md"
+    copy.write_bytes(source)
+    assert contracts.instruction_sha256(copy) == contracts.EXPERIMENTAL_INSTRUCTION_SHA256
+    copy.write_bytes(source.replace(b"\n", b"\r\n"))
+    assert contracts.instruction_sha256(copy) == contracts.EXPERIMENTAL_INSTRUCTION_SHA256
+    assert contracts.instruction_sha256(tmp_path / "ausente.md") is None
+    monkeypatch.setattr(contracts, "EXPERIMENTAL_INSTRUCTION_PATH", copy)
+    assert contracts.EXPERIMENTAL_PROFILES["claude"].exact_version == "2.1.332"
+    assert contracts.EXPERIMENTAL_PROFILES["chatgpt"].exact_version == "0.180.0"
+    assert all(
+        profile.availability is AIAvailability.EXPERIMENTAL and profile.model is None
+        for profile in contracts.EXPERIMENTAL_PROFILES.values()
+    )
+    settings.ai_experimental = True
+    settings.ai_claude_model = "   "
+    assert contracts.resolve_profiles(settings) == contracts.EXPERIMENTAL_PROFILES
+    settings.ai_claude_model = "outro"
+    resolved = contracts.resolve_profiles(settings)
+    assert resolved["claude"] == PROVIDER_PROFILES["claude"]
+    assert resolved["chatgpt"] == contracts.EXPERIMENTAL_PROFILES["chatgpt"]
+    settings.ai_claude_model = ""
+    settings.ai_chatgpt_model = " outro "
+    resolved = contracts.resolve_profiles(settings)
+    assert resolved["claude"] == contracts.EXPERIMENTAL_PROFILES["claude"]
+    assert resolved["chatgpt"] == PROVIDER_PROFILES["chatgpt"]
+    settings.ai_chatgpt_model = ""
+    ready_base = {
+        "claude": ProviderProfile(AIAvailability.READY, (2, 1, 259), (2, 2, 0), None),
+        "chatgpt": PROVIDER_PROFILES["chatgpt"],
+    }
+    resolved = contracts.resolve_profiles(settings, ready_base)
+    assert resolved["claude"] is ready_base["claude"]
+    assert resolved["chatgpt"] == contracts.EXPERIMENTAL_PROFILES["chatgpt"]
+    copy.write_bytes(b"alterado")
+    assert contracts.resolve_profiles(settings) is PROVIDER_PROFILES
+
+
+def test_experimental_minutes_round_trip(db, make_meeting, pipeline_data):
+    marked = _minutes(MinutesProvider.CLAUDE, "Ata", provider_experimental=True)
+    meeting = _save(db, make_meeting, pipeline_data, marked)
+    assert db.get_meeting_detail(meeting.id).minutes.provider_experimental
+    edited = db.update_minutes(meeting.id, MinutesPatchRequest(summary="Editada"))
+    assert edited.minutes.provider_experimental
+    assert db.replace_minutes(meeting.id, marked).provider_experimental
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE minutes SET provider = 'local_extractive' WHERE meeting_id = ?",
+            (meeting.id,),
+        )
+    assert not db.get_meeting_detail(meeting.id).minutes.provider_experimental
+    legacy = _save(
+        db, make_meeting, pipeline_data, _minutes(MinutesProvider.LOCAL_EXTRACTIVE, "Local")
+    )
+    assert not db.get_meeting_detail(legacy.id).minutes.provider_experimental
+    fake_marked = _save(
+        db, make_meeting, pipeline_data,
+        _minutes(MinutesProvider.LOCAL_EXTRACTIVE, "Local", provider_experimental=True),
+    )
+    assert not db.get_meeting_detail(fake_marked.id).minutes.provider_experimental

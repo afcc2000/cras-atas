@@ -21,12 +21,15 @@ from typing import TYPE_CHECKING
 from cras_atas.schemas import AIStatus
 from cras_atas.services.ai import process as _process
 from cras_atas.services.ai.contracts import (
+    EXPERIMENTAL_INSTRUCTION_SHA256,
     PROVIDER_PROFILES,
     AiCancelledError,
     AIProvider,
     ConnectorError,
+    ExperimentalProfile,
     MinutesPrompt,
     ProviderProfile,
+    instruction_sha256,
     resolve_cli_path,
 )
 
@@ -415,6 +418,11 @@ class CliConnector:
         base = self._base_command()
         with _process.call_workdir(self._work_parent) as root:
             self._preflight(base, root, deadline, cancelled)
+            if (
+                isinstance(self._profile, ExperimentalProfile)
+                and instruction_sha256(prompt.instruction_path) != EXPERIMENTAL_INSTRUCTION_SHA256
+            ):
+                raise ConnectorError(AIStatus.UNAVAILABLE)
             if self.provider == "claude":
                 return self._call_claude(base, root, prompt, deadline, cancelled)
             return self._call_codex(base, root, prompt, deadline, cancelled)
@@ -464,10 +472,18 @@ class CliConnector:
         result = self._run(
             base, VERSION_ARGS, root, stdin_data=b"", deadline=deadline, cancelled=cancelled
         )
-        version = parse_version(_text(result.stdout)) if result.returncode == 0 else None
-        if version is None or not version_is_verified(
-            version, self._profile, allow_untested=self._allow_untested
-        ):
+        if result.returncode != 0:
+            raise ConnectorError(AIStatus.CLI_UNSUPPORTED)
+        output = _text(result.stdout)
+        if isinstance(self._profile, ExperimentalProfile):
+            match = re.search(r"\d+\.\d+\.\d+\S*", output)
+            verified = match is not None and match.group() == self._profile.exact_version
+        else:
+            version = parse_version(output)
+            verified = version is not None and version_is_verified(
+                version, self._profile, allow_untested=self._allow_untested
+            )
+        if not verified:
             raise ConnectorError(AIStatus.CLI_UNSUPPORTED)
 
         result = self._run(

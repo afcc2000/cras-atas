@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS minutes (
     is_edited INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     requested_provider TEXT,
-    fallback_reason TEXT
+    fallback_reason TEXT,
+    provider_experimental INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS processing_jobs (
     id TEXT PRIMARY KEY,
@@ -298,12 +299,15 @@ class Database:
                 )
             # Ata com IA (D6): duas colunas no fim de `minutes`, nulas nas atas existentes, e
             # duas tabelas novas. Aditiva e idempotente; nenhum dado e reescrito nem apagado.
+            minutes_columns = {row["name"] for row in conn.execute("PRAGMA table_info(minutes)")}
             for column in AI_MINUTES_COLUMNS:
-                minutes_columns = {
-                    row["name"] for row in conn.execute("PRAGMA table_info(minutes)").fetchall()
-                }
                 if column not in minutes_columns:
                     conn.execute(f"ALTER TABLE minutes ADD COLUMN {column} TEXT")
+            if "provider_experimental" not in minutes_columns:
+                conn.execute(
+                    "ALTER TABLE minutes ADD COLUMN provider_experimental "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
             conn.executescript(AI_SCHEMA_SQL)
 
     # --- Conversores ---------------------------------------------------------------------
@@ -347,6 +351,9 @@ class Database:
             updated_at=row["updated_at"],
             requested_provider=row["requested_provider"],
             fallback_reason=row["fallback_reason"],
+            provider_experimental=(
+                row["provider"] in ("claude", "chatgpt") and bool(row["provider_experimental"])
+            ),
         )
 
     @staticmethod
@@ -385,8 +392,8 @@ class Database:
             """
             INSERT INTO minutes (meeting_id, provider, summary, topics_decisions_json,
                                  action_items_json, is_edited, updated_at,
-                                 requested_provider, fallback_reason)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 requested_provider, fallback_reason, provider_experimental)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(meeting_id) DO UPDATE SET
                 provider = excluded.provider,
                 summary = excluded.summary,
@@ -395,7 +402,8 @@ class Database:
                 is_edited = excluded.is_edited,
                 updated_at = excluded.updated_at,
                 requested_provider = excluded.requested_provider,
-                fallback_reason = excluded.fallback_reason
+                fallback_reason = excluded.fallback_reason,
+                provider_experimental = excluded.provider_experimental
             """,
             (
                 meeting_id,
@@ -407,6 +415,7 @@ class Database:
                 now_iso(),
                 str(minutes.requested_provider) if minutes.requested_provider else None,
                 str(minutes.fallback_reason) if minutes.fallback_reason else None,
+                int(minutes.provider_experimental),
             ),
         )
 
@@ -839,7 +848,8 @@ class Database:
     ) -> MinutesPatchResponse | None:
         """Edicao manual: `is_edited = 1`; atualiza `meetings.title` quando informado.
 
-        Preserva `provider`, `requested_provider` e `fallback_reason`: editar nao troca o motor."""
+        Preserva `provider`, `requested_provider`, `fallback_reason` e `provider_experimental`:
+        editar nao troca o motor."""
         with self._transaction() as conn:
             if self._meeting_row(conn, meeting_id) is None:
                 return None

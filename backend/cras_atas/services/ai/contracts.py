@@ -6,14 +6,18 @@ constantes do codigo: nao vem do `.env` nem da API, e so a fatia M1 os muda.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from cras_atas.schemas import AIAvailability, AIStatus
+
+if TYPE_CHECKING:
+    from cras_atas.config import Settings
 
 AIProvider = Literal["claude", "chatgpt"]
 AI_PROVIDERS: tuple[AIProvider, ...] = ("claude", "chatgpt")
@@ -37,6 +41,45 @@ PROVIDER_PROFILES: Mapping[AIProvider, ProviderProfile] = MappingProxyType(
         "chatgpt": ProviderProfile(NOT_EVALUATED, None, None, None),
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentalProfile(ProviderProfile):
+    exact_version: str
+
+
+EXPERIMENTAL = AIAvailability.EXPERIMENTAL
+EXPERIMENTAL_PROFILES: Mapping[AIProvider, ExperimentalProfile] = MappingProxyType({
+    "claude": ExperimentalProfile(EXPERIMENTAL, None, None, None, "2.1.332"),
+    "chatgpt": ExperimentalProfile(EXPERIMENTAL, None, None, None, "0.180.0"),
+})
+AI_EXPERIMENTAL_CONSENT_VERSION = "2026-12-exp"
+EXPERIMENTAL_INSTRUCTION_PATH = (Path(__file__).parent / "instructions" / "ata.md").absolute()
+EXPERIMENTAL_INSTRUCTION_SHA256 = "2191d56979cccf3bb594a1c961bdb349d54c220fa63819dec412e0748bac02bf"
+
+
+def instruction_sha256(path: Path) -> str | None:
+    try:
+        content = path.read_bytes()
+    except OSError:
+        return None
+    return hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def resolve_profiles(
+    settings: Settings, base: Mapping[AIProvider, ProviderProfile] = PROVIDER_PROFILES,
+) -> Mapping[AIProvider, ProviderProfile]:
+    if not settings.ai_experimental:
+        return base
+    if instruction_sha256(EXPERIMENTAL_INSTRUCTION_PATH) != EXPERIMENTAL_INSTRUCTION_SHA256:
+        return base
+    result = dict(base)
+    models = {"claude": settings.ai_claude_model, "chatgpt": settings.ai_chatgpt_model}
+    for provider, experimental in EXPERIMENTAL_PROFILES.items():
+        profile = base.get(provider)
+        if profile and profile.availability == NOT_EVALUATED and not models[provider].strip():
+            result[provider] = experimental
+    return MappingProxyType(result)
 
 
 @dataclass(frozen=True, slots=True)
