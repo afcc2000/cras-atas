@@ -286,6 +286,20 @@ def test_export_json_keeps_previous_keys(meeting, speakers, segments):
     ] == "chatgpt"
 
 
+def test_export_json_omits_provider_experimental(meeting, speakers, segments):
+    local = LocalExtractiveMinutesGenerator().generate(meeting, speakers, segments)
+    marked = local.model_copy(
+        update={"provider": MinutesProvider.CLAUDE, "provider_experimental": True}
+    )
+    raw = render_minutes_json(meeting, speakers, segments, marked)
+    exported = json.loads(raw)
+    assert "provider_experimental" not in raw
+    assert set(exported["minutes"]) == {
+        "provider", "summary", "topics_and_decisions", "action_items", "is_edited", "updated_at",
+    }
+    assert exported["minutes"]["provider"] == "claude"
+
+
 def test_openai_compatible_client_uses_zero_temperature_and_validates_evidence(
     meeting, speakers, segments
 ):
