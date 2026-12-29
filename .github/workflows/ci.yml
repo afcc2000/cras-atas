@@ -9,6 +9,7 @@ on:
       - sandbox/ata-ia-assinatura
       - sandbox/ajustes-avisos-ui
       - sandbox/visual-liquid-glass
+      - ci/ensaio-docs-base
   push:
     branches:
       - main
@@ -17,6 +18,7 @@ on:
       - sandbox/ata-ia-assinatura
       - sandbox/ajustes-avisos-ui
       - sandbox/visual-liquid-glass
+      - ci/ensaio-docs-base
 
 permissions:
   contents: read
@@ -58,7 +60,8 @@ jobs:
                   "sandbox/demo-e-acabamento-ui",
                   "sandbox/ata-ia-assinatura",
                   "sandbox/ajustes-avisos-ui",
-                  "sandbox/visual-liquid-glass"
+                  "sandbox/visual-liquid-glass",
+                  "ci/ensaio-docs-base"
               )
               $allowed = @(
                   '^README\.md$',
