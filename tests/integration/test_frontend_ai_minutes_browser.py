@@ -36,6 +36,7 @@ from tests.integration.test_frontend_wave4_browser import (
 )
 
 from cras_atas.schemas import HealthResponse, MeetingDetailResponse, MinutesRegenerateResponse
+from cras_atas.services.ai.settings import AIStateOut
 
 MEETING_ID = "reuniao-ficticia-ia-1"
 VIEWPORTS = {"celular 390x844": (390, 844), "desktop 1280x800": (1280, 800)}
@@ -1274,3 +1275,334 @@ def test_import_form_warns_before_upload(browser: Path, before: str | None,
                 failures.append(f"[{viewport}] {json.dumps(seen, ensure_ascii=False)}, esperado "
                                 f"{json.dumps(expected, ensure_ascii=False)}")
     assert not failures, "\n".join(failures)
+
+
+# --- Teste experimental (X3; CA-ATA-16 a CA-ATA-18) --------------------------------------------
+
+TEST_LABEL = "Em teste — qualidade não avaliada"
+OFFICIAL_VERSION = "2026-12"
+TEST_VERSION = "2026-12-exp"
+
+
+class ExperimentalAiMockApi(AiMockApi):
+    """Rotas ``/ai`` do backend da ``X2``: cada provedor diz a versão do aviso que espera, ligar
+    muda o motor do ``/health`` e a ata de IA em teste sai com ``provider_experimental``."""
+
+    def _ai_route(self, method: str, action: str, body: Any) -> tuple[int, Any]:
+        if method == "PUT" and action == "active" and isinstance(body, dict):
+            item = next(item for item in self.ai["providers"] if item["id"] == body["provider"])
+            if (item["availability"] == "not_evaluated"
+                    or body.get("consent_version") != item["consent_version"]):
+                return 409, {"error": {"code": "ai_consent_required", "message": "Recusado."}}
+            self.ai["active_provider"] = item["id"]
+            self.health.update(minutes_provider=item["id"], external_llm_active=True)
+            return 200, self.ai
+        if method == "DELETE" and action == "active":
+            self.health.update(minutes_provider="local_extractive", external_llm_active=False)
+        return super()._ai_route(method, action, body)
+
+    def _route(self, method: str, path: str, body: Any) -> tuple[int, Any]:
+        status, payload = super()._route(method, path, body)
+        if status == 200 and path.endswith("/minutes/regenerate"):
+            states = {item["id"]: item["availability"] for item in self.ai["providers"]}
+            minutes = payload["minutes"]
+            minutes["provider_experimental"] = states.get(minutes["provider"]) == "experimental"
+        return status, payload
+
+
+def ai_state(provider: str, availability: str = "experimental", *, active: bool = False,
+             can_manage: bool = True, **override: Any) -> dict[str, Any]:
+    """``AIStateOut`` com ``provider`` em ``availability`` e o outro sem avaliação."""
+    version = TEST_VERSION if availability == "experimental" else OFFICIAL_VERSION
+    state = {
+        "active_provider": provider if active else None,
+        "managed_by_env": False,
+        "can_manage": can_manage,
+        "consent_version": OFFICIAL_VERSION,
+        "providers": [
+            {"id": item, "availability": availability if item == provider else "not_evaluated",
+             "status": "unknown", "checked_at": None,
+             "consent_version": version if item == provider else OFFICIAL_VERSION}
+            for item in AI_IDS
+        ],
+    }
+    AIStateOut.model_validate(state)
+    for item in state["providers"]:
+        if item["id"] == provider:
+            item.update(override)
+    return state
+
+
+EXPERIMENTAL_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+const visible = (node) => Boolean(node) && !node.hidden && !node.closest("[hidden]");
+const textOf = (node) => (visible(node) ? node.textContent : null);
+const out = {};
+const settings = async () => {
+  const win = await openApp("#/configuracoes", VIEWPORT);
+  const doc = appDocument();
+  win.focus();
+  await waitFor(() => doc.querySelector(".ai-provider"), "cartões da IA");
+  await quiet();
+  return { win, doc };
+};
+const cardOf = (doc) => doc.getElementById(`ai-provider-${SPEC.provider}-name`)
+  .closest(".ai-provider");
+const cardState = (doc) => ({
+  label: textOf(cardOf(doc).querySelector(".ai-availability")),
+  buttons: [...cardOf(doc).querySelectorAll("button")].map((node) => node.dataset.aiAction),
+  pc_only: visible(cardOf(doc).querySelector(".ai-pc-only")),
+  summary: doc.querySelector(".ai-summary").textContent,
+});
+const small = [];
+const measure = (win, root) => {
+  for (const node of root.querySelectorAll("button, a.ai-notice-link, label.check-row")) {
+    if (visible(node) && node.getBoundingClientRect().height < 43.5) small.push(node.textContent);
+  }
+  const page = win.document.documentElement;
+  if (page.scrollWidth > page.clientWidth) small.push(`rolagem lateral ${page.scrollWidth}`);
+};
+
+// 1. Ajustes: o PC liga pelo aviso em teste; o celular pareado só vê.
+await step("ajustes");
+await configure(SPEC.config);
+let { win, doc } = await settings();
+out.card = cardState(doc);
+measure(win, doc.getElementById("ai-settings"));
+if (SPEC.pc) {
+  cardOf(doc).querySelector('[data-ai-action="check"]').click();
+  await waitFor(() => cardOf(doc).querySelector(".ai-status").textContent.startsWith("Conectado"),
+    "verificado");
+  out.checked = cardState(doc);
+  cardOf(doc).querySelector('[data-ai-action="on"]').click();
+  const consent = doc.getElementById("ai-consent-dialog");
+  await waitFor(() => consent.open, "aviso aberto");
+  const items = [...consent.querySelectorAll("[data-notice]")];
+  out.notice_ids = items.map((node) => node.dataset.notice);
+  out.notice_first = items[0].textContent;
+  out.cancel_focused = doc.activeElement === doc.getElementById("ai-consent-cancel");
+  out.confirm_locked = doc.getElementById("ai-consent-confirm").disabled;
+  measure(win, consent);
+  doc.getElementById("ai-consent-training").click();
+  doc.getElementById("ai-consent-confirm").click();
+  await waitFor(() => !consent.open, "aviso fechado");
+  await quiet();
+  out.put = (await apiRequests()).filter((item) => item.method === "PUT").map((item) => item.body);
+  out.on = cardState(doc);
+}
+
+// 2. Linha de envio: importar e consentimento da gravação.
+await step("gravar");
+win.location.hash = "#/gravar";
+const importLine = doc.getElementById("import-ai-notice");
+await waitFor(() => visible(importLine), "linha do importar");
+out.import_line = importLine.textContent;
+out.consent_line = doc.getElementById("consent-ai-notice").textContent;
+
+// 3. Reunião sem ata: a linha ao lado do botão.
+await step("sem ata");
+const goTo = async (id) => {
+  win.location.hash = `#/reuniao/${id}`;
+  await waitFor(() => meetingScreen(doc)
+    && doc.querySelector("[data-meeting-title]").textContent.trim() === SPEC.titles[id], id);
+  await quiet();
+};
+await goTo(SPEC.ids.without);
+out.meeting_line = textOf(doc.querySelector("#view-reuniao [data-ai-send-notice]:not([hidden])"));
+
+// 4. Reunião com ata local: as três confirmações e a ata nova com o rótulo.
+await step("com ata");
+await goTo(SPEC.ids.local);
+const dialog = doc.getElementById("confirm-dialog");
+const ask = async (target, answer) => {
+  await pressButton(doc, target);
+  await waitFor(() => dialog.open, "confirmação");
+  const message = dialog.querySelector("[data-confirm-message]").textContent;
+  dialog.querySelector(`[data-confirm-${answer}]`).click();
+  await waitFor(() => !dialog.open, "confirmação fechada");
+  await quiet();
+  return message;
+};
+const origin = () => doc.querySelector("#view-reuniao .minutes-origin").textContent;
+out.origin_local = origin();
+out.reprocess = await ask({ selector: "#btn-reprocess-confirm" }, "cancel");
+out.local_engine = await ask({ text: "Gerar com o motor local" }, "cancel");
+out.regenerate = await ask({ text: "Gerar ata novamente" }, "ok");
+await waitFor(() => origin() !== out.origin_local, "ata nova");
+out.origin = origin();
+measure(win, doc.getElementById("view-reuniao"));
+
+// 5. Ata em teste editada: origem e confirmação forte.
+await goTo(SPEC.ids.edited);
+out.origin_edited = origin();
+out.strong = await ask({ text: "Gerar ata novamente" }, "cancel");
+
+// 6. Desligar vale no PC e no celular.
+await step("desligar");
+win.location.hash = "#/configuracoes";
+await waitFor(() => visible(cardOf(doc).querySelector('[data-ai-action="off"]')), "Desligar");
+await quiet();
+out.active = cardState(doc);
+cardOf(doc).querySelector('[data-ai-action="off"]').click();
+await waitFor(() => !cardOf(doc).querySelector('[data-ai-action="off"]'), "desligada");
+out.off = cardState(doc);
+out.small = small;
+return out;
+"""
+
+
+def _experimental_expected(provider: str, *, pc: bool) -> dict[str, Any]:
+    name = PROVIDERS[provider]["name"]
+    line = f"{send_notice(provider)} {TEST_LABEL}."
+    off = {"label": TEST_LABEL, "buttons": ["check", "test", "on"] if pc else [],
+           "pc_only": not pc, "summary": "Desligada. As atas são escritas neste PC."}
+    active = {**off, "buttons": ["check", "test", "off"] if pc else ["off"],
+              "summary": f"Ligada. As atas novas são escritas pelo {name}. {TEST_LABEL}."}
+    expected: dict[str, Any] = {
+        "card": off if pc else active,
+        "import_line": line,
+        "consent_line": line,
+        "meeting_line": line,
+        "origin_local": "Gerada no PC",
+        "reprocess": f"{simple_all(DEFAULT_MODE)['message']} {line}",
+        "local_engine": f"{SIMPLE_MINUTES['message']} {LOCAL_ENDING}",
+        "regenerate": f"{SIMPLE_MINUTES['message']} {line}",
+        "origin": f"Gerada por {name} (em teste — qualidade não avaliada)",
+        "origin_edited": (f"Gerada por {name} (em teste — qualidade não avaliada), "
+                          "editada por você"),
+        "strong": (f"Seu texto será substituído por uma ata nova do {name}. Se a IA falhar, seu "
+                   f"texto fica como está. {line}"),
+        "active": active,
+        "off": off,
+        "small": [],
+    }
+    if pc:
+        expected.update(
+            checked=off,
+            notice_ids=["X0", *(f"N{number}" for number in range(1, 9))],
+            notice_first=(f"{TEST_LABEL}. O {name} ainda não passou na avaliação de qualidade; "
+                          "as atas podem conter erros e servem só para teste."),
+            cancel_focused=True,
+            confirm_locked=True,
+            put=[{"provider": provider, "consent_version": TEST_VERSION,
+                  "consent_accepted": True, "training_setting_checked": True}],
+            on=active,
+        )
+    return expected
+
+
+@pytest.mark.parametrize("pc", [True, False], ids=["PC", "celular pareado"])
+def test_experimental_label_on_pc_and_paired_phone(browser: Path, pc: bool) -> None:
+    """CA-ATA-16 a CA-ATA-18: aviso, cartão, resumo, linhas, confirmações e ata dizem que é
+    teste. O celular pareado vê tudo, gera e desliga; não liga, não verifica e não testa."""
+    failures: list[str] = []
+    with browser_harness(browser) as harness:
+        harness.api = ExperimentalAiMockApi()
+        for provider in AI_IDS:
+            meetings = {
+                "without": meeting_detail("reuniao-teste-sem-ata", title="Fictícia sem ata",
+                                          minutes=False),
+                "local": meeting_detail("reuniao-teste-local", title="Fictícia local"),
+                "edited": meeting_detail("reuniao-teste-editada", title="Fictícia editada",
+                                         edited=True),
+            }
+            meetings["edited"]["minutes"].update(provider=provider, provider_experimental=True)
+            for item in meetings.values():
+                MeetingDetailResponse.model_validate(item)
+            spec = {
+                "provider": provider,
+                "pc": pc,
+                "ids": {key: item["meeting"]["id"] for key, item in meetings.items()},
+                "titles": {item["meeting"]["id"]: item["meeting"]["title"]
+                           for item in meetings.values()},
+                "config": {"health": ai_health(None if pc else provider),
+                           "meetings": list(meetings.values()),
+                           "ai": ai_state(provider, active=not pc, can_manage=pc)},
+            }
+            for viewport, (width, height) in VIEWPORTS.items():
+                script = (EXPERIMENTAL_JS
+                          .replace("__VIEWPORT__", _viewport(width, height))
+                          .replace("__SPEC__", json.dumps(spec)))
+                got = harness.run(script, timeout=60)
+                for key, value in _experimental_expected(provider, pc=pc).items():
+                    if got.get(key) != value:
+                        failures.append(f"[{provider} {viewport}] {key}={got.get(key)!r}, "
+                                        f"esperado {value!r}")
+    assert not failures, "\n".join(failures)
+
+
+EXPERIMENTAL_SOURCE_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+const visible = (node) => Boolean(node) && !node.hidden && !node.closest("[hidden]");
+await configure(SPEC.config);
+let win = await openApp(`#/reuniao/${SPEC.config.meetings[0].meeting.id}`, VIEWPORT);
+let doc = appDocument();
+await waitFor(() => meetingScreen(doc), "tela da reunião");
+const line = doc.getElementById("import-ai-notice");
+if (SPEC.ai_on) await waitFor(() => !line.hidden, "linha de envio", 8000);
+await quiet();
+const out = {
+  line: line.hidden ? "" : line.textContent,
+  origin: doc.querySelector("#view-reuniao .minutes-origin").textContent,
+  asked: (await apiRequests()).filter((item) => item.path === "/ai").length > 0,
+  offline: visible(doc.getElementById("offline-banner")),
+};
+win = await openApp("#/configuracoes", VIEWPORT);
+doc = appDocument();
+await waitFor(() => doc.querySelector("#ai-settings-panel > :not(.field-hint)"), "Ajustes");
+await quiet();
+out.can_turn_on = Boolean(doc.querySelector('[data-ai-action="on"]'));
+out.outdated = doc.getElementById("ai-settings-panel").textContent
+  .includes("O aviso da ata com IA mudou");
+return out;
+"""
+
+AI_FAILURE = {"method": "GET", "path": "/ai", "status": 500, "code": "internal_error",
+              "message": "Falha simulada."}
+
+
+@pytest.mark.parametrize(("mode", "in_test", "can_turn_on", "outdated"), [
+    ("experimental", True, False, False),
+    ("ready", False, False, False),
+    ("not_evaluated", False, False, False),
+    ("falha", True, False, False),
+    ("ausente", True, False, False),
+    ("desligada", None, True, False),
+    ("desligada sem versão", None, False, True),
+    ("desligada com versão oficial", None, False, True),
+])
+def test_experimental_state_source(browser: Path, mode: str, in_test: bool | None,
+                                   can_turn_on: bool, outdated: bool) -> None:
+    """RF-02 e RF-06: consulta que falha ou não traz o provedor vale como em teste; IA desligada
+    não consulta nada; sem a versão certa do provedor, "Ligar" não aparece. O rótulo da ata em
+    teste continua, qualquer que seja o estado atual do provedor."""
+    provider = "claude"
+    ai_on = in_test is not None
+    availability = mode if mode in {"ready", "not_evaluated"} else "experimental"
+    ai = ai_state(provider, availability, active=ai_on)
+    if mode == "ausente":
+        ai["providers"] = [item for item in ai["providers"] if item["id"] != provider]
+    elif mode == "desligada sem versão":
+        del ai["providers"][0]["consent_version"]
+    elif mode == "desligada com versão oficial":
+        ai["providers"][0]["consent_version"] = OFFICIAL_VERSION
+    item = meeting_detail(MEETING_ID)
+    item["minutes"].update(provider=provider, provider_experimental=True)
+    spec = {"ai_on": ai_on, "config": {
+        "health": ai_health(provider if ai_on else None), "meetings": [item], "ai": ai,
+        "failures": [AI_FAILURE] if mode == "falha" else []}}
+    width, height = next(iter(VIEWPORTS.values()))
+    with browser_harness(browser) as harness:
+        harness.api = ExperimentalAiMockApi()
+        got = harness.run(EXPERIMENTAL_SOURCE_JS
+                          .replace("__VIEWPORT__", _viewport(width, height))
+                          .replace("__SPEC__", json.dumps(spec)), timeout=45)
+    line = f"{send_notice(provider)} {TEST_LABEL}." if in_test else send_notice(provider)
+    assert got == {
+        "line": line if ai_on else "",
+        "origin": "Gerada por Claude (em teste — qualidade não avaliada)",
+        "asked": ai_on,
+        "offline": False,
+        "can_turn_on": can_turn_on,
+        "outdated": outdated,
+    }

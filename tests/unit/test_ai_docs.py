@@ -151,3 +151,35 @@ def test_docs_do_not_promise_that_everything_stays_local() -> None:
     ]
 
     assert found == []
+
+
+def test_docs_describe_experimental_state() -> None:
+    """D10 (X3; CA-ATA-18): o teste experimental nos três documentos, sem afirmar qualidade."""
+    everywhere = (
+        "Em teste — qualidade não avaliada",
+        "`CRAS_AI_EXPERIMENTAL=true`",
+        "`CRAS_AI_EXPERIMENTAL=false`",
+        "`2.1.332`",
+        "`0.180.0`",
+        "`ready` continua exigindo a avaliação completa (D9)",
+    )
+    required = {
+        GUIDE: [
+            *everywhere,
+            "## Teste experimental",
+            "só a rodada 1",
+            "10 de 10 respostas válidas",
+            "As rodadas 2 e 3 foram dispensadas",
+            "https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880",
+            "Não foi medido",
+            "Gerada por Claude (em teste — qualidade não avaliada)",
+            "Gerada por ChatGPT (em teste — qualidade não avaliada)",
+        ],
+        PRIVACY: list(everywhere),
+        README: list(everywhere),
+    }
+    for path, statements in required.items():
+        text = _flat((ROOT / path).read_text(encoding="utf-8"))
+        assert [item for item in statements if item not in text] == [], path
+        # A `M1` troca a frase da situação oficial: o trecho novo não pode repeti-la.
+        assert len(re.findall(r"ainda não foram avaliados", text.replace("**", ""))) <= 1, path
