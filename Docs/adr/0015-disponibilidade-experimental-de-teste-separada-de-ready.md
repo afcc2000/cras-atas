@@ -3,7 +3,7 @@
 - **Status:** Proposto (Gate G2 — emenda de `ata-ia-assinatura`)
 - **Data:** 2026-12-29
 - **Contexto:** `intent/ata-ia-assinatura/spec.md` (D10) · Issue [#105](https://github.com/afcc2000/cras-atas/issues/105) · **Complementa a ADR-0013**
-- **Revisão:** a [ADR-0016](0016-controle-da-ia-pelo-celular-pareado.md) propõe rever a parte "ligar, verificar e testar continuam só no PC" do item 4.
+- **Revisão:** a [ADR-0018](0018-controle-da-ia-pelo-celular-pareado.md) propõe rever a parte "ligar, verificar e testar continuam só no PC" do item 4.
 
 ## Contexto
 

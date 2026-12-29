@@ -1,7 +1,8 @@
-# ADR-0016: Controle da IA pelo celular pareado, ativado no PC
+# ADR-0018: Controle da IA pelo celular pareado, ativado no PC
 
 - **Status:** Proposto (Gate G2 — emenda de `ata-ia-assinatura`)
 - **Data:** 2026-12-29
+- **Número:** nasceu como 0016 neste PR; renumerada porque 0016 e 0017 já estão em uso na frente `primeiro-uso`
 - **Contexto:** `intent/ata-ia-assinatura/spec.md` (D11) · Issue [#105](https://github.com/afcc2000/cras-atas/issues/105) · **Revê em parte a ADR-0015** (item 4, "ligar, verificar e testar continuam só no PC") · Relacionadas: ADR-0004 e ADR-0007
 
 ## Contexto
@@ -22,20 +23,20 @@ A autenticação atual (ADR-0004 e ADR-0007) limita o desenho:
 2. Essas quatro ações, fora do PC, só passam com **todas** estas condições: `CRAS_AI_REMOTE_CONTROL=true` no `.env` (padrão `false`, sem rota que altere); `CRAS_ACCESS_TOKEN` definido e sessão válida; HTTPS visto pelo servidor, aceito só de proxy no próprio PC; mesma origem (`Origin`, `Sec-Fetch-Site`); cabeçalho próprio; pedido fora do Tailscale Funnel (internet pública). Sem qualquer uma, `403 ai_pc_only`.
 3. Há um limite de 10 ações remotas por 60 s, somadas entre aparelhos. `DELETE` nunca é limitado.
 4. O aceite é o mesmo aviso, por provedor, com a caixa de treino. O banco grava de onde veio (`ai_settings.consent_origin`: `pc` ou `paired`) e a tela mostra.
-5. Login, logout e renovação de sessão no CLI oficial continuam só no PC. O app não passa a ler nem guardar token de provedor.
+5. Logout e troca de conta continuam só no PC. O app não passa a ler nem guardar token de provedor. O login pelo app é decidido à parte, na [ADR-0019](0019-login-da-assinatura-pelo-app-so-chatgpt.md): só no ChatGPT.
 
 ## Alternativas descartadas
 
 1. **Qualquer sessão pareada, sem ativar no PC:** um passo a menos, mas todo mundo que usa o repositório público ficaria com o controle remoto aberto por padrão, e um celular perdido bastaria sem o dono ter escolhido isso.
 2. **PIN a cada ação:** atrito, mais um segredo para guardar e regras de bloqueio. Protege pouco um aparelho que já abre todas as reuniões.
 3. **Sessão por aparelho, com validade e revogação, antes de liberar:** é a melhor defesa contra celular perdido, mas muda a autenticação inteira (ADR-0004 e ADR-0007). Fica como trabalho próprio, recomendado antes de release público.
-4. **Entrar na conta do provedor pelo celular:** o app teria de conduzir o login ou tratar token, contra RF-SEG-02 e a decisão D2.
+4. **Login com token guardado pelo app:** contra RF-SEG-02. O login em que o CLI oficial guarda o token está na ADR-0019.
 5. **Aceitar HTTP na LAN:** sessão e aceite trafegariam sem cifra.
 6. **Manter só no PC:** não atende o pedido.
 
 ## Consequências
 
-- Exige uma ativação única no PC (`.env` e reinício). Depois, o uso é todo pelo celular, menos o login no CLI.
+- Exige uma ativação única no PC (`.env` e reinício). Depois, o uso é todo pelo celular, menos logout, troca de conta e o login do Claude (ADR-0019).
 - Com a flag `false`, o comportamento é o de hoje.
 - Quem tiver o celular desbloqueado, com a flag ligada, pode ligar a IA e aceitar o aviso. Contenção: desligar, remover o aparelho do Tailscale, trocar o token, desativar a flag.
 - Coluna aditiva em `ai_settings`; nenhum dado é reescrito. Reverter o código não exige desfazer a migração.
