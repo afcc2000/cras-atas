@@ -1278,7 +1278,13 @@ def test_fallback_logs_only_codes(
 
 
 @pytest.mark.parametrize("provider", AI_PROVIDERS)
-def test_experimental_minutes_are_marked(tmp_path: Path, provider: str) -> None:
+@pytest.mark.parametrize("consent", ["valid", "missing_date", "wrong_version", "missing_training"])
+def test_experimental_minutes_are_marked(
+    tmp_path: Path, provider: str, consent: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from cras_atas.services.ai import runtime as runtime_module
     from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
 
     exp_settings = Settings(
@@ -1303,6 +1309,17 @@ def test_experimental_minutes_are_marked(tmp_path: Path, provider: str) -> None:
     with TestClient(app) as client:
         _rt(app).turn_on(provider, AI_EXPERIMENTAL_CONSENT_VERSION)  # type: ignore[arg-type]
 
+        with _db(app).connect() as conn:
+            if consent == "missing_date":
+                conn.execute("UPDATE ai_settings SET consent_at = NULL")
+            elif consent == "wrong_version":
+                conn.execute("UPDATE ai_settings SET consent_version = '2026-12'")
+            elif consent == "missing_training":
+                conn.execute("UPDATE ai_settings SET training_checked_at = NULL")
+
+        resolve = Mock(wraps=runtime_module.resolve_profiles)
+        monkeypatch.setattr(runtime_module, "resolve_profiles", resolve)
+
         # 1. Geracao inicial no worker marca provider_experimental = True (1 no SQLite).
         with audio.open("rb") as fh:
             created = client.post(
@@ -1312,6 +1329,15 @@ def test_experimental_minutes_are_marked(tmp_path: Path, provider: str) -> None:
         meeting_id = created.json()["id"]
         assert _wait_terminal(client, meeting_id) == "completed"
         minutes = _minutes(_db(app), meeting_id)
+        if consent != "valid":
+            assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
+            assert minutes.provider_experimental is False
+            assert minutes.requested_provider is None
+            assert minutes.fallback_reason is None
+            assert all(fake.calls == 0 for fake in fakes.values())
+            assert _rt(app).active()[0] == MinutesProvider.LOCAL_EXTRACTIVE
+            return
+        assert resolve.call_count == 1
         assert minutes.provider == MinutesProvider(provider)
         assert minutes.provider_experimental is True
         assert minutes.requested_provider is None
@@ -1335,7 +1361,9 @@ def test_experimental_minutes_are_marked(tmp_path: Path, provider: str) -> None:
         assert fakes[provider].calls == 1
 
         # 4. Regeneracao com IA experimental grava provider_experimental = True (1).
+        resolve.reset_mock()
         exp_regen = _regenerate(client, meeting_id)
+        assert resolve.call_count == 1
         assert exp_regen.status_code == 200
         assert exp_regen.json()["minutes"]["provider"] == provider
         assert exp_regen.json()["minutes"]["provider_experimental"] is True
