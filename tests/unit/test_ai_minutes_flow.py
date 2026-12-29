@@ -1272,3 +1272,199 @@ def test_fallback_logs_only_codes(
     }
     assert not events[0].exc_info
     assert "Titulo ficticio sigiloso" not in caplog.text
+
+
+# --- Emenda G3 (X2): CA-ATA-17, marcacao experimental e protecao de edicao -------------------
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+def test_experimental_minutes_are_marked(tmp_path: Path, provider: str) -> None:
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    exp_settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / f"exp-{provider}" / "data",
+        models_dir=str(tmp_path / f"exp-{provider}" / "models"),
+        ai_experimental=True,
+    )
+    fakes = _fakes()
+    app = create_app(
+        exp_settings,
+        asr=FakeASR(),
+        diarizer=FakeDiarizer(),
+        configure_logging=False,
+        frontend_dir=None,
+        ai_connectors=fakes,  # type: ignore[arg-type]
+        ai_profiles=None,
+    )
+    app.state.fakes = fakes
+    audio = generate_tone_wav(tmp_path / f"tom-{provider}.wav", duration_sec=1.0)
+
+    with TestClient(app) as client:
+        _rt(app).turn_on(provider, AI_EXPERIMENTAL_CONSENT_VERSION)  # type: ignore[arg-type]
+
+        # 1. Geracao inicial no worker marca provider_experimental = True (1 no SQLite).
+        with audio.open("rb") as fh:
+            created = client.post(
+                API, data={"source_type": "upload"}, files={"audio": ("tom.wav", fh, "audio/wav")}
+            )
+        assert created.status_code == 201, created.text
+        meeting_id = created.json()["id"]
+        assert _wait_terminal(client, meeting_id) == "completed"
+        minutes = _minutes(_db(app), meeting_id)
+        assert minutes.provider == MinutesProvider(provider)
+        assert minutes.provider_experimental is True
+        assert minutes.requested_provider is None
+        assert minutes.fallback_reason is None
+        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
+        assert fakes[provider].calls == 1
+
+        # 2. Edicao preserva provider_experimental = True.
+        _edit(app, meeting_id)
+        edited = _minutes(_db(app), meeting_id)
+        assert edited.is_edited is True
+        assert edited.provider_experimental is True
+        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
+
+        # 3. Regeneracao com engine="local" grava provider_experimental = False (0).
+        local_regen = _regenerate(client, meeting_id, engine="local", force=True)
+        assert local_regen.status_code == 200
+        assert local_regen.json()["minutes"]["provider"] == LOCAL
+        assert local_regen.json()["minutes"]["provider_experimental"] is False
+        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 0
+        assert fakes[provider].calls == 1
+
+        # 4. Regeneracao com IA experimental grava provider_experimental = True (1).
+        exp_regen = _regenerate(client, meeting_id)
+        assert exp_regen.status_code == 200
+        assert exp_regen.json()["minutes"]["provider"] == provider
+        assert exp_regen.json()["minutes"]["provider_experimental"] is True
+        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
+        assert fakes[provider].calls == 2
+
+        # 5. Reprocessamento com IA experimental funcionando tambem grava 1.
+        assert client.post(f"{API}/{meeting_id}/reprocess").status_code == 202
+        assert _wait_terminal(client, meeting_id) == "completed"
+        reproc = _minutes(_db(app), meeting_id)
+        assert reproc.provider == MinutesProvider(provider)
+        assert reproc.provider_experimental is True
+        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
+        assert fakes[provider].calls == 3
+
+        # 6. Plano B (falha no processamento e na regeneracao de ata local) grava 0 com motivo.
+        fakes[provider].error = ConnectorError(AIStatus.TIMEOUT)
+        with audio.open("rb") as fh:
+            failed_upload = client.post(
+                API, data={"source_type": "upload"}, files={"audio": ("tom.wav", fh, "audio/wav")}
+            )
+        fb_id = failed_upload.json()["id"]
+        assert _wait_terminal(client, fb_id) == "completed"
+        fb_minutes = _minutes(_db(app), fb_id)
+        assert fb_minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
+        assert fb_minutes.requested_provider == MinutesProvider(provider)
+        assert fb_minutes.fallback_reason == AIStatus.TIMEOUT
+        assert fb_minutes.provider_experimental is False
+        assert json.loads(_raw_minutes(app, fb_id) or b"{}")["provider_experimental"] == 0
+        assert fakes[provider].calls == 4
+
+        fakes[provider].error = ConnectorError(AIStatus.USAGE_LIMIT)
+        fb_regen = _regenerate(client, fb_id)
+        assert fb_regen.status_code == 200
+        assert fb_regen.json()["outcome"] == "replaced"
+        assert fb_regen.json()["ai_error"] == "usage_limit"
+        assert fb_regen.json()["minutes"]["provider"] == LOCAL
+        assert fb_regen.json()["minutes"]["provider_experimental"] is False
+        assert json.loads(_raw_minutes(app, fb_id) or b"{}")["provider_experimental"] == 0
+        assert fakes[provider].calls == 5
+
+    # Controle: provedor ready grava provider_experimental = False (0).
+    ready_settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / f"ready-{provider}" / "data",
+        models_dir=str(tmp_path / f"ready-{provider}" / "models"),
+        ai_experimental=False,
+    )
+    ready_fakes = _fakes()
+    ready_app = create_app(
+        ready_settings,
+        asr=FakeASR(),
+        diarizer=FakeDiarizer(),
+        configure_logging=False,
+        frontend_dir=None,
+        ai_connectors=ready_fakes,  # type: ignore[arg-type]
+        ai_profiles=READY_PROFILES,
+    )
+    with TestClient(ready_app) as ready_client:
+        _rt(ready_app).turn_on(provider, AI_CONSENT_VERSION)  # type: ignore[arg-type]
+        ready_id = _seed_completed(ready_app, ready_settings)
+        ready_regen = _regenerate(ready_client, ready_id)
+        assert ready_regen.status_code == 200
+        assert ready_regen.json()["minutes"]["provider"] == provider
+        assert ready_regen.json()["minutes"]["provider_experimental"] is False
+        assert json.loads(_raw_minutes(ready_app, ready_id) or b"{}")["provider_experimental"] == 0
+
+
+def test_experimental_failure_keeps_edited_minutes(tmp_path: Path) -> None:
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    exp_settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        models_dir=str(tmp_path / "models"),
+        ai_experimental=True,
+    )
+    fakes = _fakes()
+    app = create_app(
+        exp_settings,
+        asr=FakeASR(),
+        diarizer=FakeDiarizer(),
+        configure_logging=False,
+        frontend_dir=None,
+        ai_connectors=fakes,  # type: ignore[arg-type]
+        ai_profiles=None,
+    )
+    app.state.fakes = fakes
+
+    with TestClient(app) as client:
+        _rt(app).turn_on("claude", AI_EXPERIMENTAL_CONSENT_VERSION)
+        meeting_id = _seed_completed(app, exp_settings)
+
+        # Gera a ata experimental inicial via regeneracao.
+        first = _regenerate(client, meeting_id)
+        assert first.status_code == 200
+        assert first.json()["minutes"]["provider"] == "claude"
+        assert first.json()["minutes"]["provider_experimental"] is True
+        assert fakes["claude"].calls == 1
+
+        # 1. Ata experimental sem edicao: falha na regeneracao mantem a ata (1 chamada).
+        unedit_before = _raw_minutes(app, meeting_id)
+        fakes["claude"].error = ConnectorError(AIStatus.CLI_UNSUPPORTED)
+        kept_ai = _regenerate(client, meeting_id)
+        assert kept_ai.status_code == 200
+        assert kept_ai.json()["outcome"] == "kept"
+        assert kept_ai.json()["ai_error"] == "cli_unsupported"
+        assert kept_ai.json()["minutes"]["provider_experimental"] is True
+        assert _raw_minutes(app, meeting_id) == unedit_before
+        assert fakes["claude"].calls == 2
+
+        # 2. Ata experimental editada: sem force = 409; com force e falha = kept (1 chamada).
+        _edit(app, meeting_id)
+        edited_before = _raw_minutes(app, meeting_id)
+        assert edited_before is not None
+
+        _assert_error(_regenerate(client, meeting_id), 409, "minutes_edited")
+        assert _raw_minutes(app, meeting_id) == edited_before
+        assert fakes["claude"].calls == 2
+
+        fakes["claude"].error = ConnectorError(AIStatus.TIMEOUT)
+        kept_edited = _regenerate(client, meeting_id, force=True)
+        assert kept_edited.status_code == 200
+        payload = kept_edited.json()
+        assert payload["outcome"] == "kept"
+        assert payload["ai_error"] == "timeout"
+        assert payload["minutes"]["summary"] == EDITED_TEXT
+        assert payload["minutes"]["is_edited"] is True
+        assert payload["minutes"]["provider"] == "claude"
+        assert payload["minutes"]["provider_experimental"] is True
+        assert _raw_minutes(app, meeting_id) == edited_before
+        assert fakes["claude"].calls == 3

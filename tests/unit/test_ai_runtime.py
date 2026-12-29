@@ -897,3 +897,194 @@ def test_start_script_gives_five_seconds_to_stop() -> None:
     script = (REPO_ROOT / "scripts" / "start-local.ps1").read_text(encoding="utf-8")
     assert "--timeout-graceful-shutdown 5" in script
     assert runtime_module.SHUTDOWN_WAIT_SEC == 5.0
+
+
+# --- Emenda G3 (X2): CA-ATA-19, uma fotografia de perfis por pedido --------------------------
+
+
+def test_one_profile_snapshot_per_request(
+    tmp_path: Path, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fixtures.fake_ai_cli import FakeCli
+
+    import cras_atas.services.ai.contracts as contracts_mod
+    from cras_atas.services.ai.connector import CliConnector
+    from cras_atas.services.ai.contracts import (
+        AI_EXPERIMENTAL_CONSENT_VERSION,
+        resolve_profiles,
+    )
+    from cras_atas.services.ai.runtime import AiNotAvailableError
+
+    # 1. Sem flag: runtime.test reconfere a fotografia e levanta AiNotAvailableError.
+    locked_settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "locked-data",
+        models_dir=str(tmp_path / "locked-models"),
+        ai_experimental=False,
+    )
+    locked_connector = FakeConnector("claude")
+    locked_rt = AiRuntime(
+        locked_settings,
+        db,
+        connectors={"claude": locked_connector},
+        profiles=None,
+        clock=Clock(100.0),
+    )
+    with pytest.raises(AiNotAvailableError):
+        locked_rt.test("claude")
+    assert locked_connector.calls == 0
+
+    # 2. Contagem: cada operacao do runtime tira exatamente 1 fotografia de resolve_profiles.
+    exp_settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "exp-data",
+        models_dir=str(tmp_path / "exp-models"),
+        ai_experimental=True,
+    )
+    snapshots = 0
+
+    def counted_resolve(s: Settings) -> object:
+        nonlocal snapshots
+        snapshots += 1
+        return resolve_profiles(s)
+
+    monkeypatch.setattr(runtime_module, "resolve_profiles", counted_resolve, raising=False)
+    fake_mem = FakeConnector("claude")
+    clock = Clock(200.0)
+    rt = AiRuntime(
+        exp_settings,
+        db,
+        connectors={"claude": fake_mem},
+        profiles=None,
+        clock=clock,
+    )
+    epoch = rt.turn_on("claude", AI_EXPERIMENTAL_CONSENT_VERSION)
+
+    snapshots = 0
+    assert rt.active() == (MinutesProvider.CLAUDE, epoch)
+    assert snapshots == 1
+
+    snapshots = 0
+    state = rt.state(can_manage=True)
+    assert state.active_provider == "claude"
+    assert snapshots == 1
+
+    snapshots = 0
+    checked = rt.check("claude")
+    assert checked.availability.value == "experimental"
+    assert checked.consent_version == AI_EXPERIMENTAL_CONSENT_VERSION
+    assert snapshots == 1
+
+    snapshots = 0
+    tested = rt.test("claude")
+    assert tested.availability.value == "experimental"
+    assert tested.consent_version == AI_EXPERIMENTAL_CONSENT_VERSION
+    assert snapshots == 1
+
+    snapshots = 0
+    generated = _generate(rt, epoch)
+    assert generated.provider_experimental is True
+    assert snapshots == 1
+
+    # 3. Divergencia 22: CLI 2.1.300 estaria na faixa (2.1.259..2.2.0) de PROVIDER_PROFILES,
+    # mas reprova na versao exata 2.1.332. Se a flag ou o hash mudar logo apos a fotografia
+    # do pedido, o conector NUNCA cai no perfil de faixa do codigo: 0 chamadas ao modelo.
+    fake_cli = FakeCli(
+        tmp_path / "cli-range",
+        version={"stdout": "2.1.300 (Claude Code)\n"},
+        status={"stdout": json.dumps({"loggedIn": True, "authMethod": "claude.ai"})},
+        call={
+            "stdout": json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "structured_output": GOOD_ANSWER,
+                }
+            )
+        },
+    )
+    cli_connector = CliConnector(
+        "claude", command_prefix=fake_cli.prefix(), work_parent=tmp_path / "work"
+    )
+    race_settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "race-data",
+        models_dir=str(tmp_path / "race-models"),
+        ai_experimental=True,
+    )
+    offset = 0.0
+    race_rt = AiRuntime(
+        race_settings,
+        db,
+        connectors={"claude": cli_connector},
+        profiles=None,
+        clock=lambda: time.monotonic() + offset,
+    )
+
+    def flip_flag_after_snapshot(s: Settings) -> object:
+        first = resolve_profiles(s)
+        s.ai_experimental = False
+        return first
+
+    monkeypatch.setattr(runtime_module, "resolve_profiles", flip_flag_after_snapshot, raising=False)
+    with pytest.raises(ConnectorError) as exc_info:
+        _generate(race_rt, epoch)
+    assert exc_info.value.code is AIStatus.CLI_UNSUPPORTED
+    assert [r for r in fake_cli.records() if r["kind"] == "call"] == []
+
+    race_settings.ai_experimental = True
+    offset += TEST_MIN_INTERVAL_SEC + 1
+    test_out = race_rt.test("claude")
+    assert test_out.status is AIStatus.CLI_UNSUPPORTED
+    assert test_out.availability.value == "experimental"
+    assert [r for r in fake_cli.records() if r["kind"] == "call"] == []
+
+    # E com a versao exata 2.1.332: se a flag desligar apos a fotografia, a ata gerada
+    # naquela chamada ainda sai marcada como provider_experimental=True; a seguinte e bloqueada.
+    fake_cli.set(
+        version={"stdout": "2.1.332 (Claude Code)\n"},
+        status={"stdout": json.dumps({"loggedIn": True, "authMethod": "claude.ai"})},
+        call={
+            "stdout": json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "structured_output": GOOD_ANSWER,
+                }
+            )
+        },
+    )
+    race_settings.ai_experimental = True
+    marked = _generate(race_rt, epoch)
+    assert marked.provider is MinutesProvider.CLAUDE
+    assert marked.provider_experimental is True
+    assert len([r for r in fake_cli.records() if r["kind"] == "call"]) == 1
+
+    # Na chamada seguinte, a flag ja esta False desde o inicio: TURNED_OFF, 0 chamadas novas.
+    assert race_settings.ai_experimental is False
+    with pytest.raises(ConnectorError) as off_info:
+        _generate(race_rt, epoch)
+    assert off_info.value.code is AIStatus.TURNED_OFF
+    assert len([r for r in fake_cli.records() if r["kind"] == "call"]) == 1
+
+    # Se o hash de ata.md mudar logo apos a fotografia do pedido, o conector reconfere o hash
+    # depois do preflight e bloqueia com unavailable e 0 chamadas novas ao modelo.
+    bad_ata = tmp_path / "ata-ruim.md"
+    bad_ata.write_text("alterada\n", encoding="utf-8")
+    race_settings.ai_experimental = True
+
+    def corrupt_instruction_after_snapshot(s: Settings) -> object:
+        first = resolve_profiles(s)
+        monkeypatch.setattr(contracts_mod, "EXPERIMENTAL_INSTRUCTION_PATH", bad_ata)
+        monkeypatch.setattr(runtime_module.minutes_ai, "INSTRUCTION_PATH", bad_ata)
+        return first
+
+    monkeypatch.setattr(
+        runtime_module, "resolve_profiles", corrupt_instruction_after_snapshot, raising=False
+    )
+    with pytest.raises(ConnectorError) as hash_info:
+        _generate(race_rt, epoch)
+    assert hash_info.value.code is AIStatus.UNAVAILABLE
+    assert len([r for r in fake_cli.records() if r["kind"] == "call"]) == 1
