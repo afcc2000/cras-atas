@@ -6,19 +6,34 @@ issue: "https://github.com/afcc2000/cras-atas/issues/105"
 related_issues: []
 out_of_scope_issues: [101]
 scope_cut_notes:
-  - "Os dois provedores ficam not_evaluated ate a fatia M1; nenhum merge anterior pode enviar texto para fora do PC."
+  - "Os dois provedores ficam not_evaluated no codigo ate a fatia M1; com a configuracao padrao, nenhum merge anterior pode enviar texto para fora do PC. Excecao unica: o teste experimental da emenda G3 (experimental_contract)."
+  - "Emenda G3 (2026-12-29): teste experimental do dono (D10, ADR-0015, CA-ATA-15 a CA-ATA-19) nas fatias X1, X2 e X3. Rodadas 2 e 3 dispensadas so para esse teste, sem declarar qualidade aprovada; a M1 formal fica intacta."
   - "Fora: login dentro do app, API key propria, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica."
   - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
 repository: "afcc2000/cras-atas"
 repository_visibility: "public"
+# base_branch, base_sha e spec_merge_sha valem para as 16 fatias originais; X1 a X3 usam amendment_g3.
 base_branch: "sandbox/ata-ia-assinatura"
 base_sha: "0ee004866ee56d766be36f4a000463fd974166c4"
 spec_merge_sha: "d9fe2ff2350c127b914eb7ed9ef222d230287482"
+amendment_g3:
+  date: "2026-12-29"
+  applies_to: [X1, X2, X3]
+  spec_amendment_pr: "https://github.com/afcc2000/cras-atas/pull/237"
+  spec_merge_sha: "2497957c81e740b93640f84504d92ac4f12d9094"
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "2497957c81e740b93640f84504d92ac4f12d9094"
+  target_branch: "sandbox/visual-liquid-glass"
+  merge_owner:
+    spec_point: 16
+    status: "resolvido, opcao a"
+    rule: "Maestro integra G1 a G4 em sandbox/* depois de evidencias verdes, por autorizacao escrita de @afcc2000 de 2026-12-11; main e G5 so com @afcc2000"
+    recorded_in: ["https://github.com/afcc2000/cras-atas/pull/237", "https://github.com/afcc2000/cras-atas/issues/105"]
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-24T08:03:03-03:00"
+locked_at: "2026-12-29T10:27:35-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -27,6 +42,7 @@ artifacts:
   adrs:
     - "Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md"
     - "Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md"
+    - "Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md"
 
 environment:
   os: "windows-11-x64"
@@ -70,7 +86,11 @@ waves:
   - { wave: 4, slices: [B2, F2, D1], merge_condition: "leva 3 mergeada; F2 tambem depende do sync com a Onda 4 (PR #152)" }
   - { wave: 5, slices: [Q2], merge_condition: "leva 4 e A2c mergeadas" }
   - { wave: 6, slices: [M1], merge_condition: "Q2 verde e passo 9 do roteiro concluido por @afcc2000" }
+  - { wave: "X-1", slices: [X1], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
+  - { wave: "X-2", slices: [X2], merge_condition: "X1 mergeada" }
+  - { wave: "X-3", slices: [X3], merge_condition: "X2 mergeada; a flag so e ligada depois desta" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
+experimental_path: [X1, X2, X3]
 max_parallel_slices: 3
 
 # ---------------------------------------------------------------------------
@@ -95,12 +115,15 @@ config_contract:
 type_contract:
   slice: K1
   minutes_provider_added: [claude, chatgpt]
-  ai_availability: [ready, not_evaluated]
-  consent_version: "2026-12"
+  ai_availability: [ready, not_evaluated, experimental]  # experimental: emenda G3, fatia X1
+  consent_version: "2026-12"  # so para ready; experimental usa experimental_contract.consent
   minutes_out_added:
     requested_provider: "MinutesProvider | None = None"
     fallback_reason: "AIStatus | None = None"
     rule: "preenchidos so quando a IA foi tentada e a ata salva e a local; nulos no sucesso; excluidos da exportacao JSON"
+  minutes_out_added_by_x1:
+    provider_experimental: "bool = False"
+    rule: "verdadeiro so em ata de claude ou chatgpt escrita com perfil experimental; excluido da exportacao JSON"
   regenerate_request_added: { engine: "'active' | 'local' = 'active'" }
   regenerate_response_added: { outcome: "'replaced' | 'kept' = 'replaced'", ai_error: "AIStatus | None = None" }
   health_response_fields_unchanged: 11
@@ -109,7 +132,7 @@ type_contract:
 provider_profiles:
   file: "backend/cras_atas/services/ai/contracts.py"
   fields: [availability, min_version, below_version, model]
-  rule: "constante no codigo; nao configuravel por .env nem API; so a M1 altera"
+  rule: "constante no codigo; PROVIDER_PROFILES so a M1 altera; nenhuma rota muda availability. Excecao unica pelo .env: CRAS_AI_EXPERIMENTAL promove not_evaluated a experimental (experimental_contract)"
   initial:
     claude: { availability: not_evaluated, min_version: [2, 1, 259], below_version: [2, 2, 0], model: null }
     chatgpt: { availability: not_evaluated, min_version: null, below_version: null, model: null }
@@ -375,7 +398,8 @@ sqlite_schema:
     minutes:
       added_columns:
         - { name: requested_provider, ddl: "TEXT", position: "penultima coluna" }
-        - { name: fallback_reason, ddl: "TEXT", position: "ultima coluna" }
+        - { name: fallback_reason, ddl: "TEXT", position: "ultima coluna da K1" }
+        - { name: provider_experimental, ddl: "INTEGER NOT NULL DEFAULT 0", position: "depois de fallback_reason (X1)" }
   unchanged_tables: ["meetings", "speakers", "segments", "processing_jobs"]
   migration: "init_db: PRAGMA table_info(minutes) + ALTER TABLE ADD COLUMN; aditiva, idempotente, sem reescrever dado"
   functions:
@@ -414,7 +438,7 @@ api_contract_changes:
         managed_by_env: bool
         can_manage: "bool; true so no acesso direto pelo PC"
         consent_version: string
-        providers: "[{id, availability, status, checked_at}], sempre os dois, na ordem claude, chatgpt"
+        providers: "[{id, availability, status, checked_at, consent_version}], sempre os dois, na ordem claude, chatgpt; consent_version entra na X2"
       responses: { "200": "corpo acima", "401": "envelope atual" }
       consumer_tolerance: "404 ou falha de rede: a aba explica e nao oferece acao"
     - id: ai-check
@@ -478,6 +502,7 @@ service_worker_cache:
   F1: "cras-atas-shell-v7"
   sync_onda4: "cras-atas-shell-v8"
   F2: "cras-atas-shell-v9"
+  X3: "cras-atas-shell-v28"  # maior ja usado + 1; a base da emenda G3 esta em v27
   reserved_onda4: "cras-atas-shell-v5"
   app_shell_added_by_F1: ["frontend/js/ai-settings.js", "frontend/js/ai-text.js"]
   exact_number_only_in: "tests/unit/test_frontend_shell_cache.py"
@@ -620,6 +645,74 @@ evaluation_contract:
     chatgpt: "faixas largas por 5 horas, sem estimativa por tamanho de pedido; https://learn.chatgpt.com/docs/pricing.md"
     mitigation: "partes de ate 10 chamadas, conferindo a pagina de uso antes e depois da primeira"
 
+# ---------------------------------------------------------------------------
+# Emenda G3: teste experimental do dono (D10, ADR-0015). Acrescenta aos contratos
+# acima; D2, D3, D4, D7, D8 e D9 nao mudam. Mesmo conteudo de plan.md 4.12.
+# ---------------------------------------------------------------------------
+experimental_contract:
+  slices: [X1, X2, X3]
+  config: { name: CRAS_AI_EXPERIMENTAL, default: "false", field: "ai_experimental: bool = False", rule: "so para o teste experimental do dono; so o .env do PC, nunca API ou tela" }
+  states:
+    not_evaluated: { source: "codigo (padrao)", turn_on: false }
+    experimental: { source: "flag ligada, modelo padrao e hash de ata.md certo", turn_on: "so no PC", consent_version: "2026-12-exp" }
+    ready: { source: "so o PR da M1", turn_on: "so no PC", consent_version: "2026-12" }
+  profiles:
+    type: "ExperimentalProfile(ProviderProfile) com exact_version: str (texto inteiro, nao e faixa)"
+    claude: { exact_version: "2.1.332", model: null }
+    chatgpt: { exact_version: "0.180.0", model: null }
+  instruction:
+    path: "backend/cras_atas/services/ai/instructions/ata.md"
+    sha256_lf: "2191d56979cccf3bb594a1c961bdb349d54c220fa63819dec412e0748bac02bf"
+    rule: "CRLF vira LF antes do hash; OSError vale como diferente"
+  resolve_profiles:
+    - "flag desligada ou hash diferente: devolve os perfis do codigo"
+    - "troca por experimental so o provedor not_evaluated e com modelo vazio depois de strip()"
+    - "ready nunca e tocado; provedor fora de EXPERIMENTAL_PROFILES fica como esta"
+  version_gate:
+    when: "a cada complete e a cada check, sem guardar o resultado; so no ExperimentalProfile"
+    match: "primeiro \\d+\\.\\d+\\.\\d+\\S* do stdout de --version, igual a exact_version"
+    otherwise: "cli_unsupported (tempo esgotado mantem o codigo de hoje); zero chamadas ao modelo"
+    ignores: [allow_untested_version]
+    after_preflight: "hash de ata.md reconferido antes da chamada; diferente: ConnectorError(unavailable)"
+    executable: "o mesmo para --version e para a chamada; o app nunca atualiza nem rebaixa o CLI"
+  runtime:
+    snapshot: "uma fotografia dos perfis por pedido: motor ativo, epoch, conector e registro; recalcular no meio e proibido"
+    test_route: "reconfere a fotografia; AiNotAvailableError vira 409 ai_not_available"
+    check_route: "em teste, connected so com a versao exata"
+  consent:
+    expected: "2026-12-exp se experimental, senao 2026-12; vale no PUT e na leitura do motor ativo"
+    cross_use: "o aceite de teste nao serve para ready, nem o contrario"
+    top_level_consent_version: "2026-12 (sem mudanca)"
+  access:
+    pc_only: "ligar, verificar e testar (403 ai_pc_only no celular pareado)"
+    paired_phone: "ve estado, rotulo e linha de envio; usa a escolha do PC; gera e desliga"
+  data_and_privacy:
+    sent: "o mesmo de D3 (transcricao, titulo, nomes ou rotulos); audio nunca"
+    isolation: "pasta vazia, ambiente reduzido, Job Object, vigia do Codex e nada de conteudo em log, sem mudanca"
+    provider_cache: "nenhuma opcao nova para guardar sessao ou historico; argumentos da D2 sem mudanca"
+    app_cache: "CACHE_NAME novo na X3; /api/ continua sem cache"
+    failure: "plano B da D6 com provider_experimental 0; ata editada ou de IA mantida, como na D7"
+    turn_off: "flag false e reiniciar: proxima ata local; ai_settings, ai_provider_status e minutes intactos"
+  texts:
+    file: "frontend/js/ai-text.js, bloco proprio fora de aviso:inicio/aviso:fim, com hash proprio sob 2026-12-exp"
+    X0: { text: "Em teste — qualidade não avaliada. O <Claude ou ChatGPT> ainda não passou na avaliação de qualidade; as atas podem conter erros e servem só para teste.", where: "item no topo do dialogo de ligar, antes de N1 a N8" }
+    X1-R: { text: "Em teste — qualidade não avaliada", where: ["cartao do provedor em Ajustes", "resumo quando ligado", "dialogo"] }
+    X2-L: { text: "T1 + ' Em teste — qualidade não avaliada.'", where: ["gravacao", "importar", "gerar de novo", "reprocessar"] }
+    X3-A: { text: "Gerada por <Claude ou ChatGPT> (em teste — qualidade não avaliada)", variants: [", editada por você"], where: "origem da ata quando provider_experimental e verdadeiro, mesmo que o provedor vire ready depois" }
+    screen_source: "GET /api/settings/ai; se a consulta falhar ou o provedor nao vier, a tela trata o motor como em teste; /health nao muda"
+  not_evaluation:
+    done: "so a rodada 1: isolamento 2/2 e 10/10 respostas validas por provedor, sem nota de qualidade"
+    waived: "rodadas 2 e 3, so para o teste pessoal na sandbox: https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880"
+    rule: "ready continua exigindo a D9 inteira; o teste nao conta como rodada nem como relatorio"
+    unchanged: ["scripts/run_minutes_eval.py", "tests/fixtures/minutes_eval/**", "Docs/avaliacoes/ata-ia/local.json", "PROVIDER_PROFILES"]
+  owner_test:
+    guide: "plan.md 5.4, teste experimental do dono (7 passos)"
+    after: [X1, X2, X3]
+    data: "so reunioes ficticias; sem captura da tela da conta"
+    stop_rule: "diretorio, e-mail, conteudo de fora da reuniao ou evento de ferramenta: desligar a flag, registrar na #105 e nao religar antes de tirar o provedor de EXPERIMENTAL_PROFILES"
+  before_release: "antes do G5 ou da main, o caminho e a flag sao removidos ou decididos de novo por @afcc2000"
+  provider_rejected_by_m1: "uma fatia pequena propria tira o provedor de EXPERIMENTAL_PROFILES antes do merge da M1; a M1 nao muda"
+
 manual_step:
   slice: M1
   executor: "@afcc2000"
@@ -684,7 +777,8 @@ security_and_lgpd_rules:
   - { id: SEC-06, rule: "Processo dentro de Job Object; zero processo sobrando apos timeout, cancelamento, desligar ou queda do app." }
   - { id: SEC-07, rule: "Qualquer evento de ferramenta do Codex encerra o processo com refused." }
   - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
-  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado; o ChatGPT so e oferecido se passar no isolamento." }
+  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento." }
+  - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp feito no PC, versao exata do CLI e hash de ata.md; nunca vira ready." }
   - { id: LGPD-01, rule: "Audio nunca sai do PC; saem so texto, titulo e nomes ou rotulos, depois do aceite." }
   - { id: LGPD-02, rule: "Aceite versionado e conferencia da opcao de treino obrigatorios por provedor; texto novo do aviso desliga a IA ate novo aceite." }
   - { id: LGPD-03, rule: "A copia do banco no rollback tem reuniao real, fica fora do Git e e apagada depois de conferir." }
@@ -701,6 +795,10 @@ testable_invariants:
   - "Testes existentes so mudam conforme allowed_test_changes."
   - "Os literais 'if (route.name !== \"privacidade\") {' e 'Gerar ata novamente' permanecem."
   - "No CI so ha dubles, respostas gravadas ficticias e o motor local: nenhuma chave, login ou rede."
+  - "Com CRAS_AI_EXPERIMENTAL false, nenhum provedor not_evaluated e ligado e nenhuma chamada sai, mesmo com aceite 2026-12-exp salvo."
+  - "A flag experimental nunca produz ready."
+  - "Perfil experimental so envia com a versao exata do CLI e o hash de ata.md fixado."
+  - "Em X1 a X3 nao mudam: services/worker.py, routes/meetings.py, routes/health.py, main.py, services/ai/{minutes_ai,fidelity,process}.py, ata.md, frontend/js/api.js, scripts/run_minutes_eval.py, test_run_minutes_eval.py e browser_harness.py."
 
 standard_test_commands: &std
   - "uv run ruff check backend tests"
@@ -1097,6 +1195,146 @@ slices:
     manual_check: "manual_step, passos 1 a 10"
     rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; quem estava com a IA ligada volta ao motor local" }
 
+  # Emenda G3: base e destino em amendment_g3. Uma de cada vez, sempre Dev-1.
+  - id: X1
+    name: "Contratos, versao exata e banco"
+    wave: "X-1"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: []
+    requires: "plano desta emenda aprovado no G3"
+    branch: "feat/ata-ia-x1"
+    files:
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/services/export.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado, never: "PROVIDER_PROFILES" }
+      - { path: "backend/cras_atas/services/ai/connector.py", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_ai_connector.py", action: alterado }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
+      - { path: "tests/unit/test_minutes_and_export.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_contracts.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes, so estes"
+        changes:
+          - { test: "valores de AIAvailability", action: acrescentar, from: "ready, not_evaluated", to: "ready, not_evaluated, experimental" }
+          - { test: "_base_schema()", action: ajustar, from: "desconta as colunas novas da K1", to: "desconta tambem provider_experimental" }
+          - { test: "lista de colunas da migracao", action: acrescentar, from: "colunas atuais", to: "colunas atuais + provider_experimental" }
+      - path: "tests/unit/test_db_and_lgpd.py"
+        exhaustive: true
+        changes:
+          - { test: "EXPECTED_COLUMNS['minutes']", action: acrescentar, from: "colunas atuais", to: "colunas atuais + provider_experimental" }
+      - path: "tests/unit/test_auth_and_config.py"
+        exhaustive: true
+        changes:
+          - { test: "PLAN_DEFAULTS", action: acrescentar, from: "chaves atuais", to: "chaves atuais + CRAS_AI_EXPERIMENTAL = 'false'" }
+    covers_rfs: [RF-03, RF-07, RF-12]
+    covers_cas: [CA-ATA-15, CA-ATA-17, CA-ATA-18, CA-ATA-19]
+    behavior_in_use: "nenhuma mudanca: o runtime ainda usa PROVIDER_PROFILES"
+    regression_proofs: "plan.md 3.1, X1"
+    focused_commands: ["uv run --locked pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_connector.py tests/unit/test_db_and_lgpd.py tests/unit/test_minutes_and_export.py tests/unit/test_auth_and_config.py"]
+    test_commands: *std
+    rollback: { requires_reverted_first: [X3, X2], command: "git revert -m 1 --no-edit <merge>", data: "a coluna provider_experimental fica; sem DROP e sem script de banco" }
+
+  - id: X2
+    name: "Estado, consentimento e rotas"
+    wave: "X-2"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [X1]
+    branch: "feat/ata-ia-x2"
+    files:
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/routes/ai.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_runtime.py", action: alterado }
+      - { path: "tests/unit/test_ai_minutes_flow.py", action: alterado }
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes, so este"
+        changes:
+          - { test: "PROVIDER_KEYS", action: acrescentar, from: "chaves atuais", to: "chaves atuais + consent_version" }
+      - path: "tests/integration/test_ai_minutes_e2e.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes, so estes"
+        changes:
+          - { test: "PROVIDER_KEYS", action: acrescentar, from: "chaves atuais", to: "chaves atuais + consent_version" }
+          - { test: "dicionario esperado do provedor", action: acrescentar, from: "sem consent_version", to: "consent_version 2026-12" }
+    covers_rfs: [RF-01, RF-03, RF-04, RF-06, RF-07, RF-09, RF-10, RF-12]
+    covers_cas: [CA-ATA-15, CA-ATA-16, CA-ATA-17, CA-ATA-18, CA-ATA-19]
+    behavior_in_use: "com a flag desligada, igual a hoje; ligada, o servidor aceita o teste, mas a tela antiga manda 2026-12 e recebe 409"
+    regression_proofs: "plan.md 3.1, X2"
+    focused_commands: ["uv run --locked pytest tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_minutes_flow.py tests/integration/test_ai_minutes_e2e.py"]
+    test_commands: *std
+    rollback: { requires_reverted_first: [X3], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; o servidor volta a recusar experimental" }
+
+  - id: X3
+    name: "Tela, rotulo e documentos"
+    wave: "X-3"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [X2]
+    branch: "feat/ata-ia-x3"
+    files:
+      - { path: "frontend/js/ai-text.js", action: alterado, never: "trecho entre aviso:inicio e aviso:fim" }
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado, only: "CACHE_NAME" }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_minutes.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+      - { path: "tests/integration/test_frontend_ai_minutes_browser.py", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+    optional_files:
+      - { path: "frontend/js/views.js", when: "se preciso" }
+      - { path: "frontend/index.html", when: "se preciso" }
+      - { path: "frontend/css/app.css", when: "se preciso; sem folha de estilo nova" }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        changes:
+          - { test: "numero do cache", action: ajustar, from: "cras-atas-shell-v27", to: "cras-atas-shell-v28 ou o maior ja usado + 1" }
+      - path: "tests/unit/test_frontend_ai_minutes.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes, so este"
+        changes:
+          - { test: "literal da assinatura de completeReplacePrompt", action: ajustar, from: "{ type, engine, provider, minutes }", to: "{ type, engine, provider, minutes, experimental }" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes, so estes"
+        changes:
+          - { test: "NOTICE_SHA256_BY_VERSION", action: acrescentar, from: "linha 2026-12", to: "linha 2026-12 intacta + linha 2026-12-exp" }
+          - { test: "literais de canTurnOn e do envio da versao do aviso", action: ajustar, from: "versao unica 2026-12", to: "versao esperada do provedor" }
+      - path: "tests/unit/test_ai_docs.py"
+        exhaustive: false
+        rule: "so acrescenta; nenhuma frase obrigatoria sai"
+        changes:
+          - { test: "test_docs_describe_experimental_state", action: criar, from: "", to: "estado experimental nos tres documentos, sem afirmar qualidade" }
+    unchanged_tests: ["tests/unit/test_frontend_wave4_replace_minutes.py", "tests/integration/browser_harness.py", "testes visuais"]
+    covers_rfs: [RF-02, RF-06, RF-07, RF-10, RF-13]
+    covers_cas: [CA-ATA-16, CA-ATA-17, CA-ATA-18]
+    regression_proofs: "plan.md 3.1, X3"
+    browser_check: "plan.md 3.1, X3, e 5.3, item 4: 390x844 e 1280x800, com a IA duble"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py tests/integration"
+      - "powershell -ExecutionPolicy Bypass -File scripts\\verify-frontend-static.ps1 -Stage all"
+    test_commands: *std
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero novo, nunca o v27" }
+
 rollback:
   fastest: "desligar a IA na aba Ajustes"
   for_everyone: "git revert -m 1 --no-edit <M1>"
@@ -1108,6 +1346,14 @@ rollback:
   stays: [C0, S1]
   not_recoverable: ["texto ja enviado ao provedor"]
   owner_only: ["claude auth logout", "codex logout"]
+  experimental:
+    fastest: "CRAS_AI_EXPERIMENTAL=false no .env do PC e reiniciar; para todo envio do teste"
+    command: "git revert -m 1 --no-edit <X3> <X2> <X1>"
+    order: [X3, X2, X1]
+    branch: "sandbox/visual-liquid-glass"
+    before_full_rollback: "se X1 a X3 estiverem na branch, reverter primeiro, nesta ordem"
+    data: "a coluna provider_experimental fica e o codigo anterior a ignora; sem DROP e sem rodar o script de banco; atas do teste perdem o rotulo depois do revert"
+    after_m1: "manter o PROVIDER_PROFILES da M1; conflito em contracts.py se resolve a mao"
 
 acceptance_criteria:
   - id: AC-ATA-01
@@ -1334,6 +1580,68 @@ acceptance_criteria:
     manual: "plan.md 5.3 (QA) e manual_step 9"
     command: "uv run pytest tests/unit/test_security_headers.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py -v; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
     expected: "Exit 0 nos dois; passada no navegador registrada pela QA."
+
+  # Emenda G3: testes novos; os nomes sao o contrato de cada fatia.
+  - id: AC-ATA-15
+    rf: [RF-03, RF-12]
+    ca: [CA-ATA-15]
+    description: "Flag desligada nao liga nada; ligada, so chega a experimental, nunca a ready."
+    tests:
+      - "tests/unit/test_ai_contracts.py::test_resolve_profiles_needs_flag_default_model_and_hash"
+      - "tests/unit/test_ai_routes.py::test_flag_off_keeps_providers_locked_even_with_saved_consent"
+      - "tests/unit/test_ai_routes.py::test_flag_promotes_to_experimental_never_ready"
+    command: "uv run pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py -v"
+    expected: "Exit 0; flag desligada: 409, local e 0 chamadas; ligada: so experimental."
+
+  - id: AC-ATA-16
+    rf: [RF-02, RF-03]
+    ca: [CA-ATA-16]
+    description: "Ligar o teste pede aceite proprio, no PC; o celular pareado ve o rotulo e nao gerencia."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_experimental_turn_on_needs_experimental_consent"
+      - "tests/unit/test_ai_routes.py::test_paired_phone_cannot_manage_experimental"
+      - "tests/unit/test_frontend_ai_settings.py::test_experimental_notice_has_n1_to_n8_and_test_item"
+      - "tests/unit/test_frontend_ai_settings.py::test_notice_text_is_tied_to_consent_version"
+      - "tests/integration/test_frontend_ai_minutes_browser.py::test_experimental_label_on_pc_and_paired_phone"
+    command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_frontend_ai_settings.py tests/integration/test_frontend_ai_minutes_browser.py -v"
+    expected: "Exit 0; 409 sem gravar nada; 403 ai_pc_only no celular, com o rotulo visivel; hash do aviso fixado."
+
+  - id: AC-ATA-17
+    rf: [RF-06, RF-07, RF-09, RF-10]
+    ca: [CA-ATA-17]
+    description: "Ata do teste e marcada e rotulada; falha mantem a edicao; o JSON exportado nao muda."
+    tests:
+      - "tests/unit/test_ai_minutes_flow.py::test_experimental_minutes_are_marked"
+      - "tests/unit/test_ai_minutes_flow.py::test_experimental_failure_keeps_edited_minutes"
+      - "tests/unit/test_minutes_and_export.py::test_export_json_keeps_previous_keys"
+      - "tests/unit/test_frontend_ai_minutes.py::test_experimental_origin_label_and_send_line"
+      - "tests/integration/test_ai_minutes_e2e.py::test_experimental_full_cycle"
+    command: "uv run pytest tests/unit/test_ai_minutes_flow.py tests/unit/test_minutes_and_export.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
+    expected: "Exit 0; ata marcada e rotulada, edicao mantida, 1 chamada, mesmas chaves no JSON."
+
+  - id: AC-ATA-18
+    rf: [RF-07, RF-13]
+    ca: [CA-ATA-18]
+    description: "Desligar a flag volta ao motor local sem perder dado; documentos dizem que o teste nao e avaliacao."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_flag_off_after_use_keeps_data_and_goes_local"
+      - "tests/unit/test_ai_contracts.py::test_migration_is_additive_and_idempotent"
+      - "tests/unit/test_ai_docs.py::test_docs_describe_experimental_state"
+    manual: "plan.md 7.4 e 5.4, teste experimental, passo 6"
+    command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_ai_contracts.py tests/unit/test_ai_docs.py -v"
+    expected: "Exit 0; local na chamada seguinte, dados intactos e 'Em teste — qualidade não avaliada' nos documentos."
+
+  - id: AC-ATA-19
+    rf: [RF-03, RF-12]
+    ca: [CA-ATA-19]
+    description: "O teste so envia com a versao exata do CLI e a instrucao fixada."
+    tests:
+      - "tests/unit/test_ai_connector.py::test_experimental_version_must_match_exactly"
+      - "tests/unit/test_ai_connector.py::test_instruction_change_after_preflight_blocks_send"
+      - "tests/unit/test_ai_routes.py::test_other_cli_version_makes_zero_model_calls"
+      - "tests/unit/test_ai_runtime.py::test_one_profile_snapshot_per_request"
+    command: "uv run pytest tests/unit/test_ai_connector.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py -v"
+    expected: "Exit 0; so 2.1.332 e 0.180.0; nos outros casos, 0 chamadas ao modelo."
 
   - id: AC-CI
     rf: []
