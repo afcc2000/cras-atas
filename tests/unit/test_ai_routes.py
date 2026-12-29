@@ -810,6 +810,39 @@ def test_experimental_turn_on_needs_experimental_consent(
     assert _code(cross) == "ai_consent_required"
 
 
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+@pytest.mark.parametrize("saved", ["absent", "old", "other", "no_acceptance", "no_training"])
+def test_experimental_post_requires_saved_consent_for_provider(
+    tmp_path: Path, provider: str, saved: str
+) -> None:
+    app = _app(tmp_path, profiles=None, ai_experimental=True)
+    pc = _pc(app)
+    db = _db(app)
+    if saved != "absent":
+        target = next(p for p in AI_PROVIDERS if p != provider) if saved == "other" else provider
+        consent = _exp_consent(target)
+        if saved == "old":
+            db.turn_on_ai(provider, AI_CONSENT_VERSION)
+        else:
+            assert pc.put("/api/v1/ai/active", json=consent).status_code == 200
+        with db.connect() as conn:
+            if saved == "no_acceptance":
+                conn.execute("UPDATE ai_settings SET consent_at = NULL")
+            if saved == "no_training":
+                conn.execute("UPDATE ai_settings SET training_checked_at = NULL")
+
+    endpoint = f"/api/v1/ai/{provider}/test"
+    result = pc.post(endpoint)
+    assert result.status_code == 409
+    assert _code(result) == "ai_consent_required"
+    assert all(fake.calls == fake.checks == 0 for fake in app.state.fakes.values())
+
+    assert pc.put("/api/v1/ai/active", json=_exp_consent(provider)).status_code == 200
+    result = pc.post(endpoint)
+    assert (result.status_code, result.json()["status"]) == (200, "connected")
+    assert app.state.fakes[provider].calls == 1
+
+
 def test_paired_phone_cannot_manage_experimental(tmp_path: Path) -> None:
     from tests.conftest import FakeASR, FakeDiarizer
     from tests.fixtures.generate_synthetic_meeting import generate_tone_wav
