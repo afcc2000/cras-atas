@@ -19,7 +19,7 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 | Texto das falas da transcrição | Campos de data, horários e tempos das falas (veja abaixo o título padrão) |
 | | Histórico e outras reuniões |
 
-- O áudio nunca sai do PC.
+- O áudio fica no PC (alteração de ensaio).
 - Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, não as da reunião. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
 - Com a IA ligada, o texto de um arquivo de áudio importado também é enviado.
 - O que foi dito vai junto: se alguém falou uma data, um valor ou um nome, isso está no texto enviado.
@@ -56,7 +56,7 @@ Para o ChatGPT:
 
 Para os dois:
 
-- O áudio nunca sai do PC.
+- O áudio fica no PC (alteração de ensaio).
 - Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar este uso.
 - Celulares pareados também usam a sua conta. Pareie só aparelhos seus.
 - Desligar não recolhe o que já foi enviado.
