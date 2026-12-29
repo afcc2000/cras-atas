@@ -5,6 +5,9 @@ import * as api from "./api.js";
 import { closeDialog, el, formatDateTime, openDialog } from "./views.js";
 import {
   AI_CONSENT_VERSION,
+  AI_EXPERIMENTAL_CONSENT_VERSION,
+  AI_EXPERIMENTAL_LABEL,
+  AI_EXPERIMENTAL_SENTENCE,
   AI_NOT_EVALUATED_TEXT,
   AI_NOTICE_NOT_NOW,
   AI_NOTICE_TRAINING_CHECK,
@@ -12,18 +15,32 @@ import {
   AI_PROVIDER_ORDER,
   AI_PROVIDERS,
   AI_SETTINGS_TEXT as T,
+  aiExperimentalNoticeItems,
   aiHttpErrorText,
   aiNoticeItems,
   aiNoticeTitle,
   aiStatusText,
 } from "./ai-text.js";
 
+const AVAILABILITIES = Object.freeze(["ready", "experimental", "not_evaluated"]);
+
+// Versão do aviso que esta tela sabe mostrar. Provedor em teste tem aviso próprio (§4.12).
+function expectedConsentVersion(availability) {
+  return availability === "experimental" ? AI_EXPERIMENTAL_CONSENT_VERSION : AI_CONSENT_VERSION;
+}
+
 // Só o que a tela usa, com tipos conferidos. Campo desconhecido não chega à tela (RF-05).
-function normalizeProvider(id, raw) {
+// `fallbackVersion` é a versão do topo, de um servidor que ainda não manda a do provedor. Em
+// teste ela não vale: sem a versão do próprio provedor, "Ligar" não aparece.
+function normalizeProvider(id, raw, fallbackVersion) {
   const item = raw && typeof raw === "object" ? raw : {};
+  const availability = AVAILABILITIES.includes(item.availability) ? item.availability : "not_evaluated";
   return {
     id,
-    availability: item.availability === "ready" ? "ready" : "not_evaluated",
+    availability,
+    consentVersion: typeof item.consent_version === "string"
+      ? item.consent_version
+      : (availability === "experimental" ? "" : fallbackVersion),
     status: typeof item.status === "string" ? item.status : "unknown",
     checkedAt: typeof item.checked_at === "string" ? item.checked_at : null,
   };
@@ -34,6 +51,7 @@ function normalizeSettings(raw) {
     throw new TypeError("Resposta da ata com IA inválida.");
   }
   const managedByEnv = raw.managed_by_env === true;
+  const consentVersion = typeof raw.consent_version === "string" ? raw.consent_version : "";
   return {
     // Com o `.env` valendo, nenhum provedor desta aba escreve a ata (§4.6, regra 1).
     active: !managedByEnv && AI_PROVIDER_ORDER.includes(raw.active_provider)
@@ -41,10 +59,11 @@ function normalizeSettings(raw) {
       : null,
     managedByEnv,
     canManage: raw.can_manage === true,
-    consentVersion: typeof raw.consent_version === "string" ? raw.consent_version : "",
+    consentVersion,
     providers: AI_PROVIDER_ORDER.map((id) => normalizeProvider(
       id,
       raw.providers.find((item) => item && item.id === id),
+      consentVersion,
     )),
   };
 }
@@ -195,14 +214,19 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   function providerItem(data, item) {
     const provider = AI_PROVIDERS[item.id];
     const active = data.active === item.id;
-    const ready = item.availability === "ready";
+    const experimental = item.availability === "experimental";
+    const available = experimental || item.availability === "ready";
     const heading = el("h4", {
       attrs: { id: `ai-provider-${item.id}-name`, tabindex: "-1" },
       dataset: { aiHeading: item.id },
     }, [provider.name, active ? el("span", { className: "ai-badge", text: T.activeBadge }) : null]);
 
     const lines = [];
-    if (!ready) {
+    if (experimental) {
+      lines.push(el("p", { className: "ai-availability" }, [
+        el("strong", { text: AI_EXPERIMENTAL_LABEL }),
+      ]));
+    } else if (!available) {
       lines.push(el("p", { className: "ai-availability", text: AI_NOT_EVALUATED_TEXT }));
     }
     lines.push(el("p", { className: "ai-status", text: aiStatusText(item.status) }));
@@ -214,13 +238,17 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     const buttons = [];
     if (data.canManage) {
       buttons.push(actionButton("check", provider));
-      if (ready) {
+      if (available) {
         buttons.push(actionButton("test", provider));
       }
-      const canTurnOn = ready && !active && !data.managedByEnv
-        && data.consentVersion === AI_CONSENT_VERSION;
+      const canTurnOn = available && !active && !data.managedByEnv
+        && item.consentVersion === expectedConsentVersion(item.availability);
       if (canTurnOn) {
         buttons.push(actionButton("on", provider, { primary: true }));
+      } else if (available && !active && !data.managedByEnv
+        && data.consentVersion === AI_CONSENT_VERSION) {
+        // Só o aviso deste provedor mudou; quando muda o do topo, `render` avisa uma vez só.
+        lines.push(el("p", { className: "notice", text: T.consentOutdated }));
       }
     } else {
       // Celular pareado (RF-11): vê o estado e desliga; o resto só no PC.
@@ -242,7 +270,12 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     if (data.managedByEnv) {
       return T.summaryEnv;
     }
-    return data.active ? T.summaryOn(AI_PROVIDERS[data.active]) : T.summaryOff;
+    if (!data.active) {
+      return T.summaryOff;
+    }
+    const summary = T.summaryOn(AI_PROVIDERS[data.active]);
+    const item = data.providers.find(({ id }) => id === data.active);
+    return item.availability === "experimental" ? `${summary} ${AI_EXPERIMENTAL_SENTENCE}` : summary;
   }
 
   function render() {
@@ -420,7 +453,11 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     let reload = false;
     try {
       const call = action === "check" ? api.checkAiProvider : api.testAiProvider;
-      const result = normalizeProvider(providerId, await callApi(() => call(providerId)));
+      const result = normalizeProvider(
+        providerId,
+        await callApi(() => call(providerId)),
+        state.data ? state.data.consentVersion : "",
+      );
       if (session !== state.session || !state.data) {
         return;
       }
@@ -471,11 +508,22 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
 
   function openConsent(providerId) {
     const provider = AI_PROVIDERS[providerId];
+    const { availability } = state.data.providers.find(({ id }) => id === providerId);
+    const experimental = availability === "experimental";
+    // `version`: a do aviso que a pessoa lê aqui, mesmo que o estado mude com ele aberto.
     // `sent`: o PUT saiu. `unsure`: o PUT caiu sem resposta e pode ter ligado. `gaveUp`: desistiu
     // com o PUT em andamento.
-    state.consent = { providerId, busy: false, sent: false, unsure: false, gaveUp: false };
+    state.consent = {
+      providerId,
+      version: expectedConsentVersion(availability),
+      busy: false,
+      sent: false,
+      unsure: false,
+      gaveUp: false,
+    };
     dom.consentHeading.textContent = aiNoticeTitle(provider);
-    dom.consentItems.replaceChildren(...aiNoticeItems(provider).map(noticeItem));
+    const items = experimental ? aiExperimentalNoticeItems(provider) : aiNoticeItems(provider);
+    dom.consentItems.replaceChildren(...items.map(noticeItem));
     dom.consentTraining.checked = false;
     dom.consentTrainingText.textContent = AI_NOTICE_TRAINING_CHECK;
     dom.consentCancel.textContent = AI_NOTICE_NOT_NOW;
@@ -529,7 +577,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       // O reenvio depois de parear (401) também respeita a desistência.
       raw = await callApi(() => (consent.gaveUp
         ? Promise.reject(GAVE_UP)
-        : api.turnOnAi(consent.providerId, AI_CONSENT_VERSION)));
+        : api.turnOnAi(consent.providerId, consent.version)));
     } catch (error) {
       consent.busy = false;
       if (session !== state.session) {
