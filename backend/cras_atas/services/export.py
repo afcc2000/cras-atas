@@ -148,7 +148,7 @@ def render_minutes_json(
         "speakers": [speaker.model_dump(mode="json") for speaker in speakers],
         # As marcas da ata com IA ficam fora: a exportação mantém as chaves de hoje.
         "minutes": minutes.model_dump(
-            mode="json", exclude={"requested_provider", "fallback_reason"}
+            mode="json", exclude={"requested_provider", "fallback_reason", "provider_experimental"}
         ),
     }
     if include_transcript:

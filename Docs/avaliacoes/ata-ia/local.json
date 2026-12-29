@@ -225,7 +225,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -288,7 +289,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -364,7 +366,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -427,7 +430,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -516,7 +520,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -589,7 +594,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -669,7 +675,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -732,7 +739,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -839,7 +847,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     },
     {
@@ -909,7 +918,8 @@
         "is_edited": false,
         "updated_at": null,
         "requested_provider": null,
-        "fallback_reason": null
+        "fallback_reason": null,
+        "provider_experimental": false
       }
     }
   ]

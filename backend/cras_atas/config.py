@@ -185,6 +185,7 @@ class Settings(BaseSettings):
     ai_claude_cli_path: str = ""
     ai_codex_cli_path: str = ""
     # Vazio = modelo do perfil avaliado. O valor nunca sai em API, tela ou log.
+    ai_experimental: bool = False
     ai_claude_model: str = Field(default="", repr=False)
     ai_chatgpt_model: str = Field(default="", repr=False)
 

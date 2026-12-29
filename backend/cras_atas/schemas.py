@@ -93,6 +93,7 @@ class AIAvailability(StrEnum):
 
     READY = "ready"
     NOT_EVALUATED = "not_evaluated"
+    EXPERIMENTAL = "experimental"
 
 
 # Textos dos 13 codigos de D5, sem mudanca. `unknown` e `connected` nao tem texto.
@@ -326,6 +327,7 @@ class MinutesOut(_Model):
     # Ficam fora da exportacao JSON (chaves de hoje preservadas).
     requested_provider: MinutesProvider | None = None
     fallback_reason: AIStatus | None = None
+    provider_experimental: bool = False
 
 
 class MeetingSummaryOut(_Model):
