@@ -71,7 +71,7 @@ CONNECTOR_ERRORS = tuple(
     for code in AIStatus
     if code not in (AIStatus.UNKNOWN, AIStatus.CONNECTED, AIStatus.TURNED_OFF)
 )
-PROVIDER_KEYS = {"id", "availability", "status", "checked_at"}
+PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version"}
 
 
 # --- Dublês -----------------------------------------------------------------------------------
@@ -404,6 +404,7 @@ def test_status_flow_for_both_providers(tmp_path: Path) -> None:
                 "availability": "ready",
                 "status": "unknown",
                 "checked_at": None,
+                "consent_version": "2026-12",
             }
 
             checked = client.post(f"{AI}/{provider}/check", headers=PC_HEADERS)
@@ -920,3 +921,120 @@ def test_real_process_leaves_no_orphan(tmp_path: Path) -> None:
     finally:
         if watch is not None:
             watch.close()
+
+
+# --- Emenda G3 (X2): CA-ATA-17, ciclo experimental completo com CLI falso --------------------
+
+
+def test_experimental_full_cycle(tmp_path: Path) -> None:
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    exact_versions = {"claude": "2.1.332 (Claude Code)\n", "chatgpt": "codex-cli 0.180.0\n"}
+    other_versions = {"claude": "2.1.333 (Claude Code)\n", "chatgpt": "codex-cli 0.180.1\n"}
+
+    for provider in AI_PROVIDERS:
+        base = tmp_path / f"exp-{provider}"
+        wav = _wav_bytes(base)
+        settings = Settings(
+            _env_file=None,
+            data_dir=base / "data",
+            models_dir=str(base / "models"),
+            ai_experimental=True,
+        )
+        fake = _fake_cli(base, provider)
+        fake.set(
+            version={"stdout": exact_versions[provider]},
+            status=fake.scenario["status"],
+            call=fake.scenario["call"],
+        )
+        connector = CliConnector(
+            provider,
+            command_prefix=fake.prefix(),
+            work_parent=base / "ai-work",
+        )
+        with _app(settings, connectors={provider: connector}, profiles=None) as (client, _app_inst):
+            state = client.get(AI).json()
+            assert state["consent_version"] == AI_CONSENT_VERSION
+            entry = next(item for item in state["providers"] if item["id"] == provider)
+            assert entry["availability"] == "experimental"
+            assert entry["consent_version"] == AI_EXPERIMENTAL_CONSENT_VERSION
+
+            checked = client.post(f"{AI}/{provider}/check", headers=PC_HEADERS)
+            assert checked.status_code == 200, checked.text
+            assert checked.json()["status"] == "connected"
+            assert checked.json()["availability"] == "experimental"
+            assert checked.json()["consent_version"] == AI_EXPERIMENTAL_CONSENT_VERSION
+
+            # Aceite 2026-12 normal e recusado no estado experimental.
+            wrong = client.put(
+                f"{AI}/active",
+                json={
+                    "provider": provider,
+                    "consent_version": AI_CONSENT_VERSION,
+                    "consent_accepted": True,
+                    "training_setting_checked": True,
+                },
+                headers=PC_HEADERS,
+            )
+            assert wrong.status_code == 409
+            assert wrong.json()["error"]["code"] == "ai_consent_required"
+
+            turned_on = client.put(
+                f"{AI}/active",
+                json={
+                    "provider": provider,
+                    "consent_version": AI_EXPERIMENTAL_CONSENT_VERSION,
+                    "consent_accepted": True,
+                    "training_setting_checked": True,
+                },
+                headers=PC_HEADERS,
+            )
+            assert turned_on.status_code == 200, turned_on.text
+            assert turned_on.json()["active_provider"] == provider
+
+            meeting_id = _upload(client, wav)
+            assert _wait_terminal(client, meeting_id) == "completed"
+            detail = client.get(f"{API}/{meeting_id}").json()
+            minutes = detail["minutes"]
+            assert minutes["provider"] == provider
+            assert minutes["provider_experimental"] is True
+            assert minutes["requested_provider"] is None
+            assert minutes["fallback_reason"] is None
+            assert minutes["summary"] == AI_SUMMARY
+            assert len(_call_records(fake)) == 1
+
+            exported = client.get(f"{API}/{meeting_id}/export?format=json")
+            assert exported.status_code == 200, exported.text
+            assert set(exported.json()["minutes"]) == {
+                "provider",
+                "summary",
+                "topics_and_decisions",
+                "action_items",
+                "is_edited",
+                "updated_at",
+            }
+            assert "provider_experimental" not in exported.text
+
+            # Edita e o CLI muda de versao: regenerar com force mantem a edicao e faz 0 chamadas.
+            patched = client.patch(
+                f"{API}/{meeting_id}/minutes", json={"summary": EDITED_TEXT}
+            )
+            assert patched.status_code == 200
+            assert patched.json()["minutes"]["provider_experimental"] is True
+            before_row = _raw_minutes(settings, meeting_id)
+
+            fake.set(
+                version={"stdout": other_versions[provider]},
+                status=fake.scenario["status"],
+                call=fake.scenario["call"],
+            )
+            kept = client.post(
+                f"{API}/{meeting_id}/minutes/regenerate", json={"force": True}
+            )
+            assert kept.status_code == 200, kept.text
+            assert kept.json()["outcome"] == "kept"
+            assert kept.json()["ai_error"] == "cli_unsupported"
+            assert kept.json()["minutes"]["summary"] == EDITED_TEXT
+            assert kept.json()["minutes"]["provider_experimental"] is True
+            assert _raw_minutes(settings, meeting_id) == before_row
+            assert len(_call_records(fake)) == 1

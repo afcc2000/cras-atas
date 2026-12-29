@@ -20,6 +20,7 @@ threadpool, sem travar o loop. Respostas so com codigos; nunca texto do CLI.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 
 from fastapi import APIRouter, Request
 from pydantic import ValidationError
@@ -28,13 +29,26 @@ from starlette.concurrency import run_in_threadpool
 from cras_atas.auth import is_direct_loopback_request
 from cras_atas.routes.meetings import ApiError
 from cras_atas.schemas import AI_HTTP_ERRORS, ErrorCode
-from cras_atas.services.ai.contracts import AI_PROVIDERS, AiBusyError, AiCancelledError
-from cras_atas.services.ai.runtime import AiRuntime, AiTestTooSoonError
+from cras_atas.services.ai.contracts import (
+    AI_PROVIDERS,
+    AiBusyError,
+    AiCancelledError,
+    AIProvider,
+    ProviderProfile,
+)
+from cras_atas.services.ai.runtime import (
+    AiConsentRequiredError,
+    AiNotAvailableError,
+    AiRuntime,
+    AiTestTooSoonError,
+)
 from cras_atas.services.ai.settings import (
     AIProviderOut,
     AIStateOut,
     AITurnOnRequest,
+    expected_consent_version,
     is_managed_by_env,
+    is_usable,
 )
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
@@ -77,8 +91,14 @@ def _provider(value: str) -> str:
     return value
 
 
-def _state(request: Request, runtime: AiRuntime) -> AIStateOut:
-    return runtime.state(can_manage=is_direct_loopback_request(request.scope))
+def _state(
+    request: Request,
+    runtime: AiRuntime,
+    profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+) -> AIStateOut:
+    return runtime.state(
+        can_manage=is_direct_loopback_request(request.scope), profiles=profiles
+    )
 
 
 @router.get("", response_model=AIStateOut)
@@ -103,14 +123,19 @@ def check_provider(provider: str, request: Request) -> AIProviderOut:
 
 @router.post("/{provider}/test", response_model=AIProviderOut)
 def test_provider(provider: str, request: Request) -> AIProviderOut:
-    """Uma chamada minima com frase ficticia. So provedor `ready`; 30 s entre testes."""
+    """Uma chamada minima com frase ficticia. So `ready` ou `experimental`; 30 s entre testes."""
     runtime = _runtime(request)
     _require_pc(request)
     name = _provider(provider)
-    if not runtime.is_ready(name):
+    profiles = runtime.profiles
+    if not is_usable(profiles, name):
         raise _ai_error(ErrorCode.AI_NOT_AVAILABLE)
     try:
-        return runtime.test(name)  # type: ignore[arg-type]
+        return runtime.test(name, profiles=profiles)  # type: ignore[arg-type]
+    except AiNotAvailableError:
+        raise _ai_error(ErrorCode.AI_NOT_AVAILABLE) from None
+    except AiConsentRequiredError:
+        raise _ai_error(ErrorCode.AI_CONSENT_REQUIRED) from None
     except AiTestTooSoonError:
         raise _ai_error(ErrorCode.AI_TEST_TOO_SOON) from None
     except (AiBusyError, AiCancelledError):
@@ -130,18 +155,19 @@ async def _turn_on_body(request: Request) -> AITurnOnRequest:
 
 @router.put("/active", response_model=AIStateOut)
 async def turn_on(request: Request) -> AIStateOut:
-    """Liga a IA escolhida. Exige `ready`, aceite e conferencia do treino na versao atual."""
+    """Liga a IA escolhida. Exige `ready`/`experimental`, aceite e treino na versao esperada."""
     runtime = _runtime(request)
     _require_pc(request)
     body = await _turn_on_body(request)
     if is_managed_by_env(request.app.state.settings):
         raise _ai_error(ErrorCode.AI_MANAGED_BY_ENV)
-    if not runtime.is_ready(body.provider):
+    profiles = await run_in_threadpool(lambda: runtime.profiles)
+    if not is_usable(profiles, body.provider):
         raise _ai_error(ErrorCode.AI_NOT_AVAILABLE)
-    if not body.has_consent():
+    if not body.has_consent(expected_consent_version(profiles, body.provider)):
         raise _ai_error(ErrorCode.AI_CONSENT_REQUIRED)
     await run_in_threadpool(runtime.turn_on, body.provider, body.consent_version)
-    return await run_in_threadpool(_state, request, runtime)
+    return await run_in_threadpool(_state, request, runtime, profiles)
 
 
 @router.delete("/active", response_model=AIStateOut)

@@ -21,6 +21,7 @@ from cras_atas.db import AISettings, Database, DatabaseError
 from cras_atas.schemas import AIAvailability, AIStatus, MinutesProvider, _Model
 from cras_atas.services.ai.contracts import (
     AI_CONSENT_VERSION,
+    AI_EXPERIMENTAL_CONSENT_VERSION,
     AI_PROVIDERS,
     AIProvider,
     ProviderProfile,
@@ -28,6 +29,9 @@ from cras_atas.services.ai.contracts import (
 
 LOCAL = MinutesProvider.LOCAL_EXTRACTIVE
 ENV_PROVIDER = MinutesProvider.OPENAI_COMPATIBLE
+USABLE_AVAILABILITIES: frozenset[AIAvailability] = frozenset(
+    {AIAvailability.READY, AIAvailability.EXPERIMENTAL}
+)
 
 # Falha de leitura do banco: a ata continua local (regra 1 de 4.6).
 _READ_ERRORS: tuple[type[BaseException], ...] = (
@@ -45,6 +49,7 @@ class AIProviderOut(_Model):
     availability: AIAvailability
     status: AIStatus
     checked_at: str | None = None
+    consent_version: str = AI_CONSENT_VERSION
 
 
 class AIStateOut(_Model):
@@ -70,11 +75,11 @@ class AITurnOnRequest(_Model):
     consent_accepted: StrictBool = False
     training_setting_checked: StrictBool = False
 
-    def has_consent(self) -> bool:
+    def has_consent(self, expected: str = AI_CONSENT_VERSION) -> bool:
         return (
             self.consent_accepted is True
             and self.training_setting_checked is True
-            and self.consent_version == AI_CONSENT_VERSION
+            and self.consent_version == expected
         )
 
 
@@ -83,12 +88,23 @@ def is_managed_by_env(settings: Settings) -> bool:
     return settings.minutes_provider == ENV_PROVIDER.value
 
 
-def is_ready(profiles: Mapping[AIProvider, ProviderProfile], provider: str | None) -> bool:
-    """So `ready` pode ser ligado ou usado (RF-12). Provedor desconhecido: nao."""
+def is_usable(profiles: Mapping[AIProvider, ProviderProfile], provider: str | None) -> bool:
+    """`ready` ou `experimental` podem ser ligados ou usados (RF-12, D10)."""
     if provider not in AI_PROVIDERS:
         return False
     profile = profiles.get(provider)  # type: ignore[call-overload]
-    return profile is not None and profile.availability == AIAvailability.READY
+    return profile is not None and profile.availability in USABLE_AVAILABILITIES
+
+
+def expected_consent_version(
+    profiles: Mapping[AIProvider, ProviderProfile], provider: str | None
+) -> str:
+    """`2026-12-exp` quando o provedor esta em `experimental`, senao `2026-12` (D10)."""
+    if provider in AI_PROVIDERS:
+        profile = profiles.get(provider)  # type: ignore[call-overload]
+        if profile is not None and profile.availability == AIAvailability.EXPERIMENTAL:
+            return AI_EXPERIMENTAL_CONSENT_VERSION
+    return AI_CONSENT_VERSION
 
 
 def resolve_engine(
@@ -96,14 +112,15 @@ def resolve_engine(
     row: AISettings,
     profiles: Mapping[AIProvider, ProviderProfile],
 ) -> MinutesProvider:
-    """Motor efetivo (regra 1 de 4.6). Sem todas as condicoes, `local_extractive`."""
+    """Motor efetivo (regra 1 de 4.6 e D10). Sem todas as condicoes, `local_extractive`."""
     if is_managed_by_env(settings):
         return ENV_PROVIDER
     provider = row.active_provider
     if (
         provider is not None
-        and is_ready(profiles, provider)
-        and row.consent_version == AI_CONSENT_VERSION
+        and is_usable(profiles, provider)
+        and row.consent_version == expected_consent_version(profiles, provider)
+        and (row.consent_version != AI_EXPERIMENTAL_CONSENT_VERSION or bool(row.consent_at))
         and bool(row.training_checked_at)
     ):
         return MinutesProvider(provider)
@@ -147,6 +164,7 @@ def build_state(
                 availability=profile_availability(profiles, provider),
                 status=record.status if record is not None else AIStatus.UNKNOWN,
                 checked_at=record.checked_at if record is not None else None,
+                consent_version=expected_consent_version(profiles, provider),
             )
         )
     active: AIProvider | None = engine.value if engine.value in AI_PROVIDERS else None  # type: ignore[assignment]

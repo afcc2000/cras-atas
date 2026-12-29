@@ -57,7 +57,7 @@ GOOD_ANSWER = {
     "topics_and_decisions": [],
     "action_items": [],
 }
-PROVIDER_KEYS = {"id", "availability", "status", "checked_at"}
+PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version"}
 STATE_KEYS = {"active_provider", "managed_by_env", "can_manage", "consent_version", "providers"}
 
 EMAIL_BAIT = "isca.conta" + "@" + "exemplo.invalid"
@@ -646,3 +646,516 @@ def test_turn_off_from_route_ends_running_call(tmp_path: Path) -> None:
     finally:
         fake.release.set()
     assert fake.calls == 1
+
+
+# --- Emenda G3 (X2): CA-ATA-15, CA-ATA-16, CA-ATA-18 e CA-ATA-19 -----------------------------
+
+
+def _exp_consent(provider: str = "claude", **overrides: Any) -> dict[str, Any]:
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    return _consent(provider, consent_version=AI_EXPERIMENTAL_CONSENT_VERSION, **overrides)
+
+
+def test_flag_off_keeps_providers_locked_even_with_saved_consent(tmp_path: Path) -> None:
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    app = _app(tmp_path, profiles=None, ai_experimental=False)
+    pc = _pc(app)
+
+    for provider in AI_PROVIDERS:
+        for saved_version in (AI_EXPERIMENTAL_CONSENT_VERSION, AI_CONSENT_VERSION):
+            _db(app).turn_on_ai(provider, saved_version)  # type: ignore[arg-type]
+            state = pc.get("/api/v1/ai").json()
+            assert state["active_provider"] is None
+            assert state["consent_version"] == AI_CONSENT_VERSION
+            assert {p["availability"] for p in state["providers"]} == {"not_evaluated"}
+            assert {p["consent_version"] for p in state["providers"]} == {AI_CONSENT_VERSION}
+            assert _engine(pc) == ("local_extractive", False)
+            assert app.state.ai_runtime.active()[0].value == "local_extractive"
+
+            for body in (_exp_consent(provider), _consent(provider)):
+                turned_on = pc.put("/api/v1/ai/active", json=body)
+                assert turned_on.status_code == 409
+                assert _code(turned_on) == "ai_not_available"
+
+            tested = pc.post(f"/api/v1/ai/{provider}/test")
+            assert tested.status_code == 409
+            assert _code(tested) == "ai_not_available"
+
+    assert all(fake.calls == 0 for fake in app.state.fakes.values())
+
+
+def test_flag_promotes_to_experimental_never_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import cras_atas.services.ai.contracts as contracts_mod
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    app = _app(tmp_path / "exp", profiles=None, ai_experimental=True)
+    pc = _pc(app)
+    state = pc.get("/api/v1/ai").json()
+    assert state["consent_version"] == AI_CONSENT_VERSION
+    assert {p["availability"] for p in state["providers"]} == {"experimental"}
+    assert "ready" not in {p["availability"] for p in state["providers"]}
+    assert {p["consent_version"] for p in state["providers"]} == {AI_EXPERIMENTAL_CONSENT_VERSION}
+
+    # Modelo sobrescrito: so o provedor afetado volta a not_evaluated e motor local.
+    model_app = _app(
+        tmp_path / "model",
+        profiles=None,
+        ai_experimental=True,
+        ai_claude_model="claude-custom",
+    )
+    _db(model_app).turn_on_ai("claude", AI_EXPERIMENTAL_CONSENT_VERSION)
+    model_pc = _pc(model_app)
+    model_state = model_pc.get("/api/v1/ai").json()
+    by_id = {p["id"]: p for p in model_state["providers"]}
+    assert by_id["claude"]["availability"] == "not_evaluated"
+    assert by_id["claude"]["consent_version"] == AI_CONSENT_VERSION
+    assert by_id["chatgpt"]["availability"] == "experimental"
+    assert by_id["chatgpt"]["consent_version"] == AI_EXPERIMENTAL_CONSENT_VERSION
+    assert model_state["active_provider"] is None
+    assert _engine(model_pc) == ("local_extractive", False)
+    assert _code(model_pc.put("/api/v1/ai/active", json=_exp_consent("claude"))) == (
+        "ai_not_available"
+    )
+    assert _code(model_pc.post("/api/v1/ai/claude/test")) == "ai_not_available"
+    assert all(fake.calls == 0 for fake in model_app.state.fakes.values())
+
+    # Hash de ata.md alterado: os dois voltam a not_evaluated, mesmo com consentimento salvo.
+    bad_instruction = tmp_path / "ata-alterada.md"
+    bad_instruction.write_text("instrucao alterada\n", encoding="utf-8")
+    _db(app).turn_on_ai("claude", AI_EXPERIMENTAL_CONSENT_VERSION)
+    monkeypatch.setattr(contracts_mod, "EXPERIMENTAL_INSTRUCTION_PATH", bad_instruction)
+    bad_state = pc.get("/api/v1/ai").json()
+    assert bad_state["active_provider"] is None
+    assert {p["availability"] for p in bad_state["providers"]} == {"not_evaluated"}
+    assert {p["consent_version"] for p in bad_state["providers"]} == {AI_CONSENT_VERSION}
+    assert _engine(pc) == ("local_extractive", False)
+    for provider in AI_PROVIDERS:
+        assert _code(pc.put("/api/v1/ai/active", json=_exp_consent(provider))) == (
+            "ai_not_available"
+        )
+        assert _code(pc.post(f"/api/v1/ai/{provider}/test")) == "ai_not_available"
+    assert all(fake.calls == 0 for fake in app.state.fakes.values())
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"consent_accepted": False},
+        {"training_setting_checked": False},
+        {"consent_accepted": None},
+        {"training_setting_checked": None},
+        {"consent_version": AI_CONSENT_VERSION},
+        {"consent_version": "2025-01"},
+        {"consent_version": ""},
+        {"consent_version": None},
+    ],
+    ids=[
+        "sem_aceite",
+        "sem_conferencia",
+        "aceite_ausente",
+        "conferencia_ausente",
+        "versao_normal",
+        "versao_antiga",
+        "versao_vazia",
+        "versao_ausente",
+    ],
+)
+def test_experimental_turn_on_needs_experimental_consent(
+    tmp_path: Path, provider: str, missing: dict[str, Any]
+) -> None:
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    app = _app(tmp_path / "exp", profiles=None, ai_experimental=True)
+    pc = _pc(app)
+    body = _exp_consent(provider)
+    for key, value in missing.items():
+        if value is None:
+            body.pop(key)
+        else:
+            body[key] = value
+
+    refused = pc.put("/api/v1/ai/active", json=body)
+    assert refused.status_code == 409
+    assert _code(refused) == "ai_consent_required"
+    assert _db(app).get_ai_settings() == AISettings()
+
+    # Aceite 2026-12 ja salvo nao liga o estado experimental.
+    _db(app).turn_on_ai(provider, AI_CONSENT_VERSION)  # type: ignore[arg-type]
+    assert pc.get("/api/v1/ai").json()["active_provider"] is None
+    assert _engine(pc) == ("local_extractive", False)
+
+    accepted = pc.put("/api/v1/ai/active", json=_exp_consent(provider))
+    assert accepted.status_code == 200
+    assert accepted.json()["active_provider"] == provider
+    assert _engine(pc) == (provider, True)
+    assert _db(app).get_ai_settings().consent_version == AI_EXPERIMENTAL_CONSENT_VERSION
+    tested = pc.post(f"/api/v1/ai/{provider}/test")
+    assert (tested.status_code, tested.json()["status"]) == (200, "connected")
+    assert tested.json()["availability"] == "experimental"
+    assert tested.json()["consent_version"] == AI_EXPERIMENTAL_CONSENT_VERSION
+
+    # E o aceite 2026-12-exp nao serve para ready.
+    ready_app = _app(tmp_path / "ready", profiles=READY_PROFILES)
+    _db(ready_app).turn_on_ai(provider, AI_EXPERIMENTAL_CONSENT_VERSION)  # type: ignore[arg-type]
+    ready_pc = _pc(ready_app)
+    assert ready_pc.get("/api/v1/ai").json()["active_provider"] is None
+    assert _engine(ready_pc) == ("local_extractive", False)
+    cross = ready_pc.put("/api/v1/ai/active", json=_exp_consent(provider))
+    assert cross.status_code == 409
+    assert _code(cross) == "ai_consent_required"
+
+
+@pytest.mark.parametrize("provider", AI_PROVIDERS)
+@pytest.mark.parametrize("saved", ["absent", "old", "other", "no_acceptance", "no_training"])
+def test_experimental_post_requires_saved_consent_for_provider(
+    tmp_path: Path, provider: str, saved: str
+) -> None:
+    app = _app(tmp_path, profiles=None, ai_experimental=True)
+    pc = _pc(app)
+    db = _db(app)
+    if saved != "absent":
+        target = next(p for p in AI_PROVIDERS if p != provider) if saved == "other" else provider
+        consent = _exp_consent(target)
+        if saved == "old":
+            db.turn_on_ai(provider, AI_CONSENT_VERSION)
+        else:
+            assert pc.put("/api/v1/ai/active", json=consent).status_code == 200
+        with db.connect() as conn:
+            if saved == "no_acceptance":
+                conn.execute("UPDATE ai_settings SET consent_at = NULL")
+            if saved == "no_training":
+                conn.execute("UPDATE ai_settings SET training_checked_at = NULL")
+
+    endpoint = f"/api/v1/ai/{provider}/test"
+    result = pc.post(endpoint)
+    assert result.status_code == 409
+    assert _code(result) == "ai_consent_required"
+    assert all(fake.calls == fake.checks == 0 for fake in app.state.fakes.values())
+
+    assert pc.put("/api/v1/ai/active", json=_exp_consent(provider)).status_code == 200
+    result = pc.post(endpoint)
+    assert (result.status_code, result.json()["status"]) == (200, "connected")
+    assert app.state.fakes[provider].calls == 1
+
+
+def test_paired_phone_cannot_manage_experimental(tmp_path: Path) -> None:
+    from tests.conftest import FakeASR, FakeDiarizer
+    from tests.fixtures.generate_synthetic_meeting import generate_tone_wav
+
+    from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
+
+    token = secrets.token_hex(32)
+    settings = _settings(tmp_path, access_token=token, ai_experimental=True)
+    fakes = {p: FakeConnector(p) for p in AI_PROVIDERS}
+    app = create_app(
+        settings,
+        asr=FakeASR(),
+        diarizer=FakeDiarizer(),
+        configure_logging=False,
+        frontend_dir=None,
+        ai_connectors=fakes,  # type: ignore[arg-type]
+        ai_profiles=None,
+    )
+    wav = generate_tone_wav(tmp_path / "sintetico" / "tom.wav", duration_sec=1.0).read_bytes()
+
+    with TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK, headers=PC_HEADER) as pc:
+        assert pc.post("/api/v1/auth/pair", json={"token": token}).status_code == 200
+        phone = _phone(app, token)
+
+        # Celular nao liga, nao verifica e nao testa no estado experimental.
+        for method, path, body in (
+            ("PUT", "/api/v1/ai/active", _exp_consent("claude")),
+            ("POST", "/api/v1/ai/claude/check", None),
+            ("POST", "/api/v1/ai/claude/test", None),
+            ("POST", "/api/v1/ai/chatgpt/check", None),
+            ("POST", "/api/v1/ai/chatgpt/test", None),
+        ):
+            denied = phone.request(method, path, json=body, headers=PC_HEADER)
+            assert denied.status_code == 403, (method, path, denied.text)
+            assert _code(denied) == "ai_pc_only"
+        assert _db(app).get_ai_settings() == AISettings()
+        assert all(f.calls == 0 and f.checks == 0 for f in fakes.values())
+
+        # PC liga com 2026-12-exp; celular ve o estado e gera ata usando a escolha do PC.
+        assert pc.put("/api/v1/ai/active", json=_exp_consent("claude")).status_code == 200
+        phone_state = phone.get("/api/v1/ai").json()
+        assert phone_state["can_manage"] is False
+        assert phone_state["active_provider"] == "claude"
+        assert {p["availability"] for p in phone_state["providers"]} == {"experimental"}
+        assert {p["consent_version"] for p in phone_state["providers"]} == {
+            AI_EXPERIMENTAL_CONSENT_VERSION
+        }
+
+        uploaded = phone.post(
+            "/api/v1/meetings",
+            data={"source_type": "upload"},
+            files={"audio": ("tom.wav", wav, "audio/wav")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        meeting_id = uploaded.json()["id"]
+        for _ in range(500):
+            st = phone.get(f"/api/v1/meetings/{meeting_id}/status").json()["status"]
+            if st in ("completed", "failed"):
+                break
+            threading.Event().wait(0.02)
+        detail = phone.get(f"/api/v1/meetings/{meeting_id}").json()
+        assert detail["meeting"]["status"] == "completed"
+        assert detail["minutes"]["provider"] == "claude"
+        assert detail["minutes"]["provider_experimental"] is True
+        assert fakes["claude"].calls == 1
+
+        # Celular pode desligar.
+        off = phone.delete("/api/v1/ai/active")
+        assert off.status_code == 200
+        assert off.json()["active_provider"] is None
+
+
+def test_flag_off_after_use_keeps_data_and_goes_local(tmp_path: Path) -> None:
+    from tests.conftest import FakeASR, FakeDiarizer
+    from tests.fixtures.generate_synthetic_meeting import generate_tone_wav
+
+    wav = generate_tone_wav(tmp_path / "sintetico" / "tom.wav", duration_sec=1.0).read_bytes()
+    data_dir = tmp_path / "shared-data"
+    models_dir = str(tmp_path / "shared-models")
+
+    # 1. Usa o teste experimental e grava estado, status e ata marcada.
+    settings_on = Settings(
+        _env_file=None, data_dir=data_dir, models_dir=models_dir, ai_experimental=True
+    )
+    fakes_on = {p: FakeConnector(p) for p in AI_PROVIDERS}
+    app_on = create_app(
+        settings_on,
+        asr=FakeASR(),
+        diarizer=FakeDiarizer(),
+        configure_logging=False,
+        frontend_dir=None,
+        ai_connectors=fakes_on,  # type: ignore[arg-type]
+        ai_profiles=None,
+    )
+    with TestClient(app_on, base_url=LOCAL_BASE, client=LOOPBACK, headers=PC_HEADER) as pc_on:
+        assert pc_on.post("/api/v1/ai/claude/check").status_code == 200
+        assert pc_on.put("/api/v1/ai/active", json=_exp_consent("claude")).status_code == 200
+        created = pc_on.post(
+            "/api/v1/meetings",
+            data={"source_type": "upload"},
+            files={"audio": ("tom.wav", wav, "audio/wav")},
+        )
+        first_id = created.json()["id"]
+        for _ in range(500):
+            if pc_on.get(f"/api/v1/meetings/{first_id}/status").json()["status"] == "completed":
+                break
+            threading.Event().wait(0.02)
+        first_minutes = pc_on.get(f"/api/v1/meetings/{first_id}").json()["minutes"]
+        assert first_minutes["provider"] == "claude"
+        assert first_minutes["provider_experimental"] is True
+
+    saved_settings_before = app_on.state.db.get_ai_settings()
+    saved_statuses_before = app_on.state.db.get_ai_provider_statuses()
+    with app_on.state.db.connect() as conn:
+        first_row_before = dict(
+            conn.execute("SELECT * FROM minutes WHERE meeting_id = ?", (first_id,)).fetchone()
+        )
+    assert first_row_before["provider_experimental"] == 1
+
+    # 2. Reinicia com a flag desligada sobre o mesmo banco.
+    settings_off = Settings(
+        _env_file=None, data_dir=data_dir, models_dir=models_dir, ai_experimental=False
+    )
+    fakes_off = {p: FakeConnector(p) for p in AI_PROVIDERS}
+    app_off = create_app(
+        settings_off,
+        asr=FakeASR(),
+        diarizer=FakeDiarizer(),
+        configure_logging=False,
+        frontend_dir=None,
+        ai_connectors=fakes_off,  # type: ignore[arg-type]
+        ai_profiles=None,
+    )
+    with TestClient(app_off, base_url=LOCAL_BASE, client=LOOPBACK, headers=PC_HEADER) as pc_off:
+        state_off = pc_off.get("/api/v1/ai").json()
+        assert state_off["active_provider"] is None
+        assert {p["availability"] for p in state_off["providers"]} == {"not_evaluated"}
+        assert _engine(pc_off) == ("local_extractive", False)
+
+        created_off = pc_off.post(
+            "/api/v1/meetings",
+            data={"source_type": "upload"},
+            files={"audio": ("tom.wav", wav, "audio/wav")},
+        )
+        second_id = created_off.json()["id"]
+        for _ in range(500):
+            if pc_off.get(f"/api/v1/meetings/{second_id}/status").json()["status"] == "completed":
+                break
+            threading.Event().wait(0.02)
+        second_minutes = pc_off.get(f"/api/v1/meetings/{second_id}").json()["minutes"]
+        assert second_minutes["provider"] == "local_extractive"
+        assert second_minutes["provider_experimental"] is False
+        assert second_minutes["requested_provider"] is None
+        assert second_minutes["fallback_reason"] is None
+
+        # A ata antiga continua abrindo com a marca experimental intacta.
+        still_there = pc_off.get(f"/api/v1/meetings/{first_id}").json()["minutes"]
+        assert still_there == first_minutes
+
+    assert all(f.calls == 0 and f.checks == 0 for f in fakes_off.values())
+    assert app_off.state.db.get_ai_settings() == saved_settings_before
+    assert app_off.state.db.get_ai_provider_statuses() == saved_statuses_before
+    with app_off.state.db.connect() as conn:
+        first_row_after = dict(
+            conn.execute("SELECT * FROM minutes WHERE meeting_id = ?", (first_id,)).fetchone()
+        )
+    assert first_row_after == first_row_before
+
+
+def test_other_cli_version_makes_zero_model_calls(tmp_path: Path) -> None:
+    from tests.conftest import FakeASR, FakeDiarizer
+    from tests.fixtures.fake_ai_cli import FakeCli
+    from tests.fixtures.generate_synthetic_meeting import generate_tone_wav
+
+    from cras_atas.services.ai.connector import CliConnector
+
+    wav = generate_tone_wav(tmp_path / "sintetico" / "tom.wav", duration_sec=1.0).read_bytes()
+    answer = {
+        "summary": "O grupo combinou adiar a entrega.",
+        "topics_and_decisions": [],
+        "action_items": [],
+    }
+    claude_ok = json.dumps(
+        {"type": "result", "subtype": "success", "is_error": False, "structured_output": answer}
+    )
+    codex_ok = [
+        json.dumps({"type": "thread.started", "thread_id": "t-1"}),
+        json.dumps({"type": "turn.started"}),
+        json.dumps(
+            {
+                "type": "item.completed",
+                "item": {"id": "i1", "type": "agent_message", "text": json.dumps(answer)},
+            }
+        ),
+        json.dumps({"type": "turn.completed", "usage": {}}),
+    ]
+    exact_versions = {"claude": "2.1.332 (Claude Code)\n", "chatgpt": "codex-cli 0.180.0\n"}
+    blocked_versions = {
+        "claude": [
+            {"stdout": "2.1.300 (Claude Code)\n"},  # dentro da faixa do codigo, fora da exata
+            {"stdout": "2.1.331 (Claude Code)\n"},
+            {"stdout": "2.1.333 (Claude Code)\n"},
+            {"stdout": "2.1.332-beta.1\n"},
+            {"stdout": "2.1.332.1\n"},
+            {"stdout": ""},
+            {"stdout": "2.1.332\n", "exit": 1},
+        ],
+        "chatgpt": [
+            {"stdout": "codex-cli 0.180.1\n"},
+            {"stdout": "codex-cli 0.180.0-beta.1\n"},
+            {"stdout": "codex-cli 0.180.0.1\n"},
+            {"stdout": "sem numero\n"},
+            {"stdout": "0.180.0\n", "exit": 1},
+        ],
+    }
+
+    for provider in AI_PROVIDERS:
+        base = tmp_path / provider
+        status_spec = (
+            {"stdout": json.dumps({"loggedIn": True, "authMethod": "claude.ai"})}
+            if provider == "claude"
+            else {"stderr": "Logged in using ChatGPT\n"}
+        )
+        call_spec: dict[str, object] = (
+            {"stdout": claude_ok} if provider == "claude" else {"lines": codex_ok}
+        )
+        fake = FakeCli(
+            base / "cli",
+            version={"stdout": exact_versions[provider]},
+            status=status_spec,
+            call=call_spec,
+        )
+        connector = CliConnector(
+            provider, command_prefix=fake.prefix(), work_parent=base / "work"
+        )
+        settings = Settings(
+            _env_file=None,
+            data_dir=base / "data",
+            models_dir=str(base / "models"),
+            ai_experimental=True,
+        )
+        app = create_app(
+            settings,
+            asr=FakeASR(),
+            diarizer=FakeDiarizer(),
+            configure_logging=False,
+            frontend_dir=None,
+            ai_connectors={provider: connector},
+            ai_profiles=None,
+        )
+        with TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK, headers=PC_HEADER) as pc:
+            assert pc.put("/api/v1/ai/active", json=_exp_consent(provider)).status_code == 200
+
+            # 1a geracao com versao exata: funciona e marca experimental.
+            first_id = pc.post(
+                "/api/v1/meetings",
+                data={"source_type": "upload"},
+                files={"audio": ("tom.wav", wav, "audio/wav")},
+            ).json()["id"]
+            for _ in range(500):
+                if pc.get(f"/api/v1/meetings/{first_id}/status").json()["status"] == "completed":
+                    break
+                threading.Event().wait(0.02)
+            first_min = pc.get(f"/api/v1/meetings/{first_id}").json()["minutes"]
+            assert first_min["provider"] == provider
+            assert first_min["provider_experimental"] is True
+            calls_with_exact = [r for r in fake.records() if r["kind"] == "call"]
+            assert len(calls_with_exact) == 1
+
+            # Edita a 1a ata para provar que regenerar com versao trocada a mantem.
+            edited = pc.patch(
+                f"/api/v1/meetings/{first_id}/minutes",
+                json={"summary": "Edicao manual protegida."},
+            )
+            assert edited.status_code == 200
+
+            # CLI atualizado/trocado depois de habilitar: zero chamadas novas ao modelo.
+            for idx, bad_version in enumerate(blocked_versions[provider]):
+                fake.set(version=bad_version, status=status_spec, call=call_spec)
+                checked = pc.post(f"/api/v1/ai/{provider}/check")
+                assert checked.status_code == 200
+                assert checked.json()["status"] == "cli_unsupported"
+
+                if idx == 0:
+                    tested = pc.post(f"/api/v1/ai/{provider}/test")
+                    assert tested.status_code == 200
+                    assert tested.json()["status"] == "cli_unsupported"
+
+                regen = pc.post(
+                    f"/api/v1/meetings/{first_id}/minutes/regenerate", json={"force": True}
+                )
+                assert regen.status_code == 200
+                assert regen.json()["outcome"] == "kept"
+                assert regen.json()["ai_error"] == "cli_unsupported"
+                assert regen.json()["minutes"]["summary"] == "Edicao manual protegida."
+                assert regen.json()["minutes"]["provider_experimental"] is True
+
+                second_id = pc.post(
+                    "/api/v1/meetings",
+                    data={"source_type": "upload"},
+                    files={"audio": ("tom.wav", wav, "audio/wav")},
+                ).json()["id"]
+                for _ in range(500):
+                    if (
+                        pc.get(f"/api/v1/meetings/{second_id}/status").json()["status"]
+                        == "completed"
+                    ):
+                        break
+                    threading.Event().wait(0.02)
+                fallback_min = pc.get(f"/api/v1/meetings/{second_id}").json()["minutes"]
+                assert fallback_min["provider"] == "local_extractive"
+                assert fallback_min["requested_provider"] == provider
+                assert fallback_min["fallback_reason"] == "cli_unsupported"
+                assert fallback_min["provider_experimental"] is False
+
+                assert len([r for r in fake.records() if r["kind"] == "call"]) == 1
