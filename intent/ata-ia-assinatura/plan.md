@@ -2,20 +2,22 @@
 
 - **Slug:** `ata-ia-assinatura`
 - **Issue vinculada:** [#105](https://github.com/afcc2000/cras-atas/issues/105)
-- **Base aprovada (G2):** spec mergeada em `d9fe2ff2350c127b914eb7ed9ef222d230287482` ([PR #107](https://github.com/afcc2000/cras-atas/pull/107)). Plano escrito sobre `sandbox/ata-ia-assinatura` @ `0ee004866ee56d766be36f4a000463fd974166c4`, que só acrescenta `intent/BACKLOG.md`
-- **Artefatos vinculantes:** `intent/ata-ia-assinatura/{intent.md,spec.md,spec-kit.yaml}` · `Docs/adr/0012` e `0013`
+- **Base aprovada (G2):** spec mergeada em `d9fe2ff2350c127b914eb7ed9ef222d230287482` ([PR #107](https://github.com/afcc2000/cras-atas/pull/107)). Plano original escrito sobre `sandbox/ata-ia-assinatura` @ `0ee004866ee56d766be36f4a000463fd974166c4`, que só acrescenta `intent/BACKLOG.md`
+- **Emenda G3 (29/12/2026, teste experimental):** spec emendada no G2 pelo [PR #237](https://github.com/afcc2000/cras-atas/pull/237) (D10, ADR-0015, CA-ATA-15 a CA-ATA-19). As fatias `X1` a `X3` foram planejadas sobre `sandbox/visual-liquid-glass` @ `2497957c81e740b93640f84504d92ac4f12d9094`, que é a **base e o destino** delas
+- **Artefatos vinculantes:** `intent/ata-ia-assinatura/{intent.md,spec.md,spec-kit.yaml}` · `Docs/adr/0012`, `0013` e `0015`
+- **Ponto 16 da spec (quem faz o merge): resolvido**, opção (a). A autorização escrita de `@afcc2000` de 11/12/2026, no `AGENTS.md` do Maestro (fora deste repositório), deixa o Maestro integrar G1 a G4 em `sandbox/*` depois de evidências verdes. Está registrada na descrição do [PR #237](https://github.com/afcc2000/cras-atas/pull/237) e na [#105](https://github.com/afcc2000/cras-atas/issues/105). `main` e G5 continuam só com `@afcc2000`. O texto do item 16 na `spec.md` é anterior a essa conferência
 - **Risco:** `alto` (`risk:high`) · **Esforço:** `4` · **WSJF:** `2.75`
-- **Data / autoria:** 2026-12-23 · Arquiteto (IA), para aprovação no G3
+- **Data / autoria:** 2026-12-23 · Arquiteto (IA), aprovado no G3. Emenda de 29/12/2026, para aprovação em um novo G3
 
-> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo.
+> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4.
 
 ### Números
 
-`16` fatias: `14` em `6` levas, mais a `A2b` e a `A2c`, dois ajustes pequenos que entram entre a leva 3 e a `Q2`. No máximo `3` em paralelo, `0` arquivos repetidos dentro de uma leva.
+`19` fatias. As `16` originais (`14` em `6` levas, mais a `A2b` e a `A2c`) e, pela emenda G3, `X1`, `X2` e `X3`, uma de cada vez. No máximo `3` em paralelo, `0` arquivos repetidos dentro de uma leva. Situação em 29/12/2026: `15` das `16` originais mergeadas; faltam `X1`, `X2`, `X3` e a `M1`.
 
-**Caminho crítico:** `C0 → K1 → A1 → B1 → B2 → Q2 → M1`.
+**Caminho crítico:** `C0 → K1 → A1 → B1 → B2 → Q2 → M1`. Do teste experimental: `X1 → X2 → X3`, que vem antes da `M1` formal sem ser pré-requisito dela.
 
-**A IA nasce travada.** Os dois provedores ficam `not_evaluated` em todas as fatias até a `M1`. Enquanto isso, o servidor recusa ligar (`409 ai_not_available`) e o app gera a ata no PC, como hoje. Nenhum merge antes da `M1` pode mandar texto para fora.
+**A IA nasce travada.** `PROVIDER_PROFILES` deixa os dois provedores `not_evaluated` em todas as fatias até a `M1`. Com a configuração padrão, o servidor recusa ligar (`409 ai_not_available`) e o app gera a ata no PC, como hoje. Nenhum merge antes da `M1` muda esse padrão. A única exceção é o teste experimental (§4.12): depois de `X1` a `X3`, o dono pode ligar `CRAS_AI_EXPERIMENTAL` no `.env` do PC. Isso promove `not_evaluated` a `experimental`, nunca a `ready`, e o texto só sai com o aceite `2026-12-exp` feito no PC e a versão exata do CLI.
 
 ### Spec × código da base
 
@@ -29,7 +31,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | 4 | Service Worker não é citado na CSP | O shell é *cache-first*: a página antiga volta do cache **sem** o cabeçalho novo | Toda fatia que muda o shell sobe `CACHE_NAME` (§4.8) |
 | 5 | Excluir a reunião encerra a chamada | `worker.cancel` só alcança job em fila ou em execução, não uma regeneração síncrona | O runtime de IA tem cancelamento próprio por reunião (§4.6) |
 | 6 | Desligamento sem processo órfão | O `uvicorn` espera a requisição em andamento antes de avisar o app. Medido: a rota lenta segurou a parada até o fim; com limite de 3 s, parou em 3,2 s | `start-local.ps1` ganha `--timeout-graceful-shutdown 5`, e o runtime de IA encerra antes do worker (`B1`) |
-| 7 | `availability` existe, mas sem dizer quem a muda | Não há mecanismo na base | Constante no código (§4.2). Não é configurável por `.env` nem pela API. Só o PR da `M1` a altera |
+| 7 | `availability` existe, mas sem dizer quem a muda | Não há mecanismo na base | Constante no código (§4.2): `PROVIDER_PROFILES` só muda no PR da `M1`, e nenhuma rota da API muda `availability`. Exceção única, D10: `CRAS_AI_EXPERIMENTAL` no `.env` do PC promove `not_evaluated` a `experimental` (§4.12) |
 | 8 | D9 pede testes no app, mas o app recusa provedor `not_evaluated` | Ordem circular | As 30 chamadas usam o conector direto, por script. Os testes no app rodam na **branch da `M1`**, antes do merge dela (§5.4) |
 | 9 | O nome do modelo e o caminho do CLI ficam "em configuração do PC" | Sem nomes de chave | Quatro chaves novas, vazias por padrão (§4.1) |
 | 10 | `MinutesPrompt` leva a instrução; o Claude Code recebe **arquivo** | `--system-prompt-file` e, no Codex, `model_instructions_file` pedem caminho | O campo é o caminho do arquivo dentro do pacote (§4.2) |
@@ -41,6 +43,12 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | 16 | Campos de data do sistema não saem | `clean_title`, em `routes/meetings.py`, põe "Reunião de dd/mm/aaaa hh:mm" quando o título vem vazio, e o título é enviado | O código não muda. A spec, este plano e a documentação da `D1` declaram a exceção |
 | 17 | A linha de envio (`T1`) aparece ao importar (D8, emenda de 23/12/2026) | O formulário de importar não passa pelo consentimento de gravação e hoje não avisa | A `F2` põe `T1` no formulário, antes do botão de enviar (§4.9) |
 | 18 | A confirmação da Onda 4 só recebe textos novos (D8) | `test_frontend_wave4_replace_minutes.py` exige o texto literal das chamadas e dos dois envios. A frase "passam sem edição", deste plano, era falsa | `replaceMinutesPrompt` não muda. A `F2` completa a mensagem por fora e troca só **duas** asserções, em lista fechada (§4.9) |
+| 19 | D10 pede "a fatia do caminho experimental" | Mexe em contratos, banco, conector, autorização e tela: um PR só misturaria risco alto com texto | Uma fatia da spec vira três PRs em ordem: `X1` (inerte), `X2` (ativação) e `X3` (tela e documentos). A reversão continua um comando, em ordem inversa (§7.4) |
+| 20 | D10 diz que `routes/export.py` exclui o campo novo | Esse arquivo não existe. A exportação é `services/export.py` | A `X1` muda `services/export.py` |
+| 21 | D10 cita `worker.py` e `routes/meetings.py` no registro de `provider_experimental` | Os dois já gravam o `MinutesOut` que o runtime devolve, e o plano B parte da ata local | O runtime marca o campo (§4.12). Os dois arquivos **não mudam**. A prova é por rota: geração, regeneração e plano B |
+| 22 | D10 pede a versão exata antes de cada envio | A faixa do perfil de código do Claude (`2.1.259` a `2.2.0`) aceitaria a `2.1.332`. Se o perfil fosse recalculado no meio do pedido, o envio poderia cair na regra da faixa | **Uma fotografia do perfil por pedido**, usada no estado, no conector e no registro. O conector reconfere o hash de `ata.md` depois do preflight (§4.12) |
+| 23 | A linha de envio e a confirmação precisam dizer "em teste" (D10) | `/health` tem 11 campos fechados e não diz a disponibilidade | `/health` não muda. Com IA ativa, a tela consulta `GET /api/v1/ai` pelo `getAiSettings()` que já existe; se a consulta falhar, mostra a frase de teste (nunca o contrário) |
+| 24 | D10 deixa a `M1` intacta | Se a `M1` reprovar um provedor, ele continuaria em `EXPERIMENTAL_PROFILES`, e a flag voltaria a ligá-lo, contra o "Não pode ser ligado" dos documentos | A `M1` não muda. Antes de mergeá-la com um provedor reprovado (ou se o teste experimental mostrar vazamento ou leitura de disco), uma fatia pequena própria tira o provedor de `EXPERIMENTAL_PROFILES`. No segundo caso, desligar a flag vem primeiro |
 
 ---
 
@@ -100,10 +108,22 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | alterado | `M1` | **Só** a situação da avaliação de cada provedor e o teste dela (§5.4, passo 8) |
 | `tests/integration/test_ai_minutes_e2e.py` | novo | `Q2` | Ciclo completo com dublês, iscas e rede bloqueada |
 | `Docs/avaliacoes/ata-ia/claude.json`, `Docs/avaliacoes/ata-ia/chatgpt.json`, `Docs/avaliacoes/ata-ia/RELATORIO.md` | novo | `M1` | Resultado da avaliação |
+| `backend/cras_atas/config.py`, `.env.example` | alterado | `X1` | Flag `CRAS_AI_EXPERIMENTAL`, padrão `false` |
+| `backend/cras_atas/schemas.py`, `backend/cras_atas/db.py`, `backend/cras_atas/services/export.py` | alterado | `X1` | Valor `experimental`, campo e coluna `provider_experimental`, fora do JSON exportado |
+| `backend/cras_atas/services/ai/contracts.py`, `backend/cras_atas/services/ai/connector.py` | alterado | `X1` | Perfis experimentais, hash da instrução e versão exata |
+| `tests/unit/{test_ai_contracts,test_ai_connector,test_db_and_lgpd,test_minutes_and_export,test_auth_and_config}.py` | alterado | `X1` | Provas e campos esperados |
+| `backend/cras_atas/services/ai/settings.py`, `backend/cras_atas/services/ai/runtime.py`, `backend/cras_atas/routes/ai.py` | alterado | `X2` | Estado utilizável, aviso por disponibilidade e marcação da ata |
+| `tests/unit/{test_ai_routes,test_ai_runtime,test_ai_minutes_flow}.py`, `tests/integration/test_ai_minutes_e2e.py` | alterado | `X2` | CA-ATA-15 a CA-ATA-19 no servidor |
+| `frontend/js/{ai-text,ai-settings,app}.js`, `frontend/sw.js` | alterado | `X3` | Aviso, rótulo, linha de envio e cache novo |
+| `frontend/js/views.js`, `frontend/index.html`, `frontend/css/app.css` | alterado, **só se preciso** | `X3` | Lugar do rótulo no visual atual, sem estilo novo de página |
+| `tests/unit/{test_frontend_ai_settings,test_frontend_ai_minutes,test_frontend_shell_cache}.py`, `tests/integration/test_frontend_ai_minutes_browser.py` | alterado | `X3` | Provas de tela, hash do aviso e cache |
+| `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md`, `tests/unit/test_ai_docs.py` | alterado | `X3` | Estado experimental, sem afirmar qualidade aprovada |
 
 **Fora da lista = não mexe.** `pyproject.toml`, `uv.lock`, `backend/cras_atas/services/minutes.py`, `backend/cras_atas/auth.py`, `backend/cras_atas/logging_utils.py`, `frontend/js/{export,player,recorder}.js` e `frontend/css/{print,tokens}.css` ficam intactos. Zero dependência nova. As listas de CORS em `main.py` também não mudam: sem `PUT` e sem `X-Cras-Local`, o preflight de outra origem falha.
 
-`Docs/STATE.md` só é alterado por PR de docs do Maestro ou do Release; `intent/BACKLOG.md` é do Produto.
+**Em `X1` a `X3` também não mudam:** `services/worker.py`, `routes/meetings.py`, `routes/health.py`, `main.py`, `services/ai/{minutes_ai,fidelity,process}.py`, `services/ai/instructions/ata.md` (o hash fixado depende dele), `frontend/js/api.js`, `scripts/run_minutes_eval.py`, `tests/unit/test_run_minutes_eval.py` e `tests/integration/browser_harness.py`.
+
+`Docs/STATE.md` é alterado por PR de docs do Maestro ou do Release, e pelo PR de plano do G3; `intent/BACKLOG.md` é do Produto.
 
 ---
 
@@ -177,6 +197,28 @@ A opção de a `F2` entrar antes do sync deixou de existir. Se a Onda 4 receber 
 | `.github/workflows/ci.yml` | Gatilho da sandbox dela | `C0` | As duas sandboxes nos gatilhos |
 | 4 testes com `v4` (§1) | Trocariam para `v5` | Viram padrão `v\d+` na `S1` | Fica o padrão. Número exato só em `test_frontend_shell_cache.py`, que as duas frentes criam: fica o daqui, com o número novo e a lista unida |
 
+### 2.3 Emenda G3: ordem do teste experimental
+
+```mermaid
+flowchart LR
+  X1["X1 · Contratos, versão exata e banco<br/>sênior · Dev-1"] --> X2["X2 · Estado, consentimento e rotas<br/>sênior · Dev-1"]
+  X2 --> X3["X3 · Tela, rótulo e documentos<br/>sênior · Dev-1"]
+  X3 --> T["Teste do dono na sandbox<br/>PC e celular pareado"]
+  T -. não substitui .-> M1["M1 · Avaliação formal"]
+```
+
+| Leva | Fatia | Condição para mergear |
+| --- | --- | --- |
+| **X-1** | `X1` | Este plano aprovado no G3; CI verde no último commit |
+| **X-2** | `X2` | `X1` mergeada |
+| **X-3** | `X3` | `X2` mergeada |
+
+- **Uma de cada vez**, mesmo sem arquivo em comum: cada fatia usa o contrato da anterior.
+- **Branches:** `feat/ata-ia-x1`, `-x2` e `-x3`, a partir da ponta de `sandbox/visual-liquid-glass`; PR para ela; **merge commit**, como nas outras fatias.
+- **Gates por fatia (G4):** QA independente, Revisor e CI verde.
+- **A flag só é ligada depois da `X3`.** Entre a `X2` e a `X3` o servidor já aceita o aceite `2026-12-exp`, mas a tela antiga manda `2026-12` e recebe `409`. Ninguém liga sem o aviso novo.
+- **Frente visual na mesma branch:** se `frontend/` avançar durante a `X3`, a branch recebe a base por merge, e o cache vai para o maior número das duas **+ 1**.
+
 ---
 
 ## 3. Fatias
@@ -200,10 +242,107 @@ A opção de a `F2` entrar antes do sync deixou de existir. Se a Onda 4 receber 
 | **Q2** Ciclo completo com dublês | 5 | `tests/integration/test_ai_minutes_e2e.py` | B2, F2, D1, A2c | Todos os RF; CA-ATA-01 a CA-ATA-08, CA-ATA-10, CA-ATA-11, CA-ATA-12 | médio | padrão | QA |
 | **M1** Etapa manual do André | 6 | `backend/cras_atas/services/ai/contracts.py`, `Docs/avaliacoes/ata-ia/{claude.json,chatgpt.json,RELATORIO.md}`; só a situação da avaliação em `README.md`, `Docs/PRIVACY.md`, `Docs/ATA-COM-IA.md` e `tests/unit/test_ai_docs.py` | Q2, E1, A2c | RF-12, RF-13; CA-ATA-02, CA-ATA-05, CA-ATA-08, CA-ATA-09, CA-ATA-10, CA-ATA-12, CA-ATA-13, CA-ATA-14 | alto (conta real) | **sênior** | **Dev-1** prepara o PR, QA mede, `@afcc2000` executa |
 
+**Fatias da emenda G3** (teste experimental):
+
+| Fatia | Leva | Arquivos | Depende de | RFs / CAs | Risco | Perfil | Dono |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **X1** Contratos, versão exata e banco | X-1 | `backend/cras_atas/{config,schemas,db}.py`, `backend/cras_atas/services/export.py`, `backend/cras_atas/services/ai/{contracts,connector}.py`, `.env.example`, `tests/unit/{test_ai_contracts,test_ai_connector,test_db_and_lgpd,test_minutes_and_export,test_auth_and_config}.py` | Este G3 | RF-03, RF-07, RF-12; CA-ATA-15, CA-ATA-17, CA-ATA-18, CA-ATA-19 | alto (migração e envio) | **sênior** | **Dev-1** |
+| **X2** Estado, consentimento e rotas | X-2 | `backend/cras_atas/services/ai/{settings,runtime}.py`, `backend/cras_atas/routes/ai.py`, `tests/unit/{test_ai_routes,test_ai_runtime,test_ai_minutes_flow}.py`, `tests/integration/test_ai_minutes_e2e.py` | X1 | RF-01, RF-03, RF-04, RF-06, RF-07, RF-09, RF-10, RF-12; CA-ATA-15 a CA-ATA-19 | alto (autorização e dado enviado para fora) | **sênior** | **Dev-1** |
+| **X3** Tela, rótulo e documentos | X-3 | `frontend/js/{ai-text,ai-settings,app}.js`, `frontend/sw.js`, `tests/unit/{test_frontend_ai_settings,test_frontend_ai_minutes,test_frontend_shell_cache,test_ai_docs}.py`, `tests/integration/test_frontend_ai_minutes_browser.py`, `README.md`, `Docs/{PRIVACY,ATA-COM-IA}.md`; se preciso, `frontend/js/views.js`, `frontend/index.html`, `frontend/css/app.css` | X2 | RF-02, RF-06, RF-07, RF-10, RF-13; CA-ATA-16, CA-ATA-17, CA-ATA-18 | alto (consentimento) | **sênior** | **Dev-1** |
+
 **Ponto de atenção de política:** as instruções da squad mandam toda fatia sênior para o Dev-1. `A1` e `A2` são sênior e cabem na mesma leva.
 
 - **Opção A (recomendada):** `A1` no Dev-1, porque o risco é alto, e `A2` no Dev-2, com revisão sênior. É uma função pura, sem processo nem rede. A Onda 3 já fez assim com a `B1`. Mantém 6 levas. A `A2b` e a `A2c` seguem a mesma escolha: mesmo arquivo, mesmo Dev.
 - **Opção B:** Dev-1 faz `A1` e depois `A2`. Cumpre a regra ao pé da letra e soma uma leva.
+
+`X1` a `X3` não têm esse conflito: são sequenciais e todas do Dev-1.
+
+### 3.1 `X1` a `X3`: o que muda e como provar
+
+Vale para as três: nenhuma chamada real a provedor nos testes (só CLI falso e conector dublê); `PROVIDER_PROFILES` e `ata.md` não mudam; teste existente só muda nos pontos listados abaixo; a bateria de §5 passa inteira no último commit.
+
+#### `X1` · Contratos, versão exata e banco (nada muda em uso)
+
+O runtime ainda usa `PROVIDER_PROFILES`. Mesmo com a flag ligada, o app se comporta como antes.
+
+| Arquivo | Mudança (contrato em §4.12) |
+| --- | --- |
+| `config.py`, `.env.example` | `ai_experimental: bool = False`; `CRAS_AI_EXPERIMENTAL=false`, com comentário: só para o teste experimental do dono |
+| `schemas.py` | `AIAvailability.EXPERIMENTAL`; `MinutesOut.provider_experimental: bool = False` |
+| `services/ai/contracts.py` | `ExperimentalProfile`, `EXPERIMENTAL_PROFILES`, `AI_EXPERIMENTAL_CONSENT_VERSION`, `EXPERIMENTAL_INSTRUCTION_SHA256`, `instruction_sha256`, `resolve_profiles` |
+| `services/ai/connector.py` | Versão inteira no perfil experimental e nova conferência do hash antes de `_call_*` |
+| `db.py` | `ALTER TABLE` idempotente; `_minutes_out`, `_write_minutes` (inserção **e** atualização) |
+| `services/export.py` | Exclui `provider_experimental` junto com `requested_provider` e `fallback_reason` |
+
+**Testes existentes que mudam, só nisto:** `test_ai_contracts.py` (conjunto de `AIAvailability` ganha `experimental`; `_base_schema()` desconta a terceira coluna nova; lista de colunas da migração); `test_db_and_lgpd.py` (`EXPECTED_COLUMNS["minutes"]`); `test_auth_and_config.py` (`PLAN_DEFAULTS` ganha a chave com `"false"`).
+
+**Provas de regressão:**
+
+- `resolve_profiles`: flag desligada devolve o conjunto de código; ligada, os dois viram `experimental`; modelo sobrescrito tira **só** aquele provedor; `ata.md` alterado (cópia temporária) tira os dois; `ready` nunca muda.
+- O hash de `ata.md` com `CRLF` e com `LF` é o mesmo e igual ao fixado; `EXPERIMENTAL_INSTRUCTION_PATH` é igual a `minutes_ai.INSTRUCTION_PATH`.
+- Conector, com o CLI falso: a matriz do CA-ATA-19 (só `2.1.332` e `0.180.0`); bloqueado = `cli_unsupported` (ou o código de tempo esgotado) com zero chamadas ao modelo; `ata.md` alterado entre o preflight e o envio = `unavailable`, zero chamadas; os testes de versão de hoje passam sem edição.
+- Banco: migrar duas vezes não falha; ata antiga lê `false`; gravar, editar e regravar preservam o valor; linha `local` com `1` lê `false`; o rollback de §7.2 continua passando.
+- Exportação JSON com as mesmas chaves de antes.
+
+```powershell
+uv run --locked pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_connector.py tests/unit/test_db_and_lgpd.py tests/unit/test_minutes_and_export.py tests/unit/test_auth_and_config.py
+```
+
+#### `X2` · Estado, consentimento e rotas (o servidor passa a aceitar o teste)
+
+| Arquivo | Mudança |
+| --- | --- |
+| `services/ai/settings.py` | `is_usable` (`ready` ou `experimental`) no lugar de `is_ready`; `expected_consent_version`; `has_consent(expected)`; `resolve_engine` confere o aceite pela disponibilidade; `AIProviderOut.consent_version` (com valor padrão) |
+| `services/ai/runtime.py` | Perfis por pedido (§4.12); `provider_experimental` na geração; `test` reconfere e levanta `AiNotAvailableError`; `check` usa o perfil resolvido |
+| `routes/ai.py` | `is_usable` no `test` e no `PUT`; `AiNotAvailableError` vira `409 ai_not_available` |
+
+`worker.py` e `routes/meetings.py` não mudam (divergência 21).
+
+**Testes existentes que mudam, só nisto:** `PROVIDER_KEYS` ganha `consent_version` em `test_ai_routes.py` e `test_ai_minutes_e2e.py`, e o dicionário esperado do e2e ganha `"consent_version": "2026-12"`.
+
+**Provas de regressão:**
+
+- CA-ATA-15: flag desligada = `409`, `not_evaluated` e zero chamadas, **mesmo com aceite `2026-12-exp` salvo**; ligada, com modelo padrão e hash certo = `experimental`; modelo sobrescrito ou hash diferente = local; nunca `ready`.
+- CA-ATA-16: `PUT` no PC com `2026-12-exp`, aceite e caixa de treino = `200`; sem um deles ou com `2026-12` = `409 ai_consent_required`, nada gravado; aceite `2026-12` já salvo não liga o estado experimental. No celular pareado: `GET` mostra o estado; `PUT`, `check` e `test` = `403 ai_pc_only`; a ata gerada a partir do celular usa a escolha do PC.
+- CA-ATA-17: geração, regeneração e reprocessamento gravam `provider` e `provider_experimental: 1`; local e plano B gravam `0`, com `requested_provider` e `fallback_reason`; falha mantém a ata editada ou de IA e há exatamente 1 chamada.
+- CA-ATA-18: flag desligada depois do uso = local na chamada seguinte, com `ai_settings`, `ai_provider_status` e `minutes` iguais.
+- CA-ATA-19, por rota: CLI trocado entre duas gerações = zero chamadas na segunda; a flag, o modelo ou o hash mudando no meio do pedido nunca faz o envio usar a faixa do perfil de código.
+- Com a flag desligada, `test_ai_routes.py`, `test_ai_runtime.py`, `test_ai_minutes_flow.py` e o e2e passam como antes.
+
+```powershell
+uv run --locked pytest tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_minutes_flow.py tests/integration/test_ai_minutes_e2e.py
+```
+
+#### `X3` · Tela, rótulo e documentos
+
+| Arquivo | Mudança |
+| --- | --- |
+| `frontend/js/ai-text.js` | Textos experimentais de §4.9, **fora** dos marcadores `aviso:inicio`/`aviso:fim`, em bloco próprio; `AI_EXPERIMENTAL_CONSENT_VERSION`; frase na linha de envio, na confirmação e no rótulo da ata |
+| `frontend/js/ai-settings.js` | `normalizeProvider` aceita `experimental` e lê `consent_version` do provedor; ligar usa a versão do provedor; aviso de aviso desatualizado por provedor; rótulo no cartão e no resumo |
+| `frontend/js/app.js` | Com IA ativa, `refreshHealth` consulta `GET /api/v1/ai` pelo `getAiSettings()` já existente em `api.js` (sem rota nova) e guarda se o motor está em teste; `aiProvider()` e a confirmação passam essa informação |
+| `frontend/sw.js` | `CACHE_NAME` = maior já usado **+ 1** (hoje, `v28`) |
+| Documentos | Seção do teste experimental: "Em teste — qualidade não avaliada", `CRAS_AI_EXPERIMENTAL=true` no PC, versões exatas, como desligar, `ready` continua exigindo a D9. Em `ATA-COM-IA.md`, também a rodada 1, a dispensa das rodadas 2 e 3 e o que não foi medido. **Nenhuma frase obrigatória sai**; o parágrafo novo não repete "ainda não foram avaliados" e continua verdadeiro depois da `M1` |
+
+**Comportamento:**
+
+- Se `GET /api/v1/ai` (`getAiSettings()`) não trouxer `consent_version` no provedor experimental, o botão de ligar não aparece.
+- Se a consulta de `refreshHealth` falhar, ou o provedor não vier, a tela trata o motor como em teste.
+- O celular pareado continua sem ligar, verificar ou testar; vê o estado, o rótulo e a linha de envio, gera e desliga, como hoje.
+- Visual: componentes e tokens atuais (Design System e visual liquid glass), alvos de 44 px, foco visível, sem folha de estilo nova.
+
+**Testes existentes que mudam, só nisto:** `test_frontend_shell_cache.py` (número do cache); `test_frontend_ai_minutes.py` (literal da assinatura de `completeReplacePrompt`); `test_frontend_ai_settings.py` (linha nova em `NOTICE_SHA256_BY_VERSION`, sem trocar a de `2026-12`, e os literais de `canTurnOn` e do envio da versão do aviso); `test_ai_docs.py` (só acrescenta).
+
+**Provas de regressão:**
+
+- O hash do bloco `2026-12` não muda; o bloco experimental tem hash próprio sob `2026-12-exp`.
+- `test_frontend_wave4_replace_minutes.py` passa sem edição.
+- No navegador, a 390x844 e 1280x800, com a IA dublê: ligar em teste mostra N1 a N8 e o item de teste; cartão, resumo, diálogo, linha de envio, confirmação e ata mostram o rótulo; celular pareado sem botões de ligar; com `ready` e com `not_evaluated`, os casos de hoje passam sem edição.
+- Toda a suíte `tests/integration` passa sem editar `browser_harness.py` nem os testes visuais.
+
+```powershell
+uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py tests/integration
+powershell -ExecutionPolicy Bypass -File scripts\verify-frontend-static.ps1 -Stage all
+```
 
 ---
 
@@ -226,9 +365,10 @@ Caminho vazio: procurar o `.exe` só em entradas **absolutas** do `PATH` e nos l
 ### 4.2 Tipos e códigos (`K1`)
 
 - `MinutesProvider` ganha `claude` e `chatgpt`.
-- `AIStatus`: `unknown`, `connected` e os 13 códigos de D5. `AIAvailability`: `ready`, `not_evaluated`.
+- `AIStatus`: `unknown`, `connected` e os 13 códigos de D5. `AIAvailability`: `ready`, `not_evaluated` e, pela emenda G3, `experimental` (§4.12).
 - `ErrorCode` ganha os 7 erros HTTP da tabela abaixo.
 - `MinutesOut` ganha `requested_provider: MinutesProvider | None = None` e `fallback_reason: AIStatus | None = None`. **Só são preenchidos quando a IA foi tentada e a ata salva é a local.** No sucesso ficam nulos. A exportação JSON os exclui.
+- Emenda G3: `MinutesOut` ganha `provider_experimental: bool = False`, também fora da exportação JSON.
 - `MinutesRegenerateRequest.engine: "active" | "local" = "active"`.
 - `MinutesRegenerateResponse.outcome: "replaced" | "kept" = "replaced"` e `ai_error: AIStatus | None = None`. Os padrões mantêm o código atual funcionando entre `K1` e `B2`.
 - `HealthResponse` continua com os mesmos 11 campos.
@@ -271,6 +411,8 @@ class MinutesConnector(Protocol):
 
 `deadline` usa `time.monotonic()`. `create_app(...)` ganha `ai_connectors=None` e `ai_profiles=None`, só para teste.
 
+O bloco acima é o contrato da `K1`, e `PROVIDER_PROFILES` segue assim até a `M1`. O que o teste experimental acrescenta está em §4.12.
+
 | HTTP | Código | Texto |
 | --- | --- | --- |
 | 403 | `ai_pc_only` | "Faça isso no PC, com o app aberto em 127.0.0.1." |
@@ -297,7 +439,7 @@ SQL exato de D6, dentro do `init_db`, com `PRAGMA table_info(minutes)` antes de 
 | `save_pipeline_result(..., expected_ai_epoch=None)` | Se informado e diferente dentro da transação: `AiEpochChangedError`, nada gravado |
 | `replace_minutes(..., expected_fingerprint=None, expected_ai_epoch=None)` | Mesma regra; impressão diferente: `MinutesChangedError` |
 
-`update_minutes` preserva `provider`, `requested_provider` e `fallback_reason`.
+`update_minutes` preserva `provider`, `requested_provider`, `fallback_reason` e, pela emenda G3, `provider_experimental` (§4.12).
 
 ### 4.4 Conector (`A1`)
 
@@ -480,12 +622,12 @@ class AiRuntime:
     def shutdown(self) -> None
 ```
 
-1. **Motor efetivo:** `CRAS_MINUTES_PROVIDER=openai_compatible` ativo no `.env` ganha. Senão, a IA vale só se o provedor está `ready`, `consent_version` é a atual e `training_checked_at` existe. Qualquer dúvida: local.
+1. **Motor efetivo:** `CRAS_MINUTES_PROVIDER=openai_compatible` ativo no `.env` ganha. Senão, a IA vale só se o provedor está `ready` (ou `experimental`, §4.12), o `consent_version` salvo é o esperado para essa disponibilidade e `training_checked_at` existe. Qualquer dúvida: local.
 2. **Vaga única:** `wait=True` consulta o cancelamento a cada 0,2 s no máximo; `wait=False` com vaga ocupada levanta `AiBusyError`. `check` e `test` também usam a vaga, com `wait=False` (`409 ai_busy`). O prazo começa quando a vaga é obtida. `epoch` é conferido de novo nesse instante, antes de abrir processo.
 3. **Desligar:** grava o `epoch` novo **antes** de encerrar o processo.
 4. **Estado salvo:** `check`, `test` e `generate` gravam `connected` ou um código de conexão. `invalid_output`, `input_too_large`, `timeout`, `refused` e `turned_off` não sobrescrevem o estado, porque não falam da conexão. No teste, aparecem só na resposta.
 5. **Só no PC:** `is_direct_loopback_request(scope)` **e** `X-Cras-Local: 1`. Ordem das respostas: `401`, `403 ai_pc_only`, `400`, `ai_managed_by_env`, `ai_not_available`, `ai_consent_required`.
-6. `check` é aceito em `not_evaluated`; `test` e `PUT` não. Falha de `check` ou `test` é `200` com o código no objeto do provedor. `PUT` e `DELETE` devolvem o corpo do `GET`.
+6. `check` é aceito em `not_evaluated`; `test` e `PUT` só em `ready` ou `experimental`. Falha de `check` ou `test` é `200` com o código no objeto do provedor. `PUT` e `DELETE` devolvem o corpo do `GET`.
 7. **Parada do app:** `ai_runtime.shutdown()` e depois `worker.shutdown(wait=True)`.
 
 ### 4.7 Processamento e regeneração (`B2`)
@@ -520,7 +662,7 @@ frame-ancestors 'none'
 
 `'unsafe-inline'` vale só para estilo: `index.html` tem um bloco `<style>`. Um hash quebraria a cada edição desse bloco, que a Onda 4 também muda. `data:` e `blob:` ficam fora: o app só usa `blob:` em link de baixar, que a CSP não restringe. As 3 fontes da Onda 4 são arquivos do próprio app e cabem em `font-src 'self'`.
 
-**Cache:** `S1` → `cras-atas-shell-v6`; `F1` → `v7`; sync com a Onda 4 → `v8`; `F2` → `v9`; `v5` é da Onda 4. Os 4 testes com `v4` passam a exigir `cras-atas-shell-v\d+`; `test_service_worker_cache_bumped_to_v4_and_guards_kept` vira `test_service_worker_cache_is_versioned_and_guards_kept`. Nenhuma outra linha deles muda. Se outro sync entrar antes da `F2`, ela usa o próximo número livre.
+**Cache:** `S1` → `cras-atas-shell-v6`; `F1` → `v7`; sync com a Onda 4 → `v8`; `F2` → `v9`; `v5` é da Onda 4; `X3` → próximo número livre (`v28` sobre a base `2497957c`, que tem `v27`). Os 4 testes com `v4` passam a exigir `cras-atas-shell-v\d+`; `test_service_worker_cache_bumped_to_v4_and_guards_kept` vira `test_service_worker_cache_is_versioned_and_guards_kept`. Nenhuma outra linha deles muda. Se outro sync entrar antes da `F2`, ela usa o próximo número livre.
 
 ### 4.9 Textos obrigatórios (`F1`, `F2`, `D1`)
 
@@ -646,7 +788,26 @@ Falhou outro teste já existente? A `F2` para e devolve ao Maestro. Não edita o
 - **Gerar de novo após `409 minutes_edited`:** antes do segundo envio a tela relê a reunião, para comparar a ata nova com a que estava no servidor, e não com a da primeira leitura.
 - **Teste de navegador:** o dublê da regeneração com IA (`kept`, motor e queda de conexão) é uma subclasse de `MockApi` dentro de `test_frontend_ai_minutes_browser.py`. `browser_harness.py` não muda.
 
+**Textos do teste experimental (`X3`).** Ficam em `ai-text.js`, em bloco próprio, **fora** de `aviso:inicio`/`aviso:fim`, com hash próprio sob `2026-12-exp`. O texto e o hash de `2026-12` não mudam.
+
+| Id | Texto | Onde |
+| --- | --- | --- |
+| `X0` | "Em teste — qualidade não avaliada. O <Claude ou ChatGPT> ainda não passou na avaliação de qualidade; as atas podem conter erros e servem só para teste." | Item no topo do diálogo de ligar, antes de `N1` a `N8`. O resto do diálogo (links, caixa `N9`, botões `N10`, foco em "Agora não") é o mesmo |
+| `X1-R` | "Em teste — qualidade não avaliada" | Rótulo permanente: cartão do provedor em Ajustes, resumo quando está ligado, diálogo |
+| `X2-L` | `T1` + " Em teste — qualidade não avaliada." | Toda linha e confirmação em que `T1` aparece: gravação, importar, gerar de novo, reprocessar. A frase de `T1` não muda |
+| `X3-A` | "Gerada por Claude (em teste — qualidade não avaliada)" (ou ChatGPT), mais ", editada por você" quando editada | Origem da ata, quando `provider_experimental` é verdadeiro. Continua assim mesmo se o provedor virar `ready` |
+
+- `completeReplacePrompt(prompt, { type, engine, provider, minutes, experimental })`: com `experimental` e motor que não é o local, a mensagem termina com a frase de teste.
+- Celular pareado, sem mudança de comportamento: vê estado, rótulo e linha de envio, gera e desliga; não liga, não verifica e não testa.
+
 ### 4.10 Avaliação (`Q1`, `E1`)
+
+#### Teste experimental não é avaliação
+
+- **O que existe:** só a rodada 1, com isolamento 2/2 e 10/10 respostas válidas por provedor, **sem nota de qualidade**. `@afcc2000` dispensou as rodadas 2 e 3 **para o teste pessoal na sandbox** ([decisão na #105](https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880)).
+- **Qualidade não foi aferida nem aprovada.** Nenhum texto, rótulo ou documento pode dizer o contrário.
+- **`ready` não mudou:** continua exigindo a D9 inteira (3 rodadas × 10 casos, leitura cega, relatório aprovado pela QA; CA-ATA-09 e CA-ATA-10), e só a `M1` altera `PROVIDER_PROFILES`.
+- O uso no teste não conta como rodada nem como relatório. `run_minutes_eval.py`, `scoring.py`, gabarito e `local.json` não mudam.
 
 **`Q1`, antes de existir qualquer saída de IA:**
 
@@ -807,6 +968,78 @@ Os testes atuais que esperam aprovação sem leitura passam a preencher a folha.
 
 `pull_request` e `push` ganham `sandbox/ata-ia-assinatura`. O passo de testes vira `uv run pytest tests/unit tests/integration -m "not ml_e2e" -v`, que já inclui os testes futuros desta frente, e entra um passo com `verify-frontend-static.ps1 -Stage all`. Nenhum segredo, nenhuma permissão nova. O PR da própria `C0` já deve mostrar o job `verify`; depois do merge, conferir também a execução do `push`.
 
+Na base da emenda G3, o `ci.yml` já dispara em `sandbox/visual-liquid-glass`, com os jobs `verify-unit-static`, `verify-integration` e `verify`. `X1` a `X3` **não** mudam o CI.
+
+### 4.12 Teste experimental (emenda G3: `X1` a `X3`)
+
+Fonte: D10, [ADR-0015](../../Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md) e CA-ATA-15 a CA-ATA-19. O que segue **acrescenta** aos contratos; D2, D3, D4, D7, D8 e D9 não mudam. Fica igual no `spec-kit.yaml`.
+
+| `availability` | Como se chega | Pode ligar | Aceite pedido |
+| --- | --- | --- | --- |
+| `not_evaluated` | Código (padrão) | Não | nenhum |
+| `experimental` | Flag ligada, modelo padrão e hash de `ata.md` certo | Só no PC | `2026-12-exp` |
+| `ready` | Só o PR da `M1` | Só no PC | `2026-12` |
+
+```python
+# config.py
+ai_experimental: bool = False                  # CRAS_AI_EXPERIMENTAL
+
+# services/ai/contracts.py
+@dataclass(frozen=True, slots=True)
+class ExperimentalProfile(ProviderProfile):
+    exact_version: str                         # texto inteiro; não é faixa
+
+EXPERIMENTAL_PROFILES = {
+    "claude": ExperimentalProfile(EXPERIMENTAL, None, None, None, "2.1.332"),
+    "chatgpt": ExperimentalProfile(EXPERIMENTAL, None, None, None, "0.180.0"),
+}
+AI_EXPERIMENTAL_CONSENT_VERSION = "2026-12-exp"
+EXPERIMENTAL_INSTRUCTION_SHA256 = "2191d56979cccf3bb594a1c961bdb349d54c220fa63819dec412e0748bac02bf"
+EXPERIMENTAL_INSTRUCTION_PATH = (Path(__file__).parent / "instructions" / "ata.md").absolute()
+
+def instruction_sha256(path: Path) -> str | None: ...   # CRLF vira LF antes; OSError -> None
+def resolve_profiles(settings, base=PROVIDER_PROFILES) -> Mapping[AIProvider, ProviderProfile]: ...
+```
+
+`contracts.py` importa `Settings` só em `TYPE_CHECKING`.
+
+**`resolve_profiles`:**
+
+1. Flag desligada, ou hash de `ata.md` diferente: devolve `base`.
+2. Senão, troca pelo experimental cada provedor que está `not_evaluated` **e** tem o modelo vazio (`ai_claude_model`, `ai_chatgpt_model`, depois de `strip()`).
+3. `ready` nunca é tocado. Provedor fora de `EXPERIMENTAL_PROFILES` fica como está.
+
+**Versão exata antes de cada envio (conector, só no `ExperimentalProfile`):**
+
+- O preflight lê `--version` a cada `complete` e a cada `check`, sem guardar o resultado. Do `stdout`, vale o primeiro `\d+\.\d+\.\d+\S*` (o número com o sufixo colado), e ele precisa ser **igual** a `exact_version`.
+- Código de saída diferente de zero, saída sem número, outra versão ou sufixo: `cli_unsupported`. Tempo esgotado mantém o código de hoje. Em todos, **zero chamadas ao modelo**.
+- `allow_untested_version` é ignorado.
+- Depois do preflight e antes de `_call_claude` ou `_call_codex`, `instruction_sha256(prompt.instruction_path)` precisa bater; senão, `ConnectorError(unavailable)`.
+- O mesmo executável resolvido serve ao `--version` e à chamada. O app **nunca** atualiza nem rebaixa o CLI.
+- Perfis que não são experimentais seguem com `parse_version` e faixa, como hoje.
+
+**Runtime (`X2`):**
+
+- Sem `ai_profiles` injetado, `resolve_profiles(settings)` é recalculado a cada pedido. Com `ai_profiles` (testes), vale o injetado.
+- **Uma fotografia por pedido:** o mesmo conjunto de perfis confere o motor ativo e o `epoch`, monta o conector (`_connector(provider, profiles)`) e marca a ata. Recalcular no meio do pedido é proibido (divergência 22).
+- `generate` devolve a ata com `provider_experimental` verdadeiro só quando o perfil da fotografia é `experimental`.
+- `test` reconfere a fotografia e levanta `AiNotAvailableError` (`409 ai_not_available`). `check` usa a fotografia: em teste, `connected` só com a versão exata.
+
+**Consentimento e rotas (`X2`):**
+
+- `expected_consent_version(profiles, provider)`: `2026-12-exp` se `experimental`, senão `2026-12`. Vale no `PUT` **e** na leitura do motor ativo. O aceite de teste não serve para `ready`, nem o contrário.
+- `providers[]` ganha `consent_version` (a esperada; valor padrão `2026-12`). O `consent_version` do topo continua `2026-12`.
+- Ordem das respostas sem mudança. Ligar, verificar e testar continuam **só no PC** (`403 ai_pc_only` no celular pareado).
+
+**Dados, privacidade e reversão:**
+
+- `ALTER TABLE minutes ADD COLUMN provider_experimental INTEGER NOT NULL DEFAULT 0`, idempotente. A leitura só devolve verdadeiro se o `provider` da linha é `claude` ou `chatgpt`. A exportação JSON exclui o campo.
+- Sai o mesmo que na D3 (transcrição, título, nomes ou rótulos); o áudio nunca sai. Pasta vazia, ambiente reduzido, Job Object, vigia do Codex e a regra de não registrar conteúdo continuam.
+- **Cache do Claude e do Codex:** nenhuma opção nova para guardar sessão ou histórico; os argumentos da D2 não mudam.
+- **Cache do app:** `CACHE_NAME` novo na `X3`; `/api/` continua sem cache.
+- **Falha:** plano B da D6, com `provider_experimental: 0`. Ata editada ou de IA é mantida, como na D7.
+- **Desligar o teste:** flag `false` e reiniciar. A próxima ata é local; `ai_settings`, `ai_provider_status` e `minutes` ficam como estão.
+
 ---
 
 ## 5. Testes que provam
@@ -841,25 +1074,35 @@ Esperado: exit 0 nos quatro. Isca em teste (chave, e-mail, caminho) é montada e
 | **CA-ATA-13** | F1, F2, D1, M1 | `test_frontend_ai_settings.py`: `test_consent_notice_has_every_required_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes.py::test_recording_consent_names_company` · `test_frontend_ai_minutes.py::test_import_form_names_company_before_upload` · `test_frontend_ai_minutes.py::test_import_form_is_unchanged_when_ai_is_off` · `test_frontend_ai_minutes.py::test_env_example_names_the_ajustes_tab` · `test_frontend_ai_minutes.py::test_settings_never_promise_local_minutes` · `test_frontend_ai_minutes_browser.py::test_notice_appears_when_health_arrives_after_the_screen` · `test_frontend_ai_minutes.py::test_existing_minutes_get_one_dialog_with_provider_notice` · `test_ai_docs.py::test_docs_have_required_statements` · `test_ai_docs.py::test_docs_state_matches_provider_profiles` (da `M1`) · §5.3, item 3, e §5.4, passo 8 | Frases de §4.9 presentes nos dois provedores; importar avisa antes do envio e não muda com a IA desligada; documentação igual ao estado de cada provedor |
 | **CA-ATA-14** | S1, F1, F2, M1 | `test_security_headers.py::test_index_has_no_inline_script_or_handler` · `test_frontend_ai_settings.py::test_settings_view_is_accessible` · `test_frontend_ai_minutes.py::test_results_are_announced` · `verify-frontend-static.ps1 -Stage all` · §5.3 e §5.4, passo 9 | Sem `innerHTML`, foco e 44 px conferidos |
 
+**Emenda G3.** CA-ATA-01 a CA-ATA-14 continuam valendo como estão. Os testes abaixo são **novos**; os nomes são o contrato de cada fatia.
+
+| CA | Fatias | Testes nomeados | Resultado esperado |
+| --- | --- | --- | --- |
+| **CA-ATA-15** | X1, X2 | `test_ai_contracts.py::test_resolve_profiles_needs_flag_default_model_and_hash` · `test_ai_routes.py::test_flag_off_keeps_providers_locked_even_with_saved_consent` · `test_ai_routes.py::test_flag_promotes_to_experimental_never_ready` | Flag desligada: `409`, local, zero chamadas. Ligada: só `experimental` |
+| **CA-ATA-16** | X2, X3 | `test_ai_routes.py::test_experimental_turn_on_needs_experimental_consent` · `test_ai_routes.py::test_paired_phone_cannot_manage_experimental` · `test_frontend_ai_settings.py`: `test_experimental_notice_has_n1_to_n8_and_test_item`, `test_notice_text_is_tied_to_consent_version` · `test_frontend_ai_minutes_browser.py::test_experimental_label_on_pc_and_paired_phone` | `409` sem gravar nada; `403 ai_pc_only` no celular, com o rótulo visível; hash do aviso fixado |
+| **CA-ATA-17** | X1, X2, X3 | `test_ai_minutes_flow.py`: `test_experimental_minutes_are_marked`, `test_experimental_failure_keeps_edited_minutes` · `test_minutes_and_export.py::test_export_json_keeps_previous_keys` · `test_frontend_ai_minutes.py::test_experimental_origin_label_and_send_line` · `test_ai_minutes_e2e.py::test_experimental_full_cycle` | Ata marcada e rotulada; edição mantida; 1 chamada; JSON com as chaves de antes |
+| **CA-ATA-18** | X1, X2, X3 | `test_ai_routes.py::test_flag_off_after_use_keeps_data_and_goes_local` · `test_ai_contracts.py::test_migration_is_additive_and_idempotent` · `test_ai_docs.py::test_docs_describe_experimental_state` · §7.4 | Local na chamada seguinte, dados intactos, documentos com "Em teste — qualidade não avaliada" |
+| **CA-ATA-19** | X1, X2 | `test_ai_connector.py`: `test_experimental_version_must_match_exactly`, `test_instruction_change_after_preflight_blocks_send` · `test_ai_routes.py::test_other_cli_version_makes_zero_model_calls` · `test_ai_runtime.py::test_one_profile_snapshot_per_request` | Só `2.1.332` e `0.180.0`; nos outros casos, zero chamadas ao modelo |
+
 ### 5.2 Por requisito funcional
 
 Comando de cada linha: `uv run pytest <arquivo> -v`. Esperado: exit 0.
 
 | RF | Fatias | Arquivo de teste principal |
 | --- | --- | --- |
-| **RF-01** | K1, B1, B2 | `tests/unit/test_ai_minutes_flow.py` |
-| **RF-02** | B1, F1 | `tests/unit/test_frontend_ai_settings.py` |
-| **RF-03** | K1, B1, F1 | `tests/unit/test_ai_routes.py` |
-| **RF-04** | B1, F1, B2 | `tests/unit/test_ai_runtime.py` |
+| **RF-01** | K1, B1, B2, X2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-02** | B1, F1, X3 | `tests/unit/test_frontend_ai_settings.py` |
+| **RF-03** | K1, B1, F1, X1, X2 | `tests/unit/test_ai_routes.py` |
+| **RF-04** | B1, F1, B2, X2 | `tests/unit/test_ai_runtime.py` |
 | **RF-05** | K1, A1, B1, F1 | `tests/unit/test_ai_connector.py` |
-| **RF-06** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
-| **RF-07** | K1, B2, F2 | `tests/unit/test_ai_contracts.py` |
+| **RF-06** | B2, F2, X2, X3 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-07** | K1, B2, F2, X1, X2, X3 | `tests/unit/test_ai_contracts.py` |
 | **RF-08** | A2, A2b, A2c | `tests/unit/test_ai_minutes.py` |
-| **RF-09** | A1, B2 | `tests/unit/test_ai_minutes_flow.py` |
-| **RF-10** | B2, F2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-09** | A1, B2, X2 | `tests/unit/test_ai_minutes_flow.py` |
+| **RF-10** | B2, F2, X2, X3 | `tests/unit/test_ai_minutes_flow.py` |
 | **RF-11** | S1, B1, F1 | `tests/unit/test_ai_routes.py` |
-| **RF-12** | Q1, B1, E1, M1 | `tests/unit/test_run_minutes_eval.py` |
-| **RF-13** | F1, F2, D1, M1 | `tests/unit/test_ai_docs.py` |
+| **RF-12** | Q1, B1, E1, M1, X1, X2 | `tests/unit/test_run_minutes_eval.py`; no teste experimental, `tests/unit/test_ai_contracts.py` |
+| **RF-13** | F1, F2, D1, M1, X3 | `tests/unit/test_ai_docs.py` |
 
 Outros testes que não podem faltar: `test_ai_contracts.py::test_migration_is_additive_and_idempotent`, `test_ai_contracts.py::test_rollback_script_copies_then_rewrites_provider`, `test_ai_routes.py::test_ai_routes_need_session_when_pairing_is_on`, `test_ai_routes.py::test_health_reflects_active_engine`, `test_ai_routes.py::test_old_consent_version_turns_ai_off`, `test_ai_minutes_flow.py::test_ai_time_is_outside_eta_sample`, `test_ai_minutes_flow.py::test_delete_meeting_ends_call`, `test_ai_minutes_flow.py::test_busy_slot_returns_409_on_regenerate` e `test_ai_minutes.py::test_instruction_does_not_quote_eval_corpus`.
 
@@ -870,6 +1113,7 @@ O projeto não tem Node: os testes de tela em Python leem o código, não o exec
 1. **`S1`:** gravar, importar, histórico, reunião, player, QR, imprimir, copiar e baixar; console sem violação de CSP. Repetir com a página já no cache antigo.
 2. **`F1`:** cada estado simulado em `390x844` e `1280x800`; ligar e desistir; tudo só com teclado; `360x800` e `430x932` sem rolagem horizontal.
 3. **`F2`:** ata local, de IA, em plano B e editada; os 5 casos de regeneração; os 6 casos da tabela "Gerar de novo e reprocessar" de §4.9, contando um diálogo por toque; queda de conexão durante a chamada; reunião aberta direto pelo link; IA falhando com o editor aberto; aba Ajustes com o serviço do `.env` valendo. Importar com a IA desligada, com Claude, com ChatGPT e com ela ligada em outro aparelho enquanto o formulário está aberto: a linha aparece antes do envio, e nada muda com a IA desligada.
+4. **`X3`** (provedor em teste, `390x844` e `1280x800`, no PC e como celular pareado, no visual atual): diálogo com `X0` e `N1` a `N8`; rótulo no cartão, resumo, diálogo, linha de envio, confirmação e ata; no celular, sem ligar, verificar ou testar; tela em cache antigo não liga e mostra o aviso desatualizado; com a flag desligada, volta "Ainda não disponível". Teclado, foco visível e sem rolagem horizontal. `X1` e `X2` não têm passada própria de navegador.
 
 ### 5.4 `M1`: roteiro único do André
 
@@ -907,7 +1151,25 @@ O trecho inclui o que depende dele no mesmo parágrafo, como "Ainda não dispon�
 
 Por isso a avaliação roda **em partes de até 10 chamadas**. Olhar a página de uso ([Claude](https://claude.ai/settings/usage), [Codex](https://chatgpt.com/codex/settings/usage)) antes e depois da primeira parte e só então decidir o ritmo. O script para no primeiro `usage_limit` e continua depois. Cada rodada tem teto de 30 minutos (10 × 180 s). O consumo da conta não é registrado no repositório.
 
+#### Teste experimental do dono (antes da `M1`, não conta para ela)
+
+Só depois de `X1`, `X2` e `X3` mergeadas, na `sandbox/visual-liquid-glass`. Reuniões fictícias, sem captura da tela da conta. Não muda a tabela acima nem a situação de nenhum provedor.
+
+| Passo | O que fazer | Passa quando |
+| --- | --- | --- |
+| 1. Versões | `claude --version` e `codex --version` no PC; login como no passo 2 da `M1` | Exatamente `2.1.332` e `0.180.0`, sem sufixo. Outra versão: esse provedor fica bloqueado; **pare** e avise o Maestro. Nem o app nem este roteiro atualizam ou rebaixam o CLI |
+| 2. Opção de treino | Conferir nos links `N8` | Conferida |
+| 3. Ligar o teste | No `.env` do PC, `CRAS_AI_EXPERIMENTAL=true`, com `CRAS_AI_CLAUDE_MODEL` e `CRAS_AI_CHATGPT_MODEL` vazios; reiniciar o app | Ajustes mostra "Em teste — qualidade não avaliada" |
+| 4. No PC | Verificar; ligar (ler o aviso, marcar a caixa de treino); testar conexão; gerar, editar e gerar de novo com uma reunião fictícia | `connected`; ata com o rótulo; a confirmação protege a edição |
+| 5. Celular pareado | Abrir a reunião, gerar uma ata e desligar a IA | Vê o rótulo e a linha de envio; usa a escolha do PC; não há botão de ligar |
+| 6. Desfazer | `CRAS_AI_EXPERIMENTAL=false` e reiniciar | "Ainda não disponível"; próxima ata no PC; atas antigas abrem, com o rótulo |
+| 7. Registrar | Comentário na #105: data, versões, o que funcionou e o que falhou, sem texto de reunião, conta ou caminho | Sem afirmar qualidade |
+
+**Parar na hora:** apareceu diretório, e-mail, conteúdo de fora da reunião ou evento de ferramenta. Desligar a flag, registrar na #105 e não religar antes de tirar o provedor de `EXPERIMENTAL_PROFILES` (divergência 24).
+
 ### 5.5 Conferência deste plano
+
+**Emenda G3, 29/12/2026.** Script local sobre a base `2497957c`: `spec-kit.yaml` lido sem erro (PyYAML); 19 fatias, até 3 por leva, nenhum arquivo repetido na leva; as 16 fatias e os 17 critérios anteriores iguais aos da base; `CA-ATA-01` a `19` e `RF-01` a `13` cobertos; `CA-ATA-15` a `19` com os mesmos nomes de teste em §5.1 e no YAML; arquivos de `X1` a `X3` iguais à tabela de §3 e existentes na base; bloco `closed_lists` intacto. Hash de `ata.md` com `LF` conferido. O código foi só lido: nenhum teste da aplicação foi executado nesta máquina e nenhum provedor foi chamado.
 
 Script local, 2026-12-23, refeito com a leitura da `E1`: `spec-kit.yaml` lido sem erro; 16 fatias, até 3 por leva, nenhum arquivo repetido na leva; `CA-ATA-01` a `14` e `RF-01` a `13` cobertos; tabela de fatias igual ao YAML.
 
@@ -961,13 +1223,21 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | Texto da reunião some na confirmação da ata editada | Falha mantém a edição, comparação byte a byte e gravação condicionada |
 | Dev-1 concentra o caminho crítico, agora também com a `F2` | Nenhuma leva tem duas fatias de risco alto. `B2` e `D1` já foram mergeadas: a `F2` anda sozinha |
 | A `F2` enfraquece a confirmação da Onda 4 para o teste passar | Lista fechada de duas asserções, função da Onda 4 intocada e teste de navegador da Onda 4 sem edição (§4.9). O Revisor confere o diff dos testes contra a lista |
+| (G3) Teste experimental manda texto real para a empresa, com qualidade não aferida | Flag desligada por padrão, aceite próprio só no PC, rótulo permanente, roteiro com reuniões fictícias e reversão pela flag. O risco é do dono da conta (D10) |
+| (G3) CLI se atualiza sozinho durante o teste | Versão conferida a cada envio: `cli_unsupported`, ata local. O teste para até decisão nova; a versão fixada só muda por PR |
+| (G3) Perfil muda no meio do pedido e o envio cai na faixa do código | Uma fotografia por pedido e hash reconferido (§4.12). É o **passo mais arriscado da emenda**, junto com o portão de versão |
+| (G3) A flag é esquecida ligada ou chega a um release | Nasce `false` no código e no `.env.example`; antes do G5 ou da `main`, o caminho e a flag são removidos ou decididos de novo por `@afcc2000` |
+| (G3) Frente visual muda `frontend/` ao mesmo tempo que a `X3` | Merge da base na branch, cache **+ 1** e a suíte visual inteira sem edição |
 
 | Alternativa não escolhida | Por quê |
 | --- | --- |
 | `C0` só com o gatilho novo | Os PRs ficariam verdes sem rodar o E2E e a verificação estática que provam os CA |
 | Uma fatia única para `A1` e `A2` | Junta o risco de processo com o de conteúdo e tira da revisão o foco |
 | Contratos espalhados em cada fatia | `B1`, `F1` e `E1` andariam em paralelo sobre suposições |
-| `availability` no `.env` | Qualquer pessoa ligaria um provedor reprovado |
+| `availability` no `.env` | Qualquer pessoa ligaria um provedor reprovado. A emenda G3 aceita só a flag experimental: desligada por padrão, nunca chega a `ready`, versão e instrução fixadas |
+| (G3) Marcar a ata experimental em `worker.py` e `routes/meetings.py` | Dois pontos para esquecer; o runtime já devolve o `MinutesOut` dos dois caminhos |
+| (G3) Pôr a disponibilidade no `/health` | Muda o contrato de 11 campos e os testes que o fecham |
+| (G3) Uma fatia só para o teste experimental | Misturaria migração, envio para fora e tela no mesmo diff de risco alto |
 | `taskkill /T` em vez de Job Object | Só mata a árvore que ainda existe na hora; se o app cair, sobra processo |
 | Aceitar algarismo no responsável quando ele está na fala (`A2b`) | O responsável é uma pessoa. Aceitar exigiria ler número dentro de nome, e a `V5` não confere esse campo |
 | Deixar o caso lento do responsável como está (`A2c`) | A review mediu 3,7 s, mas variações do mesmo caso levam até 27 s, acima do limite do CI. A fatia já abre o arquivo e a troca não muda o resultado, salvo nas 17 letras raras da §4.5 |
@@ -1028,3 +1298,24 @@ git revert -m 1 --no-edit <M1> <Q2> <D1> <F2> <B2> <E1> <F1> <B1> <A2c> <A2b> <A
 ### 7.3 O que não volta
 
 Texto já enviado ao provedor não é recolhido. Apagar o login é ato do dono, no CLI: `claude auth logout` e `codex logout`.
+
+### 7.4 Teste experimental (`X1` a `X3`)
+
+**Primeiro, sem código:** `CRAS_AI_EXPERIMENTAL=false` no `.env` do PC e reiniciar. Basta para parar todo envio do teste.
+
+**Tirar o código, em um comando** (na `sandbox/visual-liquid-glass`, da mais nova para a mais antiga):
+
+```powershell
+git revert -m 1 --no-edit <X3> <X2> <X1>
+```
+
+| Fatia | Reverter antes | Efeito |
+| --- | --- | --- |
+| `X3` | nenhuma | A tela volta à de hoje e não liga o teste. Cache: número novo, nunca o `v27` |
+| `X2` | `X3` | O servidor volta a recusar `experimental` |
+| `X1` | `X3`, `X2` | Somem a flag, os perfis e o campo |
+
+- **Banco:** a coluna `provider_experimental` fica e o código anterior a ignora. Sem `DROP` e sem rodar o script de §7.2: as atas do teste continuam com `provider` `claude` ou `chatgpt`, que o código da `K1` já entende.
+- Depois do revert, o rótulo "em teste" deixa de aparecer nessas atas. Se o dono quiser mantê-lo, usar só o desligar pela flag.
+- Se a `M1` já tiver sido mergeada, manter o `PROVIDER_PROFILES` dela; conflito em `contracts.py` se resolve à mão.
+- O `.env` do PC pode ficar com a chave: o código anterior a ignora.
