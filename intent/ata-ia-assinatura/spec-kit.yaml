@@ -33,7 +33,7 @@ amendment_g3:
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-29T10:27:35-03:00"
+locked_at: "2026-12-29T10:53:49-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -699,7 +699,7 @@ experimental_contract:
     X1-R: { text: "Em teste — qualidade não avaliada", where: ["cartao do provedor em Ajustes", "resumo quando ligado", "dialogo"] }
     X2-L: { text: "T1 + ' Em teste — qualidade não avaliada.'", where: ["gravacao", "importar", "gerar de novo", "reprocessar"] }
     X3-A: { text: "Gerada por <Claude ou ChatGPT> (em teste — qualidade não avaliada)", variants: [", editada por você"], where: "origem da ata quando provider_experimental e verdadeiro, mesmo que o provedor vire ready depois" }
-    screen_source: "GET /api/settings/ai; se a consulta falhar ou o provedor nao vier, a tela trata o motor como em teste; /health nao muda"
+    screen_source: "GET /api/v1/ai pelo getAiSettings() existente; se a consulta falhar ou o provedor nao vier, a tela trata o motor como em teste; /health nao muda"
   not_evaluation:
     done: "so a rodada 1: isolamento 2/2 e 10/10 respostas validas por provedor, sem nota de qualidade"
     waived: "rodadas 2 e 3, so para o teste pessoal na sandbox: https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880"

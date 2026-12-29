@@ -47,7 +47,7 @@ Nenhum item abaixo contradiz a spec a ponto de parar o plano. São lacunas ou de
 | 20 | D10 diz que `routes/export.py` exclui o campo novo | Esse arquivo não existe. A exportação é `services/export.py` | A `X1` muda `services/export.py` |
 | 21 | D10 cita `worker.py` e `routes/meetings.py` no registro de `provider_experimental` | Os dois já gravam o `MinutesOut` que o runtime devolve, e o plano B parte da ata local | O runtime marca o campo (§4.12). Os dois arquivos **não mudam**. A prova é por rota: geração, regeneração e plano B |
 | 22 | D10 pede a versão exata antes de cada envio | A faixa do perfil de código do Claude (`2.1.259` a `2.2.0`) aceitaria a `2.1.332`. Se o perfil fosse recalculado no meio do pedido, o envio poderia cair na regra da faixa | **Uma fotografia do perfil por pedido**, usada no estado, no conector e no registro. O conector reconfere o hash de `ata.md` depois do preflight (§4.12) |
-| 23 | A linha de envio e a confirmação precisam dizer "em teste" (D10) | `/health` tem 11 campos fechados e não diz a disponibilidade | `/health` não muda. Com IA ativa, a tela consulta `GET /api/settings/ai`; se a consulta falhar, mostra a frase de teste (nunca o contrário) |
+| 23 | A linha de envio e a confirmação precisam dizer "em teste" (D10) | `/health` tem 11 campos fechados e não diz a disponibilidade | `/health` não muda. Com IA ativa, a tela consulta `GET /api/v1/ai` pelo `getAiSettings()` que já existe; se a consulta falhar, mostra a frase de teste (nunca o contrário) |
 | 24 | D10 deixa a `M1` intacta | Se a `M1` reprovar um provedor, ele continuaria em `EXPERIMENTAL_PROFILES`, e a flag voltaria a ligá-lo, contra o "Não pode ser ligado" dos documentos | A `M1` não muda. Antes de mergeá-la com um provedor reprovado (ou se o teste experimental mostrar vazamento ou leitura de disco), uma fatia pequena própria tira o provedor de `EXPERIMENTAL_PROFILES`. No segundo caso, desligar a flag vem primeiro |
 
 ---
@@ -319,13 +319,13 @@ uv run --locked pytest tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.p
 | --- | --- |
 | `frontend/js/ai-text.js` | Textos experimentais de §4.9, **fora** dos marcadores `aviso:inicio`/`aviso:fim`, em bloco próprio; `AI_EXPERIMENTAL_CONSENT_VERSION`; frase na linha de envio, na confirmação e no rótulo da ata |
 | `frontend/js/ai-settings.js` | `normalizeProvider` aceita `experimental` e lê `consent_version` do provedor; ligar usa a versão do provedor; aviso de aviso desatualizado por provedor; rótulo no cartão e no resumo |
-| `frontend/js/app.js` | Com IA ativa, `refreshHealth` consulta `GET /api/settings/ai` e guarda se o motor está em teste; `aiProvider()` e a confirmação passam essa informação |
+| `frontend/js/app.js` | Com IA ativa, `refreshHealth` consulta `GET /api/v1/ai` pelo `getAiSettings()` já existente em `api.js` (sem rota nova) e guarda se o motor está em teste; `aiProvider()` e a confirmação passam essa informação |
 | `frontend/sw.js` | `CACHE_NAME` = maior já usado **+ 1** (hoje, `v28`) |
 | Documentos | Seção do teste experimental: "Em teste — qualidade não avaliada", `CRAS_AI_EXPERIMENTAL=true` no PC, versões exatas, como desligar, `ready` continua exigindo a D9. Em `ATA-COM-IA.md`, também a rodada 1, a dispensa das rodadas 2 e 3 e o que não foi medido. **Nenhuma frase obrigatória sai**; o parágrafo novo não repete "ainda não foram avaliados" e continua verdadeiro depois da `M1` |
 
 **Comportamento:**
 
-- Se `GET /api/settings/ai` não trouxer `consent_version` no provedor experimental, o botão de ligar não aparece.
+- Se `GET /api/v1/ai` (`getAiSettings()`) não trouxer `consent_version` no provedor experimental, o botão de ligar não aparece.
 - Se a consulta de `refreshHealth` falhar, ou o provedor não vier, a tela trata o motor como em teste.
 - O celular pareado continua sem ligar, verificar ou testar; vê o estado, o rótulo e a linha de envio, gera e desliga, como hoje.
 - Visual: componentes e tokens atuais (Design System e visual liquid glass), alvos de 44 px, foco visível, sem folha de estilo nova.
