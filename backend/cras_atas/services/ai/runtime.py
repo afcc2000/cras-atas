@@ -96,6 +96,10 @@ class AiNotAvailableError(Exception):
     """Provedor fora de `ready`/`experimental` (`409 ai_not_available`)."""
 
 
+class AiConsentRequiredError(Exception):
+    """Teste experimental sem aceite valido do provedor solicitado."""
+
+
 @dataclass(eq=False, slots=True)
 class _Call:
     """Uma chamada registrada, esperando a vaga ou dentro dela."""
@@ -328,6 +332,18 @@ class AiRuntime:
         call = _Call("test")
         self._register(call)
         try:
+            if profile_availability(snapshot, ai_provider) == AIAvailability.EXPERIMENTAL:
+                try:
+                    row = self._db.get_ai_settings()
+                except _STATUS_DB_ERRORS:
+                    raise AiConsentRequiredError from None
+                if (
+                    row.active_provider != ai_provider
+                    or row.consent_version != expected_consent_version(snapshot, ai_provider)
+                    or not row.consent_at
+                    or not row.training_checked_at
+                ):
+                    raise AiConsentRequiredError
             with self._state:
                 now = self._clock()
                 if self._last_test is not None and now - self._last_test < TEST_MIN_INTERVAL_SEC:

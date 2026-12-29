@@ -37,6 +37,7 @@ from cras_atas.services.ai.contracts import (
     ProviderProfile,
 )
 from cras_atas.services.ai.runtime import (
+    AiConsentRequiredError,
     AiNotAvailableError,
     AiRuntime,
     AiTestTooSoonError,
@@ -133,6 +134,8 @@ def test_provider(provider: str, request: Request) -> AIProviderOut:
         return runtime.test(name, profiles=profiles)  # type: ignore[arg-type]
     except AiNotAvailableError:
         raise _ai_error(ErrorCode.AI_NOT_AVAILABLE) from None
+    except AiConsentRequiredError:
+        raise _ai_error(ErrorCode.AI_CONSENT_REQUIRED) from None
     except AiTestTooSoonError:
         raise _ai_error(ErrorCode.AI_TEST_TOO_SOON) from None
     except (AiBusyError, AiCancelledError):
