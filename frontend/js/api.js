@@ -351,10 +351,10 @@ export function updateMinutes(meetingId, updates, { signal } = {}) {
   });
 }
 
-// `engine` é opcional (spec D5): sem ele o servidor usa o motor ativo, como num cliente antigo.
+// `engine` é opcional (spec D5/D14): sem ele o servidor usa o motor ativo; `local` não existe mais.
 export function regenerateMinutes(meetingId, { force = false, engine = null, signal } = {}) {
   const body = { force };
-  if (engine === "active" || engine === "local") {
+  if (engine === "active") {
     body.engine = engine;
   }
   return request(meetingPath(meetingId, "/minutes/regenerate"), {

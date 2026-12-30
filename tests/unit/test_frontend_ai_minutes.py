@@ -82,12 +82,12 @@ def test_privacy_text_is_local_when_ai_is_off() -> None:
     assert "views.footerText(state.health) || FOOTER_TEXT_LOCAL" in sync
     assert "const PRIVACY_INTRO_LOCAL = dom.privacyIntro.textContent;" in APP_JS
     assert "const FOOTER_TEXT_LOCAL = dom.footerText.textContent;" in APP_JS
-    # Linha de runtime da Privacidade: os textos de hoje valem com o motor local.
+    # Linha de runtime da Privacidade: sem IA conectada não promete ata local (D14).
     assert '"100% local no seu PC"' in VIEWS_JS
-    assert '"Local extrativo (sem internet)"' in VIEWS_JS
+    assert '"Nenhum (sem IA conectada)"' in VIEWS_JS
     place = _function_source(APP_JS, "function minutesPlaceText()")
     assert 'state.health.minutes_provider !== "local_extractive"' in place
-    assert '"A ata está sendo gerada no PC."' in place
+    assert '"A transcrição está sendo gerada."' in place
     assert APP_JS.count("${minutesPlaceText()}") == 2
 
 
@@ -157,10 +157,10 @@ def test_edited_minutes_need_confirmation() -> None:
     assert f"return `{T5}`;" in AI_TEXT
     complete = _function_source(AI_TEXT, "export function completeReplacePrompt(")
     assert (
-        '} else if (type === "regenerate" && prompt.strong) {\n'
+        'if (type === "regenerate" && prompt.strong) {\n'
         "    message = `${aiReplaceEditedText(ai)} ${aiSendNotice(ai)}`;"
     ) in complete
-    # T5 só no gerar de novo: no reprocessar, a ata local entra no lugar (§4.7).
+    # T5 só no gerar de novo: no reprocessar, a ata nova entra no lugar (§4.7).
     assert AI_TEXT.count("aiReplaceEditedText(") == 2
     regenerate = _function_source(APP_JS, "async function handleRegenerate(")
     sends = re.findall(r"api\.regenerateMinutes\(meetingId, \{ force: ([^}]*) \}\)", regenerate)
@@ -203,9 +203,9 @@ def test_existing_minutes_get_one_dialog_with_provider_notice() -> None:
     assert "hidden: true" in line
     assert "aiSendNotice: \"\"" in line
     sync = _function_source(APP_JS, "function syncAiNotices()")
-    assert "setNoticeLine(line, hasMinutes ? \"\" : notice);" in sync
+    assert 'setNoticeLine(line, hasMinutes ? "" : sendNotice);' in sync
     assert "toggleDescribedBy(button, line.id, !line.hidden);" in sync
-    assert "button.hidden = !ai;" in sync
+    assert "data-ai-local-engine" not in APP_JS
     # Depois de cada desenho da reunião e de cada `refreshHealth()`.
     assert "syncAiNotices();" in _function_source(APP_JS, "function renderCurrentMeeting()")
     assert "syncAiNotices();\n  return failure;" in _function_source(
@@ -218,7 +218,7 @@ def test_completion_only_changes_the_message() -> None:
     """`completeReplacePrompt` é pura: sem prompt ou IA devolve o próprio; senão só `message`."""
     complete = _function_source(AI_TEXT, "export function completeReplacePrompt(")
     assert complete.startswith(
-        'export function completeReplacePrompt(prompt, { type, engine = "active", provider = '
+        "export function completeReplacePrompt(prompt, { type, provider = "
         "null, minutes = null, experimental = false } = {}) {")
     assert "const ai = aiMinutesProvider(provider);" in complete
     assert "if (!prompt || !ai) {\n    return prompt;\n  }" in complete
@@ -239,7 +239,6 @@ def test_replaced_ending_exists_in_onda4_text() -> None:
     """O fim trocado na ata de IA depende da frase literal da Onda 4 em `app.js`."""
     assert _const("ONDA4_REPLACED_ENDING") == ONDA4_ENDING
     assert _const("AI_KEEPS_CURRENT_ENDING") == AI_ENDING
-    assert _const("LOCAL_ENGINE_ENDING") == LOCAL_ENDING
     onda4 = _function_source(APP_JS, "function replaceMinutesPrompt(")
     regenerate_part = onda4[onda4.index("if (action.editedElsewhere"):]
     assert regenerate_part.count(ONDA4_ENDING) == 1
@@ -252,12 +251,6 @@ def test_replaced_ending_exists_in_onda4_text() -> None:
         "${aiSendNotice(ai)}`;"
     )
     assert branch in complete
-    # T6 vem antes: com o motor local, a ata é refeita no PC e não há T1.
-    local = (
-        'if (type === "regenerate" && engine === "local") {\n'
-        "    message = `${prompt.message} ${LOCAL_ENGINE_ENDING}`;"
-    )
-    assert complete.index(local) < complete.index(branch)
     assert AI_TEXT.count("AI_KEEPS_CURRENT_ENDING") == 2
 
 
@@ -273,8 +266,9 @@ def test_recording_consent_names_company() -> None:
     assert dialog.index(notice) > text_at
     assert dialog.index(notice) < dialog.index("<button")
     sync = _function_source(APP_JS, "function syncAiNotices()")
-    assert "const notice = ai ? aiSendNotice(ai) : \"\";" in sync
-    assert "setNoticeLine(dom.consentAiNotice, notice);" in sync
+    assert 'const sendNotice = ai ? aiSendNotice(ai) : "";' in sync
+    assert 'const formNotice = ai ? sendNotice : (noAi ? NO_AI_BEFORE_ACTION_NOTICE : "");' in sync
+    assert "setNoticeLine(dom.consentAiNotice, formNotice);" in sync
     assert (
         'toggleDescribedBy(dom.consentDialog, "consent-ai-notice", !dom.consentAiNotice.hidden);'
     ) in sync
@@ -292,7 +286,7 @@ def test_import_form_names_company_before_upload() -> None:
     assert form[form.index('<details id="import-advanced-options"'):].index("</details>") < (
         form[form.index('<details id="import-advanced-options"'):].index(notice))
     sync = _function_source(APP_JS, "function syncAiNotices()")
-    assert "setNoticeLine(dom.importAiNotice, notice);" in sync
+    assert "setNoticeLine(dom.importAiNotice, formNotice);" in sync
     assert IMPORT_DESCRIBED in sync
     bind = _function_source(APP_JS, "function bindImport()")
     change = bind[bind.index("if (selectedImportFile()) {"):]
@@ -380,13 +374,9 @@ def test_results_are_announced() -> None:
     assert "await recoverRegenerate(meetingId, before, error);" in regenerate
     last_catch = regenerate[regenerate.rindex("} catch (error) {"):]
     assert "state.editing" not in last_catch
-    # T6: botão de verdade, 44 px pelo CSS de botões, travado sem o PC.
-    t6 = VIEWS_JS[VIEWS_JS.index("text: AI_LOCAL_ENGINE_LABEL,"):]
-    t6 = t6[:t6.index("}),")]
-    assert 'attrs: { type: "button", hidden: true }' in t6
-    assert 'dataset: { requiresServer: "", aiLocalEngine: "" }' in t6
-    assert "onRegenerate(event.currentTarget, { engine: \"local\" })" in t6
-    assert _const("AI_LOCAL_ENGINE_LABEL") == "Gerar com o motor local"
+    # D14: botão de motor local (T6) foi removido.
+    assert "data-ai-local-engine" not in VIEWS_JS
+    assert "AI_LOCAL_ENGINE_LABEL" not in AI_TEXT
     # Sem `innerHTML` em nenhum texto novo.
     for source in (AI_TEXT, APP_JS, VIEWS_JS, AI_SETTINGS):
         assert "innerHTML" not in source
@@ -411,10 +401,10 @@ def test_experimental_origin_label_and_send_line() -> None:
     assert (
         "return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)})${edited}`;") in origin
     assert "availability" not in origin
-    # Confirmação: a frase fecha a mensagem, menos com o motor local (T6, sem envio).
+    # Confirmação: a frase fecha a mensagem quando o provedor está em teste (D14 removeu T6).
     complete = _function_source(AI_TEXT, "export function completeReplacePrompt(")
     assert (
-        'if (experimental && engine !== "local") {\n'
+        "if (experimental) {\n"
         "    message = `${message} ${AI_EXPERIMENTAL_SENTENCE}`;\n  }\n"
         "  return { ...prompt, message };"
     ) in complete

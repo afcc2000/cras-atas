@@ -5,14 +5,23 @@ import * as api from "./api.js";
 import { createAiSettings } from "./ai-settings.js";
 import {
   AI_SETTINGS_TEXT,
+  CONNECT_AI_LABEL,
+  NO_AI_BEFORE_ACTION_NOTICE,
+  REGENERATE_BUTTON_LABEL,
+  REGENERATE_DESCRIPTION_NO_AI,
+  REGENERATE_DESCRIPTION_WITH_AI,
+  REPROCESS_NO_AI_CONFIRM_LABEL,
+  REPROCESS_NO_AI_TITLE,
   aiFailureText,
   aiHttpErrorText,
   aiMinutesProvider,
   aiSendNotice,
   completeReplacePrompt,
   keptMinutesText,
+  minutesSkippedText,
   regeneratedText,
   regeneratedWithEditorText,
+  reprocessNoAiMessage,
 } from "./ai-text.js";
 import { createMeetingPlayer } from "./player.js";
 import { initPreferences, setReduceTransparency } from "./preferences.js";
@@ -498,6 +507,7 @@ function refreshAuthUi() {
 // --- Saúde do servidor e conexão (RF-M02/RF-M07) ---------------------------------------------
 
 async function refreshHealth() {
+  const previousConnected = state.health ? state.health.minutes_provider !== "local_extractive" : null;
   let failure = null;
   try {
     const health = await api.getHealth();
@@ -517,10 +527,67 @@ async function refreshHealth() {
     }
     views.renderHealth(dom.health, null, error);
   }
+  const nextConnected = state.health ? state.health.minutes_provider !== "local_extractive" : null;
   refreshAuthUi();
   syncAsrControls();
+  if (nextConnected !== previousConnected && state.detail && !state.editing && !dom.meetingView.hidden) {
+    syncMeetingAiActions(nextConnected);
+  }
   syncAiNotices();
   return failure;
+}
+
+// Atualiza os botões dependentes de IA quando `/health` muda. Com ata, altera só `#regenerate-heading`
+// sem fechar acordeões nem perder foco, player ou diálogo aberto; sem ata, re-renderiza a tela
+// para manter `renderDelivery` como fonte única do estado de `#entrega`.
+function syncMeetingAiActions(connected) {
+  if (!state.detail) {
+    return;
+  }
+  if (!state.detail.minutes) {
+    // Sem IA, troca o botão "Gerar ata" por "Conectar uma IA"; com IA já ligada, preserva o nó
+    // focado para o `holdForNotice` manter `aria-describedby` e foco no botão.
+    const existingGenerate = dom.meetingView.querySelector("#entrega button[data-requires-server]");
+    const existingConnect = dom.meetingView.querySelector('#entrega a[href="#/configuracoes"]');
+    if ((connected === false && existingGenerate) || (connected === true && existingConnect)) {
+      renderCurrentMeeting();
+    }
+    return;
+  }
+  const heading = dom.meetingView.querySelector("#regenerate-heading");
+  const section = heading && heading.closest("section");
+  const row = section && section.querySelector(".btn-row");
+  if (!section || !row) {
+    return;
+  }
+  const description = heading.nextElementSibling;
+  if (description) {
+    description.textContent = connected === false
+      ? REGENERATE_DESCRIPTION_NO_AI
+      : REGENERATE_DESCRIPTION_WITH_AI;
+  }
+  if (connected === false) {
+    if (row.querySelector('a[href="#/configuracoes"]')) {
+      return;
+    }
+    const link = views.el("a", {
+      className: "button-link",
+      attrs: { href: "#/configuracoes" },
+      text: CONNECT_AI_LABEL,
+    });
+    row.replaceChildren(link);
+  } else {
+    if (row.querySelector("button[data-requires-server]")) {
+      return;
+    }
+    const button = views.el("button", {
+      text: REGENERATE_BUTTON_LABEL,
+      attrs: { type: "button" },
+      dataset: { requiresServer: "" },
+      on: { click: (event) => meetingHandlers.onRegenerate(event.currentTarget) },
+    });
+    row.replaceChildren(button);
+  }
 }
 
 // --- Avisos da ata com IA (F2, §4.9) -----------------------------------------------------------
@@ -610,23 +677,22 @@ function setNoticeLine(line, text) {
 // `refreshHealth()`. Com a IA desligada, tudo fica oculto, vazio e sem `aria-describedby`.
 function syncAiNotices() {
   const ai = aiProvider();
-  const notice = ai ? aiSendNotice(ai) : "";
+  const sendNotice = ai ? aiSendNotice(ai) : "";
+  const noAi = !ai && state.health && state.health.minutes_provider === "local_extractive";
+  const formNotice = ai ? sendNotice : (noAi ? NO_AI_BEFORE_ACTION_NOTICE : "");
   // Na reunião, a linha só vale sem ata: com ata, o `T1` entra no diálogo de confirmação.
   const hasMinutes = Boolean(state.detail && state.detail.minutes);
   for (const line of dom.meetingView.querySelectorAll("[data-ai-send-notice]")) {
-    setNoticeLine(line, hasMinutes ? "" : notice);
+    setNoticeLine(line, hasMinutes ? "" : sendNotice);
     const group = line.previousElementSibling;
     const buttons = group ? group.querySelectorAll("button[data-requires-server]") : [];
     for (const button of buttons) {
       toggleDescribedBy(button, line.id, !line.hidden);
     }
   }
-  for (const button of dom.meetingView.querySelectorAll("[data-ai-local-engine]")) {
-    button.hidden = !ai;
-  }
-  setNoticeLine(dom.importAiNotice, notice);
+  setNoticeLine(dom.importAiNotice, formNotice);
   toggleDescribedBy(dom.importButton, "import-ai-notice", !dom.importAiNotice.hidden);
-  setNoticeLine(dom.consentAiNotice, notice);
+  setNoticeLine(dom.consentAiNotice, formNotice);
   toggleDescribedBy(dom.consentDialog, "consent-ai-notice", !dom.consentAiNotice.hidden);
   const intro = views.privacyIntroText(state.health) || PRIVACY_INTRO_LOCAL;
   if (dom.privacyIntro.textContent !== intro) {
@@ -638,11 +704,11 @@ function syncAiNotices() {
   }
 }
 
-// Onde a ata vai ser escrita, para o aviso de envio: com a IA ligada, não é no PC.
+// Onde a ata vai ser escrita, para o aviso de envio: sem IA, só sai a transcrição.
 function minutesPlaceText() {
   return state.health && state.health.minutes_provider !== "local_extractive"
     ? "A ata está sendo gerada."
-    : "A ata está sendo gerada no PC.";
+    : "A transcrição está sendo gerada.";
 }
 
 function isOffline() {
@@ -1994,7 +2060,8 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false, k
       state.watch.active.delete(meetingId);
     }
     if (announceResult) {
-      announce(status === "completed" ? "Ata pronta." : "O processamento falhou.");
+      const doneText = detail.minutes ? "Ata pronta." : "Transcrição pronta.";
+      announce(status === "completed" ? doneText : "O processamento falhou.");
       if (isTerminal(status)) {
         handleMeetingFinished(detail.meeting, { announced: true });
       }
@@ -2170,12 +2237,24 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar;
   // `opener` cobre o toque que não foca o botão (Safari no iPhone). Com a IA ligada, a mensagem
   // ganha o `T1`; título, botão e força são os da Onda 4.
-  const prompt = completeReplacePrompt(replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail), {
+  const basePrompt = completeReplacePrompt(replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail), {
     type: "reprocess",
     provider: minutesProviderId(),
     minutes: detail ? detail.minutes : null,
     experimental: state.aiExperimental,
   });
+  const noAi = Boolean(state.health && state.health.minutes_provider === "local_extractive");
+  const prompt = basePrompt && noAi
+    ? {
+      ...basePrompt,
+      title: REPROCESS_NO_AI_TITLE,
+      message: reprocessNoAiMessage(modeLabel, {
+        hasEdits: basePrompt.strong,
+        hasMinutes: Boolean(detail && detail.minutes),
+      }),
+      confirmLabel: REPROCESS_NO_AI_CONFIRM_LABEL,
+    }
+    : basePrompt;
   if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
       title: prompt.title,
@@ -2303,11 +2382,12 @@ async function handleSaveMinutes(payload, { form, status }) {
   }
 }
 
-async function handleRegenerate(button, { engine = "active" } = {}) {
+async function handleRegenerate(button) {
   const meetingId = state.detail && state.detail.meeting.id;
   if (!meetingId) {
     return;
   }
+  const engine = "active";
   // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
   const healthAtTap = Boolean(state.health);
   if (!(await ensureHealth()) || !state.detail || state.detail.meeting.id !== meetingId) {
@@ -2318,7 +2398,6 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
   let before = state.detail.minutes;
   const completion = () => ({
     type: "regenerate",
-    engine,
     provider: minutesProviderId(),
     minutes: state.detail ? state.detail.minutes : null,
     experimental: state.aiExperimental,
@@ -2338,7 +2417,7 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     if (!confirmed) {
       return;
     }
-  } else if (engine !== "local" && holdForNotice(button, healthAtTap)) {
+  } else if (holdForNotice(button, healthAtTap)) {
     return;
   }
   button.disabled = true;
@@ -2395,6 +2474,14 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
       showAlert(keptMinutesText(aiProvider(), result.ai_error));
       return;
     }
+    // D14: sem ata e com falha da IA, a reunião fica só com a transcrição e o motivo.
+    if (result.outcome === "not_generated") {
+      state.detail.minutes_skip_reason = result.ai_error || null;
+      state.detail.minutes_requested_provider = minutesProviderId();
+      renderCurrentMeeting();
+      showAlert(minutesSkippedText(minutesProviderId(), result.ai_error));
+      return;
+    }
     // IA falhou com o editor aberto e a ata salva foi refeita no PC: o texto digitado fica.
     if (keepOpenEditor(result.minutes)) {
       return;
@@ -2414,7 +2501,7 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
       }
     } else if (!isCurrentMeeting(meetingId)) {
       showMeetingAlert(meetingFailureText("regenerate", title, error));
-    } else if (error.code === "ai_busy" || error.code === "minutes_changed") {
+    } else if (error.code === "ai_busy" || error.code === "minutes_changed" || error.code === "ai_not_connected") {
       showAlert(aiHttpErrorText(error.code));
     } else {
       showAlert(error.code === "already_processing"
@@ -2541,26 +2628,36 @@ async function handleExport(action, { status, button }) {
     const markdown = await callApi(() => api.exportMeetingMarkdown(detail.meeting.id, {
       includeTranscript: state.includeTranscript,
     }));
-    const title = detail.meeting.title || "Ata de reunião";
+    const hasMinutes = Boolean(detail.minutes);
+    const title = detail.meeting.title || (hasMinutes ? "Ata de reunião" : "Transcrição de reunião");
     let message = "";
     if (action === "copy") {
       await copyMinutesToClipboard(markdown);
-      message = "Ata copiada. Cole no WhatsApp, e-mail ou documento.";
+      message = hasMinutes
+        ? "Ata copiada. Cole no WhatsApp, e-mail ou documento."
+        : "Transcrição copiada. Cole no WhatsApp, e-mail ou documento.";
     } else if (action === "share") {
-      // Web Share abre a folha nativa (WhatsApp, e-mail…); sem ela, a ata vai para a área de
+      // Web Share abre a folha nativa (WhatsApp, e-mail…); sem ela, o texto vai para a área de
       // transferência (RF-M05).
       await shareMinutes({ title, text: markdown });
       message = typeof navigator.share === "function"
-        ? "Ata compartilhada."
-        : "Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado.";
+        ? (hasMinutes ? "Ata compartilhada." : "Transcrição compartilhada.")
+        : (hasMinutes
+          ? "Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado."
+          : "Compartilhamento nativo indisponível neste navegador; o texto da transcrição foi copiado.");
     } else if (action === "download") {
       try {
-        triggerMarkdownDownload(markdown, `${title}.md`);
+        const filename = hasMinutes ? `${title}.md` : `transcricao-${title}.md`;
+        triggerMarkdownDownload(markdown, filename);
       } catch {
         // A mensagem técnica de export.js não chega à tela (RF-02: sem jargão de formato).
         throw new Error("Este navegador não permite baixar o arquivo de texto. Use “Copiar texto”.");
       }
-      status.textContent = "Arquivo de texto baixado.";
+      if (hasMinutes) {
+        status.textContent = "Arquivo de texto baixado.";
+      } else {
+        status.textContent = "Arquivo de transcrição baixado.";
+      }
     }
     // Mensagem única: só copy/share preenchem `message`; o download já escreveu a sua acima.
     if (message) {
