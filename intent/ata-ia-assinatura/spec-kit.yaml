@@ -1,7 +1,7 @@
 schema_version: 1
 spec_version: 1
 slug: ata-ia-assinatura
-title: "Ata com IA pela conta do próprio dono do PC (Claude ou ChatGPT), com opt-in, motor local como padrão e plano B"
+title: "Ata com IA pela conta do próprio dono do PC (Claude ou ChatGPT), com opt-in; sem IA, só a transcrição"
 issue: "https://github.com/afcc2000/cras-atas/issues/105"
 related_issues: []
 out_of_scope_issues: [101]
@@ -11,6 +11,7 @@ scope_cut_notes:
   - "Fora: API key propria, OAuth proprio, setup-token, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica. O login do ChatGPT entrou pela D12 (amendment_g3_remote) e o do Claude pela D13, desligado por padrao (amendment_g3_claude_login)."
   - "Emenda G3 (2026-12-29, login do Claude): D13 nas fatias C1 e C2. Onde divergir das fatias anteriores, vale a plan.md secao 9."
   - "Emenda G3 (2026-12-29, celular e login): D11 e D12 nas fatias R1, R2, L1 e L2. Onde divergir das fatias anteriores, vale a plan.md secao 8."
+  - "Emenda G2 e G3 (2026-12-30, ata so com IA): D14 nas fatias N1 e N2. Onde divergir das fatias, dos contratos e dos criterios anteriores, vale a plan.md secao 10."
   - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
 repository: "afcc2000/cras-atas"
@@ -70,10 +71,22 @@ amendment_g3_login_consent:
   reason: "review do PR #250: o aceite voltava apos reiniciar se a gravacao da limpeza falhasse; a limpeza antiga encerrava um teste novo"
   rule: "PUT /api/v1/ai/active do provedor com login pendente responde 409 ai_login_in_progress e nao grava; o fim do login nao mexe na escolha"
   integration: "integrar este plano e a terceira tentativa de codigo da L1 aguardam @afcc2000"
+amendment_g3_ai_only:
+  date: "2026-12-30"
+  applies_to: [N1, N2]
+  plan_section: "plan.md secao 10"
+  decisions: [D14]
+  spec_changed: true
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "006651a600dc011f43478844832a5be47424191c"
+  target_branch: "sandbox/visual-liquid-glass"
+  in_main: false
+  merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
+  gate: "G2 da D14 antes do G3, mesmo os dois vindo no mesmo PR; N1 e N2 so entram na sandbox depois da L2 e de @afcc2000 confirmar na #105 que conectou uma IA pelo app e gerou uma ata"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-29T23:33:20-03:00"
+locked_at: "2026-12-30T09:16:21-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -86,6 +99,7 @@ artifacts:
     - "Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md"
     - "Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md"
     - "Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md"
+    - "Docs/adr/0021-a-ata-so-e-gerada-com-ia.md"
 
 environment:
   os: "windows-11-x64"
@@ -135,12 +149,15 @@ waves:
   - { wave: "R-1", slices: [R1], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
   - { wave: "R-2", slices: [R2, L1], merge_condition: "R1 mergeada; R2 e L1 sem arquivo em comum; CRAS_AI_REMOTE_CONTROL so e ligada depois da R2" }
   - { wave: "R-3", slices: [L2], merge_condition: "R2 e L1 mergeadas" }
-  - { wave: "C-1", slices: [C1], merge_condition: "plano da emenda aprovado no G3; L1 e L2 mergeadas; CI verde no ultimo commit" }
-  - { wave: "C-2", slices: [C2], merge_condition: "C1 mergeada; CRAS_AI_CLAUDE_LOGIN so e ligada depois desta" }
+  - { wave: "C-1", slices: [C1], merge_condition: "plano da emenda aprovado no G3; L1, L2 e N1 mergeadas; CI verde no ultimo commit" }
+  - { wave: "C-2", slices: [C2], merge_condition: "C1 e N2 mergeadas; CRAS_AI_CLAUDE_LOGIN so e ligada depois desta" }
+  - { wave: "N-1", slices: [N1], merge_condition: "G2 e G3 da D14; L1 mergeada; anda junto da R-3; so integra com a N2 verde, depois da L2 e da confirmacao de @afcc2000 na #105" }
+  - { wave: "N-2", slices: [N2], merge_condition: "N1 e L2 prontas; anda junto da C-1; integrada no mesmo dia da N1" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
 experimental_path: [X1, X2, X3]
 remote_path: [R1, L1, L2]
 claude_login_path: [C1, C2]
+ai_only_path: [N1, N2]
 max_parallel_slices: 3
 
 # ---------------------------------------------------------------------------
@@ -840,11 +857,12 @@ security_and_lgpd_rules:
 
 testable_invariants:
   - "Nenhum arquivo aparece em duas fatias da mesma leva; no maximo 3 fatias por leva."
-  - "pyproject.toml, uv.lock, services/minutes.py, auth.py, frontend/js/{export,player,recorder}.js e frontend/css/{print,tokens}.css permanecem inalterados; logging_utils.py muda so na R1 (origin em SAFE_FIELDS)."
+  - "Sem IA utilizavel, nenhum caminho cria ata; falta ou falha de IA nunca apaga a que existe (D14)."
+  - "pyproject.toml, uv.lock, services/minutes.py (muda so na N1), auth.py, frontend/js/{export,player,recorder}.js e frontend/css/{print,tokens}.css permanecem inalterados; logging_utils.py muda so na R1 (origin em SAFE_FIELDS)."
   - "As listas de CORS em main.py permanecem inalteradas: sem PUT e sem X-Cras-Local."
   - "GET /api/v1/health continua com 11 campos."
-  - "Exportacao JSON continua com as mesmas chaves de hoje."
-  - "Banco novo ou migrado sem escolha: motor local_extractive e zero chamada ao conector."
+  - "Exportacao JSON com ata continua com as mesmas chaves de hoje; sem ata (RF-22), minutes e null."
+  - "Banco novo ou migrado sem escolha: health local_extractive (quer dizer sem IA), so transcricao e zero chamada ao conector."
   - "PROVIDER_PROFILES so muda na M1; ready exige relatorio aprovado."
   - "Testes existentes so mudam conforme allowed_test_changes."
   - "Os literais 'if (route.name !== \"privacidade\") {' e 'Gerar ata novamente' permanecem."
@@ -859,6 +877,20 @@ testable_invariants:
   - "Em R1, R2, L1 e L2 nao mudam: main.py, auth.py, security_headers.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
   - "Perfil experimental so envia com a versao exata do CLI e o hash de ata.md fixado."
   - "Em X1 a X3 nao mudam: services/worker.py, routes/meetings.py, routes/health.py, main.py, services/ai/{minutes_ai,fidelity,process}.py, ata.md, frontend/js/api.js, scripts/run_minutes_eval.py, test_run_minutes_eval.py e browser_harness.py."
+
+ai_only_contract:
+  slices: [N1, N2]
+  decision: "D14 (ADR-0021): sem IA utilizavel ou com falha da IA, so a transcricao; nenhuma ata de reserva"
+  overrides: "pipeline_contract (connector_error, epoch_changed_on_save, regenerate), http_errors e replace_minutes_dialog (sai T6) onde divergirem"
+  usable_ai: "gerador injetado (testes); .env openai_compatible utilizavel; provedor ligado no app"
+  error: { http: 409, code: ai_not_connected, text: "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata." }
+  error_order: ["404", "409 already_processing", "409 minutes_not_ready", "409 ai_not_connected", "409 minutes_edited"]
+  regenerate_engine: [active]
+  regenerate_engine_local: "400 validation_error"
+  outcomes: [replaced, kept, not_generated]
+  skip_reason: "AIStatus ou ai_not_connected, com requested_provider"
+  new_columns: ["meetings.minutes_requested_provider", "meetings.minutes_skip_reason", "minutes.from_previous_transcript"]
+  untouched: "main.py, auth.py, security_headers.py, services/ai/*, routes/ai.py, ata.md, PROVIDER_PROFILES, texto do aceite e AI_CONSENT_VERSION"
 
 standard_test_commands: &std
   - "uv run ruff check backend tests"
@@ -1596,7 +1628,7 @@ slices:
     dev_profile: senior
     suggested_dev: Dev-1
     risk: alto
-    depends_on: [L1, L2]
+    depends_on: [L1, L2, N1]
     branch: "feat/ata-ia-c1"
     files:
       - { path: "backend/cras_atas/config.py", action: alterado }
@@ -1642,7 +1674,7 @@ slices:
     dev_profile: padrao
     suggested_dev: Dev-2
     risk: medio
-    depends_on: [C1]
+    depends_on: [C1, N2]
     branch: "feat/ata-ia-c2"
     files:
       - { path: "frontend/js/api.js", action: alterado }
@@ -1659,9 +1691,9 @@ slices:
     allowed_test_changes:
       - path: "tests/unit/test_frontend_shell_cache.py"
         exhaustive: true
-        rule: "so o numero do cache: o que a L2 deixar mais 1"
+        rule: "so o numero do cache: o que a N2 deixar mais 1"
         changes:
-          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "cras-atas-shell-v30", to: "cras-atas-shell-v31" }
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "cras-atas-shell-v31", to: "cras-atas-shell-v32" }
       - path: "tests/unit/test_frontend_ai_settings.py"
         exhaustive: false
         rule: "testes novos a vontade; nos existentes so o listado"
@@ -1676,6 +1708,186 @@ slices:
       - "powershell -ExecutionPolicy Bypass -File scripts\\verify-frontend-static.ps1 -Stage all"
     test_commands: *std
     rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
+
+  - id: N1
+    name: "Servidor: a ata so e gerada com IA (D14)"
+    wave: "N-1"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [L1]
+    branch: "feat/ata-ia-n1"
+    files:
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "backend/cras_atas/services/minutes.py", action: alterado }
+      - { path: "backend/cras_atas/services/export.py", action: alterado }
+      - { path: "backend/cras_atas/routes/meetings.py", action: alterado }
+      - { path: "backend/cras_atas/routes/health.py", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: "tests/unit/test_ai_only_minutes.py", action: novo }
+      - { path: "tests/unit/test_ai_minutes_flow.py", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_minutes_and_export.py", action: alterado }
+      - { path: "tests/unit/test_meetings_api.py", action: alterado }
+      - { path: "tests/unit/test_eta_and_unseen.py", action: alterado }
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
+      - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_minutes_flow.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "casos de ata local por falta ou falha de IA, local_minutes_generator, ai_engine ou engine local", action: ajustar, from: "ata local", to: "D14: sem ata, ou a que existe mantida" }
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "test_flag_off_after_use_keeps_data_and_goes_local", action: ajustar, from: "ata local depois", to: "sem ata nova" }
+          - { test: "test_other_cli_version_makes_zero_model_calls", action: ajustar, from: "ata local", to: "sem ata nova" }
+          - { test: "test_health_reflects_active_engine", action: ajustar, from: "caso do .env sem modelo", to: "llm_model ficticio" }
+          - { test: "test_env_provider_is_managed_even_without_external_llm", action: ajustar, from: "health openai_compatible", to: "local_extractive e False" }
+      - path: "tests/unit/test_ai_contracts.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "HTTP_ERRORS", action: ajustar, from: "codigos atuais", to: "mais ai_not_connected" }
+          - { test: "casos com engine local", action: ajustar, from: "valido", to: "invalido" }
+          - { test: "test_migration_is_additive_and_idempotent", action: ajustar, from: "(None, None, 0)", to: "(None, None, 0, 0)" }
+      - path: "tests/unit/test_minutes_and_export.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "tres casos de fallback do adaptador", action: ajustar, from: "ata local", to: "ConnectorError e nenhuma ata; podem ser renomeados" }
+      - path: "tests/unit/test_meetings_api.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "test_speaker_rename_propagates_to_segments_minutes_and_export", action: ajustar, from: "motor padrao", to: "gerador injetado" }
+          - { test: "test_no_speech_reprocess_clears_previous_minutes_and_segments", action: ajustar, from: "apaga ata e trechos", to: "ata e trechos ficam; renomear o teste" }
+      - path: "tests/unit/test_eta_and_unseen.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "503 simulado", action: ajustar, from: "ata local", to: "ConnectorError; a assercao sobre o envio fica" }
+      - path: "tests/integration/test_ai_minutes_e2e.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "casos que esperam fallback", action: ajustar, from: "ata local", to: "sem ata, com motivo" }
+      - path: "tests/integration/test_fullstack_e2e.py"
+        exhaustive: false
+        rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
+        changes:
+          - { test: "test_fullstack_wave1_contracts_and_no_speech_recovery e o da wave2 do layout", action: ajustar, from: "motor padrao", to: "gerador injetado" }
+    covers_rfs: [RF-18, RF-20, RF-21, RF-22]
+    covers_cas: [CA-ATA-41, CA-ATA-42, CA-ATA-43, CA-ATA-44, CA-ATA-45, CA-ATA-46, CA-ATA-47, CA-ATA-49]
+    regression_proofs: "plan.md 10.3, 10.5 e 10.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_only_minutes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_eta_and_unseen.py tests/integration/test_ai_minutes_e2e.py tests/integration/test_fullstack_e2e.py -v"
+    test_commands: *std
+    rollback: { requires_reverted_first: [C2, C1, N2], command: "git revert -m 1 --no-edit <merge>", data: "as tres colunas ficam; o codigo anterior as ignora" }
+
+  - id: N2
+    name: "Telas e guias: sem IA, so a transcricao (D14)"
+    wave: "N-2"
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: [N1, L2]
+    branch: "feat/ata-ia-n2"
+    files:
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/index.html", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado, only_if_needed: true }
+      - { path: "README.md", action: alterado }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_only.py", action: novo }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_minutes.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave2_layout.py", action: alterado }
+      - { path: "tests/unit/test_frontend_wave3_progress.py", action: alterado }
+      - { path: "tests/integration/test_frontend_ai_minutes_browser.py", action: alterado }
+      - { path: "tests/integration/test_frontend_visual_browser.py", action: alterado }
+      - { path: "tests/integration/test_frontend_wave4_browser.py", action: alterado }
+      - { path: "tests/integration/browser_harness.py", action: alterado }
+      - { path: "tests/integration/visual_data.py", action: alterado, only_if_needed: true }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        rule: "so o numero do cache: o que a L2 deixar mais 1"
+        changes:
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "cras-atas-shell-v30", to: "cras-atas-shell-v31" }
+      - path: "tests/unit/test_ai_docs.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "frase e expressao sobre Gerar com o motor local", action: ajustar, from: "cobradas", to: "o texto da D14" }
+      - path: "tests/unit/test_frontend_ai_minutes.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "textos e botoes do motor local", action: ajustar, from: "presentes", to: "textos da D14.6" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "textos do motor local", action: ajustar, from: "presentes", to: "textos da D14.6; trecho do aviso e SHA iguais" }
+      - path: "tests/integration/test_frontend_ai_minutes_browser.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "textos e botoes do motor local", action: ajustar, from: "presentes", to: "textos da D14.6" }
+      - path: "tests/unit/test_frontend_wave2_layout.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "so o que depender de Ata indisponivel ou Ata pronta sem ata", action: ajustar, from: "texto antigo", to: "Transcricao pronta ou texto da D14" }
+      - path: "tests/unit/test_frontend_wave3_progress.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "so o que depender do passo Gerando a ata sem IA", action: ajustar, from: "com o passo", to: "sem o passo" }
+      - path: "tests/integration/test_frontend_visual_browser.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "casos que precisam gerar ata ou do passo sem IA", action: ajustar, from: "health sem IA", to: "ai_health ligado, sem mudar assercoes, ou texto da D14" }
+      - path: "tests/integration/test_frontend_wave4_browser.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "casos que apertam Gerar ata novamente", action: ajustar, from: "health sem IA", to: "ai_health ligado, sem mudar assercoes" }
+      - path: "tests/integration/browser_harness.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "so o necessario aos casos acima", action: ajustar, from: "dados de hoje", to: "campos da D14, como has_minutes" }
+      - path: "tests/integration/visual_data.py"
+        exhaustive: false
+        rule: "so se preciso: dados ficticios com os campos da D14"
+        changes:
+          - { test: "dados ficticios", action: ajustar, from: "sem has_minutes", to: "campos da D14" }
+    covers_rfs: [RF-19, RF-20, RF-22]
+    covers_cas: [CA-ATA-48]
+    supports_cas: [CA-ATA-50]
+    regression_proofs: "plan.md 10.4, 10.5 e 10.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_frontend_ai_only.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_wave2_layout.py tests/unit/test_frontend_wave3_progress.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py tests/integration/test_frontend_ai_minutes_browser.py tests/integration/test_frontend_visual_browser.py tests/integration/test_frontend_wave4_browser.py tests/integration/test_frontend_alerts_browser.py -v"
+      - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all"
+    test_commands: *std
+    rollback: { requires_reverted_first: [C2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
 
 rollback:
   fastest: "desligar a IA na aba Ajustes"
@@ -1711,19 +1923,26 @@ rollback:
     branch: "sandbox/visual-liquid-glass"
     before_remote_rollback: "reverter estas antes de L2 e L1"
     data: "nenhuma coluna nova; a sessao do Claude Code continua (claude auth logout e do dono); subir CACHE_NAME para numero nunca usado"
+  ai_only:
+    fastest: "nao ha flag: e revert"
+    command: "git revert -m 1 --no-edit <N2> <N1>"
+    order: [N2, N1]
+    branch: "sandbox/visual-liquid-glass"
+    before_this: "se C1 ou C2 ja entraram, reverter antes: git revert -m 1 --no-edit <C2> <C1>"
+    data: "as tres colunas ficam, sem DROP; reuniao sem ata volta a oferecer o motor local; subir CACHE_NAME para numero nunca usado"
 
 acceptance_criteria:
   - id: AC-ATA-01
     rf: [RF-01]
     ca: [CA-ATA-01]
-    description: "Banco novo gera ata local, com a rede bloqueada e zero chamada ao conector."
+    description: "Banco novo so transcreve, com a rede bloqueada e zero chamada ao conector (D14)."
     tests:
       - "tests/unit/test_ai_contracts.py::test_first_open_has_no_active_provider"
       - "tests/unit/test_ai_minutes_flow.py::test_default_install_uses_local_and_never_calls_connector"
       - "tests/integration/test_ai_minutes_e2e.py::test_default_install_works_with_network_blocked"
       - "tests/unit/test_frontend_ai_minutes.py::test_privacy_text_is_local_when_ai_is_off"
     command: "uv run pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
-    expected: "Exit 0; ata local; 0 chamadas."
+    expected: "Exit 0; transcricao sem ata; 0 chamadas."
 
   - id: AC-ATA-02
     rf: [RF-02, RF-05]
@@ -1777,14 +1996,14 @@ acceptance_criteria:
   - id: AC-ATA-06
     rf: [RF-09]
     ca: [CA-ATA-06]
-    description: "Cada codigo de erro leva a ata local com motivo, com exatamente uma chamada."
+    description: "Cada codigo de erro deixa a transcricao sem ata, com motivo e exatamente uma chamada (D14)."
     tests:
       - "tests/unit/test_ai_connector.py::test_saved_cli_messages_map_to_codes"
       - "tests/unit/test_ai_minutes_flow.py::test_each_ai_error_falls_back_to_local_once"
       - "tests/unit/test_frontend_ai_minutes.py::test_fallback_reason_is_shown"
       - "tests/integration/test_ai_minutes_e2e.py::test_meeting_completes_when_ai_fails"
     command: "uv run pytest tests/unit/test_ai_connector.py tests/unit/test_ai_minutes_flow.py tests/unit/test_frontend_ai_minutes.py tests/integration/test_ai_minutes_e2e.py -v"
-    expected: "Exit 0; reuniao conclui, 1 chamada por codigo."
+    expected: "Exit 0; reuniao conclui sem ata, 1 chamada por codigo."
 
   - id: AC-ATA-07
     rf: [RF-10]
@@ -1948,7 +2167,7 @@ acceptance_criteria:
       - "tests/unit/test_ai_routes.py::test_flag_off_keeps_providers_locked_even_with_saved_consent"
       - "tests/unit/test_ai_routes.py::test_flag_promotes_to_experimental_never_ready"
     command: "uv run pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py -v"
-    expected: "Exit 0; flag desligada: 409, local e 0 chamadas; ligada: so experimental."
+    expected: "Exit 0; flag desligada: 409, sem ata e 0 chamadas; ligada: so experimental."
 
   - id: AC-ATA-16
     rf: [RF-02, RF-03]
@@ -1979,14 +2198,14 @@ acceptance_criteria:
   - id: AC-ATA-18
     rf: [RF-07, RF-13]
     ca: [CA-ATA-18]
-    description: "Desligar a flag volta ao motor local sem perder dado; documentos dizem que o teste nao e avaliacao."
+    description: "Desligar a flag deixa so a transcricao, sem perder dado; documentos dizem que o teste nao e avaliacao."
     tests:
       - "tests/unit/test_ai_routes.py::test_flag_off_after_use_keeps_data_and_goes_local"
       - "tests/unit/test_ai_contracts.py::test_migration_is_additive_and_idempotent"
       - "tests/unit/test_ai_docs.py::test_docs_describe_experimental_state"
     manual: "plan.md 7.4 e 5.4, teste experimental, passo 6"
     command: "uv run pytest tests/unit/test_ai_routes.py tests/unit/test_ai_contracts.py tests/unit/test_ai_docs.py -v"
-    expected: "Exit 0; local na chamada seguinte, dados intactos e 'Em teste — qualidade não avaliada' nos documentos."
+    expected: "Exit 0; sem ata na chamada seguinte, dados intactos e 'Em teste — qualidade não avaliada' nos documentos."
 
   - id: AC-ATA-19
     rf: [RF-03, RF-12]
@@ -2138,7 +2357,7 @@ acceptance_criteria:
       - "tests/unit/test_ai_login.py::test_login_does_not_start_if_consent_cannot_be_erased"
       - "tests/unit/test_ai_login.py::test_login_end_does_not_touch_the_choice"
     command: "uv run pytest tests/unit/test_ai_login.py -v"
-    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte local; PUT pendente da 409 ai_login_in_progress sem gravar; banco reaberto sem aceite; login nao comeca se o aceite nao puder ser apagado; o fim do login nao desliga nem encerra chamadas."
+    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte sem ata; PUT pendente da 409 ai_login_in_progress sem gravar; banco reaberto sem aceite; login nao comeca se o aceite nao puder ser apagado; o fim do login nao desliga nem encerra chamadas."
 
   - id: AC-ATA-33
     rf: [RF-16]
@@ -2229,6 +2448,105 @@ acceptance_criteria:
     manual: "plan.md 9.7; bloqueia main, nao o merge na sandbox"
     command: "uv run pytest tests/unit/test_ai_docs.py -v"
     expected: "Exit 0; guia com a chave e o risco; o resultado real e registrado na #105, sem conta, codigo, endereco nem token."
+
+  # D14 (30/12): a ata so e gerada com IA.
+  - id: AC-ATA-41
+    rf: [RF-18]
+    ca: [CA-ATA-41]
+    description: "Sem IA, gravacao e arquivo importado geram so a transcricao."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_without_ai_saves_transcript_only"
+      - "tests/unit/test_ai_only_minutes.py::test_upload_and_reprocess_without_ai_follow_the_same_rule"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; completed, sem linha em minutes, 0 chamadas, ai_not_connected."
+
+  - id: AC-ATA-42
+    rf: [RF-09, RF-18]
+    ca: [CA-ATA-42]
+    description: "Falha da IA preserva a transcricao, sem ata de reserva."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_each_ai_failure_keeps_transcript_without_minutes"
+      - "tests/unit/test_ai_only_minutes.py::test_turn_off_during_or_before_save_keeps_transcript"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; transcricao salva, sem ata, motivo gravado, 1 chamada."
+
+  - id: AC-ATA-43
+    rf: [RF-18]
+    ca: [CA-ATA-43]
+    description: "Gerar sem IA e recusado e engine local nao existe."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_regenerate_without_ai_is_409_and_writes_nothing"
+      - "tests/unit/test_ai_only_minutes.py::test_engine_local_is_400"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; 409 ai_not_connected com o banco igual; 400 validation_error."
+
+  - id: AC-ATA-44
+    rf: [RF-10, RF-21]
+    ca: [CA-ATA-44]
+    description: "Falha ao gerar de novo nao apaga ata."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_failed_regenerate_without_minutes_is_not_generated"
+      - "tests/unit/test_ai_only_minutes.py::test_failed_regenerate_keeps_existing_minutes"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; not_generated sem ata; kept com o texto identico byte a byte."
+
+  - id: AC-ATA-45
+    rf: [RF-20]
+    ca: [CA-ATA-45]
+    description: "Conectar depois nao envia nada sem o clique; Gerar ata cria a ata."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_connecting_later_sends_nothing_until_generate"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; 0 chamadas ao ligar; o pedido cria a ata e limpa o motivo."
+
+  - id: AC-ATA-46
+    rf: [RF-21]
+    ca: [CA-ATA-46]
+    description: "Banco antigo migra sem mudar atas; reprocessar sem ata nova mantem a que existe."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_old_database_migrates_without_changing_minutes"
+      - "tests/unit/test_ai_only_minutes.py::test_reprocess_without_new_minutes_keeps_them"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; atas iguais, marcadas como da transcricao anterior."
+
+  - id: AC-ATA-47
+    rf: [RF-18]
+    ca: [CA-ATA-47]
+    description: "openai_compatible com erro ou bloqueado nao gera ata local."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_openai_compatible_failure_or_blocked_writes_no_minutes"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; sem ata; bloqueado nao faz HTTP; health local_extractive."
+
+  - id: AC-ATA-48
+    rf: [RF-19]
+    ca: [CA-ATA-48]
+    description: "A tela diz que sem IA ha so a transcricao e como conectar."
+    tests:
+      - "tests/unit/test_frontend_ai_only.py::test_no_local_engine_left"
+      - "tests/unit/test_frontend_ai_only.py::test_texts_of_d14"
+      - "tests/unit/test_frontend_ai_only.py::test_how_to_connect"
+      - "tests/integration/test_frontend_ai_minutes_browser.py::test_meeting_without_minutes_offers_connect_or_generate"
+    command: "uv run pytest tests/unit/test_frontend_ai_only.py tests/integration/test_frontend_ai_minutes_browser.py -v"
+    expected: "Exit 0; textos da D14.6, Conectar uma IA, alvos de 44 px, sem rolagem lateral."
+
+  - id: AC-ATA-49
+    rf: [RF-22]
+    ca: [CA-ATA-49]
+    description: "Exportar a transcricao sem ata; sai se o G2 cortar a RF-22."
+    tests:
+      - "tests/unit/test_ai_only_minutes.py::test_export_transcript_without_minutes"
+    command: "uv run pytest tests/unit/test_ai_only_minutes.py -v"
+    expected: "Exit 0; Markdown e JSON; 404 sem trechos."
+
+  - id: AC-ATA-50
+    rf: [RF-20]
+    ca: [CA-ATA-50]
+    description: "Conferencia real por @afcc2000: sem IA so transcricao; conectar e gerar."
+    tests: []
+    manual: "plan.md 10.7; conectar e gerar bloqueia o merge de N1 e N2; o resto bloqueia main"
+    command: "gh issue view 105 --repo afcc2000/cras-atas --comments"
+    expected: "Registro de @afcc2000 na #105, sem conta, codigo, endereco nem token."
 
   - id: AC-CI
     rf: []

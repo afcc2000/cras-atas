@@ -12,6 +12,7 @@
 - **Emenda G3 (29/12/2026, controle pelo celular e login do ChatGPT):** ver a §8 (D11, D12, CA-ATA-20 a 34; fatias `R1`, `R2`, `L1`, `L2`). **Onde divergir das §1 a §7, vale a §8.** Spec pelo [PR #245](https://github.com/afcc2000/cras-atas/pull/245), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
 - **Emenda G3 (29/12/2026, login do Claude pelo app):** ver a §9 (D13, CA-ATA-33 e 35 a 40; fatias `C1` e `C2`, depois de `L1` e `L2`). **Onde divergir das §1 a §8, vale a §9.** Spec pelo [PR #248](https://github.com/afcc2000/cras-atas/pull/248), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
 - **Emenda G3 (29/12/2026, consentimento durante o login):** ninguém liga um provedor enquanto o login dele está pendente. Muda a §8.4, os testes da CA-ATA-32 (§8.7), os riscos da §8.9 e as §9.3 e §9.6; a spec não muda. Quem implementa a `L1` ou a `C1` relê essas seções. Origem: [review do PR #250](https://github.com/afcc2000/cras-atas/pull/250#pullrequestreview-6554323022)
+- **Emenda G3 (30/12/2026, ata só com IA):** ver a §10 (D14, ADR-0021, CA-ATA-41 a 50; fatias `N1` e `N2`). **Onde divergir das §1 a §9, vale a §10**, inclusive na regra de que sem IA o app gera a ata no PC. Só vale depois do G2 da D14 e tem aprovação em um novo G3.
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9.
 
@@ -1967,4 +1968,272 @@ Não bloqueia o merge na sandbox; bloqueia `main`. Com `CRAS_AI_CLAUDE_LOGIN=tru
 - **Mais rápido:** `CRAS_AI_CLAUDE_LOGIN=false` no `.env` e reiniciar.
 - **Código, em um comando:** `git revert -m 1 --no-edit <C2> <C1>` na sandbox. Reverter `C2` e `C1` **antes** de `L2` ou `L1`.
 - **Banco:** nada a desfazer. A sessão feita no Claude Code continua; `claude auth logout` é ato do dono.
+- **Cache:** subir `CACHE_NAME` para um número nunca usado.
+
+## 10. Emenda de 30/12/2026: a ata só é gerada com IA (D14, ADR-0021)
+
+Decisão de `@afcc2000`: sem IA conectada, o app faz só a transcrição. O comportamento e os textos estão na spec D14; esta seção diz onde mexer. **Onde divergir das §1 a §9, vale a §10.**
+
+### 10.0 Situação e base
+
+- Base lida: `sandbox/visual-liquid-glass` @ `8db0fbfb5ac035c07482ebe736c4670d35a96930` (depois do PR #252) e conferida de novo em `006651a600dc011f43478844832a5be47424191c` (depois do PR #249, a `R2`, que só mudou tela, guias e testes dela; o cache passou a `v29`).
+- Em 30/12: `R2` integrada (PR #249); `L1` (PR #250) em draft, na 3ª tentativa; `L2`, `C1` e `C2` sem PR.
+- Esta seção vale depois do G2 da D14. Se o G2 mudar a spec, ela é refeita antes de qualquer código.
+- Quem recebe `N1` ou `N2` lê a spec D14 e esta §10 e reconfere os nomes citados já com a `L1` (na `N2`, também a `L2`) integrada. Números de linha não são citados de propósito.
+
+### 10.1 Spec × código da base (numeração própria)
+
+| # | Onde | Hoje | Como o plano resolve |
+| --- | --- | --- | --- |
+| 1 | `services/worker.py`: `ai_engine`, `local_minutes_generator`, `_generate_minutes`, `_fallback_minutes` | Sem IA ou com falha, ata do motor local | `minutes_engine()` devolve `None` sem IA; o fallback sai |
+| 2 | `worker.py`, `AiEpochChangedError` na gravação | Grava ata local com `turned_off` | Grava sem ata, motivo `turned_off` |
+| 3 | `db.py`: `save_pipeline_result`, `clear_pipeline_result` | Exigem ata ou apagam a que existe | Sem ata nova, a existente fica |
+| 4 | `routes/meetings.py`: regenerar | Sem IA, `engine: "local"` ou falha: motor local | `409 ai_not_connected`; `engine` só `active`; `kept` ou `not_generated` |
+| 5 | `routes/meetings.py`: exportar | `404` sem ata | Exporta a transcrição (RF-22, se o G2 mantiver) |
+| 6 | `services/minutes.py`: `OpenAICompatibleMinutesGenerator` | Fallback local por dentro | Levanta `ConnectorError` |
+| 7 | `routes/health.py`: `_minutes_engine` | `openai_compatible` aparece mesmo sem poder ser usado | Só aparece utilizável; senão `local_extractive` |
+| 8 | `frontend/js/views.js`, `renderMeetingMain` | Reunião `failed` mostra só o cartão de falha | Mostra também a ata, se houver (D14.5) |
+| 9 | Telas | Supõem ata depois de `completed` | `N2` trata reunião sem ata |
+| 10 | Corpo inválido | `main.py` responde `400 validation_error` | `engine: "local"` é `400`, não `422` |
+
+### 10.2 Arquivos que mudam
+
+| Caminho | Ação | Fatia | O que muda |
+| --- | --- | --- | --- |
+| `backend/cras_atas/config.py` | alterado | `N1` | `Settings.is_llm_usable()` |
+| `backend/cras_atas/schemas.py` | alterado | `N1` | Código de erro e campos novos (§10.3) |
+| `backend/cras_atas/db.py` | alterado | `N1` | Três colunas e gravação sem ata |
+| `backend/cras_atas/services/worker.py` | alterado | `N1` | `minutes_engine()`; sem fallback |
+| `backend/cras_atas/services/minutes.py` | alterado | `N1` | Adaptador sem fallback |
+| `backend/cras_atas/services/export.py` | alterado | `N1` | Exportar a transcrição; campos novos fora |
+| `backend/cras_atas/routes/meetings.py` | alterado | `N1` | Regenerar e exportar |
+| `backend/cras_atas/routes/health.py` | alterado | `N1` | `_minutes_engine` |
+| `.env.example` | alterado | `N1` | Comentário de "Geração da ata": sem IA não há ata. Fica na `N1` para `N2` e `C1` não dividirem arquivo |
+| `tests/unit/test_ai_only_minutes.py` | **novo** | `N1` | CA-ATA-41 a 47 e 49 |
+| `tests/unit/{test_ai_minutes_flow,test_ai_contracts,test_ai_routes,test_minutes_and_export,test_meetings_api,test_eta_and_unseen}.py` | alterado | `N1` | §10.5 |
+| `tests/integration/{test_ai_minutes_e2e,test_fullstack_e2e}.py` | alterado | `N1` | §10.5 |
+| `frontend/js/{views,app,ai-text,ai-settings,api}.js`, `frontend/index.html` | alterado | `N2` | §10.4 |
+| `frontend/sw.js` | alterado | `N2` | Só `CACHE_NAME`: maior já usado + 1 |
+| `frontend/css/app.css` | alterado, só se preciso | `N2` | Sem folha de estilo nova |
+| `README.md`, `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md` | alterado | `N2` | §10.4 |
+| `tests/unit/test_frontend_ai_only.py` | **novo** | `N2` | CA-ATA-48 |
+| `tests/unit/{test_ai_docs,test_frontend_ai_minutes,test_frontend_ai_settings,test_frontend_shell_cache,test_frontend_wave2_layout,test_frontend_wave3_progress}.py` | alterado | `N2` | §10.5 |
+| `tests/integration/{test_frontend_ai_minutes_browser,test_frontend_visual_browser,test_frontend_wave4_browser,browser_harness}.py` (e `visual_data.py`, se preciso) | alterado | `N2` | §10.5 |
+
+**Não mudam:** `main.py`, `auth.py`, `security_headers.py`, `services/ai/*`, `routes/ai.py`, `ata.md`, `PROVIDER_PROFILES`, o texto entre `aviso:inicio` e `aviso:fim`, `AI_CONSENT_VERSION`, `scripts/run_minutes_eval.py`, `pyproject.toml`, `uv.lock`.
+
+### 10.3 Contratos do servidor (fatia `N1`)
+
+**`config.py`**
+
+```python
+def is_llm_usable(self) -> bool:
+    return (
+        self.minutes_provider == "openai_compatible"
+        and bool(self.llm_model.strip())
+        and (self.is_llm_url_local() or self.allow_external_llm)
+    )
+```
+
+**`schemas.py`**
+
+| Item | Mudança |
+| --- | --- |
+| `ErrorCode` e `AI_HTTP_ERRORS` | `AI_NOT_CONNECTED = "ai_not_connected"`: `409`, "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata." |
+| `MinutesRegenerateRequest.engine` | `Literal["active"] = "active"` |
+| `MinutesRegenerateResponse` | `minutes: MinutesOut \| None = None`; `outcome` ganha `"not_generated"` |
+| `MinutesOut` | `from_previous_transcript: bool = False` |
+| `MeetingSummaryOut` | `has_minutes: bool = False` |
+| `MeetingDetailResponse` | `minutes_skip_reason: AIStatus \| Literal["ai_not_connected"] \| None = None`; `minutes_requested_provider: MinutesProvider \| None = None` |
+
+**`db.py`**
+
+- `init_db`: mesma forma das migrações atuais (`PRAGMA table_info`), com o SQL da D14.7.
+- `has_minutes` vem de `EXISTS(SELECT 1 FROM minutes m WHERE m.meeting_id = meetings.id)` em `_meeting_row` e em `list_meetings`, lido por `_meeting_out`.
+- `get_meeting_detail` preenche os dois campos novos; `_minutes_out` e `_write_minutes` leem e gravam `from_previous_transcript`.
+- `save_pipeline_result(meeting_id, speakers, segments, minutes: MinutesOut | None, *, expected_ai_epoch=None, requested_provider=None, skip_reason=None)`, numa transação só:
+  - com ata: como hoje, e limpa as duas colunas de `meetings`;
+  - sem ata: troca falantes e trechos, grava as duas colunas e, **se já havia ata**, mantém a linha, esvazia `evidence_segment_ids` e `owner_speaker_key` (o `owner_label` fica) e marca `from_previous_transcript = 1`.
+- `clear_pipeline_result` (reunião sem fala): se há ata, não apaga ata, trechos nem falantes; se não há, como hoje. Nos dois casos anula as duas colunas.
+- `set_minutes_skip(meeting_id, requested_provider, reason, expected_fingerprint)`: novo; impressão diferente levanta `MinutesChangedError`.
+- `update_speakers_and_propagate`: em ata `from_previous_transcript`, não troca nomes no texto nem `owner_label`. Falantes e trechos são renomeados como hoje.
+- `update_minutes` preserva a marca; `replace_minutes` grava `0` e limpa as duas colunas.
+
+**`services/worker.py`**
+
+```python
+@dataclass(frozen=True)
+class MinutesEngine:  # exatamente um dos dois campos preenchido
+    generator: MinutesGeneratorProtocol | None = None  # injetado (testes) ou .env
+    ai: tuple[MinutesProvider, int] | None = None      # (provedor, epoch) ligado no app
+```
+
+`minutes_engine(ai_runtime) -> MinutesEngine | None`, nesta ordem (substitui `ai_engine` e `local_minutes_generator`):
+
+1. gerador injetado: `generator`;
+2. `is_managed_by_env(settings)`: `generator` se `settings.is_llm_usable()`, senão `None`;
+3. sem `ai_runtime`: `None`;
+4. erro em `ai_runtime.active()`: log `minutes_engine_unreadable`, `None`;
+5. provedor em `AI_PROVIDERS`: `ai`; senão `None`.
+
+`_generate_minutes` devolve `(minutes | None, epoch, requested_provider, skip_reason)`:
+
+| Caso | Resultado |
+| --- | --- |
+| `None` | Sem etapa `generating_minutes`; motivo `ai_not_connected` |
+| Sucesso | A ata |
+| `ConnectorError` | `exc.code` |
+| `AiCancelledError` | `self._checkpoint`; se a reunião segue, `unknown` |
+| Outra exceção | `unavailable`, sem `exc_info` |
+| `AiEpochChangedError` na gravação | Grava de novo sem ata, `turned_off` |
+
+- `requested_provider`: o provedor da IA; `openai_compatible` no caminho do `.env`; `None` sem IA.
+- `_advance(GENERATING_MINUTES)` só quando há motor. `_set_paused` continua em volta da chamada.
+- `_fallback_minutes` sai. Log `minutes_skipped` (`meeting_id`, `provider`, `error_code`); `meeting_processed` só leva `provider` quando há ata.
+
+**`routes/meetings.py`, regenerar**
+
+- Ordem em `_check_regenerable(detail, worker, meeting_id, force, connected)`: `404` · `409 already_processing` · `409 minutes_not_ready` · `409 ai_not_connected` · `409 minutes_edited`. Depois, impressão e segunda conferência, como hoje; `409 ai_busy` continua em `_regenerate_with_ai`.
+- O caminho `generator` captura `ConnectorError` e `Exception` como o da IA.
+- Sucesso: `replaced`. Falha **com** ata: `kept`, nada gravado (`_kept_minutes`, qualquer provedor). Falha **sem** ata: `set_minutes_skip` e resposta `minutes: null`, `not_generated`, com `ai_error`.
+
+**Exportar** (`routes/meetings.py`, `services/export.py`)
+
+- Com ata: como hoje; `render_minutes_json` passa a excluir também `has_minutes` e `from_previous_transcript`.
+- Sem ata e com trechos: Markdown com título, data, participantes e falas; JSON com `meeting`, `speakers`, `"minutes": null` e `segments` (sempre, mesmo sem `include_transcript`). Arquivo `transcricao-<slug>`, ou `transcricao` se o slug for vazio. Sem trechos: `404`, como hoje.
+- Se o G2 cortar a RF-22: a rota não muda e saem este item, o `CA-ATA-49` e os botões da `N2`.
+
+**Adaptador** (`services/minutes.py`): sai o parâmetro `fallback`. Bloqueado ou sem modelo: `ConnectorError(unavailable)` sem HTTP; `httpx.TimeoutException`: `timeout`; `httpx.TransportError`: `network`; status HTTP de erro: `unavailable`; resposta que não passa na validação: `invalid_output`. `_request_payload` também exclui `has_minutes`. `LocalExtractiveMinutesGenerator` e `create_minutes_generator` ficam (avaliação e testes).
+
+**`routes/health.py`:** `openai_compatible` só quando `settings.is_llm_usable()`; senão `local_extractive`, `False`. Vale também no ramo sem runtime. Formato igual.
+
+### 10.4 Tela e documentos (fatia `N2`)
+
+Regra única: `conectada = health ? health.minutes_provider !== "local_extractive" : null` (`null`: PC fora do ar; vale o bloqueio atual de `data-requires-server`). Textos: tabela D14.6, sem perder item.
+
+| Onde | O que fazer |
+| --- | --- |
+| `views.js`, `renderDelivery` sem ata | Sem IA: texto e **Conectar uma IA** (rota de Ajustes), sem **Gerar ata**. Com IA: **Gerar ata** e a linha de envio. Com `minutes_skip_reason`: o texto do motivo (mesmos textos de motivo de `ai-text.js`) |
+| `views.js`, `renderDelivery` com ata | Sem IA: sai **Gerar a ata de novo**, entra **Conectar uma IA**; editar, copiar e exportar ficam. `from_previous_transcript`: "Ata feita com a transcrição anterior" |
+| `views.js`, `renderMeetingMain` | `failed` com ata: cartão de falha e a ata (ler, editar, exportar), sem gerar |
+| `views.js`: selo, cabeçalho, Histórico, aviso de término | `completed` e `has_minutes: false`: "Transcrição pronta" |
+| `views.js`, cartão de processamento e `app.js`, `minutesPlaceText` | Sem IA, sem o passo "Gerando a ata" e sem a frase sobre ata no PC |
+| `app.js`, `syncAiNotices` | Sem IA, o aviso antes de gravar e de importar (`consent-ai-notice`, `import-ai-notice`) |
+| `app.js`, `handleRegenerate` | `outcome: "not_generated"` (com `minutes: null`) e `409 ai_not_connected`; nunca enviar `engine: "local"` |
+| `views.js` e `app.js`, exportar e copiar sem ata | "Copiar transcrição" e "Exportar transcrição", pela mesma rota (RF-22) |
+| `ai-text.js` | `AI_HTTP_ERROR_TEXT` ganha `ai_not_connected`; saem `AI_LOCAL_ENGINE_LABEL` e os textos do motor local; ligado, desligado e depois de desligar conforme D14.6 |
+| `ai-settings.js` | Introdução e, quando nenhum provedor pode ser ligado, os três passos de "Como conectar" |
+| `views.js`, `ai-text.js`: Privacidade, "onde o texto é processado" e rodapé; `index.html` | Sem IA: "Nenhum (sem IA conectada)"; consentimento de gravação "... para transcrever e, com IA conectada, gerar a ata"; nada promete ata feita no PC |
+| `README.md`, `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md` | Sem IA só há transcrição; como conectar; falha não gera ata de reserva; atas antigas ficam. Sai a descrição do motor local como padrão e plano B |
+
+O atributo `data-ai-local-engine` e o botão dele saem. Atas antigas do PC continuam com o rótulo "Gerada no PC".
+
+### 10.5 Ordem do trabalho, fatias e testes que mudam
+
+```mermaid
+flowchart LR
+  L1["A: L1 login ChatGPT"] --> L2["B: L2 tela do login"]
+  R2["A: R2 tela do controle"] --> L2
+  L1 --> N1["B: N1 servidor, sem IA não há ata"]
+  N1 --> N2["C: N2 telas e guias"]
+  L2 --> N2
+  N1 --> C1["C: C1 servidor do login Claude"]
+  C1 --> C2["D: C2 tela do login Claude"]
+  N2 --> C2
+```
+
+| Fatia | Leva | Arquivos | Depende de | RFs / CAs | Risco | Perfil | Dono sugerido |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `N1` servidor D14 | B | §10.2 | `L1` | RF-18, 20, 21, 22; CA-ATA-41 a 47, 49 | alto | sênior | Dev-1 |
+| `N2` tela e guias D14 | C | §10.2 | `N1`, `L2` | RF-19, 20, 22; CA-ATA-48 | médio | padrão | Dev-2 |
+
+| Leva | Em paralelo | Sem arquivo em comum porque |
+| --- | --- | --- |
+| A | `L1` (em validação); `R2` já integrada | §8.6 |
+| B | `L2`, `N1` | `L2` é tela e guia; `N1` é servidor |
+| C | `N2`, `C1` | `N2` é tela e guia; `C1` é servidor (o `.env.example` da D14 saiu na `N1`) |
+| D | `C2` | Divide `ai-text.js`, `ai-settings.js` e `sw.js` com a `N2` |
+
+- A `C1` passa a depender também da `N1` (dividem `config.py`, `schemas.py` e `test_ai_contracts.py`); a `C2`, também da `N2`, e o `CACHE_NAME` dela é o da `N2` + 1. Vale sobre a §9.5.
+- Branches `feat/ata-ia-n1` e `-n2`. A `N2` nasce da branch da `N1` e o PR dela é rebaseado na sandbox depois que a `N1` entrar.
+- **Porta de entrada na sandbox:** `N1` e `N2` só são integradas depois de (1) a `L2` estar integrada e (2) `@afcc2000` confirmar na #105 que, no PC dele, conectou uma IA pelo app e gerou uma ata. Sem isso ficam em draft. `C1` e `C2` não esperam por essa porta, mas a `C1` sai da branch da `N1`.
+- O Maestro só integra a `N1` com a `N2` verde, e as duas no mesmo dia: entre uma e outra a tela antiga não trata reunião sem ata.
+- Gates de cada PR: QA, Revisor e CI verde no último commit.
+
+Ordem na `N1`: (1) `test_ai_only_minutes.py` falhando; (2) `config`, `schemas`, `db`; (3) `worker`; (4) `minutes.py`; (5) rotas, `export.py`, `health.py`; (6) testes liberados.
+
+**Testes existentes que mudam, só nisto** (testes novos à vontade):
+
+| Fatia | Arquivo | Mudança |
+| --- | --- | --- |
+| `N1`, `N2` | Qualquer teste que só precisava de uma ata para conferir outra coisa | Injetar `LocalExtractiveMinutesGenerator()` em `create_app` ou `_worker` (no `MockApi`, `has_minutes: True`), sem mudar asserções |
+| `N1` | `test_ai_minutes_flow.py` | Todo caso que espera ata local por falta ou falha de IA, ou usa `local_minutes_generator`, `ai_engine` ou `engine: "local"`, passa a esperar o da D14 |
+| `N1` | `test_ai_routes.py` | `test_flag_off_after_use_keeps_data_and_goes_local` e `test_other_cli_version_makes_zero_model_calls`: sem ata nova. `test_health_reflects_active_engine` (caso do `.env`): dar `llm_model` fictício. `test_env_provider_is_managed_even_without_external_llm`: health vira `("local_extractive", False)` |
+| `N1` | `test_ai_contracts.py` | `HTTP_ERRORS` ganha `ai_not_connected`; `engine="local"` passa a ser inválido; colunas novas na migração (`(None, None, 0, 0)`) |
+| `N1` | `test_minutes_and_export.py` | Os três casos de fallback do adaptador passam a esperar `ConnectorError` e nenhuma ata; podem ser renomeados |
+| `N1` | `test_eta_and_unseen.py` | O `503` simulado passa a levantar `ConnectorError`; a asserção sobre o que foi enviado fica |
+| `N1` | `test_meetings_api.py` | `test_speaker_rename_propagates_to_segments_minutes_and_export`: injetar o gerador. `test_no_speech_reprocess_clears_previous_minutes_and_segments`: passa a conferir que ata e trechos ficam (renomear o teste) |
+| `N1` | `test_ai_minutes_e2e.py`, `test_fullstack_e2e.py` | Casos que esperam fallback: sem ata e com motivo. `test_fullstack_wave1_contracts_and_no_speech_recovery` e `..._wave2_meeting_layout_...`: injetar o gerador |
+| `N2` | `test_ai_docs.py` | A frase e a expressão sobre "Gerar com o motor local" saem; passam a cobrar o texto da D14 |
+| `N2` | `test_frontend_ai_minutes.py`, `test_frontend_ai_settings.py`, `test_frontend_ai_minutes_browser.py` | Textos e botões do motor local saem; textos da D14.6 entram. Trecho do aviso e o SHA dele não mudam |
+| `N2` | `test_frontend_wave2_layout.py`, `test_frontend_wave3_progress.py`, `test_frontend_visual_browser.py`, `browser_harness.py` | Só o que depender de "Ata indisponível", de "Ata pronta" sem ata ou do passo "Gerando a ata" sem IA |
+| `N2` | `test_frontend_shell_cache.py` | Número novo |
+| `N2` | Teste de tela que aperta **Gerar ata** ou **Gerar ata novamente** (`test_frontend_wave4_browser.py`, `test_frontend_visual_browser.py`) | O `/health` do `MockApi` passa a ter IA ligada (`ai_health("claude")`), sem mudar asserções: sem IA a seção some, mas o literal continua no código |
+
+Os testes que o `spec-kit.yaml` cita mantêm o nome, mesmo quando o esperado muda (por exemplo `..._uses_local_...`); muda o corpo. Se outro teste existente quebrar por motivo diferente desses, o Dev para e devolve ao Maestro.
+
+### 10.6 Testes que provam
+
+Sem prefixo de arquivo, o teste é de `tests/unit/test_ai_only_minutes.py` (novo, com conector falso e dados fictícios).
+
+| CA / RF | Teste | Esperado |
+| --- | --- | --- |
+| CA-41, RF-18 | `::test_without_ai_saves_transcript_only` (sem runtime, IA desligada, login sem **Ligar**) | `completed`, trechos gravados, nenhuma linha em `minutes`, 0 chamadas, `ai_not_connected`, sem `generating_minutes` |
+| CA-41 | `::test_upload_and_reprocess_without_ai_follow_the_same_rule` | O mesmo pelas rotas HTTP |
+| CA-42, RF-18 | `::test_each_ai_failure_keeps_transcript_without_minutes` (cada código, resposta inválida, exceção, app fechando) | Transcrição salva, sem ata, motivo e provedor gravados, 1 chamada |
+| CA-42 | `::test_turn_off_during_or_before_save_keeps_transcript` | `turned_off`, sem ata |
+| CA-43 | `::test_regenerate_without_ai_is_409_and_writes_nothing` e `::test_engine_local_is_400` | `409 ai_not_connected` com o banco igual; `400 validation_error` |
+| CA-44, RF-21 | `::test_failed_regenerate_without_minutes_is_not_generated` e `::test_failed_regenerate_keeps_existing_minutes` (IA, local, editada com `force`) | `not_generated`; `kept` com a linha byte a byte igual |
+| CA-45, RF-20 | `::test_connecting_later_sends_nothing_until_generate` | Ligar não chama; o pedido cria a ata e limpa o motivo |
+| CA-46, RF-21 | `::test_old_database_migrates_without_changing_minutes` | Colunas criadas duas vezes sem erro; atas iguais |
+| CA-46 | `::test_reprocess_without_new_minutes_keeps_them` (sem IA, falha, sem fala) | Ata fica, marcada, sem evidência, `owner_label` mantido; renomear não a reescreve |
+| CA-47 | `::test_openai_compatible_failure_or_blocked_writes_no_minutes` | Sem ata; bloqueado não faz HTTP; health `local_extractive` |
+| CA-49, RF-22 | `::test_export_transcript_without_minutes` | Markdown e JSON; nome `transcricao-...`; `404` sem trechos |
+| CA-48, RF-19 | `test_frontend_ai_only.py::test_no_local_engine_left` | Sem `data-ai-local-engine` e sem "motor local" em `frontend/` |
+| CA-48 | `test_frontend_ai_only.py::test_texts_of_d14` e `::test_how_to_connect` | Textos de D14.6, **Conectar uma IA**, três passos |
+| CA-48 | `test_frontend_ai_minutes_browser.py::test_meeting_without_minutes_offers_connect_or_generate` | Sem IA não há **Gerar ata**; com IA há; `360x800` e `430x932` sem rolagem lateral, alvos de 44 px, `role="status"` |
+
+Comandos, todos com saída `0`:
+
+- `N1`: `uv run --locked pytest tests/unit/test_ai_only_minutes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_eta_and_unseen.py tests/integration/test_ai_minutes_e2e.py tests/integration/test_fullstack_e2e.py -v`
+- `N2`: `uv run --locked pytest tests/unit/test_frontend_ai_only.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_wave2_layout.py tests/unit/test_frontend_wave3_progress.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py tests/integration/test_frontend_ai_minutes_browser.py tests/integration/test_frontend_visual_browser.py tests/integration/test_frontend_wave4_browser.py tests/integration/test_frontend_alerts_browser.py -v` e `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all`
+- As duas: os comandos padrão da §8.7.
+
+### 10.7 Conferência manual (CA-ATA-50; só `@afcc2000`)
+
+No PC dele, com dados fictícios: (1) sem IA, gravar e ver só a transcrição e o aviso; (2) **Conectar uma IA**, entrar, **Ligar**; (3) voltar à reunião e **Gerar ata**; (4) desligar e abrir a ata: ela continua. Registrar na #105, sem conta, código, endereço ou token. A primeira metade da porta da §10.5 (conectar e gerar) é feita antes do merge; o resto bloqueia `main`.
+
+### 10.8 Riscos e alternativas
+
+**Passo mais arriscado:** reprocessar sem ata nova (`db.py`): um erro aqui apaga ata existente, sem volta. O `CA-ATA-46` cobre os três caminhos.
+
+| Risco | Mitigação |
+| --- | --- |
+| App fica sem ata para todos | Porta da §10.5; texto com o caminho para conectar; decisão sobre a flag padrão antes da `main` (ponto 29 da spec) |
+| CLI se atualiza e a versão deixa de ser aceita | Motivo na tela; transcrição preservada; versão nova exige evidência (D10) |
+| Teste antigo mascarado pelo gerador injetado | `test_ai_only_minutes.py` nunca injeta gerador nos casos sem IA |
+| Ata antiga mostrada como se fosse da transcrição nova | `from_previous_transcript` e aviso na tela |
+
+| Alternativa não escolhida | Por quê |
+| --- | --- |
+| Uma fatia só | Servidor e telas passam do que uma revisão consegue conferir |
+| Manter `ai_engine` e acrescentar um `if` no fim | Deixa o caminho local vivo em três lugares |
+| Apagar `LocalExtractiveMinutesGenerator` | É a base da avaliação e dos testes |
+| `N1` antes da `L2` | Deixaria o app sem ata para quem não usa terminal |
+
+### 10.9 Rollback
+
+- **Não há flag:** voltar atrás é reverter.
+- **Código, em um comando** (na sandbox): `git revert -m 1 --no-edit <N2> <N1>`. Se `C1` ou `C2` já entraram, reverter antes: `git revert -m 1 --no-edit <C2> <C1>`.
+- **Banco:** as três colunas ficam e o código anterior as ignora. Sem `DROP`. Reunião sem ata volta a oferecer **Gerar ata** com o motor local.
 - **Cache:** subir `CACHE_NAME` para um número nunca usado.
