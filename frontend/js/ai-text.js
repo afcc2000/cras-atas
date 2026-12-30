@@ -99,6 +99,7 @@ export const AI_HTTP_ERROR_TEXT = Object.freeze({
   ai_busy: "A IA já está em uso. Tente de novo em instantes.",
   minutes_changed: "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
   ai_test_too_soon: "Espere 30 segundos para testar de novo.",
+  rate_limited: "Muitas ações seguidas. Espere um minuto e tente de novo.",
 });
 
 export const AI_SETTINGS_TEXT = Object.freeze({
@@ -114,6 +115,17 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   checkedAt: (when) => `Última verificação: ${when}.`,
   neverChecked: "Nunca verificado.",
   pcOnly: "Faça isso no PC: ligar, verificar e testar só funcionam no computador onde o app roda.",
+  // D11: sem `canManage`, o cartão mostra o motivo do bloqueio; `pcOnly` fica de reserva.
+  manageBlocked: Object.freeze({
+    remote_disabled: "Para ligar pelo celular, ative uma vez no PC (veja o guia) e reinicie o app.",
+    pairing_required: "Configure o pareamento no PC para ligar pelo celular.",
+    public_access: "Pela internet pública, só dá para desligar.",
+    https_required: "Para ligar pelo celular, abra o app pelo endereço https do PC.",
+    cross_origin: "Para ligar, abra o app direto pelo endereço do PC.",
+  }),
+  // D11: explicação do aviso no celular, fora dos marcadores `aviso:` (o hash não muda).
+  phoneNotice: 'No celular: onde o aviso diz "este PC", é o computador onde o app roda.',
+  pairedConsent: (when) => `Ligada pelo celular em ${when}`,
   managedByEnv: "Definido no arquivo de configuração do PC.",
   consentOutdated: "O aviso da ata com IA mudou. Recarregue o app para ler o aviso novo antes de ligar.",
   staleOffline: "Sem conexão com o PC. Este é o último estado lido; as ações voltam com a conexão.",

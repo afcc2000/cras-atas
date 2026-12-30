@@ -23,6 +23,15 @@ import {
 } from "./ai-text.js";
 
 const AVAILABILITIES = Object.freeze(["ready", "experimental", "not_evaluated"]);
+// D11: únicos motivos que a tela reconhece; qualquer outro vira `null` e cai em `pcOnly`.
+const BLOCKED_REASONS = Object.freeze([
+  "remote_disabled",
+  "pairing_required",
+  "public_access",
+  "https_required",
+  "cross_origin",
+]);
+const LOCAL_HOSTNAMES = Object.freeze(["127.0.0.1", "localhost", "[::1]"]);
 
 // Versão do aviso que esta tela sabe mostrar. Provedor em teste tem aviso próprio (§4.12).
 function expectedConsentVersion(availability) {
@@ -52,6 +61,13 @@ function normalizeSettings(raw) {
   }
   const managedByEnv = raw.managed_by_env === true;
   const consentVersion = typeof raw.consent_version === "string" ? raw.consent_version : "";
+  const manageBlockedReason = BLOCKED_REASONS.includes(raw.manage_blocked_reason)
+    ? raw.manage_blocked_reason
+    : null;
+  const consentAt = typeof raw.consent_at === "string" ? raw.consent_at : null;
+  const consentOrigin = raw.consent_origin === "pc" || raw.consent_origin === "paired"
+    ? raw.consent_origin
+    : null;
   return {
     // Com o `.env` valendo, nenhum provedor desta aba escreve a ata (§4.6, regra 1).
     active: !managedByEnv && AI_PROVIDER_ORDER.includes(raw.active_provider)
@@ -59,6 +75,9 @@ function normalizeSettings(raw) {
       : null,
     managedByEnv,
     canManage: raw.can_manage === true,
+    manageBlockedReason,
+    consentAt,
+    consentOrigin,
     consentVersion,
     providers: AI_PROVIDER_ORDER.map((id) => normalizeProvider(
       id,
@@ -66,6 +85,26 @@ function normalizeSettings(raw) {
       consentVersion,
     )),
   };
+}
+
+// D11: `consent_at` vem em ISO com fuso; a tela mostra dd/mm e hh:mm no horário local.
+function formatPairedConsent(consentAt) {
+  if (typeof consentAt !== "string" || !consentAt) {
+    return null;
+  }
+  const date = new Date(consentAt);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const pad = (value) => String(value).padStart(2, "0");
+  const day = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${day} às ${time}`;
+}
+
+// D11: em qualquer host que não seja o loopback do PC, o aviso precisa da explicação.
+function isPhoneOrigin() {
+  return !LOCAL_HOSTNAMES.includes(location.hostname);
 }
 
 function externalLink({ text, href }) {
@@ -234,6 +273,12 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       className: "field-hint",
       text: item.checkedAt ? T.checkedAt(formatDateTime(item.checkedAt)) : T.neverChecked,
     }));
+    if (active && data.consentOrigin === "paired") {
+      const pairedAt = formatPairedConsent(data.consentAt);
+      if (pairedAt) {
+        lines.push(el("p", { className: "ai-consent-origin", text: T.pairedConsent(pairedAt) }));
+      }
+    }
 
     const buttons = [];
     if (data.canManage) {
@@ -251,8 +296,11 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
         lines.push(el("p", { className: "notice", text: T.consentOutdated }));
       }
     } else {
-      // Celular pareado (RF-11): vê o estado e desliga; o resto só no PC.
-      lines.push(el("p", { className: "ai-pc-only", text: T.pcOnly }));
+      // Celular pareado (RF-11): vê o estado e desliga; o motivo vem do servidor (D11).
+      lines.push(el("p", {
+        className: "ai-pc-only",
+        text: T.manageBlocked[data.manageBlockedReason] || T.pcOnly,
+      }));
     }
     if (active) {
       buttons.push(actionButton("off", provider));
@@ -681,6 +729,9 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
 
   function bind() {
     dom.intro.textContent = T.intro;
+    if (isPhoneOrigin()) {
+      dom.consentItems.before(el("p", { className: "ai-phone-note", text: T.phoneNotice }));
+    }
     dom.consentTraining.addEventListener("change", syncConnectivity);
     dom.consentCancel.addEventListener("click", giveUpConsent);
     dom.consentDialog.addEventListener("cancel", (event) => {

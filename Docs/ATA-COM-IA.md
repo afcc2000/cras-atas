@@ -32,13 +32,15 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 2. Confira a opção de treino da sua conta: [Claude](https://claude.ai/settings/data-privacy-controls) ou [ChatGPT](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance), no caminho "Settings > Data controls > Improve the model for everyone".
 3. Avise quem participa das reuniões que o texto será enviado à empresa escolhida.
 
-## Ligar (só no PC)
+## Ligar (no PC ou no celular pareado)
 
 1. Abra o app no próprio PC (`http://127.0.0.1:8420/`) e vá à aba "Ajustes", seção "Ata com IA".
 2. Toque em "Verificar" no provedor que quer usar.
 3. Toque em "Ligar" e leia o aviso.
 4. Marque "Conferi a opção de treino da minha conta". Sem essa marca, "Ligar" fica indisponível.
 5. Confirme em "Ligar". O foco começa em "Agora não", que fecha o aviso sem ligar nada.
+
+No celular pareado, os mesmos passos valem quando o [controle pelo celular pareado](#controle-pelo-celular-pareado) está ativo. No celular, acima do aviso aparece: `No celular: onde o aviso diz "este PC", é o computador onde o app roda.`
 
 ### O aviso diz
 
@@ -77,6 +79,70 @@ Se o arquivo de configuração do PC (`.env`) usa `CRAS_MINUTES_PROVIDER=openai_
 - As atas que a IA já escreveu continuam no seu PC.
 - Desligar não sai da sua conta. Para apagar o login do PC, rode no terminal `claude auth logout` ou `codex logout`.
 
+## Controle pelo celular pareado
+
+Por padrão, o celular pareado só vê o estado, gera atas e desliga. Para ele também **verificar**, **ligar** e **testar**, ative no `.env` do PC:
+
+```
+CRAS_AI_REMOTE_CONTROL=true
+```
+
+Reinicie o app no PC. Para voltar ao padrão, use `CRAS_AI_REMOTE_CONTROL=false` no `.env` e reinicie o app; o celular volta a só ver, gerar e desligar. Sem a flag, ligar pelo celular mostra um dos motivos abaixo.
+
+### As seis condições
+
+Ligar, verificar e testar pelo celular só funcionam quando as seis condições valem ao mesmo tempo:
+
+1. **Ativado no PC:** `CRAS_AI_REMOTE_CONTROL=true` no `.env` do PC e o app reiniciado.
+2. **Sessão pareada:** o celular está pareado e com sessão válida; o pareamento exige `CRAS_ACCESS_TOKEN` configurado no PC.
+3. **HTTPS:** a página é aberta pelo endereço `https` do PC (o Tailscale Serve). O HTTP da rede local não serve.
+4. **Mesma origem:** a página e a API usam o mesmo endereço, e o navegador envia `Sec-Fetch-Site: same-origin`.
+5. **Cabeçalho próprio:** cada ação leva `X-Cras-Local: 1`, que só o app envia.
+6. **Fora da internet pública:** a chamada não pode vir do Tailscale Funnel (cabeçalho `Tailscale-Funnel-Request`) nem de endereço público; só da tailnet privada.
+
+### Motivos na tela
+
+Quando o PC ou o celular não atende a uma condição, o cartão do provedor explica o motivo:
+
+| Motivo | Texto na tela |
+| --- | --- |
+| `remote_disabled` | Para ligar pelo celular, ative uma vez no PC (veja o guia) e reinicie o app. |
+| `pairing_required` | Configure o pareamento no PC para ligar pelo celular. |
+| `public_access` | Pela internet pública, só dá para desligar. |
+| `https_required` | Para ligar pelo celular, abra o app pelo endereço https do PC. |
+| `cross_origin` | Para ligar, abra o app direto pelo endereço do PC. |
+
+Sem um motivo reconhecido, aparece o aviso antigo: `Faça isso no PC: ligar, verificar e testar só funcionam no computador onde o app roda.` "Desligar" continua disponível no celular pareado em qualquer um desses casos.
+
+- **Limite:** o celular pode fazer até 10 ações de controle em 60 segundos (somando todos os aparelhos pareados). Ao passar, aparece: `Muitas ações seguidas. Espere um minuto e tente de novo.`
+- **Aceite pelo celular:** quando o aceite é dado no celular pareado, o cartão do provedor ligado mostra `Ligada pelo celular em dd/mm às hh:mm`, em qualquer aparelho, no horário local do aparelho que mostra.
+
+### O que continua exigindo o PC
+
+- Editar o `.env` e reiniciar o app (para ativar ou desativar a flag, trocar o token ou mudar o provedor).
+- Instalar o programa oficial e entrar na sua conta no terminal.
+- Gerar o QR code ou o código permanente de pareamento.
+- Sair da conta (`claude auth logout` ou `codex logout`).
+- Desligar o servidor ou remover o Tailscale Serve.
+
+### Celular perdido ou roubado
+
+1. Em qualquer aparelho com acesso ao app (ou no PC), abra a aba "Ajustes" e toque em "Desligar" para interromper a IA e as gerações em andamento.
+2. **Tire o celular do Tailscale** (na página de dispositivos da tailnet) para ele perder o acesso à rede.
+3. **Troque `CRAS_ACCESS_TOKEN` no `.env` do PC** e reinicie o app: todas as sessões pareadas antigas deixam de valer.
+4. Se quiser desligar o controle pelo celular de vez, deixe `CRAS_AI_REMOTE_CONTROL=false` no `.env` e reinicie o app.
+
+### Roteiro no celular real (CA-ATA-27)
+
+Depois desta fatia, com reuniões fictícias e sem registrar endereço ou token:
+
+1. No PC, no `.env`, configure `CRAS_AI_REMOTE_CONTROL=true` e `CRAS_ACCESS_TOKEN`.
+2. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
+3. No celular real, abra o endereço `https` do PC e conclua o pareamento.
+4. Na aba "Ajustes", toque em **Verificar**, **Ligar**, **Testar**, gere a ata de uma reunião fictícia e toque em **Desligar**.
+5. Abra o mesmo app pelo endereço `http` da rede local: o cartão mostra o motivo (`https_required`) e mantém **Desligar**.
+6. Registre o resultado na [#105](https://github.com/afcc2000/cras-atas/issues/105), sem endereço, código ou token.
+
 ## Teste experimental
 
 O dono do PC pode liberar o Claude e o ChatGPT só para teste, antes da aprovação oficial. A tela mostra "Em teste — qualidade não avaliada". As atas podem conter erros: use **só reuniões fictícias**.
@@ -93,7 +159,7 @@ O dono do PC pode liberar o Claude e o ChatGPT só para teste, antes da aprovaç
    Outra versão fica bloqueada, mesmo que seja mais nova. O app não atualiza nem volta a versão do programa.
 2. No arquivo `.env` do PC, escreva `CRAS_AI_EXPERIMENTAL=true` e deixe `CRAS_AI_CLAUDE_MODEL` e `CRAS_AI_CHATGPT_MODEL` vazios.
 3. Reinicie o app.
-4. Siga [Ligar](#ligar-só-no-pc). O aviso tem um item a mais, no topo, e o aceite vale só para o teste.
+4. Siga [Ligar](#ligar-no-pc-ou-no-celular-pareado). O aviso tem um item a mais, no topo, e o aceite vale só para o teste.
 
 A opção libera, mas não liga: a IA continua desligada até você aceitar o aviso na aba "Ajustes".
 
@@ -102,7 +168,7 @@ A opção libera, mas não liga: a IA continua desligada até você aceitar o av
 - O cartão do provedor, o resumo da aba e o aviso ao ligar mostram "Em teste — qualidade não avaliada".
 - A linha de envio e as confirmações terminam com a mesma frase.
 - A ata mostra `Gerada por Claude (em teste — qualidade não avaliada)` ou `Gerada por ChatGPT (em teste — qualidade não avaliada)`.
-- O celular pareado vê o rótulo, gera atas e desliga. Ligar, verificar e testar só funcionam no PC.
+- O celular pareado vê o rótulo, gera atas e desliga. Com o [controle pelo celular pareado](#controle-pelo-celular-pareado) ativo, também verifica, liga e testa; sem ele, essas ações continuam exigindo o PC.
 
 ### Desligar o teste
 
