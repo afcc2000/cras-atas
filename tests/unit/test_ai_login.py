@@ -9,7 +9,10 @@ from __future__ import annotations
 import io
 import json
 import logging
+import sqlite3
+import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +36,7 @@ from tests.unit.test_ai_routes import (
 from cras_atas.db import AISettings
 from cras_atas.logging_utils import FIELDS_ATTR, JsonFormatter
 from cras_atas.schemas import AIStatus
+from cras_atas.services.ai import runtime as runtime_module
 from cras_atas.services.ai.codex_login import OFFICIAL_URL, CodexLogin
 from cras_atas.services.ai.connector import CliConnector
 from cras_atas.services.ai.runtime import AiRuntime
@@ -299,6 +303,100 @@ def test_chatgpt_turned_on_during_login_is_turned_off_again(tmp_path: Path) -> N
         _wait_state(pc, "succeeded")
         row = _db(app).get_ai_settings()
         assert (row.active_provider, row.consent_version, row.consent_origin) == (None,) * 3
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_put_while_login_finishes_does_not_survive_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Um `PUT` entre a ultima limpeza e o `succeeded` nao pode ficar valendo."""
+    fake = _fake(tmp_path, completed=True, delay=0.5)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    paused, resume = threading.Event(), threading.Event()
+    real_log = runtime_module.log_event
+
+    def pausing_log(logger: Any, event: str, **fields: Any) -> None:
+        if event == "ai_login_finished":
+            paused.set()
+            resume.wait(10)
+        real_log(logger, event, **fields)
+
+    monkeypatch.setattr(runtime_module, "log_event", pausing_log)
+    seen: list[str] = []
+
+    def put() -> None:
+        _runtime(app).turn_on("chatgpt", "2026-12-exp")
+        seen.append(_runtime(app).login.snapshot().state)
+
+    thread = threading.Thread(target=put)
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        assert paused.wait(10)
+        thread.start()
+        thread.join(1)
+        resume.set()
+        thread.join(10)
+        _wait_state(pc, "succeeded")
+        row = _db(app).get_ai_settings()
+        # So vale o aceite gravado depois de o login aparecer como concluido.
+        assert seen == ["succeeded"] or (row.active_provider, row.consent_at) == (None, None)
+    finally:
+        resume.set()
+        _runtime(app).shutdown()
+
+
+def test_cleanup_write_failure_is_not_success_and_stays_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _fake(tmp_path, completed=True, delay=1.5)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+
+    def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise sqlite3.OperationalError("database is locked")
+
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        _runtime(app).turn_on("chatgpt", "2026-12-exp")
+        with monkeypatch.context() as patch:
+            patch.setattr(_db(app), "disable_ai", broken)
+            body = _wait_state(pc, "failed")
+        assert body["error_code"] == "unavailable"
+        # O aceite antigo ficou no banco, mas o app nao o usa.
+        assert _runtime(app).active()[0].value == "local_extractive"
+        state = pc.get("/api/v1/ai").json()
+        assert (state["active_provider"], state["consent_at"]) == (None, None)
+        # Desligar apaga o aceite antigo; so um `PUT` novo liga outra vez.
+        assert pc.delete("/api/v1/ai/active").status_code == 200
+        row = _db(app).get_ai_settings()
+        assert (row.active_provider, row.consent_version, row.consent_at) == (None,) * 3
+        assert pc.put("/api/v1/ai/active", json=_exp_consent("chatgpt")).status_code == 200
+        assert pc.get("/api/v1/ai").json()["active_provider"] == "chatgpt"
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_expires_at_counts_from_the_start_of_the_login(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+
+    class Late(_Clock):
+        """O codigo so chega 20 s depois do inicio."""
+
+        calls = 0
+
+        def __call__(self) -> float:
+            self.calls += 1
+            return self.now if self.calls == 1 else self.now + 20
+
+    _runtime(app).login = CodexLogin(clock=Late())
+    try:
+        before = datetime.now().astimezone()
+        body = _pc(app).post(URL).json()
+        left = (datetime.fromisoformat(body["expires_at"]) - before).total_seconds()
+        assert 878 <= left <= 882
     finally:
         _runtime(app).shutdown()
 
