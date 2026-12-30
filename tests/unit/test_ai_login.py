@@ -10,7 +10,9 @@ import io
 import json
 import logging
 import sqlite3
+import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -38,7 +40,7 @@ from cras_atas.schemas import AIStatus
 from cras_atas.services.ai import runtime as runtime_module
 from cras_atas.services.ai.codex_login import OFFICIAL_URL, CodexLogin
 from cras_atas.services.ai.connector import CliConnector
-from cras_atas.services.ai.runtime import AiRuntime
+from cras_atas.services.ai.runtime import AiRuntime, _Call
 
 URL = "/api/v1/ai/chatgpt/login"
 CODE = "ABCD-" + "1234"
@@ -427,6 +429,150 @@ def test_login_end_does_not_touch_the_choice(
         assert _db(app).get_ai_settings().active_provider == "chatgpt"
     finally:
         _runtime(app).shutdown()
+
+
+class _PausedChoice:
+    """Trava da escolha que roda `before` ou `after` uma vez, fora dela: a ordem e exata."""
+
+    def __init__(
+        self, before: Callable[[], None] | None = None, after: Callable[[], None] | None = None
+    ) -> None:
+        self._lock = threading.Lock()
+        self._before, self._after = before, after
+
+    def __enter__(self) -> None:
+        action, self._before = self._before, None
+        if action is not None:
+            action()
+        self._lock.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self._lock.release()
+        action, self._after = self._after, None
+        if action is not None:
+            action()
+
+
+@pytest.mark.parametrize("point", ["preflight", "before_lock", "before_process"])
+def test_canceled_login_never_erases_a_newer_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, point: str
+) -> None:
+    """Cancelar, aceitar de novo e so entao retomar o `POST` antigo, em cada ponto dele."""
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    confirmed: list[AISettings] = []
+    assert _put(pc, "chatgpt").status_code == 200
+    events = _events(monkeypatch)
+
+    def cancel_and_accept() -> None:
+        assert other.delete(URL).json()["state"] == "canceled"
+        assert _put(other, "chatgpt").status_code == 200
+        confirmed.append(_db(app).get_ai_settings())
+        events.clear()
+
+    real_preflight, real_start = runtime._preflight_login, runtime.login.start
+
+    def preflight(*args: Any) -> Any:
+        result = real_preflight(*args)
+        cancel_and_accept()
+        return result
+
+    def start(*args: Any) -> Any:
+        cancel_and_accept()
+        return real_start(*args)
+
+    if point == "preflight":
+        monkeypatch.setattr(runtime, "_preflight_login", preflight)
+    elif point == "before_lock":
+        monkeypatch.setattr(runtime, "_choice", _PausedChoice(before=cancel_and_accept))
+    else:
+        monkeypatch.setattr(runtime.login, "start", start)
+    try:
+        assert pc.post(URL).json()["state"] == "canceled"
+        assert [_db(app).get_ai_settings()] == confirmed
+        assert confirmed[0].active_provider == "chatgpt"
+        assert events == []  # nem `ai_disabled` nem `ai_login_started` do pedido cancelado
+        assert _processes(fake) == 0
+        assert Database(_db(app).db_path).get_ai_settings() == confirmed[0]  # reinicio
+    finally:
+        runtime.shutdown()
+
+
+def test_late_login_request_respects_the_login_that_just_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O `POST` leu `session_expired`; antes da reserva, outro login conclui e ha novo aceite."""
+    fake = _fake(tmp_path, status=LOGGED, completed=True)
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    _db(app).save_ai_provider_status("chatgpt", AIStatus.SESSION_EXPIRED)
+    confirmed: list[AISettings] = []
+    real_reserve = runtime.login.reserve
+
+    def reserve() -> str | None:
+        monkeypatch.setattr(runtime.login, "reserve", real_reserve)
+        assert other.post(URL).status_code == 200
+        _wait_state(other, "succeeded")
+        assert _put(other, "chatgpt").status_code == 200
+        confirmed.append(_db(app).get_ai_settings())
+        return real_reserve()
+
+    monkeypatch.setattr(runtime.login, "reserve", reserve)
+    try:
+        assert _code(pc.post(URL)) == "ai_already_connected"
+        assert [_db(app).get_ai_settings()] == confirmed
+        assert _processes(fake) == 1
+        assert pc.get(URL).json()["state"] == "succeeded"
+    finally:
+        runtime.shutdown()
+
+
+@pytest.mark.parametrize("old", ["turn_off", "turn_on"])
+def test_old_choice_does_not_stop_calls_of_a_newer_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str
+) -> None:
+    app, _ = _login_app(tmp_path, _fake(tmp_path))
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    assert _put(pc, "chatgpt").status_code == 200
+    before, newer = _Call("generate", provider="chatgpt"), _Call("generate", provider="chatgpt")
+    runtime._register(before)
+
+    def accept_and_generate() -> None:
+        assert _put(other, "chatgpt").status_code == 200
+        runtime._register(newer)
+
+    monkeypatch.setattr(runtime, "_choice", _PausedChoice(after=accept_and_generate))
+    response = pc.delete("/api/v1/ai/active") if old == "turn_off" else _put(pc, "claude")
+    assert response.status_code == 200
+    assert (before.reason, newer.reason) == ("turned_off", None)
+    assert _db(app).get_ai_settings().active_provider == "chatgpt"
+
+
+def test_login_that_cannot_open_its_thread_does_not_stay_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    runtime = _runtime(app)
+    real_start = threading.Thread.start
+
+    def no_thread(thread: threading.Thread) -> None:
+        if thread.name == "ai-login":
+            raise RuntimeError("can't start new thread")
+        real_start(thread)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", no_thread)
+        with pytest.raises(RuntimeError):
+            runtime.start_login("pc")
+    assert runtime.login.snapshot().state == "idle"
+    assert _put(_pc(app), "chatgpt").status_code == 200
+    assert _processes(fake) == 0
+    runtime.shutdown()
 
 
 def test_expires_at_counts_from_the_start_of_the_login(tmp_path: Path) -> None:
