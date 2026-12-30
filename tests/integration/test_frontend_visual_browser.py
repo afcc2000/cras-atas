@@ -5746,7 +5746,7 @@ const ordered = order.slice(1).every((node,i) =>
   node && (order[i].compareDocumentPosition(node) & 4));
 const row = dialog.querySelector(".dialog-actions > .btn-row");
 const hintAfterRow = checkHint.previousElementSibling === row;
-await waitFor(() => byId("consent-ai-notice").checkVisibility() === __AI__, "linha IA");
+await waitFor(() => byId("consent-ai-notice").checkVisibility() === true, "linha IA");
 const hint = start.getAttribute("aria-describedby");
 const focused = doc.activeElement === check;
 const enter = new Promise(resolve => doc.addEventListener("keyup", e => resolve(e.isTrusted),

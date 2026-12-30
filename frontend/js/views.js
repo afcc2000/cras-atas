@@ -568,7 +568,6 @@ function hasProgressPct(value) {
 export function renderProcessingCard(
   meeting,
   { onReprocess, onDelete, canRequestNotification = null, onRequestNotification = null },
-  { health = null } = {},
 ) {
   const failed = meeting.status === "failed";
   const noSpeech = failed && meeting.error_code === "no_speech_detected";
@@ -648,9 +647,8 @@ export function renderProcessingCard(
       }),
       el("p", {
         className: "field-hint",
-        text: health && health.minutes_provider === "local_extractive"
-          ? "Você pode fechar esta tela; o processamento continua no PC e a transcrição aparece no Histórico."
-          : "Você pode fechar esta tela; o processamento continua no PC e a ata aparece no Histórico.",
+        dataset: { processingExitHint: "" },
+        text: "Você pode fechar esta tela; o processamento continua no PC e a ata aparece no Histórico.",
       }),
     );
     // Aviso do sistema (RF-07, CA-31.3): botão só com suporte e permissão ainda não decidida
@@ -1047,7 +1045,14 @@ export function renderMeetingMain(
   });
   const connected = health ? health.minutes_provider !== "local_extractive" : null;
   if (meeting.status !== "completed") {
-    container.append(renderProcessingCard(meeting, handlers, { health }));
+    const processingCard = renderProcessingCard(meeting, handlers);
+    if (connected === false) {
+      const exitHint = processingCard.querySelector("[data-processing-exit-hint]");
+      if (exitHint) {
+        exitHint.textContent = "Você pode fechar esta tela; o processamento continua no PC e a transcrição aparece no Histórico.";
+      }
+    }
+    container.append(processingCard);
     // D14.5: se o reprocessamento falhou mas já havia ata, mostra também a ata (sem gerar).
     if (meeting.status === "failed" && detail.minutes) {
       renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript, health });
@@ -1475,11 +1480,11 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
 
 function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false, health = null } = {}) {
   clear(container);
-  const { meeting, minutes, segments } = detail;
+  const { minutes, segments } = detail;
   if (!minutes) {
     const connected = health ? health.minutes_provider !== "local_extractive" : null;
-    const skipReason = meeting && meeting.minutes_skip_reason;
-    const requestedProvider = meeting && meeting.minutes_requested_provider;
+    const skipReason = detail.minutes_skip_reason;
+    const requestedProvider = detail.minutes_requested_provider;
     const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
     const message = skipReason && skipReason !== "ai_not_connected"
       ? minutesSkippedText(requestedProvider, skipReason)

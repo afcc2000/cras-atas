@@ -743,6 +743,8 @@ NO_MINUTES_TARGETS = {
                             {"text": "Processar novamente"}, "ai-send-notice-processing"),
 }
 
+NO_AI_NOTICE = "Sem IA conectada: você terá só a transcrição, sem ata."
+
 NO_MINUTES_JS = COMMON_JS + r"""
 const SPEC = __SPEC__;
 const visible = (node) => Boolean(node) && !node.hidden && !node.closest("[hidden]");
@@ -978,12 +980,14 @@ def _recording_spec(provider: str | None, mode: str) -> tuple[dict[str, Any], di
     asks_tap = {"creates": 0, "has_t1": True, "has_failure": False, "retry_focused": True}
     sent = {"creates": 1, "has_t1": False}
     expected: dict[str, Any] = {"dialog_at_once": True, "start_enabled": True,
-                                "mic_before_next_task": 1, "consent_notice": ""}
+                                "mic_before_next_task": 1,
+                                "consent_notice": NO_AI_NOTICE}
     if mode == "retido":
         # /health responde com o diálogo aberto: o confirmar só libera depois, com o T1 na tela.
         spec.update(config={"health": health, "meetings": [], "hold": ["/health"]},
                     release="consent")
-        expected.update(start_disabled_while_waiting=True, consent_notice=t1, after_stop=sent,
+        expected.update(start_disabled_while_waiting=True,
+                        consent_notice=t1 or NO_AI_NOTICE, after_stop=sent,
                         retries=[])
     elif mode == "lento":
         # /health não responde: o confirmar libera sozinho depois do limite; a gravação segue e
@@ -1248,9 +1252,9 @@ def test_import_form_warns_before_upload(browser: Path, before: str | None,
                     "file_kept": True,
                 }
             else:
-                expected_first = {"creates": 1, "line": "", "described": False}
+                expected_first = {"creates": 1, "line": NO_AI_NOTICE, "described": True}
             expected = {
-                "line_at_start": send_notice(before) if before else "",
+                "line_at_start": send_notice(before) if before else NO_AI_NOTICE,
                 "first": expected_first,
                 # IA desligada: o 1º toque já envia (a API simulada recusa) e o 2º envia de novo.
                 "second": {"creates": 1 if after is not None else 2},
@@ -1381,7 +1385,7 @@ if (SPEC.pc) {
 await step("gravar");
 win.location.hash = "#/gravar";
 const importLine = doc.getElementById("import-ai-notice");
-await waitFor(() => visible(importLine), "linha do importar");
+await waitFor(() => importLine.textContent.includes("será enviado"), "linha do importar");
 out.import_line = importLine.textContent;
 out.consent_line = doc.getElementById("consent-ai-notice").textContent;
 
@@ -1584,7 +1588,7 @@ def test_experimental_state_source(browser: Path, mode: str, in_test: bool | Non
                           .replace("__SPEC__", json.dumps(spec)), timeout=45)
     line = f"{send_notice(provider)} {TEST_LABEL}." if in_test else send_notice(provider)
     assert got == {
-        "line": line if ai_on else "",
+        "line": line if ai_on else NO_AI_NOTICE,
         "origin": "Gerada por Claude (em teste — qualidade não avaliada)",
         "asked": ai_on,
         "offline": False,
@@ -1593,7 +1597,7 @@ def test_experimental_state_source(browser: Path, mode: str, in_test: bool | Non
     }
 
 
-NO_MINUTES_JS = COMMON_JS + r"""
+D14_NO_MINUTES_JS = COMMON_JS + r"""
 const SPEC = __SPEC__;
 await configure(SPEC.config);
 const win = await openApp(`#/reuniao/${SPEC.meeting_id}`, SPEC.viewport);
@@ -1629,7 +1633,7 @@ def test_meeting_without_minutes_offers_connect_or_generate(
     item = meeting_detail(MEETING_ID)
     item["minutes"] = None
     item["meeting"]["has_minutes"] = False
-    item["meeting"]["minutes_skip_reason"] = "ai_not_connected"
+    item["minutes_skip_reason"] = "ai_not_connected"
     config = {
         "health": ai_health(provider),
         "meetings": [item],
@@ -1642,7 +1646,7 @@ def test_meeting_without_minutes_offers_connect_or_generate(
     }
     with browser_harness(browser) as harness:
         harness.api = ExperimentalAiMockApi()
-        script = (NO_MINUTES_JS
+        script = (D14_NO_MINUTES_JS
                   .replace("__VIEWPORT__", _viewport(width, height))
                   .replace("__SPEC__", json.dumps(spec)))
         got = harness.run(script, timeout=45)

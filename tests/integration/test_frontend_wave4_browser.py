@@ -77,9 +77,20 @@ REPROCESS_BUTTON = {"selector": "#btn-reprocess-confirm"}
 REGENERATE_BUTTON = {"text": "Gerar ata novamente"}
 
 
+AI_HEALTH = {
+    **default_health(),
+    "minutes_provider": "claude",
+    "external_llm_active": True,
+}
+AI_SEND = " O texto desta reunião será enviado à Anthropic para escrever a ata."
+
+
 def scenario(**detail: Any) -> dict[str, Any]:
     conflicts = detail.pop("conflicts", 0)
+    ai = detail.pop("ai", False)
     config: dict[str, Any] = {"meetings": [meeting_detail(MEETING_ID, **detail)]}
+    if ai:
+        config["health"] = AI_HEALTH
     if conflicts:
         config["regenerate_conflicts"] = {MEETING_ID: conflicts}
     return config
@@ -122,26 +133,65 @@ GROUPS: dict[str, list[dict[str, Any]]] = {
              focus_on_button=True, unchanged=True),
     ],
     "gerar ata": [
-        case("G1 ata sem edição, confirma", scenario(), REGENERATE_BUTTON, mode="touch",
-             answers=["confirm"], dialogs=[SIMPLE_MINUTES], replace=[False]),
-        case("G2 ata editada, confirma", scenario(edited=True), REGENERATE_BUTTON,
-             mode="keyboard", answers=["confirm"], dialogs=[STRONG_REGENERATE], replace=[True]),
-        case("G3 edição aberta, confirma", scenario(), REGENERATE_BUTTON, mode="touch",
-             prep=("edit",), answers=["confirm"], dialogs=[STRONG_REGENERATE], replace=[True],
+        case("G1 ata sem edição, confirma", scenario(ai=True), REGENERATE_BUTTON, mode="touch",
+             answers=["confirm"],
+             dialogs=[{**SIMPLE_MINUTES, "message": SIMPLE_MINUTES["message"] + AI_SEND}],
+             replace=[False]),
+        case("G2 ata editada, confirma", scenario(ai=True, edited=True), REGENERATE_BUTTON,
+             mode="keyboard", answers=["confirm"],
+             dialogs=[{**STRONG_REGENERATE,
+                       "message": (
+                           "Seu texto será substituído por uma ata nova do Claude. "
+                           "Se a IA falhar, seu texto fica como está." + AI_SEND
+                       )}],
+             replace=[True]),
+        case("G3 edição aberta, confirma", scenario(ai=True), REGENERATE_BUTTON, mode="touch",
+             prep=("edit",), answers=["confirm"],
+             dialogs=[{**STRONG_REGENERATE,
+                       "message": (
+                           "Seu texto será substituído por uma ata nova do Claude. "
+                           "Se a IA falhar, seu texto fica como está." + AI_SEND
+                       )}],
+             replace=[True],
              editor_open=False),
-        case("G4 sem ata, Gerar ata", scenario(minutes=False), {"text": "Gerar ata"},
+        case("G4 sem ata, Gerar ata", scenario(ai=True, minutes=False), {"text": "Gerar ata"},
              mode="touch", answers=[], dialogs=[], replace=[False]),
-        case("G5 409 de outro aparelho, cancela", scenario(conflicts=1), REGENERATE_BUTTON,
+        case("G5 409 de outro aparelho, cancela", scenario(ai=True, conflicts=1), REGENERATE_BUTTON,
              mode="touch", answers=["confirm", "cancel"],
-             dialogs=[SIMPLE_MINUTES, STRONG_REGENERATE], replace=[False], focus_on_button=True),
-        case("G6 409 de outro aparelho, confirma", scenario(conflicts=1), REGENERATE_BUTTON,
+             dialogs=[
+                 {**SIMPLE_MINUTES, "message": SIMPLE_MINUTES["message"] + AI_SEND},
+                 {**STRONG_REGENERATE,
+                  "message": (
+                      "Seu texto será substituído por uma ata nova do Claude. "
+                      "Se a IA falhar, seu texto fica como está." + AI_SEND
+                  )},
+             ],
+             replace=[False], focus_on_button=True),
+        case("G6 409 de outro aparelho, confirma", scenario(ai=True, conflicts=1),
+             REGENERATE_BUTTON,
              mode="keyboard", answers=["confirm", "confirm"],
-             dialogs=[SIMPLE_MINUTES, STRONG_REGENERATE], replace=[False, True]),
-        case("G7 ata editada, cancela", scenario(edited=True), REGENERATE_BUTTON, mode="touch",
-             answers=["cancel"], dialogs=[STRONG_REGENERATE], replace=[], focus_on_button=True,
+             dialogs=[
+                 {**SIMPLE_MINUTES, "message": SIMPLE_MINUTES["message"] + AI_SEND},
+                 {**STRONG_REGENERATE,
+                  "message": (
+                      "Seu texto será substituído por uma ata nova do Claude. "
+                      "Se a IA falhar, seu texto fica como está." + AI_SEND
+                  )},
+             ],
+             replace=[False, True]),
+        case("G7 ata editada, cancela", scenario(ai=True, edited=True), REGENERATE_BUTTON,
+             mode="touch", answers=["cancel"],
+             dialogs=[{**STRONG_REGENERATE,
+                       "message": (
+                           "Seu texto será substituído por uma ata nova do Claude. "
+                           "Se a IA falhar, seu texto fica como está." + AI_SEND
+                       )}],
+             replace=[], focus_on_button=True,
              unchanged=True),
-        case("G8 ata sem edição, Esc", scenario(), REGENERATE_BUTTON, mode="keyboard",
-             answers=["escape"], dialogs=[SIMPLE_MINUTES], replace=[], focus_on_button=True,
+        case("G8 ata sem edição, Esc", scenario(ai=True), REGENERATE_BUTTON, mode="keyboard",
+             answers=["escape"],
+             dialogs=[{**SIMPLE_MINUTES, "message": SIMPLE_MINUTES["message"] + AI_SEND}],
+             replace=[], focus_on_button=True,
              unchanged=True),
     ],
     "tela de falha": [
@@ -574,6 +624,7 @@ def test_second_confirmation_never_takes_over_an_open_dialog(browser: Path) -> N
     ``regenerate force:true`` juntos.
     """
     config = {
+        "health": AI_HEALTH,
         "meetings": [meeting_detail(MEETING_ID)],
         "regenerate_conflicts": {MEETING_ID: 1},
         "hold": [REGENERATE_PATH],
@@ -615,6 +666,7 @@ def test_late_response_leaves_the_other_meeting_alone(browser: Path) -> None:
     em "Carregando reunião…". No gerar a ata, o ``409`` de A abria o diálogo forte sobre a B.
     """
     base = {
+        "health": AI_HEALTH,
         "meetings": [
             meeting_detail(MEETING_ID),
             meeting_detail(OTHER_ID, title=OTHER_TITLE),

@@ -524,10 +524,47 @@ async function refreshHealth() {
   refreshAuthUi();
   syncAsrControls();
   if (nextConnected !== previousConnected && state.detail && !state.editing && !dom.meetingView.hidden) {
-    renderCurrentMeeting();
+    syncMeetingAiActions(nextConnected);
   }
   syncAiNotices();
   return failure;
+}
+
+// Atualiza só os botões dependentes de IA quando `/health` muda, sem fechar acordeões nem
+// perder foco, player ou diálogo aberto.
+function syncMeetingAiActions(connected) {
+  if (!state.detail || !state.detail.minutes) {
+    renderCurrentMeeting();
+    return;
+  }
+  const heading = dom.meetingView.querySelector("#regenerate-heading");
+  const section = heading && heading.closest("section");
+  const row = section && section.querySelector(".btn-row");
+  if (!section || !row) {
+    return;
+  }
+  const description = heading.nextElementSibling;
+  if (description) {
+    description.textContent = connected === false
+      ? "Sem IA conectada, não é possível gerar uma nova ata. A ata atual continua salva."
+      : "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição.";
+  }
+  if (connected === false) {
+    const link = views.el("a", {
+      className: "button-link",
+      attrs: { href: "#/configuracoes" },
+      text: "Conectar uma IA",
+    });
+    row.replaceChildren(link);
+  } else {
+    const button = views.el("button", {
+      text: "Gerar ata novamente",
+      attrs: { type: "button" },
+      dataset: { requiresServer: "" },
+      on: { click: (event) => meetingHandlers.onRegenerate(event.currentTarget) },
+    });
+    row.replaceChildren(button);
+  }
 }
 
 // --- Avisos da ata com IA (F2, §4.9) -----------------------------------------------------------
@@ -2404,8 +2441,8 @@ async function handleRegenerate(button) {
     }
     // D14: sem ata e com falha da IA, a reunião fica só com a transcrição e o motivo.
     if (result.outcome === "not_generated") {
-      state.detail.meeting.minutes_skip_reason = result.ai_error || null;
-      state.detail.meeting.minutes_requested_provider = minutesProviderId();
+      state.detail.minutes_skip_reason = result.ai_error || null;
+      state.detail.minutes_requested_provider = minutesProviderId();
       renderCurrentMeeting();
       showAlert(minutesSkippedText(minutesProviderId(), result.ai_error));
       return;

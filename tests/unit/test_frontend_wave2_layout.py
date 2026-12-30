@@ -110,7 +110,8 @@ def test_render_meeting_main_puts_minutes_first_then_three_closed_accordions():
     _assert_in_order(main, (
         "container.append(meetingHeader(meeting, { minutes: detail.minutes }));",
         'if (meeting.status !== "completed") {',
-        "container.append(renderProcessingCard(meeting, handlers, { health }));",
+        "const processingCard = renderProcessingCard(meeting, handlers);",
+        "container.append(processingCard);",
         "return;",
         "renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript, health });",
         "deliveryNode,",
