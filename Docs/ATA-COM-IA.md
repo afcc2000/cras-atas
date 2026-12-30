@@ -98,7 +98,7 @@ Ligar, verificar e testar pelo celular só funcionam quando as seis condições 
 3. **HTTPS:** a página é aberta pelo endereço `https` do PC (o Tailscale Serve). O HTTP da rede local não serve.
 4. **Mesma origem:** a página e a API usam o mesmo endereço, e o navegador envia `Sec-Fetch-Site: same-origin`.
 5. **Cabeçalho próprio:** cada ação leva `X-Cras-Local: 1`, que só o app envia.
-6. **Fora da internet pública:** a chamada não pode vir do Tailscale Funnel (cabeçalho `Tailscale-Funnel-Request`) nem de endereço público; só da tailnet privada.
+6. **Fora da internet pública:** o app recusa o pedido que traz o cabeçalho `Tailscale-Funnel-Request` (o Tailscale Funnel). Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app.
 
 ### Motivos na tela
 
@@ -119,7 +119,7 @@ Sem um motivo reconhecido, aparece o aviso antigo: `Faça isso no PC: ligar, ver
 
 ### O que continua exigindo o PC
 
-- Editar o `.env` e reiniciar o app (para ativar ou desativar a flag, trocar o token ou mudar o provedor).
+- Editar o `.env` e reiniciar o app (para ativar ou desativar a flag, trocar o token ou mudar o provedor definido no `.env`).
 - Instalar o programa oficial e entrar na sua conta no terminal.
 - Gerar o QR code ou o código permanente de pareamento.
 - Sair da conta (`claude auth logout` ou `codex logout`).
@@ -140,8 +140,10 @@ Depois desta fatia, com reuniões fictícias e sem registrar endereço ou token:
 2. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
 3. No celular real, abra o endereço `https` do PC e conclua o pareamento.
 4. Na aba "Ajustes", toque em **Verificar**, **Ligar**, **Testar**, gere a ata de uma reunião fictícia e toque em **Desligar**.
-5. Abra o mesmo app pelo endereço `http` da rede local: o cartão mostra o motivo (`https_required`) e mantém **Desligar**.
-6. Registre o resultado na [#105](https://github.com/afcc2000/cras-atas/issues/105), sem endereço, código ou token.
+5. Encerre o servidor com `Ctrl+C` no PC. O `-ExposeTailscale` deixa o servidor só em loopback, então não há endereço `http` da rede local nessa execução. Na mesma rede Wi-Fi confiável (veja [a alternativa LAN](ACESSO-MOBILE.md#3-alternativa-mesma-rede-wi-fi-lan)), inicie de novo com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan`.
+6. No celular real, abra o endereço `http` da rede local exibido pelo script e pareie de novo nesse endereço: o pareamento é por origem, então o cookie do endereço `https` não vale aqui.
+7. Nesse endereço `http`, a aba "Ajustes" mostra o motivo (`https_required`) e mantém **Desligar**.
+8. Registre o resultado na [#105](https://github.com/afcc2000/cras-atas/issues/105), sem endereço, código ou token.
 
 ## Teste experimental
 

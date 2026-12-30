@@ -224,16 +224,26 @@ def test_docs_describe_phone_control() -> None:
         "Celular perdido ou roubado",
         "Tire o celular do Tailscale",
         "Troque `CRAS_ACCESS_TOKEN` no `.env` do PC",
-        # Roteiro manual da CA-ATA-27.
+        # Roteiro manual da CA-ATA-27 (HTTPS pelo Serve e depois HTTP pela LAN).
         "Roteiro no celular real (CA-ATA-27)",
         "scripts/start-local.ps1 -ExposeTailscale",
         "reunião fictícia",
+        "só em loopback",
+        "scripts/start-local.ps1 -ExposeLan",
+        "pareie de novo nesse endereço",
+        "o cookie do endereço `https` não vale aqui",
+        # O limite é só o cabeçalho do Funnel, não uma promessa de "só tailnet".
+        "Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app.",
+        "mudar o provedor definido no `.env`",
     ):
         assert statement in guide, statement
+    assert "só da tailnet privada" not in guide
+    assert "nem de endereço público" not in guide
 
     access = texts[ACCESS]
     for statement in ("HTTPS", "Tailscale Funnel", "recusado", "HTTP da rede local"):
         assert statement in access, statement
+    assert "Outros túneis ou proxies" in access
 
     privacy = texts[PRIVACY]
     for statement in (
@@ -242,8 +252,10 @@ def test_docs_describe_phone_control() -> None:
         "consent_at",
         "Ligada pelo celular em dd/mm às hh:mm",
         "CRAS_AI_REMOTE_CONTROL=true",
+        "Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app.",
     ):
         assert statement in privacy, statement
+    assert "dentro da tailnet privada" not in privacy
 
     readme = texts[README]
     assert readme.count("CRAS_AI_REMOTE_CONTROL") == 1
