@@ -10,7 +10,6 @@ import io
 import json
 import logging
 import sqlite3
-import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -33,7 +32,7 @@ from tests.unit.test_ai_routes import (
     _pc,
 )
 
-from cras_atas.db import AISettings
+from cras_atas.db import AISettings, Database
 from cras_atas.logging_utils import FIELDS_ATTR, JsonFormatter
 from cras_atas.schemas import AIStatus
 from cras_atas.services.ai import runtime as runtime_module
@@ -267,10 +266,21 @@ def test_check_keeps_session_expired(tmp_path: Path) -> None:
         _runtime(app).shutdown()
 
 
-def test_starting_login_turns_chatgpt_off_and_forgets_consent(tmp_path: Path) -> None:
+def test_starting_login_turns_chatgpt_off_and_forgets_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake = _fake(tmp_path)
     app, claude = _login_app(tmp_path, fake)
     pc = _pc(app)
+    locked: list[bool] = []
+    real_log = runtime_module.log_event
+
+    def watching_log(logger: Any, event: str, **fields: Any) -> None:
+        if event == "ai_disabled" and fields.get("provider") == "chatgpt":
+            locked.append(_runtime(app)._choice.locked())
+        real_log(logger, event, **fields)
+
+    monkeypatch.setattr(runtime_module, "log_event", watching_log)
     try:
         # Claude ligado nao e tocado.
         assert pc.put("/api/v1/ai/active", json=_exp_consent("claude")).status_code == 200
@@ -286,6 +296,7 @@ def test_starting_login_turns_chatgpt_off_and_forgets_consent(tmp_path: Path) ->
         assert row == AISettings(epoch=epoch + 1, updated_at=row.updated_at)
         assert _runtime(app).active()[0].value == "local_extractive"
         assert claude.calls == 0
+        assert locked == [True]
         # `DELETE /ai/active` nao cancela o login.
         assert pc.delete("/api/v1/ai/active").status_code == 200
         assert pc.get(URL).json()["state"] == "pending"
@@ -293,87 +304,127 @@ def test_starting_login_turns_chatgpt_off_and_forgets_consent(tmp_path: Path) ->
         _runtime(app).shutdown()
 
 
-def test_chatgpt_turned_on_during_login_is_turned_off_again(tmp_path: Path) -> None:
-    fake = _fake(tmp_path, completed=True, delay=1.5)
-    app, _ = _login_app(tmp_path, fake)
-    pc = _pc(app)
-    try:
-        assert pc.post(URL).json()["state"] == "pending"
-        _runtime(app).turn_on("chatgpt", "2026-12-exp")
-        _wait_state(pc, "succeeded")
-        row = _db(app).get_ai_settings()
-        assert (row.active_provider, row.consent_version, row.consent_origin) == (None,) * 3
-    finally:
-        _runtime(app).shutdown()
+def _broken(*_args: Any, **_kwargs: Any) -> Any:
+    raise sqlite3.OperationalError("database is locked")
 
 
-def test_put_while_login_finishes_does_not_survive_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Um `PUT` entre a ultima limpeza e o `succeeded` nao pode ficar valendo."""
-    fake = _fake(tmp_path, completed=True, delay=0.5)
-    app, _ = _login_app(tmp_path, fake)
-    pc = _pc(app)
-    paused, resume = threading.Event(), threading.Event()
+def _put(client: TestClient, provider: str) -> Any:
+    return client.put("/api/v1/ai/active", json=_exp_consent(provider))
+
+
+def _events(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
     real_log = runtime_module.log_event
 
-    def pausing_log(logger: Any, event: str, **fields: Any) -> None:
-        if event == "ai_login_finished":
-            paused.set()
-            resume.wait(10)
+    def spy(logger: Any, event: str, **fields: Any) -> None:
+        seen.append(event)
         real_log(logger, event, **fields)
 
-    monkeypatch.setattr(runtime_module, "log_event", pausing_log)
-    seen: list[str] = []
+    monkeypatch.setattr(runtime_module, "log_event", spy)
+    return seen
 
-    def put() -> None:
-        _runtime(app).turn_on("chatgpt", "2026-12-exp")
-        seen.append(_runtime(app).login.snapshot().state)
 
-    thread = threading.Thread(target=put)
+def test_put_is_refused_while_login_is_pending(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    login = _runtime(app).login
+
+    def refused() -> None:
+        before = _db(app).get_ai_settings()
+        response = _put(pc, "chatgpt")
+        assert (response.status_code, _code(response)) == (409, "ai_login_in_progress")
+        assert _db(app).get_ai_settings() == before
+
     try:
+        login_id = login.reserve()  # so a reserva, antes do codigo
+        assert login_id is not None
+        refused()
+        assert _put(pc, "claude").status_code == 200
+        login.release(login_id)
+
+        assert pc.post(URL).json()["user_code"] == CODE  # codigo na tela
+        refused()
+        assert _put(pc, "claude").status_code == 200
+        assert pc.delete(URL).json()["state"] == "canceled"
+        assert _put(pc, "chatgpt").status_code == 200
+
+        fake.set(**{**fake.scenario, "app_server": {
+            "url": OFFICIAL_URL, "code": CODE, "completed": True, "delay": 1.0}})
         assert pc.post(URL).json()["state"] == "pending"
-        assert paused.wait(10)
-        thread.start()
-        thread.join(1)
-        resume.set()
-        thread.join(10)
+        refused()
         _wait_state(pc, "succeeded")
-        row = _db(app).get_ai_settings()
-        # So vale o aceite gravado depois de o login aparecer como concluido.
-        assert seen == ["succeeded"] or (row.active_provider, row.consent_at) == (None, None)
+        assert _put(pc, "chatgpt").status_code == 200
     finally:
-        resume.set()
         _runtime(app).shutdown()
 
 
-def test_cleanup_write_failure_is_not_success_and_stays_off(
+@pytest.mark.parametrize("end", ["succeeded", "canceled"])
+def test_no_consent_survives_restart_after_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    extra = {"completed": True, "delay": 1.5} if end == "succeeded" else {}
+    fake = _fake(tmp_path, **extra)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        assert _put(pc, "chatgpt").status_code == 200
+        assert pc.post(URL).json()["state"] == "pending"
+        _put(pc, "chatgpt")  # alguem tenta ligar durante o login
+        with monkeypatch.context() as patch:
+            patch.setattr(_db(app), "disable_ai", _broken)  # nenhuma limpeza grava
+            if end == "canceled":
+                pc.delete(URL)
+            _wait_state(pc, end)
+        row = Database(_db(app).db_path).get_ai_settings()  # reinicio
+        assert (row.active_provider, row.consent_version, row.consent_at) == (None,) * 3
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_login_does_not_start_if_consent_cannot_be_erased(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        assert _put(pc, "chatgpt").status_code == 200
+        with monkeypatch.context() as patch:
+            patch.setattr(_db(app), "disable_ai", _broken)
+            with pytest.raises(sqlite3.OperationalError):
+                _runtime(app).start_login("pc")
+        assert _processes(fake) == 0
+        assert _runtime(app).login.snapshot().state == "idle"
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_login_end_does_not_touch_the_choice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _fake(tmp_path, completed=True, delay=1.5)
     app, _ = _login_app(tmp_path, fake)
     pc = _pc(app)
+    disabled: list[bool] = []
+    real_disable = _db(app).disable_ai
 
-    def broken(*_args: Any, **_kwargs: Any) -> Any:
-        raise sqlite3.OperationalError("database is locked")
+    def spy(forget_consent: bool = False) -> tuple[str | None, int]:
+        disabled.append(forget_consent)
+        return real_disable(forget_consent)
 
     try:
         assert pc.post(URL).json()["state"] == "pending"
-        _runtime(app).turn_on("chatgpt", "2026-12-exp")
-        with monkeypatch.context() as patch:
-            patch.setattr(_db(app), "disable_ai", broken)
-            body = _wait_state(pc, "failed")
-        assert body["error_code"] == "unavailable"
-        # O aceite antigo ficou no banco, mas o app nao o usa.
-        assert _runtime(app).active()[0].value == "local_extractive"
-        state = pc.get("/api/v1/ai").json()
-        assert (state["active_provider"], state["consent_at"]) == (None, None)
-        # Desligar apaga o aceite antigo; so um `PUT` novo liga outra vez.
-        assert pc.delete("/api/v1/ai/active").status_code == 200
-        row = _db(app).get_ai_settings()
-        assert (row.active_provider, row.consent_version, row.consent_at) == (None,) * 3
-        assert pc.put("/api/v1/ai/active", json=_exp_consent("chatgpt")).status_code == 200
-        assert pc.get("/api/v1/ai").json()["active_provider"] == "chatgpt"
+        events = _events(monkeypatch)
+        monkeypatch.setattr(_db(app), "disable_ai", spy)
+        _put(pc, "chatgpt")  # recusado: nao ha o que limpar no fim
+        _wait_state(pc, "succeeded")
+        assert disabled == []
+        assert "ai_disabled" not in events
+        assert _put(pc, "chatgpt").status_code == 200
+        fake.set(**{**fake.scenario, "status": LOGGED})
+        assert pc.post("/api/v1/ai/chatgpt/test").json()["status"] != "turned_off"
+        assert _db(app).get_ai_settings().active_provider == "chatgpt"
     finally:
         _runtime(app).shutdown()
 
