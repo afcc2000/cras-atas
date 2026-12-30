@@ -1690,6 +1690,7 @@ Esta seção se implementa junto com a §8.3 (regra de acesso) e a §8.4 (contra
   - Sem opção, o link é curto e opaco (`https://claude.ai/oauth/authorize?z-…`): não dá para conferir para onde o código volta.
   - Com `CLAUDE_CODE_FULL_SIGN_IN_LINK=1`, o link é `https://claude.com/cai/oauth/authorize?code=true&client_id=…&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&…&code_challenge_method=S256&state=…` (menos de 1.000 caracteres).
   - `BROWSER=%SystemRoot%\System32\where.exe` não abre nada e o CLI segue.
+  - A medição usou o mesmo ambiente permitido e as mesmas variáveis fixas do `child_env("claude")`, mais as duas acima e um `CLAUDE_CONFIG_DIR` temporário (que o app não define).
   - **Não testado:** troca do código por token e estado depois do sucesso (CA-ATA-40).
 
 ### 9.1 Spec × código da base (continua a tabela)
@@ -1766,8 +1767,8 @@ def can_login(settings: Settings, provider: str) -> bool:
 **Conector** (`connector.py`): `AUTH_LOGIN_ARGS = ("auth", "login", "--claudeai")` e `CliConnector.open_auth_login(root: Path) -> IsolatedSession`:
 
 - só no `claude`; outro provedor: `ConnectorError(UNAVAILABLE)`;
-- `argv` = `_base_command()` + `AUTH_LOGIN_ARGS`; `cwd` = `root / WORKDIR_NAME`; usa `open_isolated_session`, com os mesmos limites de saída do `open_app_server`;
-- `env` = `child_env("claude", environ)` mais `BROWSER=<SystemRoot>\System32\where.exe` e `CLAUDE_CODE_FULL_SIGN_IN_LINK=1`. O `SystemRoot` vem do próprio `env`; sem ele, `ConnectorError(UNAVAILABLE)` sem abrir nada (senão o CLI abriria o navegador do PC). Nunca apontar `BROWSER` para `.cmd` ou `.bat`;
+- `argv` = `_base_command()` + `AUTH_LOGIN_ARGS`; `cwd` = `root / WORKDIR_NAME`; usa `open_isolated_session` com os limites padrão, como o `open_app_server`;
+- `env` = `child_env("claude", environ)` mais `BROWSER=<SystemRoot>\System32\where.exe` e `CLAUDE_CODE_FULL_SIGN_IN_LINK=1`. O `SystemRoot` é `env["SYSTEMROOT"]`, ou `env["WINDIR"]` (o `child_env` usa nomes em maiúsculas); sem eles, `ConnectorError(UNAVAILABLE)` sem abrir nada (senão o CLI abriria o navegador do PC). Nunca apontar `BROWSER` para `.cmd` ou `.bat`;
 - **não** definir `CLAUDE_CONFIG_DIR`: o login precisa valer no mesmo perfil que gera as atas.
 
 **`claude_login.py`** (novo):
