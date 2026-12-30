@@ -14,6 +14,7 @@
 - **Emenda G3 (29/12/2026, consentimento durante o login):** ninguém liga um provedor enquanto o login dele está pendente. Muda a §8.4, os testes da CA-ATA-32 (§8.7), os riscos da §8.9 e as §9.3 e §9.6; a spec não muda. Quem implementa a `L1` ou a `C1` relê essas seções. Origem: [review do PR #250](https://github.com/afcc2000/cras-atas/pull/250#pullrequestreview-6554323022)
 - **Emenda G3 (30/12/2026, ata só com IA):** ver a §10 (D14, ADR-0021, CA-ATA-41 a 50; fatias `N1` e `N2`). **Onde divergir das §1 a §9, vale a §10**, inclusive na regra de que sem IA o app gera a ata no PC. Só vale depois do G2 da D14 e tem aprovação em um novo G3.
 - **Correção da emenda D14 (30/12/2026, testes da `N1`):** a `N1` ganha `tests/unit/test_db_and_lgpd.py` e a regeneração de `Docs/avaliacoes/ata-ia/local.json`, e ficam explícitas duas liberações em testes que já estavam na lista (§10.5). Sem mudar RF, CA, contrato ou desenho. Origem: Dev-1, durante a `N1`
+- **Correção da emenda D13 (30/12/2026, testes da `C1`):** a `C1` ganha uma liberação em `tests/unit/test_auth_and_config.py`, que já estava na lista dela: a linha `"CRAS_AI_CLAUDE_LOGIN": "false"` em `PLAN_DEFAULTS` (§9.5). Arquivos, contratos, RF e CA iguais.
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9.
 
@@ -1893,6 +1894,7 @@ Ordem na `C1`: (1) dublê e testes de `official_link` e `valid_code`; (2) `confi
 | --- | --- |
 | `test_ai_login.py::test_claude_has_no_login` | Vira "opção desligada": os dois `POST` dão `409 ai_login_disabled`; `GET` e `DELETE` dão `200` sem tentativa; `can_login` `[False, True]`; CLI falso sem processo |
 | `test_ai_contracts.py` (`HTTP_ERRORS`) | Mais os dois códigos |
+| `test_auth_and_config.py` (`PLAN_DEFAULTS`) | Só a linha `"CRAS_AI_CLAUDE_LOGIN": "false"`, pelo `.env.example` da §9.3. Nenhuma asserção muda |
 | `test_frontend_ai_settings.py` (`HTTP_ERROR_CODES`) | Mais os dois códigos. Teste da `L2` sobre o cartão do Claude: se quebrar, só fixar `can_login: false` |
 | `test_frontend_shell_cache.py` (`EXPECTED_CACHE_NAME`) | Número novo |
 

@@ -60,6 +60,7 @@ amendment_g3_claude_login:
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
   risk_acceptance: "aceito por @afcc2000 em 2026-12-29 (ADR-0020); nao e permissao da Anthropic; a opcao e decidida de novo antes de main"
+  correction: "30/12, lida em 505cf22: a C1 ganha a liberacao de PLAN_DEFAULTS em test_auth_and_config.py; arquivos, escopo, contratos, RF e CA iguais"
 amendment_g3_login_consent:
   date: "2026-12-29"
   applies_to: [L1, C1]
@@ -87,7 +88,7 @@ amendment_g3_ai_only:
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-30T14:25:00-03:00"
+locked_at: "2026-12-30T18:40:00-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -1661,6 +1662,11 @@ slices:
         rule: "so os codigos de erro novos"
         changes:
           - { test: "HTTP_ERRORS", action: acrescentar, from: "codigos atuais", to: "mais ai_login_disabled e ai_login_not_pending" }
+      - path: "tests/unit/test_auth_and_config.py"
+        exhaustive: false
+        rule: "testes novos a vontade; no que ja existe so a linha listada"
+        changes:
+          - { test: "PLAN_DEFAULTS", action: acrescentar, from: "sem CRAS_AI_CLAUDE_LOGIN", to: "so a linha CRAS_AI_CLAUDE_LOGIN = false; nenhuma assercao muda" }
     covers_rfs: [RF-16, RF-17]
     covers_cas: [CA-ATA-33, CA-ATA-35, CA-ATA-36, CA-ATA-37, CA-ATA-38, CA-ATA-39]
     regression_proofs: "plan.md 9.3, 9.5 e 9.6"
