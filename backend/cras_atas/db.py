@@ -1002,14 +1002,18 @@ class Database:
 
         `forget_consent` (troca de conta, D12) apaga tambem o aceite, sempre somando 1.
         """
+        return self.disable_ai(forget_consent)[1]
+
+    def disable_ai(self, forget_consent: bool = False) -> tuple[str | None, int]:
+        """`turn_off_ai` que tambem devolve o provedor desligado por esta transacao (ou `None`)."""
         with self._transaction() as conn:
             row = conn.execute(
                 "SELECT active_provider, epoch FROM ai_settings WHERE id = 1"
             ).fetchone()
             if row is None:
-                return 0
+                return None, 0
             if row["active_provider"] is None and not forget_consent:
-                return int(row["epoch"])
+                return None, int(row["epoch"])
             epoch = int(row["epoch"]) + 1
             forgotten = (
                 "consent_version = NULL, consent_at = NULL, training_checked_at = NULL, "
@@ -1022,7 +1026,7 @@ class Database:
                 "epoch = ?, updated_at = ? WHERE id = 1",
                 (epoch, now_iso()),
             )
-        return epoch
+        return row["active_provider"], epoch
 
     def get_ai_provider_statuses(self) -> dict[str, AIProviderStatusRecord]:
         """Ultimo codigo e hora de cada provedor ja verificado."""

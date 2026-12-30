@@ -486,6 +486,36 @@ def test_no_secret_leaks_and_only_four_methods(
     ]
 
 
+@pytest.mark.parametrize("ending", ["succeeded", "canceled", "expired", "shutdown"])
+def test_app_server_only_gets_the_four_methods(tmp_path: Path, ending: str) -> None:
+    """Lista fechada (plano 8.4): a sequencia exata que chega ao `app-server`, em cada fim.
+
+    O CLI falso tambem manda um pedido do servidor, que o app nao responde. Uma resposta
+    apareceria aqui como metodo `None`.
+    """
+    fake = _fake(tmp_path, completed=True if ending == "succeeded" else None)
+    app, _ = _login_app(tmp_path, fake)
+    clock = _Clock()
+    _runtime(app).login = CodexLogin(clock=clock)
+    pc = _pc(app)
+    try:
+        assert pc.post(URL).status_code == 200
+        if ending == "canceled":
+            pc.delete(URL)
+        elif ending == "shutdown":
+            _runtime(app).shutdown()
+        elif ending == "expired":
+            clock.now += 900
+        _wait_state(pc, "canceled" if ending == "shutdown" else ending)
+    finally:
+        _runtime(app).shutdown()
+
+    sent = ["initialize", "initialized", "account/login/start"]
+    if ending != "succeeded":
+        sent.append("account/login/cancel")
+    assert _methods(fake) == sent
+
+
 def test_turn_on_consent_is_not_needed_to_log_in(tmp_path: Path) -> None:
     fake = _fake(tmp_path)
     app, _ = _login_app(tmp_path, fake)
