@@ -10,8 +10,9 @@
 - **Risco:** `alto` (`risk:high`) · **Esforço:** `4` · **WSJF:** `2.75`
 - **Data / autoria:** 2026-12-23 · Arquiteto (IA), aprovado no G3. Emenda de 29/12/2026, para aprovação em um novo G3
 - **Emenda G3 (29/12/2026, controle pelo celular e login do ChatGPT):** ver a §8 (D11, D12, CA-ATA-20 a 34; fatias `R1`, `R2`, `L1`, `L2`). **Onde divergir das §1 a §7, vale a §8.** Spec pelo [PR #245](https://github.com/afcc2000/cras-atas/pull/245), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
+- **Emenda G3 (29/12/2026, login do Claude pelo app):** ver a §9 (D13, CA-ATA-33 e 35 a 40; fatias `C1` e `C2`, depois de `L1` e `L2`). **Onde divergir das §1 a §8, vale a §9.** Spec pelo [PR #248](https://github.com/afcc2000/cras-atas/pull/248), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
 
-> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4.
+> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9.
 
 ### Números
 
@@ -1347,7 +1348,7 @@ Esta seção se implementa sozinha. **Onde ela divergir das §1 a §7** (por exe
 - **Fonte:** spec §D11 e §D12, `Docs/adr/0018` e `0019`, CA-ATA-20 a CA-ATA-34.
 - **Base:** a emenda G2 está integrada em `sandbox/visual-liquid-glass` (merge `8607b4a` do [PR #245](https://github.com/afcc2000/cras-atas/pull/245)), **não em `main`**. Os branches `feat/ata-ia-*` saem dessa sandbox e voltam para ela, com merge commit. `main` e G5 só com `@afcc2000`.
 - **Aceite do dono:** comentário na [issue #105](https://github.com/afcc2000/cras-atas/issues/105) de 29/12/2026, com a frase "Coloque para os dois, não quero saber", lida como aceite da D11 e do login do ChatGPT.
-- **Fora:** login do Claude pelo app. Foi pedido, mas depende de confirmação expressa do dono sobre o risco à conta. Se vier, entra por emenda separada (§8.10). Nada de Claude se implementa aqui.
+- **Fora desta seção:** login do Claude pelo app. Depois da confirmação do dono, entrou pela emenda D13 (§9). `R1`, `R2`, `L1` e `L2` não implementam nada do Claude.
 
 ### 8.1 Spec × código da base (continua a tabela do topo)
 
@@ -1358,7 +1359,7 @@ Esta seção se implementa sozinha. **Onde ela divergir das §1 a §7** (por exe
 | 27 | Flag ausente ou inválida vale `false` | `bool` do pydantic derruba a partida com valor inválido | `field_validator(mode="before")` só para `ai_remote_control` |
 | 28 | `--forwarded-allow-ips 127.0.0.1,::1` | No PowerShell 5.1, a vírgula solta vira array | Valor entre aspas simples: `--forwarded-allow-ips '127.0.0.1,::1'` |
 | 29 | CA-ATA-22: "o motivo certo no `GET`" para cada condição | O `GET` chega sem `Origin` e o `api.js` não manda `X-Cras-Local` nele | No `GET`, `Origin` e `Sec-Fetch-Site` só quando vêm; `X-Cras-Local` não é conferido. Nas recusas por `Origin` ausente ou sem o cabeçalho, o `GET` segue `can_manage: true` e motivo `null` |
-| 30 | **Verificar** não apaga `session_expired` | `check` grava o `connected` do `codex login status` | Só no `chatgpt`, o `check` preserva o `session_expired` salvo. No Claude nada muda (o roteiro remoto depende do **Verificar**) |
+| 30 | **Verificar** não apaga `session_expired` | `check` grava o `connected` do `codex login status` | Só no `chatgpt`, o `check` preserva o `session_expired` salvo. No Claude, `R1` a `L2` não mudam nada; a `C1` passa a preservar também (§9.1) |
 | 31 | `codex app-server` por `stdio` | `run_isolated` escreve o `stdin` e fecha | Função nova `open_isolated_session` em `process.py`, com o mesmo Job Object |
 | 32 | Começar o login "apaga o aceite" | `turn_off_ai` só zera `active_provider` | `turn_off_ai(forget_consent=True)` zera também os campos de aceite |
 | 33 | Lista de arquivos da D12 | O desenho também toca `schemas.py`, `process.py`, `connector.py`, `runtime.py`, `db.py`, `settings.py`, `api.js` | Incluídos na §8.2 |
@@ -1465,11 +1466,13 @@ Nunca token, cookie, IP, `Host` ou `Origin` no log.
 
 **Passo zero, antes de escrever rota ou tela (porta de isolamento):** com o Codex CLI `0.180.0` oficial (baixado em pasta nova, hash conferido com o do release) e um `CODEX_HOME` **temporário e vazio**, pôr no `config.toml` dele um servidor MCP e um hook que só criam um arquivo-marca. Rodar `app-server` com os argumentos abaixo, mandar `initialize`, `initialized`, `account/login/start` e `account/login/cancel`. **Esperado: nenhuma marca.** Se aparecer marca e não houver opção que desligue, **parar**: o botão não é entregue, e o Dev devolve ao Maestro (ADR-0019). Registrar no PR o comando e o resultado, sem código de login nem conta. O passo usa rede (`auth.openai.com`), sem conta.
 
+**Resultado (`L1`, Codex `0.180.0`, `CODEX_HOME` temporário, sem conta):** passou; só com os quatro métodos, nenhuma marca. Com `thread/start` (que a `L1` não envia), o MCP do `config.toml` rodou **mesmo com `-c mcp_servers={}`**. O pós-login não foi testado (exige conta real).
+
 **Quem tem botão** (`contracts.py`): `LOGIN_PROVIDERS: Final = ("chatgpt",)`. `providers[].can_login` = `provider in LOGIN_PROVIDERS`, em `GET`, `check` e `test`. A tela decide por `can_login`, não pelo id.
 
 **Sessão** (`process.py`): `open_isolated_session(argv, *, cwd, env, stdout_limit=STDOUT_LIMIT, stderr_limit=STDERR_LIMIT) -> IsolatedSession`, reusando `_Job` e `_start_suspended`. Métodos: `send_line(bytes)` (pipe fechado → `IsolatedProcessError("failed")`), `read_line(timeout) -> bytes | None` (`None` no prazo, `b""` no fim) e `close()` (idempotente; encerra o Job e espera esvaziar). `stdout` por thread e fila, com o limite somado; `stderr` drenado e descartado. `run_isolated` não muda de comportamento.
 
-**Conector** (`connector.py`): `open_app_server(root) -> IsolatedSession` = `_base_command()` + `("app-server", "-c", "features.hooks=false", "-c", "features.apps=false", "-c", "mcp_servers={}")`, `env=child_env("chatgpt", environ)`, `cwd=root / WORKDIR_NAME`. O passo zero confirma os argumentos.
+**Conector** (`connector.py`): `open_app_server(root) -> IsolatedSession` = `_base_command()` + `("app-server", "-c", "features.hooks=false", "-c", "features.apps=false", "-c", "mcp_servers={}")`, `env=child_env("chatgpt", environ)`, `cwd=root / WORKDIR_NAME`. `-c mcp_servers={}` **não** desliga o MCP quando há thread: o isolamento vem da lista fechada de quatro métodos abaixo, não dessa opção.
 
 **Protocolo** (JSON por linha, sem o campo `jsonrpc`; nomes conferidos no código do `openai/codex`, tag `rust-v0.180.0`, `codex-rs/app-server-protocol`):
 
@@ -1480,7 +1483,7 @@ Nunca token, cookie, IP, `Host` ou `Origin` no log.
 {"method":"account/login/cancel","id":2,"params":{"loginId":"<loginId do codex>"}}
 ```
 
-Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou `error.message`; notificação `account/login/completed` com `params.{loginId, success, error}` do mesmo `loginId`. Qualquer outra linha, inclusive pedido do servidor, é ignorada sem resposta. **Só esses quatro métodos saem.** Nunca `logout`, `apiKey`, `chatgpt` ou `chatgptAuthTokens`; nunca ler `auth.json` nem o cofre.
+Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou `error.message`; notificação `account/login/completed` com `params.{loginId, success, error}` do mesmo `loginId`. Qualquer outra linha, inclusive pedido do servidor, é ignorada sem resposta. **Só esses quatro métodos saem.** Essa lista é o controle de isolamento: o app nunca abre thread (`thread/start`). Nunca `logout`, `apiKey`, `chatgpt` ou `chatgptAuthTokens`; nunca ler `auth.json` nem o cofre.
 
 **`codex_login.py`:** classe `CodexLogin` com um login por vez, em thread daemon.
 
@@ -1554,7 +1557,7 @@ Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou 
 - Consulta `GET` a cada 3 s só com a aba Ajustes aberta e `pending`; para em `leave()`, `reset()` e fora de `pending`. Ao abrir a aba, um `GET` recupera o login em andamento.
 - `succeeded`: relê o estado e avisa "Conta conectada. Falta ligar." `failed`, `expired`, `canceled`: texto próprio; `login_unavailable`: "Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT."
 - Link e código nunca vão a `localStorage`, `sessionStorage`, URL, cache do service worker nem console.
-- Cartão do Claude (`can_login` falso) em `not_logged_in` ou `session_expired`: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)."
+- Cartão do Claude (`can_login` falso) em `not_logged_in` ou `session_expired`: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)." Com a opção da D13 ligada, o `can_login` do Claude passa a `true` (§9).
 - `AI_HTTP_ERROR_TEXT` ganha `ai_already_connected` e `ai_login_in_progress`.
 
 **`L2`, documentos:** `ATA-COM-IA.md` descreve o login por código do ChatGPT (ativar na segurança da conta), o roteiro do Claude por acesso remoto **marcado como não testado** (Área de Trabalho Remota só pela rede Tailscale; `claude auth login`; **Verificar**; quem tiver o aparelho e a senha do Windows controla o PC) e o roteiro da CA-ATA-34; troca a frase "O app não faz login". `PRIVACY.md`: o app inicia o login do ChatGPT, não vê nem guarda token. `README.md`: uma frase.
@@ -1642,7 +1645,8 @@ Sem as duas, o que depende de Tailscale, Uvicorn atrás do proxy e conta real fi
 
 | Risco | Mitigação |
 | --- | --- |
-| **Passo mais arriscado:** `app-server` carregar MCP ou hook do `config.toml` do dono | Passo zero da `L1`, antes de qualquer rota; reprovou, o botão não sai |
+| **Passo mais arriscado:** `app-server` carregar MCP ou hook do `config.toml` do dono | Lista fechada de quatro métodos, sem nunca abrir thread (`-c mcp_servers={}` sozinho não isola); passo zero da `L1`, antes de qualquer rota |
+| Uma mudança futura abrir thread no `app-server` e o MCP do dono rodar | `test_app_server_only_gets_the_four_methods` e revisão sênior; método novo volta ao G3 |
 | A função de acesso abrir brecha (o controle deixa de ser "só o PC") | Padrão fechado, uma única função, um teste por condição, revisão sênior; flag `false` desfaz |
 | Proxy local que não mande `X-Forwarded-*` pareceria o PC | Já vale hoje; só o Tailscale Serve é suportado. Não muda nesta emenda |
 | Celular perdido gasta a cota até o dono agir | Flag, token, Tailscale (guia). Sessão por aparelho fica como issue própria antes de liberar ao público |
@@ -1660,7 +1664,7 @@ Sem as duas, o que depende de Tailscale, Uvicorn atrás do proxy e conta real fi
 
 ### 8.10 Porta aberta para o login do Claude
 
-Nada é implementado. O desenho deixa a emenda futura só somar: `LOGIN_PROVIDERS` ganha `claude`, um módulo próprio ao lado de `codex_login.py` com o mesmo `AILoginOut`, rota literal própria e a tela que já decide por `can_login`. Até lá, valem CA-ATA-33 e o roteiro por acesso remoto.
+A emenda chegou (D13): ver a §9. Em vez de `LOGIN_PROVIDERS` ganhar `claude`, o botão do Claude depende da opção `CRAS_AI_CLAUDE_LOGIN` (§9.3). Sem a opção, valem CA-ATA-33 e o roteiro por acesso remoto.
 
 ### 8.11 Rollback
 
@@ -1670,3 +1674,286 @@ Nada é implementado. O desenho deixa a emenda futura só somar: `LOGIN_PROVIDER
 - **Banco:** a coluna `consent_origin` fica e o código anterior a ignora. Sem `DROP`.
 - **Conta:** o revert não sai da conta do ChatGPT no PC; isso é `codex logout`, ato do dono.
 - **Cache:** depois do revert, subir `CACHE_NAME` para um número nunca usado, à mão.
+
+## 9. Emenda de 29/12/2026: login do Claude pelo app (D13)
+
+Esta seção se implementa junto com a §8.3 (regra de acesso) e a §8.4 (contratos do login, reaproveitados). **Onde ela divergir das §1 a §8, vale a §9.**
+
+### 9.0 Situação e base
+
+- **Fonte:** spec §D13, RF-16, RF-17, `Docs/adr/0020`, CA-ATA-33 e CA-ATA-35 a CA-ATA-40.
+- **Base:** a emenda G2 está integrada em `sandbox/visual-liquid-glass` (merge `135d9264eb965549839d08715d6283195e90adc1` do [PR #248](https://github.com/afcc2000/cras-atas/pull/248)), **não em `main`**. Os branches `feat/ata-ia-c1` e `feat/ata-ia-c2` saem dessa sandbox e voltam para ela, com merge commit. `main` e G5 só com `@afcc2000`.
+- **Só começa** com a `L1` ([PR #250](https://github.com/afcc2000/cras-atas/pull/250)) e a `L2` mergeadas na sandbox: `C1` e `C2` alteram os mesmos arquivos. A `R1` não muda.
+- **Aceite do dono:** informado de que a leitura atual das regras da Anthropic não permite outro app abrir esse login e de que a conta pode ser bloqueada, `@afcc2000` respondeu "Aceito o risco. É para colocar". **Isso não é permissão da Anthropic.** A ADR-0020 registra o conflito; antes de `main`, a opção é decidida de novo.
+- **Medido no Claude Code `2.1.332`** (29/12, sem conta, perfil temporário; é o que o dublê imita):
+  - Com entrada e saída por pipe, `claude auth login --claudeai` escreve no `stdout` `Opening browser to sign in…`, `If the browser didn't open, visit:`, o link sozinho numa linha e depois `Paste code here if prompted > ` **sem quebra de linha**. O `stderr` fica vazio e o processo espera.
+  - Sem opção, o link é curto e opaco (`https://claude.ai/oauth/authorize?z-…`): não dá para conferir para onde o código volta.
+  - Com `CLAUDE_CODE_FULL_SIGN_IN_LINK=1`, o link é `https://claude.com/cai/oauth/authorize?code=true&client_id=…&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&…&code_challenge_method=S256&state=…` (menos de 1.000 caracteres).
+  - `BROWSER=%SystemRoot%\System32\where.exe` não abre nada e o CLI segue.
+  - A medição usou o mesmo ambiente permitido e as mesmas variáveis fixas do `child_env("claude")`, mais as duas acima e um `CLAUDE_CONFIG_DIR` temporário (que o app não define).
+  - **Não testado:** troca do código por token e estado depois do sucesso (CA-ATA-40).
+
+### 9.1 Spec × código da base (continua a tabela)
+
+Base lida: `feat/ata-ia-l1` @ `6918eb907cac9927e9ebbaa6b860a96e9d558c25` e `feat/ata-ia-r2` @ `2ace77cf7c376a68aef2b6a6f7becc721ec8f336`, ambas em PR draft. Se o código mergeado divergir do descrito aqui, pare e devolva ao Maestro.
+
+| # | A spec diz | O código | O plano faz |
+| --- | --- | --- | --- |
+| 37 | D13 aceita `claude.ai/oauth/authorize` e `claude.com/cai/oauth/authorize` | O link padrão do `2.1.332` é curto e não mostra o retorno | Roda com `CLAUDE_CODE_FULL_SIGN_IN_LINK=1` e exige o `redirect_uri` exato. Mais restrito que a spec |
+| 38 | **Verificar** não apaga `session_expired` no Claude | `check` só preserva para `LOGIN_PROVIDERS` | A `C1` tira a condição de provedor. Vale também com a opção desligada: quem entrar pelo terminal continua vendo "sessão expirou" até um **Testar** ou uma ata dar certo |
+| 39 | Versão exata `2.1.332` | `_connector` devolve `turned_off` com modelo no `.env` em perfil experimental, e perfil `ready` aceita outras versões | O login usa conector próprio: `EXPERIMENTAL_PROFILES["claude"]`, sem modelo |
+| 40 | Sucesso é código `0` e `auth status` | `IsolatedSession` não expõe o código de saída | Método novo `wait` |
+| 41 | Um login por vez no app inteiro | A reserva do `CodexLogin` vale só para ele | Trava no `runtime.py` |
+| 42 | Formato inválido dá `422` | Corpo inválido no app é `400` | `422` só na rota do código |
+| 43 | Lista de arquivos da D13 | O desenho também toca `codex_login.py`, `process.py`, `connector.py`, `settings.py`, `schemas.py`, `api.js` | Incluídos na §9.2 |
+
+### 9.2 Arquivos que mudam
+
+| Caminho | Tipo | Fatia |
+| --- | --- | --- |
+| `backend/cras_atas/config.py` | alterado | `C1` |
+| `.env.example` | alterado | `C1` |
+| `backend/cras_atas/services/ai/claude_login.py` | novo | `C1` |
+| `backend/cras_atas/services/ai/codex_login.py` | alterado | `C1` |
+| `backend/cras_atas/services/ai/process.py` | alterado | `C1` |
+| `backend/cras_atas/services/ai/connector.py` | alterado | `C1` |
+| `backend/cras_atas/services/ai/contracts.py` | alterado (comentário) | `C1` |
+| `backend/cras_atas/services/ai/settings.py` | alterado | `C1` |
+| `backend/cras_atas/services/ai/runtime.py` | alterado | `C1` |
+| `backend/cras_atas/routes/ai.py` | alterado | `C1` |
+| `backend/cras_atas/schemas.py` | alterado | `C1` |
+| `tests/fixtures/fake_ai_cli.py` | alterado | `C1` |
+| `tests/unit/test_ai_claude_login.py` | novo | `C1` |
+| `tests/unit/test_ai_login.py` | alterado | `C1` |
+| `tests/unit/test_ai_contracts.py` | alterado | `C1` |
+| `tests/unit/test_ai_connector.py` | alterado | `C1` |
+| `tests/unit/test_ai_process.py` | alterado | `C1` |
+| `tests/unit/test_auth_and_config.py` | alterado | `C1` |
+| `frontend/js/api.js` | alterado | `C2` |
+| `frontend/js/ai-settings.js` | alterado | `C2` |
+| `frontend/js/ai-text.js` | alterado | `C2` |
+| `frontend/sw.js` | alterado | `C2` |
+| `frontend/css/app.css` | alterado, só se preciso | `C2` |
+| `Docs/ATA-COM-IA.md` | alterado | `C2` |
+| `Docs/PRIVACY.md` | alterado | `C2` |
+| `README.md` | alterado | `C2` |
+| `tests/unit/test_frontend_ai_settings.py` | alterado | `C2` |
+| `tests/unit/test_frontend_shell_cache.py` | alterado | `C2` |
+| `tests/unit/test_ai_docs.py` | alterado | `C2` |
+
+**Não mudam:** `main.py`, `auth.py`, `security_headers.py`, `db.py` (sem coluna nova), `logging_utils.py`, worker, `routes/meetings.py`, `ata.md`, `PROVIDER_PROFILES`, `pyproject.toml`, `uv.lock`.
+
+### 9.3 Contratos do servidor (fatia `C1`)
+
+**Configuração** (`config.py`): `ai_claude_login: bool = False` (`CRAS_AI_CLAUDE_LOGIN`). O `field_validator` de `ai_remote_control` passa a valer para os dois campos: só `true`, `1`, `yes` e `on` ligam; o resto fica desligado, sem derrubar a partida. Lido na partida; nenhuma rota o altera. No `.env.example`:
+
+```
+# RISCO: a Anthropic nao permite que outro app abra o login do Claude. Ligar isto pode
+# bloquear a sua conta e fazer voce perder a assinatura. So "true", "1", "yes" ou "on" ligam.
+CRAS_AI_CLAUDE_LOGIN=false
+```
+
+**Quem tem botão** (`settings.py`), usado em `build_state` e em `runtime._record` (`GET`, `check`, `test`):
+
+```python
+def can_login(settings: Settings, provider: str) -> bool:
+    return provider in LOGIN_PROVIDERS or (provider == "claude" and settings.ai_claude_login)
+```
+
+`LOGIN_PROVIDERS` continua `("chatgpt",)`; o comentário passa a dizer "login sempre disponível".
+
+**Sessão** (`process.py`): `IsolatedSession.wait(timeout: float) -> int | None` chama `self._proc.wait(timeout)` e devolve `None` em `subprocess.TimeoutExpired`.
+
+**Conector** (`connector.py`): `AUTH_LOGIN_ARGS = ("auth", "login", "--claudeai")` e `CliConnector.open_auth_login(root: Path) -> IsolatedSession`:
+
+- só no `claude`; outro provedor: `ConnectorError(UNAVAILABLE)`;
+- `argv` = `_base_command()` + `AUTH_LOGIN_ARGS`; `cwd` = `root / WORKDIR_NAME`; usa `open_isolated_session` com os limites padrão, como o `open_app_server`;
+- `env` = `child_env("claude", environ)` mais `BROWSER=<SystemRoot>\System32\where.exe` e `CLAUDE_CODE_FULL_SIGN_IN_LINK=1`. O `SystemRoot` é `env["SYSTEMROOT"]`, ou `env["WINDIR"]` (o `child_env` usa nomes em maiúsculas); sem eles, `ConnectorError(UNAVAILABLE)` sem abrir nada (senão o CLI abriria o navegador do PC). Nunca apontar `BROWSER` para `.cmd` ou `.bat`;
+- **não** definir `CLAUDE_CONFIG_DIR`: o login precisa valer no mesmo perfil que gera as atas.
+
+**`claude_login.py`** (novo):
+
+```python
+class ClaudeLogin(CodexLogin):  # reserve, holds, release, cancel, shutdown, snapshot e _run iguais
+    def start(self, login_id, open_session, on_finish, *, confirm: Callable[[], bool]) -> LoginSnapshot
+    def awaits_code(self, login_id: str) -> bool
+    def submit(self, login_id: str, code: str) -> LoginSnapshot | None
+    def _talk(self, session, attempt, started)  # no lugar do protocolo do Codex
+
+def official_link(line: str) -> str | None
+def valid_code(code: str) -> bool
+```
+
+`codex_login.py` muda só o tipo `LoginError`, que ganha `"code_rejected"`. O `__repr__` devolve `ClaudeLogin()`.
+
+- `awaits_code`: estado `pending`, mesmo `login_id`, link já publicado e código ainda não enviado.
+- `submit`: se `awaits_code`, marca como enviado, guarda os bytes para a thread do login e devolve o estado; senão `None`. Conferir e marcar sob o mesmo lock: de dois envios simultâneos, só um passa.
+
+`start` guarda o `confirm` e chama o `start` herdado. `_talk` devolve `(estado, erro)`, como o do Codex.
+
+| Regra do `_talk` | Valor |
+| --- | --- |
+| Laço (a cada 0,1 s) | cancelado → `canceled`; 900 s → `expired`; sem link em 30 s → `failed`/`unavailable`; 60 s depois de entregar o código sem o CLI terminar → `failed`/`unavailable`; código pendente → `session.send_line(bytes)` e descarta; `session.read_line(0.1)` |
+| Linha | `decode("utf-8", "replace").strip()`; só linha com `https://` importa. A primeira precisa passar em `official_link`, senão `failed`/`unavailable`; as seguintes são ignoradas. Nenhum texto do CLI é guardado ou logado |
+| Link aceito | Publica `verification_url` e `expires_at` (agora + 900 s), `user_code` nulo, e libera o `POST` (`attempt.ready.set()`) |
+| Fim | Sem linha na fila: `session.wait(0)`. No fim da saída (`b""`): `session.wait(2)`; ainda `None` → `failed`/`unavailable`. Código `0` → `confirm()`: `True` → `succeeded`, `False` → `failed`/`unavailable`. Outro código: com código entregue → `failed`/`code_rejected`; sem ele → `failed`/`unavailable` |
+| Encerramento | O `close()` da sessão mata a árvore (Job Object). Não há mensagem de cancelamento |
+
+**`official_link`** devolve a linha só se **tudo** valer: até 2048 caracteres; `re.fullmatch(r"[!-~]+")`; sem `#`; `urlsplit` sem `ValueError`; `scheme == "https"`; `(netloc, path)` igual a `("claude.ai", "/oauth/authorize")` ou `("claude.com", "/cai/oauth/authorize")` (o `netloc` exato já recusa usuário e porta); `parse_qs(query).get("redirect_uri") == ["https://platform.claude.com/oauth/code/callback"]`.
+
+**`valid_code`:** `re.fullmatch(r'[!-"$-~]{1,512}#[!-"$-~]{1,512}', code)`: ASCII visível, sem espaço nem quebra de linha, com um único `#`.
+
+**Runtime** (`runtime.py`):
+
+- `__init__`: `self.claude_login = ClaudeLogin()` e `self._login_gate = threading.Lock()`.
+- `_reserve(target, other) -> str | None`: sob `_login_gate`, se `other.snapshot().state == "pending"` devolve `None`; senão `target.reserve()`. O `start_login` do ChatGPT passa a usar `_reserve(self.login, self.claude_login)`.
+- `start_claude_login(origin, profiles=None)` segue o `start_login`, nesta ordem: (1) opção desligada → `AiLoginDisabledError` (novo); (2) `is_usable("claude")`, senão `AiNotAvailableError`; (3) estado salvo `connected` ou `auth_method_mismatch` → `AiAlreadyConnectedError`; app parando → `AiCancelledError`; (4) `_reserve(self.claude_login, self.login)`, senão `AiLoginInProgressError`; (5) conferência na vaga com o **conector do login** (`EXPERIMENTAL_PROFILES["claude"]`, sem modelo; mesma injeção de teste do `_connector`), com as mesmas decisões do ChatGPT; (6) `_forget_choice("claude", origin)` e evento `ai_login_started`; (7) `claude_login.start(..., confirm=...)`. Sempre `release` no `finally`.
+  - `open_session`: `call_workdir(connector._work_parent)` + `connector.open_auth_login(root)`, com `close()` no fim.
+  - `confirm`: `connector.check() == AIStatus.CONNECTED`, sem ocupar a vaga.
+  - `finished`: igual ao do ChatGPT, com `provider="claude"`.
+  - O corpo comum pode virar método privado. O comportamento do ChatGPT não muda.
+- `check`: a preservação de `session_expired` perde o `ai_provider in LOGIN_PROVIDERS`.
+- `shutdown()` também chama `claude_login.shutdown(SHUTDOWN_WAIT_SEC)`. `DELETE /ai/active` não cancela o login.
+
+**Rotas** (`routes/ai.py`; caminho literal; atualizar a tabela no topo do módulo):
+
+| Rota | Acesso | Resposta `200` |
+| --- | --- | --- |
+| `POST /api/v1/ai/claude/login` | `_require_manage` | `AILoginOut` (`pending` ou `failed`) |
+| `POST /api/v1/ai/claude/login/code` | `_require_manage` | `AILoginOut` com o estado atual (quase sempre `pending`; a tela consulta) |
+| `GET /api/v1/ai/claude/login` | PC ou pareado | Link só em `pending` e só se `can_manage` |
+| `DELETE /api/v1/ai/claude/login` | PC ou pareado | Cancela; repetível |
+
+- Ordem no `POST /claude/login`: `401` · `403 ai_pc_only` · `429 rate_limited` · `409 ai_login_disabled` · `409 ai_managed_by_env` · `409 ai_not_available` · `409 ai_already_connected` · `409 ai_login_in_progress` · `409 ai_busy`.
+- Ordem no `POST /claude/login/code`: `401` · `403` · `429` · `409 ai_login_disabled` · `422` se o corpo não for JSON de até 4096 bytes com `login_id` e `code` em texto · `409 ai_login_not_pending` se não `awaits_code` · `422` se não `valid_code` (nada é escrito e a tentativa segue `pending`) · `submit` (`None` → `409`). O `422` usa `VALIDATION_ERROR` e `INVALID_BODY_MESSAGE` e **nunca repete o que veio**: ler o corpo à mão, como `_turn_on_body`, sem modelo no parâmetro da rota.
+- Os dois `POST` contam no limite remoto de 10 em 60 s; o `DELETE`, não.
+
+**Erros novos** (`schemas.py`, em `ErrorCode` e `AI_HTTP_ERRORS`): `ai_login_disabled` (409, "O login do Claude pelo app está desligado neste PC.") e `ai_login_not_pending` (409, "Este login não está mais esperando um código.").
+
+**O que nunca acontece:** o código, o link e o `login_id` não vão a log, banco, disco, argumento, variável de ambiente, exceção ou `repr`; o app não lê `.credentials.json` nem o cofre, não faz `logout` e não usa `setup-token`, `--console`, `--email`, `--sso`, chave de API ou OAuth próprio.
+
+**Dublê** (`fake_ai_cli.py`): tipo novo `claude_login` **só** quando os argumentos são exatamente `auth login --claudeai`, tratado antes de ler a entrada inteira. Grava `argv` e ambiente; escreve `Opening browser to sign in…`, `If the browser didn't open, visit:`, o link do cenário e `Paste code here if prompted > ` sem quebra de linha; faz `flush`; lê uma linha e grava `{"kind": "code", "line": ...}`; termina pelo cenário `claude_login: {url, exit, then_status, delay, hang_after_code, pid_file}`. Com `exit: 0`, `then_status` substitui `status` no arquivo do cenário. `logout`, `setup-token` e qualquer outra forma de `login` seguem saindo `97`. Nos testes de login, a versão é `2.1.332 (Claude Code)`.
+
+### 9.4 Tela e documentos (fatia `C2`)
+
+**Tela** (parte do que a `L2` entrega):
+
+- `api.js`: `startClaudeLogin()`, `sendClaudeLoginCode(loginId, code)`, `getClaudeLogin()`, `cancelClaudeLogin()`; os `POST` com `PC_ONLY_HEADERS`.
+- Cartão do Claude com `can_login`, `canManage`, provedor usável, sem `.env` e estado `not_logged_in` ou `session_expired` (ligado ou não), nesta ordem: o texto de estado, que ali vira "Falta entrar na conta." ou "A sessão expirou. Entre de novo."; **o aviso fixo** "A Anthropic não permite que outro app abra este login. Sua conta pode ser bloqueada e você pode perder a assinatura."; o botão **Entrar no Claude**. Mudar o texto do aviso é decisão de `@afcc2000`.
+- `can_login` falso: fica o texto da `L2` ("Entrar no Claude é feito no Claude Code...").
+- `pending`: link **Abrir a página da Anthropic** (`externalLink`), só se a tela também aceitar o endereço (`new URL`: `https:`, sem usuário, senha, porta ou `#`, e `hostname` + `pathname` num dos dois pares); campo "Cole aqui o código que a página mostrar" (`autocomplete="off"`, `autocapitalize="off"`, `spellcheck="false"`, fonte de pelo menos 16 px); **Enviar** (com `trim`; vazio não envia); **Cancelar**; "Use só o link que o app mostrar. Não envie o código a ninguém."; prazo. Sem **Ligar** nesse cartão.
+- Depois de **Enviar**: campo e botão travados com "Conferindo o código…". `422` → "Confira o código: cole inteiro, como aparece na página." e destrava. `409 ai_login_not_pending` → relê o estado e mostra o texto do erro.
+- `GET` a cada 3 s só com Ajustes aberto e `pending`; para em `leave()`, `reset()` e fora de `pending`; ao abrir a aba, um `GET` se `can_login`. A consulta **não pode apagar o que foi digitado**: só redesenhar quando mudar `state` ou `login_id`, ou repor o valor de uma variável do módulo.
+- O código só existe no campo e nessa variável: apagar ao enviar, em `leave()`, `reset()` e ao sair de `pending`. Nunca em `localStorage`, `sessionStorage`, URL, cache do service worker ou console.
+- `succeeded`: relê o estado e avisa "Conta conectada. Falta ligar."
+
+| Fim sem sucesso | Texto |
+| --- | --- |
+| `code_rejected` | O código não foi aceito. Toque em Entrar e tente de novo. |
+| `cli_unsupported` | Para entrar pelo app, o PC precisa do Claude Code 2.1.332. |
+| `cli_missing` | Claude Code não encontrado no PC. |
+| `network` | Sem conexão com a Anthropic. Tente de novo. |
+| outro `failed` | Não deu para abrir o login. Entre pelo Claude Code, no PC. |
+| `expired` | O prazo acabou. Toque em Entrar de novo. |
+| `canceled` | Login cancelado. |
+
+- `AI_HTTP_ERROR_TEXT` ganha `ai_login_disabled` e `ai_login_not_pending` (mensagens da §9.3).
+- `sw.js`: `CACHE_NAME` é o que a `L2` deixar mais 1 (previsto `v31`).
+
+**Documentos:** `ATA-COM-IA.md` ganha "Entrar no Claude pelo app (desligado, com risco)": o aviso; como ligar (`CRAS_AI_CLAUDE_LOGIN=true` no `.env` e reiniciar; no celular, também as condições do controle pelo celular); os passos até **Testar**; exige o Claude Code `2.1.332`; como desligar; "se continuar dizendo que a sessão expirou depois de entrar, toque em **Ligar** e depois em **Testar**"; o roteiro por acesso remoto continua valendo. `PRIVACY.md`: o app abre o login oficial do CLI e repassa o código de uso único, sem guardar; não vê nem guarda token. `README.md`: uma frase com a chave e o risco.
+
+### 9.5 Ordem do trabalho e fatias
+
+| Fatia | Arquivos | Depende de | Risco | Perfil do Dev |
+| --- | --- | --- | --- | --- |
+| `C1`, servidor | §9.2 | `L1`, `L2` | alto | sênior (Dev-1) |
+| `C2`, tela e documentos | §9.2 | `C1` | médio | padrão (Dev-2) |
+
+Levas, depois das três da §8.6: 4 = `C1`; 5 = `C2`. PRs draft para a sandbox, com os mesmos gates da §8.6 (QA, Revisor, CI).
+
+**A opção só é ligada depois da `C2`:** com só a `C1`, a tela da `L2` mostraria no cartão do Claude o botão do ChatGPT. A `C2` faz o botão e as chamadas dependerem do provedor.
+
+Ordem na `C1`: (1) dublê e testes de `official_link` e `valid_code`; (2) `config`, `schemas`, `can_login`; (3) `wait` e `open_auth_login`; (4) `claude_login.py`; (5) `runtime.py`; (6) rotas; (7) ajustes liberados abaixo.
+
+**Mudanças liberadas em testes existentes** (testes novos à vontade):
+
+| Teste | Mudança |
+| --- | --- |
+| `test_ai_login.py::test_claude_has_no_login` | Vira "opção desligada": os dois `POST` dão `409 ai_login_disabled`; `GET` e `DELETE` dão `200` sem tentativa; `can_login` `[False, True]`; CLI falso sem processo |
+| `test_ai_contracts.py` (`HTTP_ERRORS`) | Mais os dois códigos |
+| `test_frontend_ai_settings.py` (`HTTP_ERROR_CODES`) | Mais os dois códigos. Teste da `L2` sobre o cartão do Claude: se quebrar, só fixar `can_login: false` |
+| `test_frontend_shell_cache.py` (`EXPECTED_CACHE_NAME`) | Número novo |
+
+`test_login_and_logout_are_never_run` e `test_check_keeps_session_expired` **não mudam** e continuam verdes.
+
+### 9.6 Testes que provam
+
+`tests/unit/test_ai_claude_login.py` (novo) usa só CLI falso e iscas `.invalid` montadas em execução. Os testes de tela conferem o fonte, como os atuais. Sem prefixo de arquivo, o teste é desse arquivo novo.
+
+| CA / RF | Teste | Esperado |
+| --- | --- | --- |
+| CA-33, RF-16 | `test_auth_and_config.py::test_ai_claude_login_fails_closed` | Ausente, vazio, `0`, `xyz` → `False`; `true`, `1`, `yes`, `on` → `True` |
+| CA-33 | `::test_option_off_has_no_button_and_starts_nothing` | `can_login: false`, `409` nos dois `POST`, nenhum processo |
+| CA-33 | `test_frontend_ai_settings.py::test_claude_login_follows_can_login` | Desligado: texto da D12, sem botão. Ligado: botão só nos dois estados |
+| CA-35, RF-16 | `::test_pc_and_phone_login_with_code` | Link oficial; código enviado → `succeeded`; **Verificar** dá `connected`; Claude segue desligado; o dublê recebeu `BROWSER` e `CLAUDE_CODE_FULL_SIGN_IN_LINK=1` |
+| CA-36, RF-17 | `::test_claude_login_refusals_start_no_process` | `401`; `403` por condição da D11; `409` para desligado, não avaliado, motor fixado, conectado e segundo login (nos dois sentidos); código sem tentativa, repetido ou com `login_id` errado dá `409`; 11º `POST` remoto dá `429` |
+| CA-37, RF-17 | `::test_code_link_and_token_never_leak` | Iscas fora de log, banco, arquivos, exportação e respostas (inclusive `409` e `422`); o dublê só recebe versão, `auth status` e o login; código só pela entrada; fonte de `claude_login.py` e `runtime.py` sem `.credentials` |
+| CA-37 | `test_frontend_ai_settings.py::test_claude_login_code_is_never_stored` | Sem `localStorage`, `sessionStorage` nem `console`; a consulta para em `leave()` e `reset()` |
+| CA-38 | `::test_unlisted_link_is_refused` | `http`, outro host, usuário, porta, `#`, link curto, `redirect_uri` errado, longo demais, não ASCII → `failed`; o link nunca vai na resposta |
+| CA-38 | `::test_bad_code_format_is_422_and_nothing_written` | `422`; o dublê não recebe nada; segue `pending` |
+| CA-38 | `::test_rejected_code_ends_with_code_rejected` | `code_rejected`; estado da conta igual |
+| CA-38 | `::test_login_expires_after_15_minutes` e `::test_no_answer_after_code_fails` (relógio injetado) | `expired`; `failed` |
+| CA-38 | `::test_cancel_and_shutdown_leave_no_process` | `ProcessWatch`: nada vivo |
+| CA-39, RF-14 | `::test_start_turns_claude_off_and_check_keeps_session_expired` | `epoch` + 1, aceite apagado, continua `session_expired` |
+| CA-39, RF-17 | `test_frontend_ai_settings.py::test_claude_warning_comes_before_button` | Texto exato do aviso, antes do botão |
+| RF-17 | `test_ai_connector.py::test_claude_login_env_and_args` | `argv` exato; ambiente permitido mais as duas variáveis; sem `SystemRoot`, recusa |
+| RF-17 | `test_ai_process.py::test_isolated_session_reports_exit_code` | `None` rodando; o código ao sair |
+| RF-16 | `test_ai_docs.py::test_docs_describe_claude_login_and_risk` | Guia com a chave, o risco e a versão; `PRIVACY.md` com o repasse |
+
+Comandos, todos com saída `0`:
+
+- `C1`: `uv run --locked pytest tests/unit/test_ai_claude_login.py tests/unit/test_ai_login.py tests/unit/test_ai_connector.py tests/unit/test_ai_process.py tests/unit/test_ai_contracts.py tests/unit/test_auth_and_config.py -v`
+- `C2`: `uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py -v` e `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all`
+- As duas: os comandos padrão da §8.7.
+- Passada no navegador (`C2`, CLI falso; `360x800`, `430x932`, `1280x800`): aviso antes do botão; link, campo e botões sem rolagem lateral; alvos de 44 px; o texto digitado sobrevive à consulta.
+
+### 9.7 Conferência manual (CA-ATA-40; só `@afcc2000`)
+
+Não bloqueia o merge na sandbox; bloqueia `main`. Com `CRAS_AI_CLAUDE_LOGIN=true`, no PC e depois no celular pelo https, com o Claude desconectado (`claude auth logout` é ato do dono): **Entrar**, abrir o link, autorizar, colar o código, **Verificar**, **Ligar**, **Testar** e gerar a ata de uma reunião fictícia. Anotar na #105 o que aconteceu, sem conta, código, endereço ou token.
+
+### 9.8 Riscos, alternativas e pontos de atenção
+
+**Passo mais arriscado:** aceitar o link e levar o código de uso único até o CLI (`C1`).
+
+| Risco | Mitigação |
+| --- | --- |
+| Conta bloqueada e assinatura perdida | Desligado por padrão; aviso antes do botão. **Aceito pelo dono**; desligar depois não desfaz um bloqueio |
+| Link trocado (golpe) | Link exato e `redirect_uri` conferido no servidor; a tela confere o endereço de novo |
+| Código vazar | Só memória e HTTPS; o segredo PKCE não sai do CLI; teste com iscas |
+| O CLI mudar o texto ou o link | Versão exata; o que não for reconhecido vira `failed` |
+| Processo órfão esperando o código | Job Object; prazos de 30 s, 60 s e 15 min; cancelamento ao fechar o app |
+| O login abrir o navegador do PC | `BROWSER` aponta para `where.exe`; sem `SystemRoot`, o login não abre |
+| `auth status` dizer conectado sem sessão válida | Claude desligado até **Ligar**; **Testar** e CA-ATA-40 |
+
+| Alternativa não escolhida | Por quê |
+| --- | --- |
+| Usar o link curto padrão | Não dá para conferir o retorno |
+| OAuth próprio, `setup-token` ou terminal no navegador | Fora da spec: o app passaria a ver token ou a abrir um shell |
+| Só o retorno automático em `127.0.0.1` | Não funciona pelo celular |
+| Copiar o `codex_login.py` | Duas reservas e dois ciclos de vida para manter |
+| A rota do código esperar o resultado | Pedido preso por até 60 s; a tela já consulta |
+| `CLAUDE_CONFIG_DIR` temporário | O login não valeria para as atas |
+
+**Pontos de atenção:**
+
+1. **Termos da Anthropic:** conflito aceito pelo dono, **não permitido**. Opções: deixar desligado (padrão), pedir autorização por escrito ou tirar o botão. O Arquiteto não resolve.
+2. A ADR-0020 está como proposta, e a opção é decidida de novo por `@afcc2000` antes de `main`.
+3. O repositório é público: quem clonar pode ligar a opção na própria conta.
+4. Pela linha 38 da §9.1, "sessão expirou" só sai com um uso que dê certo.
+
+### 9.9 Rollback
+
+- **Mais rápido:** `CRAS_AI_CLAUDE_LOGIN=false` no `.env` e reiniciar.
+- **Código, em um comando:** `git revert -m 1 --no-edit <C2> <C1>` na sandbox. Reverter `C2` e `C1` **antes** de `L2` ou `L1`.
+- **Banco:** nada a desfazer. A sessão feita no Claude Code continua; `claude auth logout` é ato do dono.
+- **Cache:** subir `CACHE_NAME` para um número nunca usado.
