@@ -1,6 +1,6 @@
 # ADR-0019: Login da assinatura pelo app só no ChatGPT, pelo código do CLI oficial
 
-- **Status:** Proposto (Gate G2 — emenda de `ata-ia-assinatura`)
+- **Status:** Proposto (Gate G2 — emenda de `ata-ia-assinatura`). **A decisão 2 (Claude) e a alternativa 1 são revistas pela [ADR-0020](0020-login-do-claude-pelo-app-com-risco-aceito.md)**; o resto continua.
 - **Data:** 2026-12-29
 - **Contexto:** `intent/ata-ia-assinatura/spec.md` (D12) · Issue [#105](https://github.com/afcc2000/cras-atas/issues/105) · **Revê em parte** a decisão de 23/12 sobre o login (D2 e ADR-0012) · Relacionada: ADR-0018
 
@@ -20,6 +20,15 @@ As regras dos provedores são diferentes:
 3. Só há login quando não há sessão válida. Logout e troca de conta são no PC. Começar um login desliga o ChatGPT e apaga o aceite.
 4. O pedido segue as condições da ADR-0018 (no PC, ou celular pareado com o controle ativado e HTTPS).
 5. Se o teste do G4 mostrar que o `app-server` sobe MCP ou *hooks* da configuração do usuário e não der para desligar, o botão não é entregue.
+
+## Correção de 29/12: o que isola o `app-server`
+
+Informado pelo Dev-1 no passo zero da fatia `L1` (Codex `0.180.0`, `CODEX_HOME` temporário, sem conta; não reproduzido pelo Arquiteto):
+
+- Só com `initialize`, `initialized`, `account/login/start` e `account/login/cancel`, o critério de isolamento passou.
+- Com `thread/start`, que a `L1` não envia, o MCP do `config.toml` rodou **mesmo com `-c mcp_servers={}`**.
+- Logo, o isolamento vem da **lista fechada de métodos**, não dessa opção. Ela não pode ser contada como proteção, e qualquer método novo exige refazer o teste.
+- O comportamento depois do login não foi testado (exige conta real).
 
 ## Alternativas descartadas
 

@@ -8,7 +8,8 @@ out_of_scope_issues: [101]
 scope_cut_notes:
   - "Os dois provedores ficam not_evaluated no codigo ate a fatia M1; com a configuracao padrao, nenhum merge anterior pode enviar texto para fora do PC. Excecao unica: o teste experimental da emenda G3 (experimental_contract)."
   - "Emenda G3 (2026-12-29): teste experimental do dono (D10, ADR-0015, CA-ATA-15 a CA-ATA-19) nas fatias X1, X2 e X3. Rodadas 2 e 3 dispensadas so para esse teste, sem declarar qualidade aprovada; a M1 formal fica intacta."
-  - "Fora: login do Claude dentro do app (o do ChatGPT entrou pela D12, em amendment_g3_remote), API key propria, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica."
+  - "Fora: API key propria, OAuth proprio, setup-token, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica. O login do ChatGPT entrou pela D12 (amendment_g3_remote) e o do Claude pela D13, desligado por padrao (amendment_g3_claude_login)."
+  - "Emenda G3 (2026-12-29, login do Claude): D13 nas fatias C1 e C2. Onde divergir das fatias anteriores, vale a plan.md secao 9."
   - "Emenda G3 (2026-12-29, celular e login): D11 e D12 nas fatias R1, R2, L1 e L2. Onde divergir das fatias anteriores, vale a plan.md secao 8."
   - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
@@ -43,11 +44,36 @@ amendment_g3_remote:
   target_branch: "sandbox/visual-liquid-glass"
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
-  excluded: "login do Claude pelo app: aguarda confirmacao expressa de @afcc2000 sobre o risco a conta; se vier, emenda separada"
+  excluded: "login do Claude pelo app: entrou depois, em amendment_g3_claude_login; R1 a L2 nao o implementam"
+amendment_g3_claude_login:
+  date: "2026-12-29"
+  applies_to: [C1, C2]
+  plan_section: "plan.md secao 9"
+  decisions: [D13]
+  spec_amendment_pr: "https://github.com/afcc2000/cras-atas/pull/248"
+  spec_merge_sha: "135d9264eb965549839d08715d6283195e90adc1"
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "135d9264eb965549839d08715d6283195e90adc1"
+  target_branch: "sandbox/visual-liquid-glass"
+  starts_after: "L1 e L2 mergeadas na base"
+  in_main: false
+  merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
+  risk_acceptance: "aceito por @afcc2000 em 2026-12-29 (ADR-0020); nao e permissao da Anthropic; a opcao e decidida de novo antes de main"
+amendment_g3_login_consent:
+  date: "2026-12-29"
+  applies_to: [L1, C1]
+  plan_section: "plan.md 8.4, 8.7, 8.9, 9.3 e 9.6"
+  decisions: [D12, D13]
+  spec_changed: false
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "667f8289cba2b66cadcd6eff92e1278a8f991f87"
+  reason: "review do PR #250: o aceite voltava apos reiniciar se a gravacao da limpeza falhasse; a limpeza antiga encerrava um teste novo"
+  rule: "PUT /api/v1/ai/active do provedor com login pendente responde 409 ai_login_in_progress e nao grava; o fim do login nao mexe na escolha"
+  integration: "integrar este plano e a terceira tentativa de codigo da L1 aguardam @afcc2000"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-29T21:01:32-03:00"
+locked_at: "2026-12-29T23:33:20-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -59,6 +85,7 @@ artifacts:
     - "Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md"
     - "Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md"
     - "Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md"
+    - "Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md"
 
 environment:
   os: "windows-11-x64"
@@ -108,9 +135,12 @@ waves:
   - { wave: "R-1", slices: [R1], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
   - { wave: "R-2", slices: [R2, L1], merge_condition: "R1 mergeada; R2 e L1 sem arquivo em comum; CRAS_AI_REMOTE_CONTROL so e ligada depois da R2" }
   - { wave: "R-3", slices: [L2], merge_condition: "R2 e L1 mergeadas" }
+  - { wave: "C-1", slices: [C1], merge_condition: "plano da emenda aprovado no G3; L1 e L2 mergeadas; CI verde no ultimo commit" }
+  - { wave: "C-2", slices: [C2], merge_condition: "C1 mergeada; CRAS_AI_CLAUDE_LOGIN so e ligada depois desta" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
 experimental_path: [X1, X2, X3]
 remote_path: [R1, L1, L2]
+claude_login_path: [C1, C2]
 max_parallel_slices: 3
 
 # ---------------------------------------------------------------------------
@@ -335,7 +365,7 @@ runtime_contract:
   turn_off_order: ["gravar epoch novo", "encerrar o processo"]
   statuses_not_persisted: [invalid_output, input_too_large, timeout, refused, turned_off]
   pc_only: "is_direct_loopback_request(scope) e X-Cras-Local: 1"
-  error_order: ["401", "403 ai_pc_only", "400", "409 ai_managed_by_env", "409 ai_not_available", "409 ai_consent_required"]
+  error_order: ["401", "403 ai_pc_only", "400", "409 ai_managed_by_env", "409 ai_not_available", "409 ai_consent_required", "409 ai_login_in_progress"]
   test_min_interval_sec: 30
   shutdown_order: ["ai_runtime.shutdown()", "worker.shutdown(wait=True)"]
   uvicorn_option: "--timeout-graceful-shutdown 5"
@@ -485,7 +515,7 @@ api_contract_changes:
       who: "so PC"
       change: "rota nova"
       request_body: { provider: "claude | chatgpt", consent_version: string, consent_accepted: true, training_setting_checked: true }
-      responses: { "200": "corpo de ai-get", "400": "corpo invalido", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_managed_by_env, ai_not_available ou ai_consent_required" }
+      responses: { "200": "corpo de ai-get", "400": "corpo invalido", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_managed_by_env, ai_not_available, ai_consent_required ou (D12 e D13, login do provedor pendente) ai_login_in_progress" }
     - id: ai-turn-off
       method: DELETE
       path: "/api/v1/ai/active"
@@ -790,18 +820,19 @@ ci_contract:
   measured_on_pc: { unit: "636 passed em 30.45 s", integration: "12 passed, 3 deselected em 11.92 s" }
 
 security_and_lgpd_rules:
-  - { id: SEC-01, rule: "O app nao le, guarda, mostra nem repassa credencial, token ou e-mail dos provedores; nunca faz logout. Unico login iniciado pelo app: ChatGPT por codigo de dispositivo via codex app-server (D12); o do Claude nao." }
+  - { id: SEC-01, rule: "O app nao le, guarda, mostra nem repassa credencial, token ou e-mail dos provedores; nunca faz logout. Logins iniciados pelo app: ChatGPT por codigo de dispositivo via codex app-server (D12) e, so com a opcao da SEC-13 ligada, claude auth login --claudeai (D13)." }
   - { id: SEC-02, rule: "Ambiente do processo por lista de permitidos; ANTHROPIC_*, OPENAI_*, CODEX_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_* e CRAS_* ficam de fora." }
   - { id: SEC-03, rule: "Texto da reuniao so em stdin; nunca em argumento, arquivo, log, excecao ou banco fora da ata." }
   - { id: SEC-04, rule: "Conector devolve so codigo; prompt, resposta e stderr nunca sao logados." }
-  - { id: SEC-05, rule: "Ligar, trocar, verificar, testar e iniciar login: no PC (loopback direto e X-Cras-Local: 1) ou no pareado com as seis condicoes da SEC-11; desligar e cancelar login em qualquer aparelho pareado." }
+  - { id: SEC-05, rule: "Ligar, trocar, verificar, testar, iniciar login e enviar o codigo do Claude: no PC (loopback direto e X-Cras-Local: 1) ou no pareado com as seis condicoes da SEC-11; desligar e cancelar login em qualquer aparelho pareado." }
   - { id: SEC-06, rule: "Processo dentro de Job Object; zero processo sobrando apos timeout, cancelamento, desligar ou queda do app." }
   - { id: SEC-07, rule: "Qualquer evento de ferramenta do Codex encerra o processo com refused." }
   - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
   - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento." }
   - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp dado no app (no PC, ou no pareado pela D11), versao exata do CLI e hash de ata.md; nunca vira ready." }
   - { id: SEC-11, rule: "Pareado so controla com: CRAS_AI_REMOTE_CONTROL=true (padrao false, invalido e false), CRAS_ACCESS_TOKEN e sessao, scheme https visto pelo servidor, Origin igual a https://Host e Sec-Fetch-Site same-origin quando houver, X-Cras-Local: 1 e sem Tailscale-Funnel-Request; limite de 10 acoes remotas por 60 s." }
-  - { id: SEC-12, rule: "Link e codigo do login so em memoria e nas respostas a quem controla; nunca em log, banco, disco, excecao ou armazenamento do navegador; link exibido so se for exatamente https://auth.openai.com/codex/device; 15 min; um login por vez." }
+  - { id: SEC-12, rule: "Login do ChatGPT: link e codigo so em memoria e nas respostas a quem controla; nunca em log, banco, disco, excecao ou armazenamento do navegador; link exibido so se for exatamente https://auth.openai.com/codex/device; 15 min; um login por vez no app inteiro (ChatGPT ou Claude)." }
+  - { id: SEC-13, rule: "Login do Claude so com CRAS_AI_CLAUDE_LOGIN=true no .env (padrao false, invalido e false) e Claude Code 2.1.332; link so https em claude.ai/oauth/authorize ou claude.com/cai/oauth/authorize com o redirect_uri oficial; codigo colado so em memoria e na entrada do CLI, nunca em log, banco, disco, argumento, ambiente, resposta ou erro; mesmas condicoes da SEC-11; aviso de risco antes do botao." }
   - { id: LGPD-01, rule: "Audio nunca sai do PC; saem so texto, titulo e nomes ou rotulos, depois do aceite." }
   - { id: LGPD-02, rule: "Aceite versionado e conferencia da opcao de treino obrigatorios por provedor; texto novo do aviso desliga a IA ate novo aceite." }
   - { id: LGPD-03, rule: "A copia do banco no rollback tem reuniao real, fica fora do Git e e apagada depois de conferir." }
@@ -821,7 +852,10 @@ testable_invariants:
   - "Com CRAS_AI_EXPERIMENTAL false, nenhum provedor not_evaluated e ligado e nenhuma chamada sai, mesmo com aceite 2026-12-exp salvo."
   - "A flag experimental nunca produz ready."
   - "Com CRAS_AI_REMOTE_CONTROL ausente, false ou invalida, nenhum pedido que nao seja do PC liga, verifica, testa ou inicia login."
-  - "Nenhuma rota de login do Claude existe e o CLI nunca recebe login ou logout como argumento."
+  - "Com CRAS_AI_CLAUDE_LOGIN ausente, false ou invalida, nenhum pedido inicia o login do Claude."
+  - "Com o login de um provedor pendente, ele nao pode ser ligado e nenhum aceite vale para ele."
+  - "O unico login como argumento de CLI e claude auth login --claudeai, so com a opcao ligada (antes da C1, nenhum); logout e setup-token nunca."
+  - "Em C1 e C2 nao mudam: main.py, auth.py, security_headers.py, db.py, logging_utils.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
   - "Em R1, R2, L1 e L2 nao mudam: main.py, auth.py, security_headers.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
   - "Perfil experimental so envia com a versao exata do CLI e o hash de ata.md fixado."
   - "Em X1 a X3 nao mudam: services/worker.py, routes/meetings.py, routes/health.py, main.py, services/ai/{minutes_ai,fidelity,process}.py, ata.md, frontend/js/api.js, scripts/run_minutes_eval.py, test_run_minutes_eval.py e browser_harness.py."
@@ -1514,7 +1548,7 @@ slices:
     focused_commands:
       - "uv run --locked pytest tests/unit/test_ai_login.py tests/unit/test_ai_process.py tests/unit/test_ai_connector.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_contracts.py tests/integration/test_ai_minutes_e2e.py"
     test_commands: *std
-    rollback: { requires_reverted_first: [L2], command: "git revert -m 1 --no-edit <merge>", data: "nenhuma coluna nova; login ja feito fica no CLI (codex logout e do dono)" }
+    rollback: { requires_reverted_first: [C2, C1, L2], command: "git revert -m 1 --no-edit <merge>", data: "nenhuma coluna nova; login ja feito fica no CLI (codex logout e do dono)" }
 
   - id: L2
     name: "Tela e guia do login do ChatGPT (D12)"
@@ -1554,6 +1588,93 @@ slices:
       - "uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py"
       - "powershell -ExecutionPolicy Bypass -File scripts\\verify-frontend-static.ps1 -Stage all"
     test_commands: *std
+    rollback: { requires_reverted_first: [C2, C1], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
+
+  - id: C1
+    name: "Servidor do login do Claude pelo app (D13)"
+    wave: "C-1"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [L1, L2]
+    branch: "feat/ata-ia-c1"
+    files:
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: "backend/cras_atas/services/ai/claude_login.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/codex_login.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/process.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/connector.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/routes/ai.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "tests/fixtures/fake_ai_cli.py", action: alterado }
+      - { path: "tests/unit/test_ai_claude_login.py", action: novo }
+      - { path: "tests/unit/test_ai_login.py", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_ai_connector.py", action: alterado }
+      - { path: "tests/unit/test_ai_process.py", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_login.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "test_claude_has_no_login", action: ajustar, from: "sem rota", to: "opcao desligada: 409 ai_login_disabled nos POST e 200 sem tentativa no GET e no DELETE" }
+      - path: "tests/unit/test_ai_contracts.py"
+        exhaustive: false
+        rule: "so os codigos de erro novos"
+        changes:
+          - { test: "HTTP_ERRORS", action: acrescentar, from: "codigos atuais", to: "mais ai_login_disabled e ai_login_not_pending" }
+    covers_rfs: [RF-16, RF-17]
+    covers_cas: [CA-ATA-33, CA-ATA-35, CA-ATA-36, CA-ATA-37, CA-ATA-38, CA-ATA-39]
+    regression_proofs: "plan.md 9.3, 9.5 e 9.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_claude_login.py tests/unit/test_ai_login.py tests/unit/test_ai_connector.py tests/unit/test_ai_process.py tests/unit/test_ai_contracts.py tests/unit/test_auth_and_config.py"
+    test_commands: *std
+    rollback: { requires_reverted_first: [C2], command: "git revert -m 1 --no-edit <merge>", data: "nenhuma coluna nova; a sessao do Claude Code continua (claude auth logout e do dono)" }
+
+  - id: C2
+    name: "Tela e guia do login do Claude (D13)"
+    wave: "C-2"
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: [C1]
+    branch: "feat/ata-ia-c2"
+    files:
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado, only_if_needed: true }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        rule: "so o numero do cache: o que a L2 deixar mais 1"
+        changes:
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "cras-atas-shell-v30", to: "cras-atas-shell-v31" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "HTTP_ERROR_CODES", action: acrescentar, from: "codigos atuais", to: "mais ai_login_disabled e ai_login_not_pending" }
+          - { test: "teste da L2 sobre o cartao do Claude, so se quebrar", action: ajustar, from: "cartao sem can_login fixado", to: "fixar can_login false" }
+    covers_rfs: [RF-16, RF-17]
+    covers_cas: [CA-ATA-33, CA-ATA-37, CA-ATA-39, CA-ATA-40]
+    regression_proofs: "plan.md 9.4, 9.6 e 9.7"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py"
+      - "powershell -ExecutionPolicy Bypass -File scripts\\verify-frontend-static.ps1 -Stage all"
+    test_commands: *std
     rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
 
 rollback:
@@ -1583,6 +1704,13 @@ rollback:
     branch: "sandbox/visual-liquid-glass"
     before_experimental_rollback: "reverter estas antes de X3, X2 e X1"
     data: "a coluna consent_origin fica e o codigo anterior a ignora; sem DROP; subir CACHE_NAME para numero nunca usado"
+  claude_login:
+    fastest: "CRAS_AI_CLAUDE_LOGIN=false no .env do PC e reiniciar; o login do Claude pelo app some, o resto continua"
+    command: "git revert -m 1 --no-edit <C2> <C1>"
+    order: [C2, C1]
+    branch: "sandbox/visual-liquid-glass"
+    before_remote_rollback: "reverter estas antes de L2 e L1"
+    data: "nenhuma coluna nova; a sessao do Claude Code continua (claude auth logout e do dono); subir CACHE_NAME para numero nunca usado"
 
 acceptance_criteria:
   - id: AC-ATA-01
@@ -2002,22 +2130,30 @@ acceptance_criteria:
   - id: AC-ATA-32
     rf: [RF-14]
     ca: [CA-ATA-32]
-    description: "Comecar o login desliga o ChatGPT e apaga o aceite."
+    description: "Comecar o login desliga o ChatGPT e apaga o aceite; com o login pendente ninguem o liga; o fim do login nao mexe na escolha."
     tests:
       - "tests/unit/test_ai_login.py::test_starting_login_turns_chatgpt_off_and_forgets_consent"
+      - "tests/unit/test_ai_login.py::test_put_is_refused_while_login_is_pending"
+      - "tests/unit/test_ai_login.py::test_no_consent_survives_restart_after_login"
+      - "tests/unit/test_ai_login.py::test_login_does_not_start_if_consent_cannot_be_erased"
+      - "tests/unit/test_ai_login.py::test_login_end_does_not_touch_the_choice"
     command: "uv run pytest tests/unit/test_ai_login.py -v"
-    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte local."
+    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte local; PUT pendente da 409 ai_login_in_progress sem gravar; banco reaberto sem aceite; login nao comeca se o aceite nao puder ser apagado; o fim do login nao desliga nem encerra chamadas."
 
   - id: AC-ATA-33
     rf: [RF-16]
     ca: [CA-ATA-33]
-    description: "Claude sem login pelo app."
+    description: "Claude sem login pelo app com a opcao desligada (padrao)."
     tests:
       - "tests/unit/test_ai_login.py::test_claude_has_no_login"
       - "tests/unit/test_frontend_ai_settings.py::test_login_button_follows_can_login"
       - "tests/unit/test_frontend_ai_settings.py::test_claude_card_explains_pc_login"
-    command: "uv run pytest tests/unit/test_ai_login.py tests/unit/test_frontend_ai_settings.py -v"
-    expected: "Exit 0; sem rota nem botao, can_login falso, texto do PC exibido."
+      - "tests/unit/test_auth_and_config.py::test_ai_claude_login_fails_closed"
+      - "tests/unit/test_ai_claude_login.py::test_option_off_has_no_button_and_starts_nothing"
+      - "tests/unit/test_frontend_ai_settings.py::test_claude_login_follows_can_login"
+    note: "os tres ultimos existem a partir de C1 e C2; em L1 e L2 valem os tres primeiros"
+    command: "uv run pytest tests/unit/test_ai_login.py tests/unit/test_frontend_ai_settings.py tests/unit/test_auth_and_config.py tests/unit/test_ai_claude_login.py -v"
+    expected: "Exit 0; can_login falso, sem botao, POST 409 ai_login_disabled depois da C1, texto do PC exibido."
 
   - id: AC-ATA-34
     rf: [RF-15, RF-16]
@@ -2028,6 +2164,71 @@ acceptance_criteria:
     manual: "plan.md 8.8, CA-ATA-34; bloqueia main, nao o merge na sandbox"
     command: "uv run pytest tests/unit/test_ai_docs.py -v"
     expected: "Exit 0; roteiro presente; o resultado real e registrado na #105, sem conta, codigo, endereco nem token."
+
+  - id: AC-ATA-35
+    rf: [RF-16]
+    ca: [CA-ATA-35]
+    description: "Login do Claude com codigo colado, no PC e no celular."
+    tests:
+      - "tests/unit/test_ai_claude_login.py::test_pc_and_phone_login_with_code"
+    command: "uv run pytest tests/unit/test_ai_claude_login.py -v"
+    expected: "Exit 0; link oficial, succeeded, connected depois de Verificar, Claude desligado."
+
+  - id: AC-ATA-36
+    rf: [RF-17]
+    ca: [CA-ATA-36]
+    description: "Recusas do login do Claude sem iniciar processo."
+    tests:
+      - "tests/unit/test_ai_claude_login.py::test_claude_login_refusals_start_no_process"
+      - "tests/unit/test_ai_connector.py::test_claude_login_env_and_args"
+    command: "uv run pytest tests/unit/test_ai_claude_login.py tests/unit/test_ai_connector.py -v"
+    expected: "Exit 0; 401, 403, 409 e 429 conforme plan.md 9.3; argv exato."
+
+  - id: AC-ATA-37
+    rf: [RF-17]
+    ca: [CA-ATA-37]
+    description: "Codigo, link e token nao vazam."
+    tests:
+      - "tests/unit/test_ai_claude_login.py::test_code_link_and_token_never_leak"
+      - "tests/unit/test_frontend_ai_settings.py::test_claude_login_code_is_never_stored"
+    command: "uv run pytest tests/unit/test_ai_claude_login.py tests/unit/test_frontend_ai_settings.py -v"
+    expected: "Exit 0; nenhuma isca fora da memoria."
+
+  - id: AC-ATA-38
+    rf: [RF-16, RF-17]
+    ca: [CA-ATA-38]
+    description: "Fim do login do Claude: link fora da lista, codigo invalido ou recusado, prazo, cancelamento."
+    tests:
+      - "tests/unit/test_ai_claude_login.py::test_unlisted_link_is_refused"
+      - "tests/unit/test_ai_claude_login.py::test_bad_code_format_is_422_and_nothing_written"
+      - "tests/unit/test_ai_claude_login.py::test_rejected_code_ends_with_code_rejected"
+      - "tests/unit/test_ai_claude_login.py::test_login_expires_after_15_minutes"
+      - "tests/unit/test_ai_claude_login.py::test_no_answer_after_code_fails"
+      - "tests/unit/test_ai_claude_login.py::test_cancel_and_shutdown_leave_no_process"
+      - "tests/unit/test_ai_process.py::test_isolated_session_reports_exit_code"
+    command: "uv run pytest tests/unit/test_ai_claude_login.py tests/unit/test_ai_process.py -v"
+    expected: "Exit 0; estados do plan.md 9.3 e nenhum processo vivo."
+
+  - id: AC-ATA-39
+    rf: [RF-14, RF-17]
+    ca: [CA-ATA-39]
+    description: "Comecar o login desliga o Claude; aviso de risco antes do botao."
+    tests:
+      - "tests/unit/test_ai_claude_login.py::test_start_turns_claude_off_and_check_keeps_session_expired"
+      - "tests/unit/test_ai_claude_login.py::test_put_claude_is_refused_while_claude_login_is_pending"
+      - "tests/unit/test_frontend_ai_settings.py::test_claude_warning_comes_before_button"
+    command: "uv run pytest tests/unit/test_ai_claude_login.py tests/unit/test_frontend_ai_settings.py -v"
+    expected: "Exit 0; epoch mais 1, aceite apagado, PUT do Claude recusado com o login pendente, aviso antes do botao."
+
+  - id: AC-ATA-40
+    rf: [RF-16]
+    ca: [CA-ATA-40]
+    description: "Conferencia do login do Claude com conta real por @afcc2000."
+    tests:
+      - "tests/unit/test_ai_docs.py::test_docs_describe_claude_login_and_risk"
+    manual: "plan.md 9.7; bloqueia main, nao o merge na sandbox"
+    command: "uv run pytest tests/unit/test_ai_docs.py -v"
+    expected: "Exit 0; guia com a chave e o risco; o resultado real e registrado na #105, sem conta, codigo, endereco nem token."
 
   - id: AC-CI
     rf: []
