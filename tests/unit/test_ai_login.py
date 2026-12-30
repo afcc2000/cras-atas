@@ -514,24 +514,21 @@ def test_canceled_login_never_erases_a_newer_consent(
 def test_late_login_request_respects_the_login_that_just_finished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """O `POST` leu `session_expired`; antes da reserva, outro login conclui e ha novo aceite."""
+    """`POST` com `session_expired` salvo; antes da reserva, outro login conclui e ha aceite."""
     fake = _fake(tmp_path, status=LOGGED, completed=True)
     app, _ = _login_app(tmp_path, fake)
     pc, other = _pc(app), _pc(app)
     runtime = _runtime(app)
     _db(app).save_ai_provider_status("chatgpt", AIStatus.SESSION_EXPIRED)
     confirmed: list[AISettings] = []
-    real_reserve = runtime.login.reserve
 
-    def reserve() -> str | None:
-        monkeypatch.setattr(runtime.login, "reserve", real_reserve)
+    def another_login() -> None:
         assert other.post(URL).status_code == 200
         _wait_state(other, "succeeded")
         assert _put(other, "chatgpt").status_code == 200
         confirmed.append(_db(app).get_ai_settings())
-        return real_reserve()
 
-    monkeypatch.setattr(runtime.login, "reserve", reserve)
+    monkeypatch.setattr(runtime, "_choice", _PausedChoice(before=another_login))
     try:
         assert _code(pc.post(URL)) == "ai_already_connected"
         assert [_db(app).get_ai_settings()] == confirmed
