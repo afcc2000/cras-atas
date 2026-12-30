@@ -28,7 +28,7 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 
 ## Antes de ligar
 
-1. Instale o programa oficial e entre na sua conta (passos 1 e 2 do [roteiro](#roteiro-de-avaliação-etapa-manual-do-dono-do-pc)).
+1. Instale o programa oficial. No Claude, entre na sua conta no terminal; no ChatGPT, use **Entrar no ChatGPT** na aba "Ajustes" (veja [Entrar na conta](#entrar-na-conta)) ou entre pelo terminal.
 2. Confira a opção de treino da sua conta: [Claude](https://claude.ai/settings/data-privacy-controls) ou [ChatGPT](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance), no caminho "Settings > Data controls > Improve the model for everyone".
 3. Avise quem participa das reuniões que o texto será enviado à empresa escolhida.
 
@@ -86,7 +86,7 @@ Se o arquivo de configuração do PC (`.env`) usa `CRAS_MINUTES_PROVIDER=openai_
 No ChatGPT, o app inicia o login por código do programa oficial (`codex app-server`). A conta continua sendo a sua; o app não vê nem guarda token.
 
 1. Na segurança da conta do ChatGPT, ative o login por código (a opção é beta). Sem isso, o login pelo app não abre.
-2. Na aba "Ajustes", no cartão do ChatGPT, toque em **Entrar no ChatGPT**. O botão aparece quando o estado é "Falta entrar na conta." ou "A sessão expirou. Entre de novo.", com o provedor disponível para uso ou em teste e sem o `.env` fixando o motor (D7). No celular pareado, valem as condições do [controle pelo celular pareado](#controle-pelo-celular-pareado).
+2. Na aba "Ajustes", no cartão do ChatGPT, toque em **Entrar no ChatGPT**. O botão aparece quando o estado é "Falta entrar na conta." ou "A sessão expirou. Entre de novo.", com o provedor disponível para uso ou em teste e sem o `.env` fixando o motor da ata. No celular pareado, valem as condições do [controle pelo celular pareado](#controle-pelo-celular-pareado).
 3. Abra o link oficial `https://auth.openai.com/codex/device` (só esse endereço vira link na tela) e digite o código mostrado. O aviso na tela diz: "Digite este código só se você acabou de tocar em Entrar. Não envie a ninguém."
 4. O código vale por 15 minutos. Há um login por vez. A tela consulta o andamento a cada 3 segundos enquanto a aba "Ajustes" fica aberta; sair da aba interrompe a consulta, e **Cancelar** cancela o login.
 5. Quando a conta conecta, aparece "Conta conectada. Falta ligar.". Depois disso, **Ligar** pede o aviso e a caixa de treino de novo, porque a conta pode ser outra. Começar o login desliga o ChatGPT e apaga o aceite anterior.

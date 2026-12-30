@@ -71,12 +71,16 @@ function normalizeProvider(id, raw, fallbackVersion) {
 // D12: só os campos que a tela usa; link e código ficam em memória, nunca em armazenamento.
 function normalizeLogin(raw) {
   const item = raw && typeof raw === "object" ? raw : {};
+  const state = LOGIN_STATES.includes(item.state) ? item.state : "idle";
+  const pending = state === "pending";
   return {
-    state: LOGIN_STATES.includes(item.state) ? item.state : "idle",
+    state,
     loginId: typeof item.login_id === "string" ? item.login_id : null,
-    verificationUrl: typeof item.verification_url === "string" ? item.verification_url : null,
-    userCode: typeof item.user_code === "string" ? item.user_code : null,
-    expiresAt: typeof item.expires_at === "string" ? item.expires_at : null,
+    // Fora de `pending`, link, código e prazo não são guardados nem que venham na resposta.
+    verificationUrl: pending && typeof item.verification_url === "string"
+      ? item.verification_url : null,
+    userCode: pending && typeof item.user_code === "string" ? item.user_code : null,
+    expiresAt: pending && typeof item.expires_at === "string" ? item.expires_at : null,
     errorCode: typeof item.error_code === "string" ? item.error_code : null,
   };
 }
@@ -195,9 +199,8 @@ function loginPendingLines(data, login) {
   }
   if (!showLink && !showCode) {
     nodes.push(el("p", { className: "field-hint", text: T.loginWaiting }));
-  } else {
-    nodes.push(el("p", { className: "ai-login-warning", text: T.loginCodeWarning }));
   }
+  nodes.push(el("p", { className: "ai-login-warning", text: T.loginCodeWarning }));
   if (login.expiresAt) {
     nodes.push(el("p", {
       className: "field-hint",
@@ -425,7 +428,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
         && item.consentVersion === expectedConsentVersion(item.availability);
       if (canTurnOn) {
         buttons.push(actionButton("on", provider, { primary: true }));
-      } else if (available && !active && !data.managedByEnv
+      } else if (available && !active && !data.managedByEnv && !loginPending
         && data.consentVersion === AI_CONSENT_VERSION) {
         // Só o aviso deste provedor mudou; quando muda o do topo, `render` avisa uma vez só.
         lines.push(el("p", { className: "notice", text: T.consentOutdated }));
@@ -489,7 +492,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     dom.panel.replaceChildren(...nodes);
     // F2 (review do PR #131): com o `.env` valendo, a IA da aba não é usada; o convite some.
     dom.intro.hidden = data.managedByEnv;
-    if (state.working || state.turningOff || state.turningOn) {
+    if (state.working || state.turningOff || state.turningOn
+      || state.loginStarting || state.loginCanceling) {
       dom.panel.setAttribute("aria-busy", "true");
     } else {
       dom.panel.removeAttribute("aria-busy");
@@ -557,7 +561,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     }
   }
 
-  // Link e código ficam só em `state.login` (memória); nunca vão a armazenamento, URL ou console.
+  // Link e código ficam só em `state.login` (memória); nada de armazenamento, URL ou console
   function applyLogin(raw) {
     const next = normalizeLogin(raw);
     const previous = state.login;

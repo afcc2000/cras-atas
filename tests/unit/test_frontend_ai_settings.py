@@ -683,6 +683,11 @@ def test_login_button_follows_can_login() -> None:
     assert 'loginSessionExpired: "A sessão expirou. Entre de novo.",' in AI_TEXT
     assert 'not_logged_in: "Falta entrar na conta, no PC.",' in AI_TEXT
     assert 'session_expired: "A sessão expirou. Entre de novo no PC.",' in AI_TEXT
+    assert (
+        'ai_already_connected: "Já há uma conta conectada. Para trocar, saia no PC.",'
+        in AI_TEXT
+    )
+    assert 'ai_login_in_progress: "Já há um login em andamento.",' in AI_TEXT
     # API: POST com cabeçalho do PC; GET e DELETE sem (celular pareado também consulta/cancela).
     for name, method, pc_header in (
         ("startAiLogin", "POST", True),
@@ -694,8 +699,9 @@ def test_login_button_follows_can_login() -> None:
         if method != "GET":
             assert f'method: "{method}"' in body, name
         assert ("headers: PC_ONLY_HEADERS" in body) is pc_header, name
-    # `pending` tira o "Ligar" do cartão.
+    # `pending` tira o "Ligar" do cartão e não mostra o aviso de versão mudada.
     assert "const canTurnOn = available && !active && !data.managedByEnv && !loginPending" in item
+    assert "} else if (available && !active && !data.managedByEnv && !loginPending" in item
 
 
 def test_claude_card_explains_pc_login() -> None:
@@ -720,10 +726,7 @@ def test_login_code_is_never_stored() -> None:
     """CA-ATA-28 (tela): link e código só em memória; nada de armazenamento, URL ou console."""
     for storage in ("localStorage", "sessionStorage", "indexedDB", "document.cookie"):
         assert storage not in AI_SETTINGS, storage
-    for leak in (
-        "console.log", "console.error", "console.info", "console.warn",
-        "history.", "pushState", "replaceState", "URLSearchParams",
-    ):
+    for leak in ("console.", "history.", "pushState", "replaceState", "URLSearchParams"):
         assert leak not in AI_SETTINGS, leak
     # Link só o endereço oficial exato; código e link só para quem controla.
     pending = _function_body(AI_SETTINGS, "function loginPendingLines(data, login)")
@@ -747,7 +750,10 @@ def test_login_code_is_never_stored() -> None:
     ):
         assert text in AI_TEXT, text
     # O estado do login vive em `state.login`, só em memória, e reset o apaga.
-    assert "function normalizeLogin(raw)" in AI_SETTINGS
+    normalize = _function_body(AI_SETTINGS, "function normalizeLogin(raw)")
+    assert 'const pending = state === "pending";' in normalize
+    assert "verificationUrl: pending && typeof item.verification_url" in normalize
+    assert "userCode: pending && typeof item.user_code" in normalize
     reset = _function_body(AI_SETTINGS, "function reset()")
     assert "state.login = null;" in reset
     # Link e código nunca viram URL da página nem entrada do cache do Service Worker.
@@ -762,6 +768,8 @@ def test_login_polling_stops_outside_settings() -> None:
     assert "if (!state.viewOpen || !pending) {" in sync
     assert "stopLoginPolling();" in sync
     assert "state.loginTimer = window.setInterval(pollLogin, LOGIN_POLL_MS);" in sync
+    render = _function_body(AI_SETTINGS, "function render()")
+    assert "|| state.loginStarting || state.loginCanceling) {" in render
     stop = _function_body(AI_SETTINGS, "function stopLoginPolling()")
     assert "window.clearInterval(state.loginTimer);" in stop
     assert "state.loginTimer = null;" in stop
