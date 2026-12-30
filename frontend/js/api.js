@@ -437,6 +437,33 @@ export function cancelAiLogin({ signal } = {}) {
   return request("/ai/chatgpt/login", { method: "DELETE", signal });
 }
 
+// D13: login do Claude pelo CLI oficial (RF-16, RF-17). Só funciona com CRAS_AI_CLAUDE_LOGIN=true.
+// Os POST exigem PC ou celular pareado nas condições da D11.
+export function startClaudeLogin({ signal } = {}) {
+  return request("/ai/claude/login", {
+    method: "POST",
+    headers: PC_ONLY_HEADERS,
+    signal,
+  });
+}
+
+export function sendClaudeLoginCode(loginId, code, { signal } = {}) {
+  return request("/ai/claude/login/code", {
+    method: "POST",
+    headers: PC_ONLY_HEADERS,
+    body: { login_id: loginId, code },
+    signal,
+  });
+}
+
+export function getClaudeLogin({ signal } = {}) {
+  return request("/ai/claude/login", { signal });
+}
+
+export function cancelClaudeLogin({ signal } = {}) {
+  return request("/ai/claude/login", { method: "DELETE", signal });
+}
+
 export function exportMeetingMarkdown(meetingId, { includeTranscript = false, signal } = {}) {
   return request(meetingPath(meetingId, "/export"), {
     query: { format: "markdown", include_transcript: includeTranscript },

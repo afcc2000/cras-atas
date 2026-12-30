@@ -75,7 +75,7 @@ No modo local padrão, a equipe mantenedora não recebe os dados tratados. Com a
 
 ### Ata com IA (opcional): Claude ou ChatGPT
 
-O envio é **opcional** e vem desligado. Ligar funciona na aba "Ajustes", no PC ou no celular pareado nas condições abaixo, depois de ler o aviso e conferir a opção de treino da conta. O app usa o programa oficial do provedor, já conectado à conta da pessoa. No ChatGPT, o app inicia o login por código; o link e o código ficam só na memória e nas respostas para quem pode controlar o aparelho, e o app não vê nem guarda token, que fica com o programa oficial. Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados e não podem ser ligados. O [guia de uso](ATA-COM-IA.md) traz o passo a passo.
+O envio é **opcional** e vem desligado. Ligar funciona na aba "Ajustes", no PC ou no celular pareado nas condições abaixo, depois de ler o aviso e conferir a opção de treino da conta. O app usa o programa oficial do provedor, já conectado à conta da pessoa. No ChatGPT, o app inicia o login por código; o link e o código ficam só na memória e nas respostas para quem pode controlar o aparelho, e o app não vê nem guarda token, que fica com o programa oficial. No Claude, o login pelo app vem desligado por padrão (`CRAS_AI_CLAUDE_LOGIN=false`); se o dono do PC ativá-lo, o app abre o login oficial do CLI e repassa o código de uso único, sem guardar; não vê nem guarda token (o login real do Claude pelo app ainda não foi testado). Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados e não podem ser ligados. O [guia de uso](ATA-COM-IA.md) traz o passo a passo.
 
 **O que é enviado**, para a empresa do provedor ligado:
 

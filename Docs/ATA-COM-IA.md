@@ -95,6 +95,34 @@ No ChatGPT, o app inicia o login por código do programa oficial (`codex app-ser
 - Se o login não abrir, aparece: "Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT."
 - Com uma conta já conectada não há botão de entrar. Sair ou trocar de conta é no PC, no terminal (`codex logout` e depois o login de novo).
 
+### Entrar no Claude pelo app (desligado, com risco)
+
+Por padrão, o login do Claude pelo app fica **desligado** (`CRAS_AI_CLAUDE_LOGIN=false`). O roteiro por acesso remoto abaixo continua valendo.
+
+**Aviso de risco:** A Anthropic não permite que outro app abra este login. Sua conta pode ser bloqueada e você pode perder a assinatura. Ligar a opção abaixo é decisão e risco do dono da conta; desligar depois não desfaz um bloqueio.
+
+> **Ainda não testado com conta real (CA-ATA-40):** a implementação foi verificada apenas com dublê de CLI em testes automatizados. O login real do Claude pelo app ainda não foi testado.
+
+**Como ligar (no PC):**
+
+1. Confira a versão no terminal com `claude --version`. O login pelo app exige exatamente o Claude Code `2.1.332`.
+2. No `.env` do PC, adicione `CRAS_AI_CLAUDE_LOGIN=true` e reinicie o app.
+3. Para usar também pelo celular pareado, ative junto as condições do [controle pelo celular pareado](#controle-pelo-celular-pareado) (`CRAS_AI_REMOTE_CONTROL=true`, pareamento, HTTPS e mesma origem).
+
+**Passo a passo até testar:**
+
+1. Na aba "Ajustes", no cartão do Claude, leia o aviso fixo de risco e toque em **Entrar no Claude**.
+2. Abra o link oficial (**Abrir a página da Anthropic**) — só `https://claude.ai/oauth/authorize` ou `https://claude.com/cai/oauth/authorize` com o retorno oficial vira link.
+3. Autorize na página da Anthropic e copie o código de uso único que ela mostrar.
+4. Cole o código no campo "Cole aqui o código que a página mostrar" e toque em **Enviar**. "Use só o link que o app mostrar. Não envie o código a ninguém."
+5. Quando aparecer "Conta conectada. Falta ligar.", toque em **Ligar** (com o aviso e a caixa da opção de treino) e depois em **Testar**. Se continuar dizendo que a sessão expirou depois de entrar, toque em **Ligar** e depois em **Testar**.
+
+- O app abre apenas `claude auth login --claudeai`, repassa o código de uso único na entrada do CLI e não vê nem guarda token.
+- O código existe só no campo e em memória até o envio, sair da aba ou o login deixar de estar pendente.
+- Há um login por vez no app inteiro, com validade de 15 minutos.
+
+**Como desligar:** volte para `CRAS_AI_CLAUDE_LOGIN=false` no `.env` do PC e reinicie o app.
+
 ### Claude por acesso remoto (não testado)
 
 Com a opção do login do Claude pelo app desligada, o app não inicia nem intermedeia o login do Claude. O cartão do Claude mostra: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)."

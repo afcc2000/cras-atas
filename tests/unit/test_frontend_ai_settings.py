@@ -75,6 +75,8 @@ HTTP_ERROR_CODES = (
     "rate_limited",
     "ai_already_connected",
     "ai_login_in_progress",
+    "ai_login_disabled",
+    "ai_login_not_pending",
 )
 
 
@@ -435,7 +437,12 @@ def test_settings_view_is_accessible() -> None:
 
 
 def test_settings_never_shows_account_details() -> None:
-    texts = AI_TEXT + AI_SETTINGS
+    # A frase obrigatória do aviso da D13 (plan.md §9.4) cita "assinatura" para alertar do risco.
+    warning = (
+        "A Anthropic não permite que outro app abra este login. "
+        "Sua conta pode ser bloqueada e você pode perder a assinatura."
+    )
+    texts = (AI_TEXT + AI_SETTINGS).replace(warning, "")
     for forbidden in ("senha", "token", "e-mail", "email", "assinatura", "plano "):
         assert forbidden not in texts.lower(), f"a aba não fala de {forbidden}"
 
@@ -661,8 +668,8 @@ def test_login_button_follows_can_login() -> None:
     assert "canLogin: item.can_login === true," in normalize
     item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
     for piece in (
-        "const loginPending = Boolean(item.canLogin && state.login "
-        '&& state.login.state === "pending");',
+        "const loginPending = Boolean(item.canLogin && currentLogin "
+        '&& currentLogin.state === "pending");',
         "const canLoginNow = item.canLogin && data.canManage && available && !data.managedByEnv",
         '&& (item.status === "not_logged_in" || item.status === "session_expired");',
         'buttons.push(loginButton("login-start", provider));',
@@ -718,8 +725,6 @@ def test_claude_card_explains_pc_login() -> None:
     # Sem `can_login`, o botão não aparece: a condição do botão exige item.canLogin.
     item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
     assert "const canLoginNow = item.canLogin && data.canManage" in item
-    # Nada de rota de login para o Claude na L2.
-    assert "/ai/claude/login" not in (API_JS + AI_SETTINGS + AI_TEXT)
 
 
 def test_login_code_is_never_stored() -> None:
@@ -803,7 +808,7 @@ def test_login_polling_stops_outside_settings() -> None:
     assert "if (!state.viewOpen) {" in reload
     assert "await load();" in reload
     for signature in (
-        "async function startLogin()",
+        'async function startLogin(providerId = "chatgpt")',
         "async function turnOff(providerId)",
         "async function checkOrTest(action, providerId)",
         "async function confirmConsent()",
@@ -826,3 +831,128 @@ def test_login_polling_stops_outside_settings() -> None:
     login_error = _function_body(AI_TEXT, "export function aiLoginErrorText(code)")
     assert 'if (code === "login_unavailable") {' in login_error
     assert "return AI_SETTINGS_TEXT.loginUnavailable;" in login_error
+
+
+# --- Login do Claude pelo CLI oficial (D13, C2; RF-16, RF-17; CA-ATA-33, 37, 39) -------------
+
+
+def test_claude_login_follows_can_login() -> None:
+    """CA-ATA-33: desligado mostra texto da D12 sem botão; ligado mostra botão nos dois estados."""
+    # Desligado: texto da D12 e sem botão (exige `item.canLogin`).
+    status = _function_body(AI_SETTINGS, "function providerStatusText(item)")
+    assert "if (item.canLogin) {" in status
+    assert 'if (item.id === "claude") {' in status
+    assert "return T.claudeLoginPc;" in status
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    assert (
+        "const canLoginNow = item.canLogin && data.canManage && available && !data.managedByEnv"
+        in item
+    )
+    assert '&& (item.status === "not_logged_in" || item.status === "session_expired");' in item
+    assert "const canTurnOn = available && !active && !data.managedByEnv && !loginPending" in item
+
+    # API: POSTs com cabeçalho do PC; GET e DELETE sem cabeçalho do PC.
+    for name, method, pc_header in (
+        ("startClaudeLogin", "POST", True),
+        ("sendClaudeLoginCode", "POST", True),
+        ("getClaudeLogin", "GET", False),
+        ("cancelClaudeLogin", "DELETE", False),
+    ):
+        body = _function_body(API_JS, f"export function {name}(")
+        path = '"/ai/claude/login/code"' if name == "sendClaudeLoginCode" else '"/ai/claude/login"'
+        assert path in body, name
+        if method != "GET":
+            assert f'method: "{method}"' in body, name
+        assert ("headers: PC_ONLY_HEADERS" in body) is pc_header, name
+
+    # Erros HTTP novos em ai-text.js.
+    errors = _object_block("AI_HTTP_ERROR_TEXT")
+    assert 'ai_login_disabled: "O login do Claude pelo app está desligado neste PC.",' in errors
+    assert 'ai_login_not_pending: "Este login não está mais esperando um código.",' in errors
+
+    # Textos de fim sem sucesso.
+    for key, text in (
+        ("claudeLoginExpired", "O prazo acabou. Toque em Entrar de novo."),
+        ("claudeLoginCodeRejected", "O código não foi aceito. Toque em Entrar e tente de novo."),
+        ("claudeLoginCliUnsupported", "Para entrar pelo app, o PC precisa do Claude Code 2.1.332."),
+        ("claudeLoginCliMissing", "Claude Code não encontrado no PC."),
+        ("claudeLoginNetwork", "Sem conexão com a Anthropic. Tente de novo."),
+        ("claudeLoginFailed", "Não deu para abrir o login. Entre pelo Claude Code, no PC."),
+        ("claudeLoginInvalidCode", "Confira o código: cole inteiro, como aparece na página."),
+        ("claudeLoginChecking", "Conferindo o código…"),
+        ("claudeLoginLinkText", "Abrir a página da Anthropic"),
+        ("claudeLoginCodeLabel", "Cole aqui o código que a página mostrar"),
+        (
+            "claudeLoginCodeWarning",
+            "Use só o link que o app mostrar. Não envie o código a ninguém.",
+        ),
+    ):
+        assert f'{key}: "{text}",' in AI_TEXT, key
+
+
+def test_claude_login_code_is_never_stored() -> None:
+    """CA-ATA-37: sem localStorage, sessionStorage nem console; polling para em leave/reset."""
+    for storage in ("localStorage", "sessionStorage", "indexedDB", "document.cookie"):
+        assert storage not in AI_SETTINGS, storage
+    for leak in ("console.", "history.", "pushState", "replaceState", "URLSearchParams"):
+        assert leak not in AI_SETTINGS, leak
+    assert "/ai/claude/login" not in SW_JS
+
+    # Validação de URL oficial no cliente.
+    url_check = _function_body(AI_SETTINGS, "function isOfficialClaudeLoginUrl(raw)")
+    for piece in (
+        'url.protocol !== "https:"',
+        "url.username",
+        "url.password",
+        "url.port",
+        "url.hash",
+        'url.hostname === "claude.ai" && url.pathname === "/oauth/authorize"',
+        'url.hostname === "claude.com" && url.pathname === "/cai/oauth/authorize"',
+    ):
+        assert piece in url_check, piece
+
+    # Atributos seguros no campo de código e trim antes do envio.
+    pending = _function_body(AI_SETTINGS, "function claudeLoginPendingLines(data, login)")
+    for piece in (
+        'autocomplete: "off"',
+        'autocapitalize: "off"',
+        'spellcheck: "false"',
+        "isOfficialClaudeLoginUrl(login.verificationUrl)",
+        "T.claudeLoginCodeWarning",
+        "T.claudeLoginChecking",
+    ):
+        assert piece in pending, piece
+    assert "font-size: max(1rem, 16px);" in APP_CSS
+
+    submit = _function_body(AI_SETTINGS, "async function submitClaudeCode()")
+    assert "const code = claudeLoginCode.trim();" in submit
+    assert "clearClaudeLoginCode();" in submit
+    assert "error.status === 422" in submit
+    assert 'error.code === "ai_login_not_pending"' in submit
+
+    # Polling do Claude para em leave() e reset() e não apaga o que foi digitado.
+    leave = _function_body(AI_SETTINGS, "function leave()")
+    assert "stopClaudeLoginPolling();" in leave
+    assert "clearClaudeLoginCode();" in leave
+    reset = _function_body(AI_SETTINGS, "function reset()")
+    assert "stopClaudeLoginPolling();" in reset
+    assert "clearClaudeLoginCode();" in reset
+    assert "state.claudeLogin = null;" in reset
+    apply_claude = _function_body(AI_SETTINGS, "function applyClaudeLogin(raw)")
+    assert "previous.loginId !== next.loginId" in apply_claude
+    assert "clearClaudeLoginCode();" in apply_claude
+    assert "syncLoginPolling();" in apply_claude
+
+
+def test_claude_warning_comes_before_button() -> None:
+    """CA-ATA-39: texto exato do aviso de risco da Anthropic aparece antes do botão Entrar."""
+    exact_warning = (
+        "A Anthropic não permite que outro app abra este login. "
+        "Sua conta pode ser bloqueada e você pode perder a assinatura."
+    )
+    assert f'claudeLoginWarning: "{exact_warning}",' in AI_TEXT
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    warning_pos = item.index("text: T.claudeLoginWarning")
+    button_pos = item.index('loginButton("login-start", provider)')
+    assert warning_pos < button_pos
+    assert "if (isClaude && canLoginNow) {" in item
