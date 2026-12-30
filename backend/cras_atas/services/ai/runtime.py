@@ -79,6 +79,9 @@ SLOT_POLL_SEC = 0.2  # regra 2: consulta do cancelamento enquanto espera a vaga
 TEST_MIN_INTERVAL_SEC = 30.0
 TEST_MAX_TIMEOUT_SEC = 60.0  # spec, "Desempenho": teste de conexao ate 60 s
 SHUTDOWN_WAIT_SEC = 5.0  # igual ao --timeout-graceful-shutdown do start-local.ps1
+LOGIN_CHECKS = 3  # verificacoes por pedido de login, se outra leitura superar a dele
+# Ja ha conta no CLI: o login pelo app nao comeca.
+HAS_ACCOUNT = (AIStatus.CONNECTED, AIStatus.AUTH_METHOD_MISMATCH)
 
 # Regra 4: nao falam da conexao; aparecem so na resposta. `unknown` = chamada interrompida.
 NOT_PERSISTED: frozenset[AIStatus] = frozenset(
@@ -481,8 +484,13 @@ class AiRuntime:
             raise AiNotAvailableError
         login_id = self._reserve_login(provider)
         try:
-            result = self._preflight_login(provider, snapshot)
-            connector = self._authorize_login(provider, origin, login_id, *result)
+            for _ in range(LOGIN_CHECKS):
+                result = self._preflight_login(provider, snapshot)
+                connector = self._authorize_login(provider, origin, login_id, *result)
+                if connector is not None:
+                    break
+            else:
+                raise AiBusyError
             if isinstance(connector, LoginSnapshot):
                 return connector  # cancelado ou recusado antes de comecar
             log_event(logger, "ai_login_started", provider=provider, origin=origin)
@@ -508,7 +516,8 @@ class AiRuntime:
     def _reserve_login(self, provider: AIProvider) -> str:
         """Confere o estado salvo e toma o login num passo so: `turn_on` nao grava no meio."""
         with self._choice:
-            self._login_needed(provider)
+            if self._saved_status(provider) in HAS_ACCOUNT:
+                raise AiAlreadyConnectedError
             with self._state:
                 if self._closed:
                     raise AiCancelledError
@@ -525,20 +534,29 @@ class AiRuntime:
         connector: MinutesConnector | None,
         code: AIStatus,
         read: int,
-    ) -> CliConnector | LoginSnapshot:
-        """Decide com o estado de agora, nao com o de antes da verificacao, tudo sob `_choice`.
+    ) -> CliConnector | LoginSnapshot | None:
+        """Decide sob `_choice` com a leitura mais nova da conta: a salva ou a deste pedido.
 
-        Devolve o conector para comecar o login (aceite ja apagado) ou o `LoginSnapshot` da
-        resposta. Pedido cancelado nao grava nada: nem estado, nem escolha.
+        Devolve o conector para comecar o login (aceite ja apagado), o `LoginSnapshot` da
+        resposta ou `None`: outra leitura superou esta, que nao responde nem apaga nada, e a
+        conta precisa ser verificada de novo. Pedido cancelado tambem nao grava nada.
         """
         with self._choice:
             if not self.login.holds(login_id):
                 return self.login.snapshot()
-            expired = self._login_needed(provider) == AIStatus.SESSION_EXPIRED
-            if code == AIStatus.AUTH_METHOD_MISMATCH or (
-                code == AIStatus.CONNECTED and not expired
-            ):
+            saved = self._saved_status(provider)
+            if self._is_old(provider, read):
+                if saved in HAS_ACCOUNT:
+                    raise AiAlreadyConnectedError
+                return None
+            # O CLI nao mostra sessao expirada: `connected` so recusa sem esse estado salvo.
+            refused = code in HAS_ACCOUNT and (code, saved) != (
+                AIStatus.CONNECTED,
+                AIStatus.SESSION_EXPIRED,
+            )
+            if refused or saved in HAS_ACCOUNT:  # um `connected` velho nao sobrevive a esta
                 self._write_status(provider, code, read)
+            if refused:
                 raise AiAlreadyConnectedError
             if code not in (AIStatus.CONNECTED, AIStatus.NOT_LOGGED_IN, AIStatus.SESSION_EXPIRED):
                 return LoginSnapshot("failed", error_code=_login_error(code))
@@ -546,16 +564,6 @@ class AiRuntime:
                 return LoginSnapshot("failed", error_code="unavailable")
             self._forget_choice(provider, origin)
             return connector
-
-    def _login_needed(self, provider: AIProvider) -> AIStatus | None:
-        """Estado salvo; com conta ja conectada, levanta `AiAlreadyConnectedError`.
-
-        Quem chama segura `_choice`.
-        """
-        saved = self._saved_status(provider)
-        if saved in (AIStatus.CONNECTED, AIStatus.AUTH_METHOD_MISMATCH):
-            raise AiAlreadyConnectedError
-        return saved
 
     def _preflight_login(
         self, provider: AIProvider, profiles: Mapping[AIProvider, ProviderProfile]
