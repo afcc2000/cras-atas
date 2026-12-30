@@ -73,6 +73,8 @@ HTTP_ERROR_CODES = (
     "minutes_changed",
     "ai_test_too_soon",
     "rate_limited",
+    "ai_already_connected",
+    "ai_login_in_progress",
 )
 
 
@@ -648,3 +650,153 @@ def test_experimental_provider_uses_its_own_consent_version() -> None:
     assert "text: AI_EXPERIMENTAL_LABEL" in item
     assert "T.consentOutdated" in item
     assert "AI_EXPERIMENTAL_SENTENCE" in _function_body(AI_SETTINGS, "function summaryText(data)")
+
+
+# --- Login do ChatGPT por código (D12, RF-15, RF-16; CA-ATA-28, CA-ATA-33) ------------------
+
+
+def test_login_button_follows_can_login() -> None:
+    """CA-ATA-33: a tela decide por `can_login`, nunca pelo id do provedor."""
+    normalize = _function_body(AI_SETTINGS, "function normalizeProvider(id, raw, fallbackVersion)")
+    assert "canLogin: item.can_login === true," in normalize
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    for piece in (
+        "const loginPending = Boolean(item.canLogin && state.login "
+        '&& state.login.state === "pending");',
+        "const canLoginNow = item.canLogin && data.canManage && available && !data.managedByEnv",
+        '&& (item.status === "not_logged_in" || item.status === "session_expired");',
+        'buttons.push(loginButton("login-start", provider));',
+        'buttons.push(loginButton("login-cancel", provider));',
+    ):
+        assert piece in item, piece
+    # A condição usa `can_login`, não o id do provedor (`chatgpt` não aparece no cartão).
+    assert '"chatgpt"' not in item
+    assert 'loginStart: (provider) => `Entrar no ${provider.name}`' in AI_TEXT
+    # Sem "no PC" nesses dois estados, quando há login pelo app; AI_STATUS_TEXT não muda.
+    status = _function_body(AI_SETTINGS, "function providerStatusText(item)")
+    assert "if (item.canLogin) {" in status
+    assert (
+        'return item.status === "not_logged_in" ? T.loginNoAccount : T.loginSessionExpired;'
+        in status
+    )
+    assert 'loginNoAccount: "Falta entrar na conta.",' in AI_TEXT
+    assert 'loginSessionExpired: "A sessão expirou. Entre de novo.",' in AI_TEXT
+    assert 'not_logged_in: "Falta entrar na conta, no PC.",' in AI_TEXT
+    assert 'session_expired: "A sessão expirou. Entre de novo no PC.",' in AI_TEXT
+    # API: POST com cabeçalho do PC; GET e DELETE sem (celular pareado também consulta/cancela).
+    for name, method, pc_header in (
+        ("startAiLogin", "POST", True),
+        ("getAiLogin", "GET", False),
+        ("cancelAiLogin", "DELETE", False),
+    ):
+        body = _function_body(API_JS, f"export function {name}(")
+        assert '"/ai/chatgpt/login"' in body, name
+        if method != "GET":
+            assert f'method: "{method}"' in body, name
+        assert ("headers: PC_ONLY_HEADERS" in body) is pc_header, name
+    # `pending` tira o "Ligar" do cartão.
+    assert "const canTurnOn = available && !active && !data.managedByEnv && !loginPending" in item
+
+
+def test_claude_card_explains_pc_login() -> None:
+    """CA-ATA-33: Claude (`can_login` falso) explica o Claude Code no PC; só ChatGPT tem login."""
+    exact = (
+        "Entrar no Claude é feito no Claude Code, no PC. "
+        "De longe, use o acesso remoto ao PC (veja o guia)."
+    )
+    assert f'claudeLoginPc: "{exact}",' in AI_TEXT
+    status = _function_body(AI_SETTINGS, "function providerStatusText(item)")
+    claude = _after(status, "if (item.canLogin) {", "return aiStatusText(item.status);")
+    assert 'if (item.id === "claude") {' in claude
+    assert "return T.claudeLoginPc;" in claude
+    # Sem `can_login`, o botão não aparece: a condição do botão exige item.canLogin.
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    assert "const canLoginNow = item.canLogin && data.canManage" in item
+    # Nada de rota de login para o Claude na L2.
+    assert "/ai/claude/login" not in (API_JS + AI_SETTINGS + AI_TEXT)
+
+
+def test_login_code_is_never_stored() -> None:
+    """CA-ATA-28 (tela): link e código só em memória; nada de armazenamento, URL ou console."""
+    for storage in ("localStorage", "sessionStorage", "indexedDB", "document.cookie"):
+        assert storage not in AI_SETTINGS, storage
+    for leak in (
+        "console.log", "console.error", "console.info", "console.warn",
+        "history.", "pushState", "replaceState", "URLSearchParams",
+    ):
+        assert leak not in AI_SETTINGS, leak
+    # Link só o endereço oficial exato; código e link só para quem controla.
+    pending = _function_body(AI_SETTINGS, "function loginPendingLines(data, login)")
+    assert 'const OFFICIAL_LOGIN_URL = "https://auth.openai.com/codex/device";' in AI_SETTINGS
+    assert (
+        "const showLink = data.canManage && login.verificationUrl === OFFICIAL_LOGIN_URL;"
+        in pending
+    )
+    assert (
+        'const showCode = data.canManage && typeof login.userCode === "string" '
+        '&& login.userCode !== "";' in pending
+    )
+    assert "externalLink({ text: T.loginLinkText, href: login.verificationUrl })" in pending
+    assert 'el("strong", { text: login.userCode })' in pending
+    for text in (
+        "Digite este código só se você acabou de tocar em Entrar. Não envie a ninguém.",
+        "Válido até ${when}.",
+        "Conta conectada. Falta ligar.",
+        "Não deu para abrir o login. Confira se o login por código está ativado na "
+        "segurança do ChatGPT.",
+    ):
+        assert text in AI_TEXT, text
+    # O estado do login vive em `state.login`, só em memória, e reset o apaga.
+    assert "function normalizeLogin(raw)" in AI_SETTINGS
+    reset = _function_body(AI_SETTINGS, "function reset()")
+    assert "state.login = null;" in reset
+    # Link e código nunca viram URL da página nem entrada do cache do Service Worker.
+    assert "/ai/chatgpt/login" not in SW_JS
+
+
+def test_login_polling_stops_outside_settings() -> None:
+    """CA-ATA-28 (tela): GET a cada 3 s só na aba Ajustes aberta e com login pendente."""
+    assert "const LOGIN_POLL_MS = 3000;" in AI_SETTINGS
+    sync = _function_body(AI_SETTINGS, "function syncLoginPolling()")
+    assert 'const pending = Boolean(state.login) && state.login.state === "pending";' in sync
+    assert "if (!state.viewOpen || !pending) {" in sync
+    assert "stopLoginPolling();" in sync
+    assert "state.loginTimer = window.setInterval(pollLogin, LOGIN_POLL_MS);" in sync
+    stop = _function_body(AI_SETTINGS, "function stopLoginPolling()")
+    assert "window.clearInterval(state.loginTimer);" in stop
+    assert "state.loginTimer = null;" in stop
+    poll = _function_body(AI_SETTINGS, "async function pollLogin()")
+    assert 'if (!state.viewOpen || !state.login || state.login.state !== "pending") {' in poll
+    assert "api.getAiLogin()" in poll
+    # Ao abrir a aba, um GET recupera o login em andamento.
+    load = _function_body(AI_SETTINGS, "async function load()")
+    assert "state.viewOpen = true;" in load
+    assert "syncLoginPolling();" in load
+    assert "recoverLogin();" in load
+    recover = _function_body(AI_SETTINGS, "async function recoverLogin()")
+    assert "api.getAiLogin()" in recover
+    # Para ao sair da aba, ao desconectar e fora de `pending`.
+    leave = _function_body(AI_SETTINGS, "function leave()")
+    assert "state.viewOpen = false;" in leave
+    assert "stopLoginPolling();" in leave
+    assert "state.loginSeq += 1;" in leave
+    reset = _function_body(AI_SETTINGS, "function reset()")
+    assert "stopLoginPolling();" in reset
+    apply = _function_body(AI_SETTINGS, "function applyLogin(raw)")
+    assert "syncLoginPolling();" in apply
+    succeeded = _after(
+        apply, 'if (next.state === "succeeded") {', "if (sameLogin(previous, next)) {"
+    )
+    assert "showStatus(T.loginSucceeded);" in succeeded
+    assert "load();" in succeeded
+    # Texto próprio de cada estado final e do erro sem login disponível.
+    for key, text in (
+        ("loginCancel", "Cancelar"),
+        ("loginFailed", "Não deu para entrar na conta. Tente de novo."),
+        ("loginExpired", "O código expirou. Toque em Entrar no ChatGPT para começar de novo."),
+        ("loginCanceled", "Login cancelado."),
+    ):
+        assert f'{key}: "{text}",' in AI_TEXT, key
+    login_error = _function_body(AI_TEXT, "export function aiLoginErrorText(code)")
+    assert 'if (code === "login_unavailable") {' in login_error
+    assert "return AI_SETTINGS_TEXT.loginUnavailable;" in login_error
