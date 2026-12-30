@@ -140,9 +140,9 @@ Depois desta fatia, com reuniões fictícias e sem registrar endereço ou token:
 2. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
 3. No celular real, abra o endereço `https` do PC e conclua o pareamento.
 4. Na aba "Ajustes", toque em **Verificar**, **Ligar**, **Testar**, gere a ata de uma reunião fictícia e toque em **Desligar**.
-5. Encerre o servidor com `Ctrl+C` no PC. O `-ExposeTailscale` deixa o servidor só em loopback, então não há endereço `http` da rede local nessa execução. Na mesma rede Wi-Fi confiável (veja [a alternativa LAN](ACESSO-MOBILE.md#3-alternativa-mesma-rede-wi-fi-lan)), inicie de novo com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan`.
+5. No PC, abra a aba "Ajustes", toque em **Ligar**, marque a conferência da opção de treino e confirme em **Ligar** para deixar o provedor ativo: o botão **Desligar** no celular só aparece com um provedor ativo, e o reinício preserva a escolha de desligar. Encerre o servidor com `Ctrl+C` no PC. O `-ExposeTailscale` deixa o servidor só em loopback, então não há endereço `http` da rede local nessa execução. Na mesma rede Wi-Fi confiável (veja [a alternativa LAN](ACESSO-MOBILE.md#3-alternativa-mesma-rede-wi-fi-lan)), inicie de novo com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeLan`.
 6. No celular real, abra o endereço `http` da rede local exibido pelo script e pareie de novo nesse endereço: o pareamento é por origem, então o cookie do endereço `https` não vale aqui.
-7. Nesse endereço `http`, a aba "Ajustes" mostra o motivo (`https_required`) e mantém **Desligar**.
+7. Nesse endereço `http`, a aba "Ajustes" mostra o motivo (`https_required`), o texto "Para ligar pelo celular, abra o app pelo endereço https do PC." e mantém **Desligar**; toque em **Desligar** para confirmar que desliga também pelo endereço `http` da LAN.
 8. Registre o resultado na [#105](https://github.com/afcc2000/cras-atas/issues/105), sem endereço, código ou token.
 
 ## Teste experimental

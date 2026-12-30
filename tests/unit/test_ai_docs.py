@@ -232,6 +232,11 @@ def test_docs_describe_phone_control() -> None:
         "scripts/start-local.ps1 -ExposeLan",
         "pareie de novo nesse endereço",
         "o cookie do endereço `https` não vale aqui",
+        # O botão "Desligar" só aparece com provedor ativo: depois de desligar no
+        # HTTPS, o roteiro manda religar no PC antes de conferir a tela na LAN.
+        "toque em **Ligar**, marque a conferência da opção de treino e confirme em **Ligar**",
+        "o botão **Desligar** no celular só aparece com um provedor ativo",
+        "mantém **Desligar**",
         # O limite é só o cabeçalho do Funnel, não uma promessa de "só tailnet".
         "Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app.",
         "mudar o provedor definido no `.env`",
@@ -239,6 +244,15 @@ def test_docs_describe_phone_control() -> None:
         assert statement in guide, statement
     assert "só da tailnet privada" not in guide
     assert "nem de endereço público" not in guide
+    script = guide[guide.index("Roteiro no celular real (CA-ATA-27)"):]
+    script = script[:script.index("## Teste experimental")]
+    assert (
+        script.index("toque em **Desligar**")
+        < script.index("toque em **Ligar**, marque a conferência da opção de treino")
+        < script.index("scripts/start-local.ps1 -ExposeLan")
+        < script.index("`https_required`")
+        < script.index("mantém **Desligar**")
+    )
 
     access = texts[ACCESS]
     for statement in ("HTTPS", "Tailscale Funnel", "recusado", "HTTP da rede local"):
