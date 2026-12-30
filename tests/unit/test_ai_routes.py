@@ -6,6 +6,7 @@ Iscas (e-mail, caminho, chave) sao montadas em tempo de execucao com dominio `.i
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import secrets
@@ -1468,6 +1469,56 @@ def test_remote_turn_off_token_change_and_flag_off(tmp_path: Path) -> None:
     assert closed.state.fakes["claude"].calls == 1
     assert phone_closed.delete("/api/v1/ai/active").status_code == 200
     assert _db(closed).get_meeting_detail(meeting_id) is not None
+
+
+def test_concurrent_turn_off_logs_one_event_for_one_transition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _app(tmp_path)
+    clients = [_pc(app), _pc(app)]
+    assert clients[0].put("/api/v1/ai/active", json=_consent("claude")).status_code == 200
+    db = app.state.ai_runtime._db
+    epoch = db.get_ai_settings().epoch
+    read = db.get_ai_settings
+    together = threading.Barrier(2)
+
+    def read_together() -> AISettings:
+        row = read()  # os dois pedidos veem o mesmo estado antes de seguir
+        with contextlib.suppress(threading.BrokenBarrierError):
+            together.wait(timeout=5)
+        return row
+
+    monkeypatch.setattr(db, "get_ai_settings", read_together)
+    records: list[logging.LogRecord] = []
+
+    class Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    target = logging.getLogger("cras_atas.ai")
+    handler, previous = Capture(), target.level
+    target.addHandler(handler)
+    target.setLevel(logging.DEBUG)
+    codes: list[int] = []
+    threads = [
+        threading.Thread(
+            target=lambda c=client: codes.append(c.delete("/api/v1/ai/active").status_code)
+        )
+        for client in clients
+    ]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+    finally:
+        target.removeHandler(handler)
+        target.setLevel(previous)
+
+    assert codes == [200, 200]
+    assert read().epoch == epoch + 1
+    events = [getattr(r, FIELDS_ATTR) for r in records if r.getMessage() == "ai_disabled"]
+    assert events == [{"provider": "claude", "origin": "pc"}]
 
 
 def test_remote_events_log_origin_without_secrets(tmp_path: Path) -> None:
