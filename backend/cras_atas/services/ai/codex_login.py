@@ -44,7 +44,8 @@ LoginError = Literal[
     "network", "login_unavailable", "unavailable", "cli_missing", "cli_unsupported"
 ]
 OpenSession = Callable[[], AbstractContextManager[IsolatedSession]]
-OnFinish = Callable[[str, str | None, int], None]
+Publish = Callable[[LoginState, LoginError | None], None]
+OnFinish = Callable[[str, str | None, int, Publish], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,11 +155,21 @@ class CodexLogin:
                 state, error = self._talk(session, attempt, started)
         except Exception:  # nada do processo sobe, nem texto
             state, error = "failed", "unavailable"
-        try:
-            on_finish(state, error, max(0, int((self._clock() - started) * 1000)))
-        finally:
+        published = False
+
+        def publish(final: LoginState, code: LoginError | None) -> None:
+            nonlocal published
             with self._lock:
-                self._snapshot = LoginSnapshot(state, attempt.login_id, error_code=error)
+                self._snapshot = LoginSnapshot(final, attempt.login_id, error_code=code)
+            published = True
+
+        try:
+            on_finish(state, error, max(0, int((self._clock() - started) * 1000)), publish)
+        finally:
+            if not published:  # `on_finish` nao terminou: nunca anuncia sucesso
+                if state == "succeeded":
+                    state, error = "failed", "unavailable"
+                publish(state, error)
             attempt.ready.set()
 
     def _talk(
@@ -193,7 +204,7 @@ class CodexLogin:
                         session, "account/login/start", ID_START, {"type": "chatgptDeviceCode"}
                     )
                     continue
-                codex_id = self._publish(attempt, message.get("result"))
+                codex_id = self._publish(attempt, message.get("result"), started)
                 if codex_id is None:
                     return "failed", "unavailable"
             elif method == "account/login/completed" and rid is None and codex_id is not None:
@@ -204,7 +215,7 @@ class CodexLogin:
                     return "succeeded", None
                 return "failed", _error_code({"message": params.get("error")})
 
-    def _publish(self, attempt: _Attempt, result: Any) -> str | None:
+    def _publish(self, attempt: _Attempt, result: Any, started: float) -> str | None:
         """So o link oficial exato e um codigo simples chegam a tela."""
         if not isinstance(result, dict):
             return None
@@ -213,7 +224,8 @@ class CodexLogin:
             return None
         if not isinstance(codex_id, str) or not codex_id:
             return None
-        expires = datetime.now().astimezone() + timedelta(seconds=LOGIN_SECONDS)
+        left = max(0.0, LOGIN_SECONDS - (self._clock() - started))  # o mesmo prazo do laco
+        expires = datetime.now().astimezone() + timedelta(seconds=left)
         with self._lock:
             self._snapshot = replace(
                 self._snapshot,
