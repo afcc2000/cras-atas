@@ -796,7 +796,25 @@ def test_login_polling_stops_outside_settings() -> None:
         apply, 'if (next.state === "succeeded") {', "if (sameLogin(previous, next)) {"
     )
     assert "showStatus(T.loginSucceeded);" in succeeded
-    assert "load();" in succeeded
+    assert "reloadState();" in succeeded
+    # QA #255: só a entrada em Ajustes (`load`) marca `viewOpen`; releituras tardias de ações
+    # não reabrem a tela nem religam a consulta depois de `leave()`.
+    reload = _function_body(AI_SETTINGS, "async function reloadState()")
+    assert "if (!state.viewOpen) {" in reload
+    assert "await load();" in reload
+    for signature in (
+        "async function startLogin()",
+        "async function turnOff(providerId)",
+        "async function checkOrTest(action, providerId)",
+        "async function confirmConsent()",
+        "async function undoTurnOn(consent, turnedOn)",
+    ):
+        body = _function_body(AI_SETTINGS, signature)
+        assert "reloadState();" in body, signature
+        assert "await load();" not in body and "load();" not in body.replace(
+            "reloadState();", ""
+        ), signature
+    assert _function_body(AI_SETTINGS, "async function load()").count("state.viewOpen = true;") == 1
     # Texto próprio de cada estado final e do erro sem login disponível.
     for key, text in (
         ("loginCancel", "Cancelar"),

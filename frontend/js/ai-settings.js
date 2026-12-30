@@ -576,7 +576,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     if (next.state === "succeeded") {
       if (previous && previous.state === "pending") {
         showStatus(T.loginSucceeded);
-        load();
+        reloadState();
       }
       return;
     }
@@ -657,7 +657,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
       showError(errorText(error));
       if (refusedByServer(error)) {
-        load();
+        reloadState();
       }
     } finally {
       if (session === state.session) {
@@ -697,6 +697,16 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   }
 
   // --- Leitura do estado -----------------------------------------------------------------------
+
+  // Releitura pedida por uma ação em andamento (recusa do servidor, login que conectou).
+  // Se a aba já foi deixada, não reabre a tela nem religa a consulta do login: só `load()`,
+  // chamado ao entrar em Ajustes, marca `viewOpen`.
+  async function reloadState() {
+    if (!state.viewOpen) {
+      return;
+    }
+    await load();
+  }
 
   async function load() {
     state.viewOpen = true;
@@ -791,7 +801,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
     }
     if (reload) {
-      await load();
+      await reloadState();
     }
   }
 
@@ -839,7 +849,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
     }
     if (reload) {
-      await load();
+      await reloadState();
     }
   }
 
@@ -958,7 +968,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
         keepConsentFocus();
       }
       if (refusedByServer(error)) {
-        load();
+        reloadState();
       }
       return;
     }
@@ -1027,7 +1037,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
     }
     if (reload) {
-      await load();
+      await reloadState();
     }
   }
 
