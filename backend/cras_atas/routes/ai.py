@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 from collections.abc import Mapping
 from typing import Literal
 
@@ -35,7 +34,6 @@ from starlette.responses import JSONResponse
 
 from cras_atas.auth import is_direct_loopback_request, rate_limited_response
 from cras_atas.config import normalize_origin
-from cras_atas.db import DatabaseError
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.routes.meetings import ApiError
 from cras_atas.schemas import AI_HTTP_ERRORS, ErrorCode
@@ -157,14 +155,6 @@ def _state(
     )
 
 
-def _active_saved(runtime: AiRuntime) -> str | None:
-    """Provedor ligado antes do `DELETE`; erro de leitura nunca impede desligar."""
-    try:
-        return runtime.saved_provider()
-    except (sqlite3.Error, DatabaseError, OSError, ValueError):
-        return None
-
-
 @router.get("", response_model=AIStateOut)
 def get_ai(request: Request) -> AIStateOut:
     """Estado salvo. Nao executa CLI nem chama a rede."""
@@ -255,8 +245,7 @@ async def turn_on(request: Request) -> AIStateOut | JSONResponse:
 def turn_off(request: Request) -> AIStateOut:
     """Desliga na hora, inclusive com chamada em andamento. Pode repetir sem erro."""
     runtime = _runtime(request)
-    previous = _active_saved(runtime)
-    runtime.turn_off()
+    previous = runtime.disable()
     if previous is not None:
         origin = "pc" if is_direct_loopback_request(request.scope) else "paired"
         log_event(logger, "ai_disabled", provider=previous, origin=origin)

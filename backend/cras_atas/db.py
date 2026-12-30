@@ -999,21 +999,25 @@ class Database:
 
     def turn_off_ai(self) -> int:
         """Ja desligada: nada muda e devolve o `epoch` atual. Senao zera a escolha e soma 1."""
+        return self.disable_ai()[1]
+
+    def disable_ai(self) -> tuple[str | None, int]:
+        """`turn_off_ai` que tambem devolve o provedor desligado por esta transacao (ou `None`)."""
         with self._transaction() as conn:
             row = conn.execute(
                 "SELECT active_provider, epoch FROM ai_settings WHERE id = 1"
             ).fetchone()
             if row is None:
-                return 0
+                return None, 0
             if row["active_provider"] is None:
-                return int(row["epoch"])
+                return None, int(row["epoch"])
             epoch = int(row["epoch"]) + 1
             conn.execute(
                 "UPDATE ai_settings SET active_provider = NULL, epoch = ?, updated_at = ? "
                 "WHERE id = 1",
                 (epoch, now_iso()),
             )
-        return epoch
+        return row["active_provider"], epoch
 
     def get_ai_provider_statuses(self) -> dict[str, AIProviderStatusRecord]:
         """Ultimo codigo e hora de cada provedor ja verificado."""

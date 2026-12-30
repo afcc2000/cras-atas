@@ -274,10 +274,6 @@ class AiRuntime:
         snapshot = self._snapshot_profiles() if profiles is None else profiles
         return is_usable(snapshot, provider)
 
-    def saved_provider(self) -> str | None:
-        """Provedor gravado como ligado, mesmo que o motor efetivo seja outro."""
-        return self._db.get_ai_settings().active_provider
-
     # --- Ligar e desligar ----------------------------------------------------------------
 
     def turn_on(
@@ -290,9 +286,16 @@ class AiRuntime:
 
     def turn_off(self) -> int:
         """Regra 3: grava o `epoch` novo **antes** de encerrar a chamada em andamento."""
-        epoch = self._db.turn_off_ai()
+        return self._turn_off()[1]
+
+    def disable(self) -> str | None:
+        """`turn_off` que devolve o provedor desligado por este pedido, para o log."""
+        return self._turn_off()[0]
+
+    def _turn_off(self) -> tuple[str | None, int]:
+        result = self._db.disable_ai()
         self._stop_calls("turned_off", kinds=("generate", "test"))
-        return epoch
+        return result
 
     def cancel_meeting(self, meeting_id: str) -> None:
         """Reuniao excluida: a chamada dela recebe `AiCancelledError` e nao grava nada."""
