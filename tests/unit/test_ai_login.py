@@ -52,6 +52,21 @@ FOUR_METHODS = {"initialize", "initialized", "account/login/start", "account/log
 LOGIN_KEYS = {"state", "login_id", "verification_url", "user_code", "expires_at", "error_code"}
 
 
+def _codex_call(*events: dict[str, Any]) -> dict[str, Any]:
+    start = ({"type": "thread.started", "thread_id": "t-1"}, {"type": "turn.started"})
+    return {"lines": [json.dumps(event) for event in (*start, *events)]}
+
+
+ANSWER = json.dumps({"summary": "Ok.", "topics_and_decisions": [], "action_items": []})
+GOOD_CALL = _codex_call(
+    {"type": "item.completed", "item": {"id": "i1", "type": "agent_message", "text": ANSWER}},
+    {"type": "turn.completed", "usage": {}},
+)
+LIMITED_CALL = _codex_call(
+    {"type": "turn.failed", "error": {"message": "You've hit your usage limit."}}
+)
+
+
 def _fake(tmp_path: Path, *, status: dict[str, Any] = NOT_LOGGED, **app_server: Any) -> FakeCli:
     spec = {"url": OFFICIAL_URL, "code": CODE, **app_server}
     return FakeCli(
@@ -673,26 +688,136 @@ def test_old_check_does_not_undo_a_login_that_finished(
         runtime.shutdown()
 
 
-def test_login_refusal_does_not_undo_a_newer_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _after_preflight(
+    monkeypatch: pytest.MonkeyPatch, runtime: AiRuntime, action: Callable[[], None]
 ) -> None:
-    """A verificacao do login leu `connected`; antes de ela gravar, **Verificar** leu a saida."""
-    fake = _fake(tmp_path, status=LOGGED)
-    app, _ = _login_app(tmp_path, fake)
-    pc, other = _pc(app), _pc(app)
-    runtime = _runtime(app)
+    """Roda `action` entre a 1a verificacao do login e a decisao; as seguintes sao normais."""
     real_preflight = runtime._preflight_login
 
     def preflight(*args: Any) -> Any:
+        monkeypatch.setattr(runtime, "_preflight_login", real_preflight)
         result = real_preflight(*args)
-        fake.set(**{**fake.scenario, "status": NOT_LOGGED})
-        assert other.post("/api/v1/ai/chatgpt/check").json()["status"] == "not_logged_in"
+        action()
         return result
 
     monkeypatch.setattr(runtime, "_preflight_login", preflight)
-    assert _code(pc.post(URL)) == "ai_already_connected"
-    assert _saved(app) == AIStatus.NOT_LOGGED_IN
-    assert _processes(fake) == 0
+
+
+@pytest.mark.parametrize(
+    "first",
+    [{"status": LOGGED}, {"status": API_KEY}, {"version": {"stdout": "codex-cli 0.179.0\n"}}],
+    ids=["connected", "auth_method_mismatch", "cli_unsupported"],
+)
+def test_login_answer_follows_a_newer_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: dict[str, Any]
+) -> None:
+    """A verificacao do login leu `first`; antes de ela decidir, **Verificar** leu a saida."""
+    fake = _fake(tmp_path)
+    logged_out = fake.scenario
+    fake.set(**{**logged_out, **first})
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+
+    def newer_check() -> None:
+        fake.set(**logged_out)
+        assert other.post("/api/v1/ai/chatgpt/check").json()["status"] == "not_logged_in"
+
+    _after_preflight(monkeypatch, runtime, newer_check)
+    try:
+        response = pc.post(URL)
+        assert (response.status_code, response.json().get("state")) == (200, "pending")
+        assert _saved(app) == AIStatus.NOT_LOGGED_IN
+        assert _processes(fake) == 1
+    finally:
+        runtime.shutdown()
+
+
+def test_old_logged_out_read_does_not_erase_a_valid_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A verificacao leu a saida; antes de ela decidir, **Testar** achou a conta de novo."""
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    assert _put(pc, "chatgpt").status_code == 200
+    accepted = _db(app).get_ai_settings()
+
+    def account_is_back() -> None:
+        fake.set(**{**fake.scenario, "status": LOGGED, "call": LIMITED_CALL})
+        assert other.post("/api/v1/ai/chatgpt/test").json()["status"] == "usage_limit"
+
+    _after_preflight(monkeypatch, runtime, account_is_back)
+    try:
+        response = pc.post(URL)
+        assert (response.status_code, _db(app).get_ai_settings()) == (409, accepted)
+        assert _code(response) == "ai_already_connected"
+        assert _processes(fake) == 0
+    finally:
+        runtime.shutdown()
+
+
+def test_login_answer_follows_its_own_read_when_the_saved_one_is_older(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Testar** gravou `connected`, a conta saiu, e so entao o login leu `not_logged_in`."""
+    fake = _fake(tmp_path, status=LOGGED)
+    fake.set(**{**fake.scenario, "call": GOOD_CALL})
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    assert _put(pc, "chatgpt").status_code == 200
+    _db(app).save_ai_provider_status("chatgpt", AIStatus.SESSION_EXPIRED)
+    real_acquire = runtime._acquire
+
+    def acquire(call: _Call, *args: Any, **kwargs: Any) -> None:
+        if call.kind == "login":
+            assert other.post("/api/v1/ai/chatgpt/test").json()["status"] == "connected"
+            fake.set(**{**fake.scenario, "status": NOT_LOGGED})
+        real_acquire(call, *args, **kwargs)
+
+    monkeypatch.setattr(runtime, "_acquire", acquire)
+    try:
+        response = pc.post(URL)
+        assert (response.status_code, response.json().get("state")) == (200, "pending")
+        assert _saved(app) == AIStatus.NOT_LOGGED_IN  # senao o proximo `POST` seria recusado
+        assert _db(app).get_ai_settings().consent_version is None
+        assert _processes(fake) == 1
+    finally:
+        runtime.shutdown()
+
+
+def test_login_gives_up_when_every_check_is_outdated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem leitura atual nao ha resposta sobre a conta: `ai_busy`, com o aceite intacto."""
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    assert _put(pc, "chatgpt").status_code == 200
+    accepted = _db(app).get_ai_settings()
+    real_preflight = runtime._preflight_login
+    checks: list[str] = []
+
+    def preflight(*args: Any) -> Any:
+        result = real_preflight(*args)
+        checks.append(other.post("/api/v1/ai/chatgpt/check").json()["status"])
+        return result
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "_preflight_login", preflight)
+            response = pc.post(URL)
+        assert (response.status_code, _db(app).get_ai_settings()) == (409, accepted)
+        assert _code(response) == "ai_busy"
+        assert checks == ["not_logged_in"] * 3
+        assert _processes(fake) == 0
+        assert pc.get(URL).json()["state"] == "idle"
+        assert pc.post(URL).json()["state"] == "pending"  # a reserva foi solta
+    finally:
+        runtime.shutdown()
 
 
 @pytest.mark.parametrize(
@@ -704,15 +829,7 @@ def test_login_respects_a_use_that_proved_the_session_valid(
 ) -> None:
     """O `POST` leu `session_expired`; antes de ele decidir, um uso de verdade da certo."""
     fake = _fake(tmp_path, status=LOGGED)
-    answer = json.dumps({"summary": "Ok.", "topics_and_decisions": [], "action_items": []})
-    item = {"id": "i1", "type": "agent_message", "text": answer}
-    lines = [
-        json.dumps({"type": "thread.started", "thread_id": "t-1"}),
-        json.dumps({"type": "turn.started"}),
-        json.dumps({"type": "item.completed", "item": item}),
-        json.dumps({"type": "turn.completed", "usage": {}}),
-    ]
-    fake.set(**{**fake.scenario, "call": {"lines": lines}})
+    fake.set(**{**fake.scenario, "call": GOOD_CALL})
     app, _ = _login_app(tmp_path, fake)
     pc, other = _pc(app), _pc(app)
     runtime = _runtime(app)
