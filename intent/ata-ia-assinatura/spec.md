@@ -2,14 +2,15 @@
 
 - **Slug:** `ata-ia-assinatura` · **Issue viva:** [#105](https://github.com/afcc2000/cras-atas/issues/105)
 - **Intent aprovado (G1):** [`intent.md`](intent.md) (PR #106, `sandbox/ata-ia-assinatura` @ `35df2f4`)
-- **ADRs novas:** [ADR-0012](../../Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md) (integração), [ADR-0013](../../Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md) (contrato, configuração e fallback; complementa a ADR-0003), [ADR-0015](../../Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md) (emenda G2: disponibilidade experimental de teste separada de `ready`), [ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md) (emenda G2: controle da IA pelo celular pareado) e [ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md) (emenda G2: login pelo app só no ChatGPT)
+- **ADRs novas:** [ADR-0012](../../Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md) (integração), [ADR-0013](../../Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md) (contrato, configuração e fallback; complementa a ADR-0003), [ADR-0015](../../Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md) (emenda G2: disponibilidade experimental de teste separada de `ready`), [ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md) (emenda G2: controle da IA pelo celular pareado) e [ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md) (emenda G2: login pelo app no ChatGPT) e [ADR-0020](../../Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md) (emenda G2: login do Claude pelo app, com risco aceito)
 - **ADRs relacionadas:** ADR-0001, ADR-0003, ADR-0004, ADR-0005, ADR-0007
 - **Data:** 2026-12-23 · **Autor:** Arquiteto (Gate G2) · **Emenda G2:** 2026-12-29
 - **Emenda G2 (teste experimental):** sobre `sandbox/visual-liquid-glass` @ `ac8c22c` (contém `sandbox/ata-ia-assinatura` @ `09b08df5`, `F2`/PR #159 e `Q2`/PR #181), acrescenta o caminho experimental de teste da seção [D10](#d10-caminho-experimental-de-teste-emenda-g2-2026-12-29), a partir das decisões de `@afcc2000` em 25/12 ([comentário](https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880)) e 29/12 ("Pode liberar" Claude e ChatGPT em caráter experimental, sem declarar qualidade aprovada). Não altera `intent.md`, `plan.md`, `spec-kit.yaml`, código nem testes.
 - **Emenda G2 (controle pelo celular):** sobre `sandbox/visual-liquid-glass` @ `8acfc84` (contém `X1`/PR #242, `X2`/PR #243 e `X3`/PR #244), acrescenta a seção [D11](#d11-controle-da-ia-pelo-celular-pareado-emenda-g2-2026-12-29), a partir do pedido de `@afcc2000` em 29/12/2026: "Eu deveria conseguir ligar e desligar, iniciar ou nao a conexao direto do celular". Não altera `intent.md`, `plan.md`, `spec-kit.yaml`, código nem testes.
 - **Emenda G2 (login pelo app):** acrescenta a seção [D12](#d12-entrar-na-conta-pelo-app-emenda-g2-2026-12-29), a partir do pedido de `@afcc2000` em 29/12/2026: "independente de onde eu acesso eu devo conseguir fazer o login". Também só documento.
+- **Emenda G2 (login do Claude pelo app):** sobre `sandbox/visual-liquid-glass` @ `2f8cb09` (contém #245 e #246), acrescenta a seção [D13](#d13-login-do-claude-pelo-app-emenda-g2-2026-12-29), a partir da decisão de `@afcc2000` em 29/12/2026: "Aceito o risco. É para colocar". Também só documento; não muda o que a `R1` (PR #247) implementa.
 
-> **Decisão de conexão:** `@afcc2000` escolheu, em 23/12/2026, o login no **CLI oficial, fora do app**, para Claude e ChatGPT (seção [D2](#d2-conexão-login-no-cli-oficial-fora-do-app)). A emenda de 29/12 (D12) revê isso **só para o ChatGPT**, depois do aceite no G2.
+> **Decisão de conexão:** `@afcc2000` escolheu, em 23/12/2026, o login no **CLI oficial, fora do app**, para Claude e ChatGPT (seção [D2](#d2-conexão-login-no-cli-oficial-fora-do-app)). A emenda de 29/12 (D12) revê isso para o ChatGPT, e a D13 para o Claude (risco aceito pelo dono, sem permissão da Anthropic), cada uma depois do aceite no G2.
 >
 > **Fontes:** páginas oficiais lidas no original em 23/12/2026, sem login e sem chamada a modelo. Opções do Claude Code conferidas também no `claude --help` local (2.1.332). O Codex CLI não está instalado neste PC: opções conferidas só na documentação e no código-fonte público.
 
@@ -32,7 +33,8 @@
 | **RF-13** | Aviso de gravação e de importação, Privacidade, `Docs/PRIVACY.md`, `README.md` e `.env.example` passam a descrever o envio opcional e o estado experimental de teste, sem afirmar qualidade aprovada. | RF-PRIV-01 a 03, CA-ATA-13 |
 | **RF-14** | O aceite pode ser dado no celular pareado: mesmo aviso, por provedor, com a caixa de treino; o app grava e mostra de onde a IA foi ligada (D11). | RF-ATA-03, RF-PRIV-02, premissa 4 |
 | **RF-15** | No ChatGPT, entrar na conta começa e termina no aparelho (PC ou celular pareado): o app mostra o link e o código oficiais, sem ver senha nem token (D12). | RF-ATA-05, RF-SEG-02, premissa 4; pedido de 29/12 |
-| **RF-16** | No Claude, o app não inicia nem intermedeia o login; explica como entrar pelo Claude Code, no PC ou por acesso remoto ao PC (D12). | RF-ATA-05, RF-SEG-02, RF-SEG-08; pedido de 29/12 |
+| **RF-16** | No Claude, **com a opção ligada no PC** (desligada por padrão), entrar na conta começa e termina no aparelho: o app mostra o link oficial, a pessoa autoriza na página da Anthropic, copia o código que a página mostra e cola no app, que só o entrega ao CLI oficial (D13). Com a opção desligada, o app não inicia o login e explica como entrar pelo Claude Code (D12). | RF-ATA-05, RF-SEG-02, premissa 4; decisão de 29/12 |
+| **RF-17** | O login do Claude pelo app não usa OAuth próprio, não lê nem guarda token, mostra o risco de bloqueio da conta antes de começar e tem as proteções da D11 (sessão pareada, HTTPS, mesma origem) fora do PC. | RF-SEG-02, RF-SEG-06, RF-SEG-08; decisão de 29/12 |
 
 ## Requisitos não funcionais
 
@@ -40,7 +42,7 @@
 - **Tamanho:** entrada máxima de 400.000 caracteres e saída máxima de 1 MB. Acima disso, a ata é local, com motivo. Não há divisão em partes nesta entrega.
 - **Segurança:** seções [D3](#d3-segurança-seções-8-e-9-do-guia) e [D4](#d4-transcrição-como-texto-não-confiável).
 - **LGPD:** só saem título, rótulos de participantes e segmentos (`apelido`, falante, texto). Não saem áudio, caminhos, ids internos, campos de data do sistema, histórico nem outras reuniões. O título vai como está. Sem título digitado, o app usa "Reunião de dd/mm/aaaa hh:mm", e essa data e hora vão dentro dele; em arquivo importado, são as do envio. O adaptador atual envia mais campos da reunião do que precisa; o caminho novo não reutiliza essa montagem.
-- **Observabilidade:** eventos `ai_call_finished`, `ai_fallback`, `ai_enabled`, `ai_disabled` e `ai_check_finished`, só com campos já permitidos em `SAFE_FIELDS` (`provider`, `status`, `error_code`, `duration_ms`, `meeting_id`, `job_id`). Nenhum texto do provedor vai para o log. O caminho experimental (D10) usa estes mesmos eventos e campos, sem evento nem campo novo. A D11 acrescenta um campo, `origin` (`pc` ou `paired`), sem evento novo. A D12 acrescenta os eventos `ai_login_started` e `ai_login_finished`, sem link nem código.
+- **Observabilidade:** eventos `ai_call_finished`, `ai_fallback`, `ai_enabled`, `ai_disabled` e `ai_check_finished`, só com campos já permitidos em `SAFE_FIELDS` (`provider`, `status`, `error_code`, `duration_ms`, `meeting_id`, `job_id`). Nenhum texto do provedor vai para o log. O caminho experimental (D10) usa estes mesmos eventos e campos, sem evento nem campo novo. A D11 acrescenta um campo, `origin` (`pc` ou `paired`), sem evento novo. A D12 acrescenta os eventos `ai_login_started` e `ai_login_finished`, sem link nem código; a D13 usa os mesmos, com `provider: claude`.
 - **Dependências:** zero dependência Python nova e zero Node.
 - **Compatibilidade:** bancos existentes abrem sem perda. O formato exportado (Markdown e JSON) não muda.
 
@@ -69,6 +71,7 @@ O desenho acima é o do processamento. Na regeneração, uma falha segue a regra
 | --- | --- |
 | `services/ai/connector.py` (novo) | Interface única e a implementação de D2 para cada CLI. **Único lugar** que conhece o CLI e o estado do login. |
 | `services/ai/codex_login.py` (novo, D12) | Só o login do ChatGPT por código. Não lê nem guarda token. |
+| `services/ai/claude_login.py` (novo, D13) | Só o login do Claude pelo CLI oficial, com a opção ligada. Não lê nem guarda token. |
 | `services/ai/minutes_ai.py` (novo) | Monta o pedido, chama o conector, valida e converte apelidos em ids. Não conhece o CLI. |
 | `services/ai/settings.py` (novo) | Lê e grava a escolha no SQLite e devolve o motor a usar **a cada pedido**. |
 | `services/minutes.py` | Motor local e `openai_compatible` sem mudança de comportamento. |
@@ -121,7 +124,7 @@ A decisão muda só esta seção e o conector. Se um provedor mudar as regras ou
 | **(a) Botão de login no app** | Proibido pelo provedor sem aprovação prévia | A OpenAI prevê esse uso para app open source ou local, em *preview*, mas o app teria de guardar e renovar token, contra RF-ATA-05 e RF-SEG-02 |
 | **(c) API key própria** | Permitida, mas não usa a assinatura, que é o pedido do intent, e é paga por uso | Igual; é a forma que a OpenAI recomenda para automação |
 
-Em 23/12, o (a) do ChatGPT supunha o app guardando o token. A D12 usa outro caminho, em que o Codex guarda e renova o token.
+Em 23/12, o (a) do ChatGPT supunha o app guardando o token. A D12 usa outro caminho, em que o Codex guarda e renova o token. No Claude, o (a) continua não permitido pelo texto do provedor; a D13 o especifica por decisão do dono, com o risco aceito.
 
 (c) é o caminho com política mais clara e, por padrão, sem treino nos dois provedores ([Anthropic](https://code.claude.com/docs/en/data-usage), [OpenAI](https://developers.openai.com/api/docs/guides/your-data)). Fica como primeira alternativa se (b) deixar de ser viável. Adotá-lo exige nova decisão e revisão desta spec.
 
@@ -129,7 +132,7 @@ Em 23/12, o (a) do ChatGPT supunha o app guardando o token. A D12 usa outro cami
 
 #### Implementação
 
-O dono instala o CLI oficial e faz login no terminal dele. O app só mostra essas instruções; não lê arquivo de credencial, não faz logout e só abre o login do ChatGPT por código (D12).
+O dono instala o CLI oficial e faz login no terminal dele. O app só mostra essas instruções; não lê arquivo de credencial, não faz logout e só abre login pelo CLI oficial: ChatGPT por código (D12) e, com a opção ligada, Claude (D13).
 
 **Execução comum:** `subprocess.Popen` com lista de argumentos e `shell=False`; caminho absoluto para um `.exe` (`.cmd` e `.ps1` são recusados); pedido por `stdin`; sem janela; diretório de trabalho novo, vazio e apagado no fim; processo dentro de um **Windows Job Object** com encerramento em conjunto, para que timeout, cancelamento ou queda do app não deixem processo órfão.
 
@@ -176,7 +179,7 @@ Teste automático usa um dublê: um executável falso que registra argumentos, a
 | **8** `/health` sem dado pessoal | Só motor ativo e booleano | Schema fechado e valor-isca |
 | **8** Processo isolado e instrução de proteção | D2 e D4 | Argumentos e ambiente capturados, diretório vazio antes e apagado depois |
 | **8** Nunca logar prompt, resposta, token ou e-mail | Conector devolve só código. Saída de erro do CLI é classificada em memória e descartada | Valores-isca em cada canal, inclusive exceção |
-| **8** Login é ato da pessoa | O app não digita senha nem faz logout. Só inicia o login do ChatGPT por código, quando a pessoa toca em Entrar (D12); o do Claude, nunca | Dublê falha se receber `logout`, `claude auth login` ou outro tipo de login (CA-ATA-30 e CA-ATA-33) |
+| **8** Login é ato da pessoa | O app não digita senha nem faz logout. Só inicia login pelo CLI oficial quando a pessoa toca em Entrar: ChatGPT por código (D12) e Claude com a opção ligada (D13) | Dublê falha se receber `logout`, `setup-token` ou outra forma de login (CA-ATA-30, CA-ATA-33 e CA-ATA-37) |
 | **9.1** Nome de modelo roteado errado | Valores públicos são `claude` e `chatgpt`; o nome real do modelo fica em configuração do PC | Teste de contrato |
 | **9.2** Lista vazia não desliga ferramentas | `--tools ""` e bloqueio de MCP por três meios. No Codex, chaves mais vigia de eventos | Argumentos exatos; evento de ferramenta falso leva ao fallback |
 | **9.3** Bloco de ambiente com e-mail vaza | Instrução própria substitui a padrão, contexto de ambiente desligado, validação recusa e-mail que não esteja na transcrição | Dublê devolve e-mail e caminho: resposta reprovada |
@@ -224,6 +227,7 @@ Todas as rotas ficam atrás da autenticação atual, com `no-store`.
 | `PUT /api/v1/ai/active` | PC; celular pareado conforme D11 | `{provider, consent_version, consent_accepted: true, training_setting_checked: true}`. Só provedor `ready` ou `experimental`; `consent_version` tem de ser a do estado atual do provedor (D10) |
 | `DELETE /api/v1/ai/active` | PC e celular pareado | Desliga. Pode ser repetido sem erro |
 | `POST`, `GET`, `DELETE /api/v1/ai/chatgpt/login` | Ver D12 | Login do ChatGPT por código |
+| `POST`, `GET`, `DELETE /api/v1/ai/claude/login` e `POST .../login/code` | Ver D13 | Login do Claude pelo CLI oficial |
 
 ```json
 {
@@ -247,8 +251,8 @@ Todas as rotas ficam atrás da autenticação atual, com `no-store`.
 | --- | --- |
 | `cli_missing` | "O programa oficial não foi encontrado neste PC." |
 | `cli_unsupported` | "A versão instalada precisa ser verificada antes do uso." |
-| `not_logged_in` | "Falta entrar na conta, no PC." No ChatGPT com `can_login` (D12): "Falta entrar na conta." |
-| `session_expired` | "A sessão expirou. Entre de novo no PC." No ChatGPT com `can_login` (D12): "A sessão expirou. Entre de novo." |
+| `not_logged_in` | "Falta entrar na conta, no PC." Com `can_login` (D12, D13): "Falta entrar na conta." |
+| `session_expired` | "A sessão expirou. Entre de novo no PC." Com `can_login` (D12, D13): "A sessão expirou. Entre de novo." |
 | `auth_method_mismatch` | "O PC está usando outra forma de acesso, diferente da escolhida." |
 | `usage_limit` | "O limite de uso da conta foi atingido." |
 | `refused` | "O provedor recusou o pedido." |
@@ -259,7 +263,7 @@ Todas as rotas ficam atrás da autenticação atual, com `no-store`.
 | `input_too_large` | "A reunião é longa demais para a IA." |
 | `turned_off` | "A IA foi desligada durante a geração." |
 
-Novos erros HTTP: `403 ai_pc_only`, `409 ai_consent_required`, `409 ai_not_available`, `409 ai_managed_by_env`, `409 ai_busy`, `409 minutes_changed`, `429 ai_test_too_soon`. `409 ai_not_available` vale para `not_evaluated`; `ready` e `experimental` são ligáveis (D10). Nenhum código de erro novo é criado pela emenda G2. A D11 reusa `403 ai_pc_only` e o `429 rate_limited` que o pareamento já usa; os campos `manage_blocked_reason`, `consent_at` e `consent_origin` estão descritos lá. A D12 acrescenta `409 ai_already_connected` e `409 ai_login_in_progress`.
+Novos erros HTTP: `403 ai_pc_only`, `409 ai_consent_required`, `409 ai_not_available`, `409 ai_managed_by_env`, `409 ai_busy`, `409 minutes_changed`, `429 ai_test_too_soon`. `409 ai_not_available` vale para `not_evaluated`; `ready` e `experimental` são ligáveis (D10). Nenhum código de erro novo é criado pela emenda G2. A D11 reusa `403 ai_pc_only` e o `429 rate_limited` que o pareamento já usa; os campos `manage_blocked_reason`, `consent_at` e `consent_origin` estão descritos lá. A D12 acrescenta `409 ai_already_connected` e `409 ai_login_in_progress`; a D13, `409 ai_login_disabled` e `409 ai_login_not_pending`.
 
 **Ata:** `MinutesProvider` ganha `claude` e `chatgpt`. `MinutesOut` ganha dois campos opcionais, `requested_provider` e `fallback_reason`, **excluídos da exportação JSON**, como já ocorre com `result_unseen`; e, pela emenda G2 (D10), `provider_experimental: bool` (padrão `false`), também excluído da exportação.
 
@@ -439,7 +443,7 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 >
 > **Recomendação (aprovar este G2 é aceitá-la):** o celular pareado liga, troca, verifica, testa e desliga, **desde que** o dono ative isso uma vez no PC e o celular use HTTPS na própria origem do app. Revê a parte "só no PC" da D3, D8, D10 e da decisão 6. Arquitetura na [ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md).
 
-"Iniciar a conexão" pelo celular, com conta já conectada no PC, é **Verificar** → **Ligar** (com o aviso) → **Testar conexão**. No estado `experimental`, testar vem depois de ligar, como no PC. Sem conta conectada, vale a D12: no ChatGPT o login começa e termina no aparelho; no Claude é feito fora do app.
+"Iniciar a conexão" pelo celular, com conta já conectada no PC, é **Verificar** → **Ligar** (com o aviso) → **Testar conexão**. No estado `experimental`, testar vem depois de ligar, como no PC. Sem conta conectada, o login começa e termina no aparelho: ChatGPT pela D12; Claude pela D13, se a opção estiver ligada (desligada, é feito fora do app).
 
 | Ação no celular pareado | Com todas as condições | Faltando alguma |
 | --- | --- | --- |
@@ -463,7 +467,7 @@ O caminho do PC (`is_direct_loopback_request` e `X-Cras-Local: 1`) não muda. Co
 
 #### O que continua exigindo o PC
 
-- Instalar o CLI oficial na versão aceita; no Claude, **entrar ou entrar de novo** na conta (de longe, só por acesso remoto ao PC, D12); e **sair ou trocar de conta**, nos dois. O app não lê nem guarda token de provedor (RF-SEG-02).
+- Instalar o CLI oficial na versão aceita; no Claude, com a opção da D13 desligada, **entrar ou entrar de novo** na conta (de longe, só por acesso remoto ao PC, D12); e **sair ou trocar de conta**, nos dois. O app não lê nem guarda token de provedor (RF-SEG-02).
 - Editar o `.env` (`CRAS_AI_EXPERIMENTAL`, `CRAS_AI_REMOTE_CONTROL`, `CRAS_ACCESS_TOKEN`, modelo e motor fixo) e reiniciar o app.
 - Configurar o Tailscale Serve, fazer o primeiro pareamento e **revogar** um aparelho (trocar o token).
 - Manter o PC ligado, conectado e com o app rodando.
@@ -517,6 +521,8 @@ O caminho do PC (`is_direct_loopback_request` e `X-Cras-Local: 1`) não muda. Co
 > **Pedido de `@afcc2000`, 29/12/2026:** "independente de onde eu acesso eu devo conseguir fazer o login com o claude (ou chatgpt) oauth e ele usar minha assinatura para tal".
 >
 > **Recomendação (aprovar este G2 é aceitá-la):** no **ChatGPT**, o login começa e termina no aparelho, pelo código do CLI oficial que roda no PC. No **Claude**, o app **não** inicia nem intermedeia o login, porque as regras atuais não permitem; de longe, o dono entra pelo próprio Claude Code, com acesso remoto ao PC. No celular, o login do ChatGPT depende das condições da D11 (ativar uma vez no PC e usar o endereço https). Revê a D2 só para o ChatGPT. Arquitetura na [ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md).
+>
+> **Revista no mesmo dia, só para o Claude:** `@afcc2000` aceitou o risco e pediu o botão. Vale a [D13](#d13-login-do-claude-pelo-app-emenda-g2-2026-12-29); o que esta seção diz do Claude continua valendo com a opção da D13 desligada, que é o padrão.
 
 #### O que cada provedor permite (fontes lidas em 29/12/2026)
 
@@ -577,14 +583,14 @@ sequenceDiagram
 | `GET /api/v1/ai/chatgpt/login` | PC e celular pareado | `state`: `idle`, `pending`, `succeeded`, `failed`, `expired` ou `canceled`. Link e código só em `pending` e só para quem pode controlar |
 | `DELETE /api/v1/ai/chatgpt/login` | PC e celular pareado | Cancela. Pode ser repetido |
 
-- `GET /api/v1/ai` ganha `providers[].can_login` (sempre `false` no Claude). Não há rota de login do Claude.
+- `GET /api/v1/ai` ganha `providers[].can_login` (no Claude, `false` enquanto a opção da D13 estiver desligada). As rotas do Claude estão na D13.
 - Ordem das respostas: `401`, `403 ai_pc_only`, `429 rate_limited`, `409 ai_managed_by_env`, `409 ai_not_available`, `409 ai_already_connected`, `409 ai_login_in_progress`. Com estado salvo `not_logged_in`, o `POST` confere a conta na hora antes de começar. O `POST` conta no limite remoto da D11; o `DELETE`, não.
 - `error_code`: `cli_missing`, `cli_unsupported`, `network`, `unavailable` ou `login_unavailable` ("Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT.").
 - Eventos `ai_login_started` e `ai_login_finished`, com `provider`, `status`, `error_code`, `duration_ms` e `origin`. Sem coluna nova no banco.
 
 #### Claude: como o dono entra
 
-No cartão do Claude, em `not_logged_in` ou `session_expired`, a tela diz: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)." O guia (`Docs/ATA-COM-IA.md`) descreve: abrir o PC pelo celular com uma ferramenta de acesso remoto (no Windows Pro, a Área de Trabalho Remota), só pela rede Tailscale; rodar `claude auth login` no terminal; concluir no navegador; voltar ao app e tocar em **Verificar**. Ativar o acesso remoto é decisão e ato do dono, fora do app: quem tiver o aparelho e a senha do Windows controla o PC inteiro. O login do Claude vence de tempos em tempos e precisa ser refeito. Este roteiro não foi testado.
+Com a opção da D13 desligada, no cartão do Claude, em `not_logged_in` ou `session_expired`, a tela diz: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)." O guia (`Docs/ATA-COM-IA.md`) descreve: abrir o PC pelo celular com uma ferramenta de acesso remoto (no Windows Pro, a Área de Trabalho Remota), só pela rede Tailscale; rodar `claude auth login` no terminal; concluir no navegador; voltar ao app e tocar em **Verificar**. Ativar o acesso remoto é decisão e ato do dono, fora do app: quem tiver o aparelho e a senha do Windows controla o PC inteiro. O login do Claude vence de tempos em tempos e precisa ser refeito. Este roteiro não foi testado.
 
 #### Riscos e mitigação do login
 
@@ -592,7 +598,7 @@ No cartão do Claude, em `not_logged_in` ou `session_expired`, a tela diz: "Entr
 | --- | --- | --- |
 | **Troca de conta:** quem tem o celular entra com outra conta, e as reuniões passam a ir para ela | Botão só sem sessão válida; começar o login desliga e apaga o aceite; "Ligada pelo celular em" aparece no PC; flag e HTTPS da D11 | Com celular perdido e sessão vencida, ainda é possível; contenções do celular perdido |
 | **Golpe do código:** alguém pede que o dono digite um código | Só o link oficial, aviso na tela, código só para quem pode controlar, 15 min | O app não controla mensagens de fora |
-| **`app-server` faz mais que login** | O app envia só os métodos acima. O G4 confirma que ele não sobe MCP nem *hooks* da configuração do usuário; se subir e não der para desligar, o botão não é entregue | Depende do teste no G4 |
+| **`app-server` faz mais que login** | O app envia só os métodos acima, e é essa **lista fechada** que isola. `-c mcp_servers={}` **não** isola: no teste do Dev-1 (`0.180.0`, `CODEX_HOME` temporário, sem conta), um `thread/start` rodou o MCP do `config.toml` mesmo com a opção. Só com os quatro métodos, o teste passou | Depois do login não foi testado (exige conta real); qualquer método novo exige refazer o teste |
 | **Login por código é beta** e pode mudar ou estar desativado | Versão exata, `login_unavailable`, login pelo terminal do PC continua valendo | Pode exigir o PC |
 | **Token no PC** | Guardado pelo Codex em `auth.json` (texto simples) ou no cofre do Windows, como no login pelo terminal; o app não lê | Quem acessa o usuário do Windows alcança o arquivo |
 
@@ -600,6 +606,110 @@ No cartão do Claude, em `not_logged_in` ou `session_expired`, a tela diz: "Entr
 
 - `services/ai/codex_login.py` (novo), `routes/ai.py`, `services/ai/contracts.py`, `frontend/js/ai-settings.js` e `ai-text.js`, `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md`, `README.md` e testes. O login entra como fatia própria.
 - Reescrever o que hoje proíbe todo login: no `spec-kit.yaml`, `SEC-01` e o "Fora: login dentro do app"; o teste `test_login_and_logout_are_never_run` passa a aceitar só o login do ChatGPT por código e continua recusando logout.
+
+### D13. Login do Claude pelo app (emenda G2, 2026-12-29)
+
+> **Decisão de `@afcc2000`, 29/12/2026** (no chat com o Maestro, repassada ao Arquiteto): informado de que a leitura atual das regras não permite outro app iniciar esse login e de que a Anthropic pode bloquear a conta e ele perder a assinatura, respondeu: "Aceito o risco. É para colocar".
+>
+> **O que isso não é:** não é permissão da Anthropic. O texto atual continua dizendo que não permite. O aceite revoga, **só neste ponto**, o limite de não especificar caminho que viole os termos. Continuam valendo: sem OAuth próprio, e o app não lê nem guarda token.
+>
+> Revê a D12 só para o Claude. Arquitetura na [ADR-0020](../../Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md).
+
+#### O conflito (fontes relidas em 29/12/2026)
+
+| Fonte | Trecho original | O que o app faz contra isso |
+| --- | --- | --- |
+| [Anthropic, legal-and-compliance](https://code.claude.com/docs/en/legal-and-compliance) | "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." | Oferece o botão de entrar no Claude |
+| Mesma página | "developers may not collect, store, or intermediate Claude.ai credentials or session tokens — sign-in to a Claude account must complete through Anthropic's own flow." | Leva o código de uso único do aparelho até o CLI |
+| Mesma página | "Anthropic reserves the right to take measures to enforce these restrictions and may do so without prior notice." | (consequência) |
+| [Anthropic, Consumer Terms](https://www.anthropic.com/legal/consumer-terms) (08/10/2025), Termination | "We may suspend or terminate your access to the Services (including any Subscriptions) at any time without notice to you" | (consequência: os Termos dizem que, por violação, não há reembolso) |
+| Mesma página de legal-and-compliance | "Nor does it prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription" | Atenua, não resolve: o programa é o oficial e a página de login é a da Anthropic, mas quem oferece o botão é o app |
+
+#### Viabilidade no Claude Code `2.1.332`
+
+Testado neste PC em 29/12, sem conta, com perfil temporário (`CLAUDE_CONFIG_DIR`) e dados falsos.
+
+| Pergunta | Resultado observado |
+| --- | --- |
+| Há login sem terminal? | **Sim.** `claude auth login --claudeai` com entrada e saída por *pipe* imprime o link em menos de 1 s e espera o código (`Paste code here if prompted >`) |
+| Há login só por código de aparelho, como no ChatGPT? | **Não.** `auth login --help` só tem `--claudeai`, `--console`, `--email` e `--sso`. O código vai da página da Anthropic para o CLI |
+| Que link sai? | `https://claude.ai/oauth/authorize?...`; com `CLAUDE_CODE_FULL_SIGN_IN_LINK=1`, `https://claude.com/cai/oauth/authorize?...`, com retorno em `platform.claude.com/oauth/code/callback` e PKCE `S256` |
+| Código errado | Formato incompleto: avisa e continua esperando. Código recusado: `Couldn't log in` e sai com código `1` |
+| O login que já existia some? | Não nas tentativas sem sucesso: o arquivo de credencial falso ficou igual |
+| Roda MCP, *hooks* ou `apiKeyHelper` do usuário? | **Não no `auth login`.** Controle no mesmo perfil: `mcp list` subiu o MCP do usuário, e uma sessão `-p` rodou *hooks* e `apiKeyHelper` |
+| Abre o navegador do PC? | Tenta abrir (`Opening browser to sign in`) e respeita a variável `BROWSER`: apontada para outro programa, chama esse programa |
+| `auth status` prova sessão válida? | **Não:** com credencial falsa respondeu `loggedIn: true` |
+| Abre porta? | O CLI escuta em `127.0.0.1` durante o login, para o retorno automático; o app não abre porta nenhuma |
+| **Não testado** | Troca do código por token com conta real, estado depois do sucesso, troca de conta e retorno automático em `127.0.0.1` |
+
+**Conclusão:** é viável abrir o login, mostrar o link e entregar o código. Que o login se completa só se prova com a conta do dono (CA-ATA-40).
+
+#### Fluxo
+
+```mermaid
+sequenceDiagram
+    participant A as Aparelho
+    participant P as App no PC
+    participant C as claude auth login
+    participant N as Anthropic
+    A->>P: Entrar no Claude (depois de ler o aviso)
+    P->>C: inicia o CLI oficial
+    C-->>P: link oficial
+    P-->>A: link
+    A->>N: o dono entra na conta e autoriza
+    N-->>A: código de uso único
+    A->>P: cola o código
+    P->>C: entrega o código na entrada do CLI
+    C->>N: troca o código pelo token
+    C->>C: guarda o token (o app não vê)
+    C-->>P: termina com sucesso
+    P-->>A: conta conectada, falta Ligar
+```
+
+No ChatGPT a pessoa digita na OpenAI o código que o app mostra. No Claude é o contrário: copia o código da Anthropic e cola no app.
+
+1. **Desligado por padrão:** `CRAS_AI_CLAUDE_LOGIN=false` no `.env`; ausente ou inválido vale `false`. É lido ao iniciar e nenhuma rota o altera. Vale também no PC.
+2. O botão só existe com a opção ligada, provedor `ready` ou `experimental`, pedido que pode controlar (PC direto, ou celular com **todas** as condições da D11, inclusive `CRAS_AI_REMOTE_CONTROL=true`), motor não fixado no `.env` e estado salvo `not_logged_in` ou `session_expired`.
+3. Aviso fixo junto do botão (texto final no G4): "A Anthropic não permite que outro app abra este login. Sua conta pode ser bloqueada e você pode perder a assinatura."
+4. Começar o login desliga o Claude, se ligado (`epoch` + 1), e apaga o aceite, como na D12.
+5. `services/ai/claude_login.py` executa só `claude auth login --claudeai`, com o mesmo executável, a versão exata `2.1.332`, as variáveis permitidas, `BROWSER` apontado para um programa que não faz nada, diretório vazio, sem janela e dentro do Job Object da D2.
+6. O app só mostra o link se for `https`, com *host* e caminho exatamente `claude.ai/oauth/authorize` ou `claude.com/cai/oauth/authorize`, sem usuário, porta ou fragmento e com tamanho limitado. Outro link: o processo é encerrado e nada é mostrado.
+7. O código colado é conferido (tamanho limitado, sem espaços nem quebra de linha, com um `#`), escrito na entrada do CLI e descartado. Fica só na memória; nunca vai para log, banco, disco, argumento, variável de ambiente ou resposta, nem em mensagem de erro. Não é token e não vale sem o segredo PKCE, que não sai do CLI. **Ainda assim é repasse**, e está registrado como tal.
+8. Um código por tentativa. Recusado pelo CLI: `failed` com `code_rejected`, e a pessoa começa de novo.
+9. Sucesso só quando o CLI termina com código `0` **e** `auth status` confirma. O Claude continua desligado até **Ligar**, com o aviso e a caixa de treino.
+10. Um login por vez no app inteiro (ChatGPT ou Claude), com validade de 15 minutos; cancelar e fechar o app encerram o processo.
+11. O app nunca lê `.credentials.json`, nunca faz logout e nunca usa `setup-token`, `--console`, `--email`, `--sso`, chave de API ou endereço de OAuth alternativo.
+12. Como `auth status` não valida a sessão, **Verificar** não apaga `session_expired` no Claude, como já previsto no ChatGPT.
+
+#### Contrato
+
+| Rota | Quem | Efeito |
+| --- | --- | --- |
+| `POST /api/v1/ai/claude/login` | PC; celular pareado conforme D11 | Começa. Devolve `{state, login_id, verification_url, user_code, expires_at}`, com `user_code` nulo; se não conseguir, `{state: "failed", error_code}` |
+| `POST /api/v1/ai/claude/login/code` | PC; celular pareado conforme D11 | `{login_id, code}`. Entrega o código ao CLI e devolve o estado |
+| `GET /api/v1/ai/claude/login` | PC e celular pareado | Mesmos estados da D12. Link só em `pending` e só para quem pode controlar |
+| `DELETE /api/v1/ai/claude/login` | PC e celular pareado | Cancela. Pode ser repetido |
+
+- Ordem das respostas dos `POST`: `401`, `403 ai_pc_only`, `429 rate_limited`, `409 ai_login_disabled`, e depois as da D12. Na rota do código: `409 ai_login_not_pending` (não há tentativa pendente, `login_id` não confere ou o código já foi enviado) e `422` para formato inválido, **sem repetir o que foi enviado**.
+- Os dois `POST` contam no limite remoto de 10 em 60 s; o `DELETE`, não.
+- `error_code`: `cli_missing`, `cli_unsupported`, `network`, `unavailable`, `login_unavailable` e `code_rejected` ("O código não foi aceito. Toque em Entrar e tente de novo.").
+- Eventos da D12 com `provider: claude`. Sem coluna nova no banco.
+- Tela: **Abrir a página da Anthropic**, campo "Cole aqui o código que a página mostrar", **Enviar** e **Cancelar**, mais "Use só o link que o app mostrar. Não envie o código a ninguém."
+
+#### Riscos e mitigação
+
+| Risco | Mitigação | O que resta |
+| --- | --- | --- |
+| **Conta bloqueada e assinatura perdida** | Opção desligada por padrão; aviso na tela; desligar a opção remove o botão | **Aceito pelo dono.** Desligar depois não desfaz um bloqueio |
+| **Repositório público:** quem clonar pode ligar a opção na própria conta | Padrão `false`; o risco escrito no `.env.example`, no guia e na tela | O app passa a oferecer o login do Claude a terceiros que o instalarem (ponto 27) |
+| **Código de uso único passa pelo app** | Só memória; HTTPS; PKCE fica no CLI | Um app adulterado veria o código |
+| **Troca de conta ou golpe do link** | Botão só sem sessão válida; aceite apagado; link só para quem pode controlar; aviso | Como na D12 |
+| **O CLI muda o texto ou o link** | Versão exata; link não reconhecido vira `failed` | O login pelo terminal do PC continua valendo |
+
+#### O que o G3 muda por causa do login do Claude
+
+- `config.py` e `.env.example` (`CRAS_AI_CLAUDE_LOGIN=false`); `services/ai/claude_login.py` (novo); `routes/ai.py`; `services/ai/contracts.py` e `runtime.py`; `frontend/js/ai-settings.js`, `ai-text.js` e `sw.js`; `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md`, `README.md` e testes. Entra depois das fatias `L1` e `L2`, que tocam os mesmos arquivos; não muda a `R1`.
+- Reescrever o que ainda proíbe o login do Claude: no `spec-kit.yaml`, `SEC-01`, o invariante "Nenhuma rota de login do Claude existe" e as mudanças de teste permitidas; no teste, o dublê passa a aceitar `auth login --claudeai` e continua recusando `logout` e `setup-token`.
 
 ## Decisões e alternativas descartadas
 
@@ -615,7 +725,8 @@ No cartão do Claude, em `not_logged_in` ou `session_expired`, a tela diz: "Entr
 | 8 | `experimental` como terceiro estado, atrás de `CRAS_AI_EXPERIMENTAL` (padrão `false`) no PC ([ADR-0015](../../Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md)) | **Virar `PROVIDER_PROFILES` para `EXPERIMENTAL` na sandbox:** expõe o teste a quem clonar o repositório público e confunde o estado com `ready`. **Tratar a rodada 1 como `ready`:** declararia qualidade aprovada sem as 3 rodadas, a leitura cega e o relatório da D9. **Novo endpoint de teste:** mais superfície para o mesmo risco |
 | 9 | Aviso experimental com versão própria (`2026-12-exp`) e `minutes.provider_experimental` persistido | **Reusar `2026-12`:** o aceite não distinguiria o teste nem mostraria o aviso de qualidade não avaliada. **Derivar o rótulo da disponibilidade atual:** atas geradas em teste perderiam o rótulo "em teste" se o provedor depois virar `ready` |
 | 10 | Controle pelo celular ativado no PC, só por HTTPS na própria origem ([ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md)) | **Qualquer sessão pareada:** aberto por padrão para quem clonar o repositório. **PIN por ação:** atrito e mais um segredo. **Sessão por aparelho antes de liberar:** melhor defesa, mas muda toda a autenticação. **HTTP na LAN:** sem cifra |
-| 11 | Entrar na conta pelo app só no ChatGPT, pelo código do `codex app-server`; no Claude, fora do app ([ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md)) | **Repassar o link e o código do Claude:** contra o texto atual da Anthropic. **Sign in with ChatGPT no app:** o app guardaria o token. **`codex login --device-auth`:** obriga a ler texto feito para pessoas e, na versão 0.180.0, apaga o login atual antes de pedir o código. **Só acesso remoto ao PC:** não atende o pedido no ChatGPT, onde há caminho oficial dentro do app |
+| 11 | Entrar no ChatGPT pelo app, pelo código do `codex app-server` ([ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md); a parte do Claude foi revista pela 12) | **Repassar o link e o código do Claude:** contra o texto atual da Anthropic. **Sign in with ChatGPT no app:** o app guardaria o token. **`codex login --device-auth`:** obriga a ler texto feito para pessoas e, na versão 0.180.0, apaga o login atual antes de pedir o código. **Só acesso remoto ao PC:** não atende o pedido no ChatGPT, onde há caminho oficial dentro do app |
+| 12 | Login do Claude iniciado pelo app, pelo `claude auth login` oficial, desligado por padrão, com o risco aceito pelo dono ([ADR-0020](../../Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md)) | **OAuth próprio:** vetado, e o app receberia o token. **`claude setup-token`:** imprime um token de um ano que o app teria de capturar e guardar. **Terminal web:** vira comando remoto no PC. **Só retorno automático em `127.0.0.1`:** não funciona no celular. **Só acesso remoto ao PC:** continua existindo, mas o dono pediu o botão |
 
 ## Cobertura dos critérios de aceite
 
@@ -653,10 +764,16 @@ No cartão do Claude, em `not_logged_in` ou `session_expired`, a tela diz: "Entr
 | **CA-ATA-30** | D12, D3, RF-SEG-02 | **Sem vazamento:** valores-isca de código, link, token e `auth.json` não aparecem em log, banco, arquivo criado pelo app, exportação nem resposta a quem não pode controlar; o app não abre `auth.json`; o dublê recebe só `initialize`, `initialized`, `account/login/start` (`chatgptDeviceCode`) e `account/login/cancel`, nunca logout |
 | **CA-ATA-31** | D12 | **Fim do login:** link diferente do oficial vira `failed` e nada é mostrado; aos 15 min (relógio falso) vira `expired`; cancelar e fechar o app encerram o processo, sem órfão; em `failed`, `expired` e `canceled`, o login que o PC já tinha não é tocado |
 | **CA-ATA-32** | D12, D7, RF-14 | **Troca de conta:** com o ChatGPT ligado e `session_expired`, começar o login desliga (`epoch` + 1) e apaga o aceite; a geração seguinte é local; só **Ligar** com o aviso e a caixa de treino volta a enviar |
-| **CA-ATA-33** | D12, RF-16 | **Claude sem login no app:** não existe rota nem botão; `can_login: false`; o CLI falso nunca recebe `auth login`; em `not_logged_in` e `session_expired` a tela mostra o texto da D12; de `360x800` a `430x932`, o fluxo do ChatGPT cabe na tela, com alvos de 44 px |
+| **CA-ATA-33** | D13, RF-16 | **Claude com a opção desligada (padrão):** `CRAS_AI_CLAUDE_LOGIN` ausente, `false` ou inválido: `can_login: false`, não há botão, os `POST` respondem `409 ai_login_disabled` e o CLI falso nunca recebe `auth login`; em `not_logged_in` e `session_expired` a tela mostra o texto da D12; de `360x800` a `430x932`, o fluxo do ChatGPT cabe na tela, com alvos de 44 px |
 | **CA-ATA-34** | D12 | **Celular real (manual, `@afcc2000`):** ChatGPT: ativar o login por código na conta, **Entrar**, digitar o código, **Verificar**, **Ligar**, **Testar** e gerar uma ata fictícia. Claude: entrar pelo roteiro de acesso remoto e **Verificar**. Registro na #105, sem conta, código, endereço ou token |
+| **CA-ATA-35** | D13, RF-16 | **Login do Claude:** com CLI falso e a opção ligada, em `not_logged_in`, pelo PC e pelo celular nas condições da D11: `POST` devolve o link oficial; enviar o código faz o dublê terminar; `GET` vira `succeeded`; **Verificar** dá `connected`; a IA segue desligada até **Ligar** com o aviso |
+| **CA-ATA-36** | D13, RF-17 | **Recusas, sem processo iniciado:** sem sessão `401`; cada condição da D11 ausente `403 ai_pc_only`; opção desligada `409 ai_login_disabled`; `not_evaluated`, motor fixado, conta conectada e segundo login (de qualquer provedor) com o `409` da D12; código sem tentativa pendente ou repetido `409 ai_login_not_pending`; os `POST` contam no limite de 10 em 60 s |
+| **CA-ATA-37** | D13, RF-17 | **Sem vazamento:** valores-isca de código, link, token e `.credentials.json` não aparecem em log, banco, arquivo criado pelo app, exportação nem em resposta, inclusive de erro; o app não abre `.credentials.json`; o dublê só recebe `--version`, `auth status` e `auth login --claudeai`, e o código chega pela entrada, nunca por argumento ou ambiente |
+| **CA-ATA-38** | D13 | **Fim do login:** link fora da lista vira `failed` e nada é mostrado; formato inválido `422` sem nada escrito no CLI; código recusado vira `code_rejected`; 15 min vira `expired`; cancelar e fechar o app encerram o processo; o login que o PC já tinha não é tocado |
+| **CA-ATA-39** | D13, RF-14 | **Troca de conta e sessão vencida:** com o Claude ligado e `session_expired`, começar o login desliga e apaga o aceite; **Verificar** não apaga `session_expired`; a tela mostra o aviso de risco antes do botão |
+| **CA-ATA-40** | D13 | **Conta real (manual, `@afcc2000`):** no PC e no celular pelo endereço https: ligar a opção, **Entrar**, autorizar, colar o código, **Verificar**, **Ligar**, **Testar** e gerar uma ata fictícia. Prova o que não foi testado. Registro na #105, sem conta, código, endereço ou token |
 
-Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental (mesmos fluxos de D2 a D8); os CA-ATA-15 a CA-ATA-19 cobrem o que é específico do caminho experimental; os CA-ATA-20 a CA-ATA-27, o controle pelo celular; os CA-ATA-28 a CA-ATA-34, o login.
+Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental (mesmos fluxos de D2 a D8); os CA-ATA-15 a CA-ATA-19 cobrem o que é específico do caminho experimental; os CA-ATA-20 a CA-ATA-27, o controle pelo celular; os CA-ATA-28 a CA-ATA-34, o login; os CA-ATA-35 a CA-ATA-40, o login do Claude.
 
 ## Pontos de atenção
 
@@ -677,14 +794,16 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 15. **Codex no estado experimental:** hoje o ChatGPT responde `cli_unsupported` porque o perfil de código não fixa faixa de versão; com a flag, só a versão exata `0.180.0` é aceita e qualquer outra continua `cli_unsupported`. A segunda barreira do Codex (encerrar o processo em evento de comando, arquivo, MCP ou busca) continua no teste experimental; se o teste manual mostrar leitura de disco, o ChatGPT não é oferecido (D2 e `CA-ATA-10`).
 16. **Quem faz o merge deste G2 na sandbox (registrado, não resolvido pela spec).** **Política:** o prompt da squad reserva aprovação e merge a `@afcc2000`; nenhum agente mergeia. **Conflito:** o Maestro indicou que ele faz o merge deste G2 em `sandbox/visual-liquid-glass`, após conferência. Há precedente (os PRs #233 e #234 entraram nessa sandbox pelo app `openbotgit`, em 28/12), mas não há delegação escrita no repositório. **Opções:** (a) Maestro mergeia na sandbox (indicação atual, em `Docs/STATE.md` e no PR); (b) `@afcc2000` mergeia, pela regra escrita. O Maestro confere a própria autorização antes; esta emenda não a cria. O aceite do teste já foi dado em 29/12 e não precisa ser repetido. `main` e G5 continuam só de `@afcc2000`.
 17. **Afrouxa um controle já aprovado (precisa do aceite no G2).** **Decisão anterior:** D3, D8, decisão 6 e ADR-0015 (item 4): ligar, verificar e testar só no PC. **Conflito:** o pedido de `@afcc2000` em 29/12 para fazer isso pelo celular. **Opções:** (a) **recomendada**: ativar uma vez no PC, só HTTPS na própria origem (D11); (b) liberar para qualquer sessão pareada, sem ativar nada: um passo a menos, mas aberto por padrão para quem clonar o repositório público; (c) manter só no PC: não atende o pedido. Nenhuma opção foi escolhida por prazo.
-18. **Login pelo app revê a decisão de 23/12, só no ChatGPT (precisa do aceite no G2).** O app passa a iniciar o login do CLI oficial e a mostrar link e código. Senha, página de login e token continuam com a OpenAI e o Codex (D12). Não precisa mudar o intent: RF-ATA-05 deixou o "login pela interface com o CLI oficial (se permitido)" para o G2.
+18. **Login pelo app revê a decisão de 23/12 (no ChatGPT aqui; no Claude, ponto 26; precisa do aceite no G2).** O app passa a iniciar o login do CLI oficial e a mostrar link e código. Senha, página de login e token continuam com a OpenAI e o Codex (D12). Não precisa mudar o intent: RF-ATA-05 deixou o "login pela interface com o CLI oficial (se permitido)" para o G2.
 19. **Revogação é tudo ou nada.** A sessão é a mesma em todos os aparelhos e não expira no servidor. Sessão por aparelho, com validade e revogação, fica recomendada como issue própria antes de release público; não entra nesta emenda.
 20. **Texto do aviso.** **Opções:** (a) **recomendada**: manter os itens e as versões e acrescentar a linha do celular fora do texto versionado; (b) reescrever os itens sobre "este PC" e celulares pareados, o que sobe `2026-12` e `2026-12-exp` e obriga novo aceite.
 21. **Dependência de Tailscale e Uvicorn.** O comportamento foi conferido no código público em 29/12 (ADR-0018), não neste PC. A prova vem no G4 (CA-ATA-22 e CA-ATA-27). Se o Serve não entregar `Host` e esquema como esperado, o controle pelo celular é recusado; o PC e o Desligar continuam funcionando.
-22. **O pedido de login não é atendido por inteiro no Claude (decisão do dono).** **Política:** textos da Anthropic citados na D12. **Conflito:** o pedido de entrar pelo app "de onde eu acesso". **Opções:** (a) **recomendada:** acesso remoto ao PC, com o login feito no próprio Claude Code; (b) pedir autorização escrita à Anthropic e, se vier, especificar o login no app numa nova emenda; (c) chave de API própria, que não usa a assinatura. Repassar link e código pelo app **não** é opção desta spec.
+22. **O pedido de login não é atendido por inteiro no Claude (decisão do dono).** **Política:** textos da Anthropic citados na D12. **Conflito:** o pedido de entrar pelo app "de onde eu acesso". **Opções:** (a) **recomendada:** acesso remoto ao PC, com o login feito no próprio Claude Code; (b) pedir autorização escrita à Anthropic e, se vier, especificar o login no app numa nova emenda; (c) chave de API própria, que não usa a assinatura. Repassar link e código pelo app **não** é opção desta spec. **Superado em 29/12** pela decisão do dono (D13 e ponto 26).
 23. **Texto da Anthropic que alcança o que já foi aprovado (registrado, não resolvido).** **Política:** a [página legal](https://code.claude.com/docs/en/legal-and-compliance), lida em 29/12, diz que "running Claude Code in your products or services [...] requires agreeing to our Commercial Terms of Service" e que não se pode "remove, disable, or restrict any authentication method built into it"; o [suporte](https://support.claude.com/en/articles/13189465-logging-in-to-your-claude-account) proíbe desviar tráfego de ferramenta de terceiro para os limites da assinatura e diz que a Anthropic pode cobrar esse uso de créditos extras. **Conflito:** o app executa o Claude Code e só aceita a conta `claude.ai` (recusa chave de API, D3 item 9.4). Estes trechos não estavam nas citações de 23/12; não dá para saber se a página mudou. **Opções:** (a) o dono reafirma o risco de 23/12 já com estes textos; (b) **recomendada:** perguntar à Anthropic antes de seguir além do teste; (c) deixar de oferecer o Claude até a resposta; (d) chave de API. Não é conclusão jurídica.
 24. **Troca de conta pelo celular.** O login no app permite que quem tiver a sessão conecte outra conta quando não houver sessão válida. As mitigações da D12 reduzem, não eliminam. **Alternativa:** uma segunda flag só para o login remoto; não recomendada, por somar um passo que o pedido quer evitar.
 25. **Limites do caminho do ChatGPT.** A OpenAI permite a autenticação do `app-server` em app local ou *open source*, mas recomenda migrar para o Sign in with ChatGPT e proíbe o uso em serviço comercial ou hospedado. Se o app for hospedado ou vendido, este login sai. O login por código é beta e precisa ser ativado na conta.
+26. **Login do Claude pelo app contra o texto da Anthropic (aceito pelo dono, não permitido).** **Política:** trechos citados na D13. **Conflito:** o app oferece o login do Claude.ai e leva o código de uso único ao CLI. **Decisão:** `@afcc2000`, 29/12/2026: "Aceito o risco. É para colocar". **O que o aceite não cobre:** não é autorização da Anthropic e não protege a conta nem a assinatura. **Opções se algo mudar:** desligar a opção; pedir autorização escrita à Anthropic; retirar o botão.
+27. **Intent e repositório público.** **Política:** o intent admite o login pela interface "se permitido" (RF-ATA-05) e põe fora de escopo oferecer login de assinatura a terceiros. **Conflito:** não é permitido pelo texto, e quem clonar o app pode ligar a opção na própria conta. **Opções:** (a) manter só na sandbox e decidir de novo antes de `main`/G5, como no ponto 13 (assumida por esta emenda); (b) levar para `main` com a opção desligada; (c) manter fora do repositório público. O `intent.md` não foi alterado: é do Produto.
 
 ## Perguntas abertas do intent
 
@@ -692,7 +811,7 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 | --- | --- | --- |
 | 1 | Integração | **Respondida:** direto do Python. ADR-0001 não muda; ADR-0012 nova |
 | 2 | Contrato, health e banco | **Respondida:** D5, D6 e ADR-0013. Migração aditiva |
-| 3 | Política e credenciais | **Respondida por `@afcc2000` em 23/12/2026:** CLI oficial, fora do app, nos dois provedores (D2). Risco de política aceito pelo dono da conta; avisos em D8. Emenda G2 de 29/12 (D12): no ChatGPT o app passa a iniciar o login do CLI oficial; no Claude segue fora do app |
+| 3 | Política e credenciais | **Respondida por `@afcc2000` em 23/12/2026:** CLI oficial, fora do app, nos dois provedores (D2). Risco de política aceito pelo dono da conta; avisos em D8. Emenda G2 de 29/12 (D12): no ChatGPT o app passa a iniciar o login do CLI oficial. D13: no Claude também, desligado por padrão e com o risco aceito pelo dono |
 | 4 | Celular pareado | **Respondida:** D8, revista pela D11 (emenda G2 de 29/12): ligar, verificar e testar também pelo celular pareado, com as condições da D11 |
 | 5 | Fallback e edição | **Respondida:** D7 |
 | 6 | Configuração e status | **Respondida:** D5 a D8. Offline: a aba mostra o último estado e bloqueia as ações, como as demais |
@@ -701,7 +820,7 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 
 ## Risco
 
-**Alto (`risk:high`).** Dado pessoal de terceiros sai do PC, a integração usa a conta do dono, há migração aditiva e a política dos provedores não é conclusiva para este uso. O padrão local, o aceite explícito e o desligamento imediato limitam o alcance. A emenda G2 mantém o risco alto: o estado experimental envia dado pessoal de terceiros à conta do dono sem qualidade medida, com aviso próprio, padrão desligado e reversão pela flag; esta emenda é só documento e não altera código, testes, banco, contas ou servidores. A D11 também é `risk:high`: toca autorização e permite dar, em outro aparelho, o aceite para enviar dado de terceiros; nasce desligada, exige HTTPS e se desfaz pela flag. A D12 é `risk:high`: o app passa a iniciar autenticação de conta, com risco de troca de conta.
+**Alto (`risk:high`).** Dado pessoal de terceiros sai do PC, a integração usa a conta do dono, há migração aditiva e a política dos provedores não é conclusiva para este uso. O padrão local, o aceite explícito e o desligamento imediato limitam o alcance. A emenda G2 mantém o risco alto: o estado experimental envia dado pessoal de terceiros à conta do dono sem qualidade medida, com aviso próprio, padrão desligado e reversão pela flag; esta emenda é só documento e não altera código, testes, banco, contas ou servidores. A D11 também é `risk:high`: toca autorização e permite dar, em outro aparelho, o aceite para enviar dado de terceiros; nasce desligada, exige HTTPS e se desfaz pela flag. A D12 é `risk:high`: o app passa a iniciar autenticação de conta, com risco de troca de conta. A D13 é `risk:high`: autenticação contra o texto do provedor, com risco de perder a conta e a assinatura.
 
 ## Esforço
 
@@ -712,4 +831,5 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 - A emenda G2 (caminho experimental) não muda o esforço: entra como ajuste no G3, antes da `M1`, sem dependência nova.
 - A D11 também não muda o número: entra no G3 como uma fatia própria.
 - A D12 mantém 4: mais uma fatia, com um protocolo novo (`app-server`) usado em três métodos.
+- A D13 mantém 4: reaproveita o contrato e a tela da D12; mais uma fatia de servidor e uma de tela.
 - `intent/BACKLOG.md` não foi alterado: a atualização é do Produto.
