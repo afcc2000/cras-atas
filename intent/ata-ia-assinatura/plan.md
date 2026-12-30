@@ -2054,7 +2054,7 @@ def is_llm_usable(self) -> bool:
 - `save_pipeline_result(meeting_id, speakers, segments, minutes: MinutesOut | None, *, expected_ai_epoch=None, requested_provider=None, skip_reason=None)`, numa transação só:
   - com ata: como hoje, e limpa as duas colunas de `meetings`;
   - sem ata: troca falantes e trechos, grava as duas colunas e, **se já havia ata**, mantém a linha, esvazia `evidence_segment_ids` e `owner_speaker_key` (o `owner_label` fica) e marca `from_previous_transcript = 1`.
-- `clear_pipeline_result` (reunião sem fala): se há ata, não apaga ata, trechos nem falantes; se não há, como hoje. Nos dois casos anula as duas colunas.
+- `clear_pipeline_result` (reunião sem fala): se há ata, não apaga ata, trechos nem falantes, e a ata é marcada como no item acima (`from_previous_transcript = 1`, sem evidências nem `owner_speaker_key`; `CA-ATA-46`); se não há, como hoje. Nos dois casos anula as duas colunas.
 - `set_minutes_skip(meeting_id, requested_provider, reason, expected_fingerprint)`: novo; impressão diferente levanta `MinutesChangedError`.
 - `update_speakers_and_propagate`: em ata `from_previous_transcript`, não troca nomes no texto nem `owner_label`. Falantes e trechos são renomeados como hoje.
 - `update_minutes` preserva a marca; `replace_minutes` grava `0` e limpa as duas colunas.

@@ -147,6 +147,7 @@ class ErrorCode(StrEnum):
     AI_NOT_AVAILABLE = "ai_not_available"
     AI_MANAGED_BY_ENV = "ai_managed_by_env"
     AI_BUSY = "ai_busy"
+    AI_NOT_CONNECTED = "ai_not_connected"
     MINUTES_CHANGED = "minutes_changed"
     AI_TEST_TOO_SOON = "ai_test_too_soon"
     AI_ALREADY_CONNECTED = "ai_already_connected"
@@ -160,6 +161,10 @@ AI_HTTP_ERRORS: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.AI_NOT_AVAILABLE: (409, "Ainda não disponível."),
     ErrorCode.AI_MANAGED_BY_ENV: (409, "Definido no arquivo de configuração do PC."),
     ErrorCode.AI_BUSY: (409, "A IA já está em uso. Tente de novo em instantes."),
+    ErrorCode.AI_NOT_CONNECTED: (
+        409,
+        "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata.",
+    ),
     ErrorCode.MINUTES_CHANGED: (
         409,
         "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
@@ -332,6 +337,8 @@ class MinutesOut(_Model):
     requested_provider: MinutesProvider | None = None
     fallback_reason: AIStatus | None = None
     provider_experimental: bool = False
+    # A transcricao foi refeita depois desta ata: sem evidencias e sem renomear o texto (D14).
+    from_previous_transcript: bool = False
 
 
 class MeetingSummaryOut(_Model):
@@ -354,6 +361,7 @@ class MeetingSummaryOut(_Model):
     # RF-07: resultado terminal ainda não aberto. Estado de interface, não dado da reunião:
     # fica fora da exportação JSON e do contexto enviado ao LLM.
     result_unseen: bool = False
+    has_minutes: bool = False
 
 
 class MeetingListResponse(_Model):
@@ -368,6 +376,9 @@ class MeetingDetailResponse(_Model):
     speakers: list[SpeakerOut]
     segments: list[SegmentOut]
     minutes: MinutesOut | None = None
+    # Por que a ultima tentativa nao gerou ata, e o provedor pedido (nulos quando ha ata nova).
+    minutes_skip_reason: AIStatus | Literal["ai_not_connected"] | None = None
+    minutes_requested_provider: MinutesProvider | None = None
 
 
 class EtaState(StrEnum):
@@ -473,13 +484,13 @@ class MinutesPatchResponse(_Model):
 
 class MinutesRegenerateRequest(_Model):
     force: bool = False
-    engine: Literal["active", "local"] = "active"
+    engine: Literal["active"] = "active"
 
 
 class MinutesRegenerateResponse(_Model):
-    minutes: MinutesOut
-    # Os padroes mantem o comportamento atual ate a fatia B2.
-    outcome: Literal["replaced", "kept"] = "replaced"
+    minutes: MinutesOut | None = None
+    # `not_generated`: a IA falhou e a reuniao continua sem ata.
+    outcome: Literal["replaced", "kept", "not_generated"] = "replaced"
     ai_error: AIStatus | None = None
 
 

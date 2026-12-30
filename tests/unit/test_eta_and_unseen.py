@@ -43,6 +43,7 @@ from cras_atas.schemas import (
     SegmentOut,
     SpeakerOut,
 )
+from cras_atas.services.ai.contracts import ConnectorError
 from cras_atas.services.asr import ASRError
 from cras_atas.services.eta import (
     MAX_SAMPLES,
@@ -627,7 +628,7 @@ def test_seen_requires_session(
 def test_json_export_and_llm_context_do_not_carry_result_unseen(
     make_app: Callable[..., FastAPI], tone_wav: Path
 ) -> None:
-    exported_fields = set(MeetingSummaryOut.model_fields) - {"result_unseen"}
+    exported_fields = set(MeetingSummaryOut.model_fields) - {"result_unseen", "has_minutes"}
     with TestClient(make_app()) as client:
         meeting_id = _upload(client, tone_wav)
         assert _wait_status(client, meeting_id, {"completed", "failed"})["status"] == "completed"
@@ -660,7 +661,10 @@ def test_json_export_and_llm_context_do_not_carry_result_unseen(
     )
     speakers = [SpeakerOut(**s.model_dump()) for s in detail.speakers]
     segments = [SegmentOut(**s.model_dump()) for s in detail.segments]
-    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as http,
+        pytest.raises(ConnectorError),
+    ):
         OpenAICompatibleMinutesGenerator(llm_settings, client=http).generate(
             detail.meeting, speakers, segments
         )

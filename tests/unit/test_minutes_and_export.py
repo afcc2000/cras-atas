@@ -18,6 +18,7 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 from cras_atas.services import export as export_service
+from cras_atas.services.ai.contracts import ConnectorError
 from cras_atas.services.export import (
     render_minutes_json,
     render_minutes_markdown,
@@ -348,7 +349,7 @@ def test_openai_compatible_client_uses_zero_temperature_and_validates_evidence(
     assert minutes.topics_and_decisions[0].evidence_segment_ids == [segments[1].id]
 
 
-def test_unknown_llm_evidence_is_rejected_and_falls_back_locally(meeting, speakers, segments):
+def test_unknown_llm_evidence_is_rejected_without_minutes(meeting, speakers, segments):
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -380,22 +381,14 @@ def test_unknown_llm_evidence_is_rejected_and_falls_back_locally(meeting, speake
         llm_model="test-model",
     )
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        minutes = OpenAICompatibleMinutesGenerator(settings, client=client).generate(
-            meeting, speakers, segments
-        )
+        generator = OpenAICompatibleMinutesGenerator(settings, client=client)
+        with pytest.raises(ConnectorError) as error:
+            generator.generate(meeting, speakers, segments)
 
-    assert minutes.provider is MinutesProvider.LOCAL_EXTRACTIVE
-    assert [item.evidence_segment_ids for item in minutes.topics_and_decisions] == [
-        [segments[1].id]
-    ]
-    assert all(
-        evidence_id in {segment.id for segment in segments}
-        for item in minutes.topics_and_decisions
-        for evidence_id in item.evidence_segment_ids
-    )
+    assert error.value.code is AIStatus.INVALID_OUTPUT
 
 
-def test_llm_http_failure_falls_back_to_local_minutes(meeting, speakers, segments):
+def test_llm_http_failure_raises_connector_error(meeting, speakers, segments):
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"error": "temporarily unavailable"})
 
@@ -405,12 +398,11 @@ def test_llm_http_failure_falls_back_to_local_minutes(meeting, speakers, segment
         llm_model="test-model",
     )
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        minutes = OpenAICompatibleMinutesGenerator(settings, client=client).generate(
-            meeting, speakers, segments
-        )
+        generator = OpenAICompatibleMinutesGenerator(settings, client=client)
+        with pytest.raises(ConnectorError) as error:
+            generator.generate(meeting, speakers, segments)
 
-    assert minutes.provider is MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.topics_and_decisions[0].evidence_segment_ids == [segments[1].id]
+    assert error.value.code is AIStatus.UNAVAILABLE
 
 
 def test_external_llm_without_opt_in_never_sends_http_request(meeting, speakers, segments):
@@ -429,12 +421,12 @@ def test_external_llm_without_opt_in_never_sends_http_request(meeting, speakers,
         allow_external_llm=False,
     )
 
-    minutes = OpenAICompatibleMinutesGenerator(settings, client=spy).generate(
-        meeting, speakers, segments
-    )
+    with pytest.raises(ConnectorError):
+        OpenAICompatibleMinutesGenerator(settings, client=spy).generate(
+            meeting, speakers, segments
+        )
 
     assert spy.calls == 0
-    assert minutes.provider is MinutesProvider.LOCAL_EXTRACTIVE
 
 
 def test_external_llm_can_be_enabled_with_mock_transport_only(meeting, speakers, segments):

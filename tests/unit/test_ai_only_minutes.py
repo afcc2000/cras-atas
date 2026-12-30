@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -268,11 +269,20 @@ def _regenerate(client: TestClient, meeting_id: str, **body: Any) -> Any:
 
 def _dump(db: Database) -> list[str]:
     with db.connect() as conn:
-        return list(conn.iterdump())
+        rows = [
+            (table, tuple(row))
+            for table in ("meetings", "speakers", "segments", "minutes")
+            for row in conn.execute(f"SELECT * FROM {table} ORDER BY rowid")  # noqa: S608
+        ]
+    return [repr(row) for row in rows]
 
 
-def _wait(app: FastAPI) -> None:
-    assert app.state.worker.wait_idle(15)
+def _wait(app: FastAPI, meeting_id: str) -> None:
+    # `wait_idle` volta antes do status final: o worker libera a fila antes de gravar `completed`.
+    deadline = time.monotonic() + 15
+    while app.state.db.get_meeting_status(meeting_id).status not in ("completed", "failed"):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
 # --- CA-ATA-41: sem IA, so a transcricao -------------------------------------------------
@@ -314,11 +324,11 @@ def test_upload_and_reprocess_without_ai_follow_the_same_rule(
         )
     assert response.status_code == 201, response.text
     meeting_id = response.json()["id"]
-    _wait(app)
+    _wait(app, meeting_id)
     _assert_transcript_only(app.state.db, meeting_id, NOT_CONNECTED, None)
 
     assert client.post(f"{API}/{meeting_id}/reprocess").status_code == 202
-    _wait(app)
+    _wait(app, meeting_id)
 
     _assert_transcript_only(app.state.db, meeting_id, NOT_CONNECTED, None)
     body = client.get(f"{API}/{meeting_id}").json()

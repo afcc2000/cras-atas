@@ -282,6 +282,15 @@ class Settings(BaseSettings):
             return False
         return hostname in LOOPBACK_HOSTS
 
+    def is_llm_usable(self) -> bool:
+        """O `.env` aponta para um modelo que pode gerar a ata (D14): configurado e nao
+        bloqueado. Sem isso nao ha IA por este caminho."""
+        return (
+            self.minutes_provider == "openai_compatible"
+            and bool(self.llm_model.strip())
+            and (self.is_llm_url_local() or self.allow_external_llm)
+        )
+
     def is_external_llm_active(self) -> bool:
         return (
             self.minutes_provider == "openai_compatible"

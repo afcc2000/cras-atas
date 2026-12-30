@@ -80,6 +80,10 @@ HTTP_ERRORS = {
     "ai_not_available": (409, "Ainda não disponível."),
     "ai_managed_by_env": (409, "Definido no arquivo de configuração do PC."),
     "ai_busy": (409, "A IA já está em uso. Tente de novo em instantes."),
+    "ai_not_connected": (
+        409,
+        "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata.",
+    ),
     "minutes_changed": (
         409,
         "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
@@ -179,9 +183,9 @@ def test_schemas_gain_optional_fields_with_safe_defaults() -> None:
     assert minutes.requested_provider is None
     assert minutes.fallback_reason is None
     assert MinutesRegenerateRequest().engine == "active"
-    assert MinutesRegenerateRequest(engine="local").engine == "local"
-    with pytest.raises(ValidationError):
-        MinutesRegenerateRequest.model_validate({"engine": "claude"})
+    for engine in ("local", "claude"):
+        with pytest.raises(ValidationError):
+            MinutesRegenerateRequest.model_validate({"engine": engine})
     response = MinutesRegenerateResponse(minutes=minutes)
     assert response.outcome == "replaced"
     assert response.ai_error is None
@@ -275,9 +279,15 @@ def _base_schema() -> str:
         if "requested_provider" not in line
         and "fallback_reason" not in line
         and "provider_experimental" not in line
+        and "minutes_skip_reason" not in line
+        and "from_previous_transcript" not in line
     ]
-    assert len(kept) == len(lines) - 3
+    # "requested_provider" tambem tira `meetings.minutes_requested_provider` (D14).
+    assert len(kept) == len(lines) - 6
     base = "\n".join(kept)
+    unseen = "    result_unseen INTEGER NOT NULL DEFAULT 0,\n);"
+    assert unseen in base
+    base = base.replace(unseen, "    result_unseen INTEGER NOT NULL DEFAULT 0\n);", 1)
     marker = "    is_edited INTEGER NOT NULL DEFAULT 0,\n    updated_at TEXT NOT NULL,\n);"
     assert marker in base
     base = base.replace(
@@ -322,7 +332,11 @@ def test_migration_is_additive_and_idempotent(tmp_path: Path) -> None:
     with database.connect() as conn:
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(minutes)").fetchall()]
         assert columns == [
-            *BASE_MINUTES_COLUMNS, "requested_provider", "fallback_reason", "provider_experimental",
+            *BASE_MINUTES_COLUMNS,
+            "requested_provider",
+            "fallback_reason",
+            "provider_experimental",
+            "from_previous_transcript",
         ]
         after = [tuple(r) for r in conn.execute("SELECT * FROM minutes").fetchall()]
         tables = {
@@ -332,7 +346,7 @@ def test_migration_is_additive_and_idempotent(tmp_path: Path) -> None:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("SELECT COUNT(*) FROM ai_settings").fetchone()[0] == 0
     assert [row[:7] for row in after] == before
-    assert [row[7:] for row in after] == [(None, None, 0)]
+    assert [row[7:] for row in after] == [(None, None, 0, 0)]
     assert {"ai_settings", "ai_provider_status"} <= tables
     assert "ai_settings" not in TABLES and "ai_provider_status" not in TABLES
 

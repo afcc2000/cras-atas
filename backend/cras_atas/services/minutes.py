@@ -14,6 +14,7 @@ from cras_atas.config import Settings
 from cras_atas.schemas import (
     DEFAULT_OWNER_LABEL,
     ActionItem,
+    AIStatus,
     MeetingSummaryOut,
     MinutesOut,
     MinutesProvider,
@@ -21,6 +22,7 @@ from cras_atas.schemas import (
     SpeakerOut,
     TopicDecisionItem,
 )
+from cras_atas.services.ai.contracts import ConnectorError
 
 logger = logging.getLogger(__name__)
 
@@ -593,26 +595,16 @@ class LocalExtractiveMinutesGenerator:
 
 
 class OpenAICompatibleMinutesGenerator:
-    """Adaptador HTTP opt-in com validação estrita e fallback local."""
+    """Adaptador HTTP opt-in com validação estrita; falha vira `ConnectorError` (D14)."""
 
     def __init__(
         self,
         settings: Settings,
         *,
         client: httpx.Client | None = None,
-        fallback: MinutesGeneratorProtocol | None = None,
     ) -> None:
         self.settings = settings
         self.client = client
-        self.fallback = fallback or LocalExtractiveMinutesGenerator()
-
-    def _fallback(
-        self,
-        meeting: MeetingSummaryOut,
-        speakers: list[SpeakerOut],
-        segments: list[SegmentOut],
-    ) -> MinutesOut:
-        return self.fallback.generate(meeting, speakers, segments)
 
     def _request_payload(
         self,
@@ -621,7 +613,7 @@ class OpenAICompatibleMinutesGenerator:
         segments: list[SegmentOut],
     ) -> dict[str, object]:
         context = {
-            "meeting": meeting.model_dump(mode="json", exclude={"result_unseen"}),
+            "meeting": meeting.model_dump(mode="json", exclude={"result_unseen", "has_minutes"}),
             "speakers": [speaker.model_dump(mode="json") for speaker in speakers],
             "segments": [
                 segment.model_dump(mode="json")
@@ -688,13 +680,10 @@ class OpenAICompatibleMinutesGenerator:
         speakers: list[SpeakerOut],
         segments: list[SegmentOut],
     ) -> MinutesOut:
-        if not self.settings.is_llm_url_local() and not self.settings.allow_external_llm:
-            logger.warning("External LLM is disabled; using local extractive minutes")
-            return self._fallback(meeting, speakers, segments)
-
-        if not self.settings.llm_model.strip():
-            logger.warning("LLM model is not configured; using local extractive minutes")
-            return self._fallback(meeting, speakers, segments)
+        blocked = not self.settings.is_llm_url_local() and not self.settings.allow_external_llm
+        if blocked or not self.settings.llm_model.strip():
+            logger.warning("LLM is blocked or has no model; no minutes generated")
+            raise ConnectorError(AIStatus.UNAVAILABLE)
 
         endpoint = f"{self.settings.llm_base_url.rstrip('/')}/chat/completions"
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -718,12 +707,16 @@ class OpenAICompatibleMinutesGenerator:
                 )
             response.raise_for_status()
             return self._parse_response(response.json(), segments)
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
-            logger.warning(
-                "LLM minutes generation failed validation or request; "
-                "using local extractive minutes"
-            )
-            return self._fallback(meeting, speakers, segments)
+        except httpx.TimeoutException:
+            code = AIStatus.TIMEOUT
+        except httpx.TransportError:
+            code = AIStatus.NETWORK
+        except httpx.HTTPError:
+            code = AIStatus.UNAVAILABLE
+        except (KeyError, TypeError, ValueError):
+            code = AIStatus.INVALID_OUTPUT
+        logger.warning("LLM minutes generation failed: %s", code.value)
+        raise ConnectorError(code)
 
 
 def create_minutes_generator(settings: Settings) -> MinutesGeneratorProtocol:

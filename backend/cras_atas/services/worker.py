@@ -26,9 +26,9 @@ Garantias (plan.md R4 / SEC-05):
   mantem tambem o total em `duration_ms`. `self._lock` nunca fica preso durante consulta ao banco.
 - Ata com IA (plano 4.7, fatia B2): o motor e lido em `generating_minutes` a cada job, pelo
   `AiRuntime` passado em `submit`. Gerador injetado (testes) tem precedencia e a IA nao e usada.
-  A espera e a chamada da IA ficam fora do relogio do job, como `preparing_model`. Qualquer
-  falha da IA vira a ata local com `requested_provider` e `fallback_reason`: a reuniao nunca
-  falha por causa da IA.
+  A espera e a chamada da IA ficam fora do relogio do job, como `preparing_model`.
+- Ata so com IA (D14, ADR-0021): sem IA, ou quando ela falha, a reuniao conclui so com a
+  transcricao e o motivo (`minutes_skip_reason`): a reuniao nunca falha por causa da IA.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -68,6 +68,7 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 from cras_atas.services.ai.contracts import AI_PROVIDERS, AiCancelledError, ConnectorError
+from cras_atas.services.ai.settings import is_managed_by_env
 from cras_atas.services.alignment import align_transcript_and_diarization
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError, ASRProtocol, create_asr
 from cras_atas.services.audio import TARGET_SAMPLE_RATE, AudioDecodeError, decode_to_pcm16k_mono
@@ -107,6 +108,17 @@ NO_SPEECH_DETECTED_MESSAGE = (
 )
 
 logger = logging.getLogger(f"{LOGGER_NAME}.worker")
+
+# Motivo de nao haver ata quando nao existe motor de IA (D14).
+AI_NOT_CONNECTED: Literal["ai_not_connected"] = "ai_not_connected"
+
+
+@dataclass(frozen=True)
+class MinutesEngine:
+    """Quem gera a ata: um gerador (`.env` ou injetado) ou a IA da conta, `(provedor, epoch)`."""
+
+    generator: MinutesGeneratorProtocol | None = None
+    ai: tuple[MinutesProvider, int] | None = None
 
 
 class _StopProcessing(Exception):
@@ -202,7 +214,6 @@ class MeetingWorker:
         self._minutes_generator = minutes_generator
         # Gerador injetado (testes) tem precedencia: a IA nunca e chamada (plano 4.7).
         self._injected_minutes_generator = minutes_generator
-        self._local_minutes_generator: MinutesGeneratorProtocol | None = None
         self._decoder: AudioDecoder = decoder or decode_to_pcm16k_mono
         # RLock: `Future.cancel()` dispara o done-callback (`_forget`) na mesma thread que
         # ja segura o lock em `cancel()`.
@@ -428,22 +439,16 @@ class MeetingWorker:
                 self._minutes_generator = create_minutes_generator(self.settings)
             return self._minutes_generator
 
-    @property
-    def local_minutes_generator(self) -> MinutesGeneratorProtocol:
-        """Ata feita neste PC: plano B da IA e `engine: "local"`. Gerador injetado vence."""
+    def minutes_engine(self, ai_runtime: AiRuntime | None) -> MinutesEngine | None:
+        """Motor da ata, ou `None` sem IA (D14). Gerador injetado vence; depois o `.env`;
+        depois a IA da conta. Erro ao ler o motor: `None` (qualquer duvida, sem ata)."""
         if self._injected_minutes_generator is not None:
-            return self._injected_minutes_generator
-        if self._local_minutes_generator is None:
-            from cras_atas.services.minutes import LocalExtractiveMinutesGenerator
-
-            self._local_minutes_generator = LocalExtractiveMinutesGenerator()
-        return self._local_minutes_generator
-
-    def ai_engine(self, ai_runtime: AiRuntime | None) -> tuple[MinutesProvider, int] | None:
-        """`(provedor, epoch)` quando a ata deve ir para a IA; `None` = gerador de hoje.
-
-        Gerador injetado vence. Erro ao ler o motor: `None` (qualquer duvida, local)."""
-        if ai_runtime is None or self._injected_minutes_generator is not None:
+            return MinutesEngine(generator=self._injected_minutes_generator)
+        if is_managed_by_env(self.settings):
+            if not self.settings.is_llm_usable():
+                return None
+            return MinutesEngine(generator=self.minutes_generator)
+        if ai_runtime is None:
             return None
         try:
             provider, epoch = ai_runtime.active()
@@ -453,7 +458,7 @@ class MeetingWorker:
             return None
         if provider.value not in AI_PROVIDERS:
             return None
-        return provider, epoch
+        return MinutesEngine(ai=(provider, epoch))
 
     # --- Pipeline ----------------------------------------------------------------------------
 
@@ -602,31 +607,49 @@ class MeetingWorker:
         )
         speakers, segments = align_transcript_and_diarization(asr_segments, turns)
 
-        self._advance(meeting_id, MeetingStatus.GENERATING_MINUTES)
-        detail = self.db.get_meeting_detail(meeting_id)
-        if detail is None:
-            raise _StopProcessing
-        gen_speakers = speakers_for_generation(speakers)
-        gen_segments = segments_for_generation(segments, speakers)
-        minutes, ai_epoch = self._generate_minutes(
-            meeting_id, detail.meeting, gen_speakers, gen_segments, ai_runtime
-        )
+        engine = self.minutes_engine(ai_runtime)
+        minutes: MinutesOut | None = None
+        ai_epoch: int | None = None
+        requested: MinutesProvider | None = None
+        reason: AIStatus | Literal["ai_not_connected"] | None = AI_NOT_CONNECTED
+        if engine is not None:
+            self._advance(meeting_id, MeetingStatus.GENERATING_MINUTES)
+            detail = self.db.get_meeting_detail(meeting_id)
+            if detail is None:
+                raise _StopProcessing
+            minutes, ai_epoch, requested, reason = self._generate_minutes(
+                meeting_id,
+                detail.meeting,
+                speakers_for_generation(speakers),
+                segments_for_generation(segments, speakers),
+                engine,
+                ai_runtime,
+            )
 
         self._checkpoint(meeting_id)
         try:
             saved = self.db.save_pipeline_result(
-                meeting_id, speakers, segments, minutes, expected_ai_epoch=ai_epoch
+                meeting_id,
+                speakers,
+                segments,
+                minutes,
+                expected_ai_epoch=ai_epoch,
+                requested_provider=requested,
+                skip_reason=reason,
             )
         except AiEpochChangedError:
-            # IA desligada ou trocada entre a resposta e a gravacao: vale a ata local.
-            minutes = self._fallback_minutes(
-                meeting_id, detail.meeting, gen_speakers, gen_segments,
-                MinutesProvider(minutes.provider), AIStatus.TURNED_OFF,
-            )
+            # IA desligada ou trocada antes da gravacao: fica so a transcricao.
+            minutes, reason = None, AIStatus.TURNED_OFF
             self._checkpoint(meeting_id)
-            saved = self.db.save_pipeline_result(meeting_id, speakers, segments, minutes)
+            saved = self.db.save_pipeline_result(
+                meeting_id, speakers, segments, None,
+                requested_provider=requested, skip_reason=reason,
+            )
         if not saved:
             raise _StopProcessing
+        if minutes is None:
+            log_event(logger, "minutes_skipped", logging.WARNING, meeting_id=meeting_id,
+                      provider=str(requested) if requested else None, error_code=str(reason))
         self._release(meeting_id)
         self._advance(meeting_id, MeetingStatus.COMPLETED)
         duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)
@@ -642,7 +665,7 @@ class MeetingWorker:
             duration_sec=round(duration_sec, 3),
             segment_count=len(segments),
             speaker_count=len(speakers),
-            provider=str(minutes.provider),
+            provider=str(minutes.provider) if minutes is not None else None,
             asr_provider=str(provider),
             asr_model=asr_model,
         )
@@ -653,61 +676,51 @@ class MeetingWorker:
         meeting: MeetingSummaryOut,
         speakers: list[SpeakerOut],
         segments: list[SegmentOut],
+        engine: MinutesEngine,
         ai_runtime: AiRuntime | None,
-    ) -> tuple[MinutesOut, int | None]:
-        """Ata do job e o `epoch` a conferir na gravacao (`None` = ata sem IA).
+    ) -> tuple[MinutesOut | None, int | None, MinutesProvider | None, AIStatus | None]:
+        """`(ata, epoch a conferir na gravacao, provedor pedido, motivo de nao haver ata)`.
 
-        Plano 4.7: o motor e lido aqui, no inicio de `generating_minutes`. Com IA, o relogio
-        pausa e `generate(wait=True)` e chamado uma vez. `AiCancelledError` passa pelo
-        `_checkpoint`: reuniao cancelada ou excluida, ou worker parando, nao grava nada. Fora
-        isso, qualquer falha da IA vira a ata local com o motivo."""
-        engine = self.ai_engine(ai_runtime)
-        if engine is None or ai_runtime is None:
-            return self.minutes_generator.generate(meeting, speakers, segments), None
-        provider, epoch = engine
+        Plano 4.7: com a IA da conta, o relogio pausa e `generate(wait=True)` e chamado uma
+        vez. `AiCancelledError` passa pelo `_checkpoint`: reuniao cancelada ou excluida, ou
+        worker parando, nao grava nada."""
+        epoch: int | None = None
+        requested: MinutesProvider | None = None
+        if engine.ai is not None:
+            requested, epoch = engine.ai
+        elif is_managed_by_env(self.settings):
+            requested = MinutesProvider.OPENAI_COMPATIBLE
         reason: AIStatus
-        self._set_paused(meeting_id, True)
+        if engine.ai is not None:
+            self._set_paused(meeting_id, True)
         try:
-            minutes = ai_runtime.generate(
-                provider=provider,
-                epoch=epoch,
-                meeting=meeting,
-                speakers=speakers,
-                segments=segments,
-                cancelled=lambda: self._should_stop(meeting_id),
-                wait=True,
-            )
-            return minutes, epoch
+            if engine.generator is not None:
+                minutes = engine.generator.generate(meeting, speakers, segments)
+            else:
+                assert ai_runtime is not None and requested is not None  # noqa: S101
+                minutes = ai_runtime.generate(
+                    provider=requested,
+                    epoch=epoch,
+                    meeting=meeting,
+                    speakers=speakers,
+                    segments=segments,
+                    cancelled=lambda: self._should_stop(meeting_id),
+                    wait=True,
+                )
+            return minutes, epoch, requested, None
         except ConnectorError as exc:
             reason = exc.code
         except AiCancelledError:
             self._checkpoint(meeting_id)
-            # Parada pedida pelo runtime (app encerrando), nao pela reuniao: segue local.
+            # Parada pedida pelo runtime (app encerrando), nao pela reuniao.
             reason = AIStatus.UNKNOWN
         except Exception:
             # Erro inesperado nunca derruba a reuniao. Sem `exc_info`: so codigos no log.
             reason = AIStatus.UNAVAILABLE
         finally:
-            self._set_paused(meeting_id, False)
-        minutes = self._fallback_minutes(meeting_id, meeting, speakers, segments, provider, reason)
-        return minutes, None
-
-    def _fallback_minutes(
-        self,
-        meeting_id: str,
-        meeting: MeetingSummaryOut,
-        speakers: list[SpeakerOut],
-        segments: list[SegmentOut],
-        requested: MinutesProvider,
-        reason: AIStatus,
-    ) -> MinutesOut:
-        """Ata local com `requested_provider` e `fallback_reason` (a IA foi tentada)."""
-        log_event(logger, "minutes_ai_fallback", logging.WARNING, meeting_id=meeting_id,
-                  provider=str(requested), error_code=str(reason))
-        local = self.local_minutes_generator.generate(meeting, speakers, segments)
-        return local.model_copy(
-            update={"requested_provider": requested, "fallback_reason": reason}
-        )
+            if engine.ai is not None:
+                self._set_paused(meeting_id, False)
+        return None, None, requested, reason
 
     def _handle_stop(self, meeting_id: str, job_id: str | None, started: float) -> None:
         duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)

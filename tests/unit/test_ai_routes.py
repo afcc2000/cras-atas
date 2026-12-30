@@ -614,7 +614,8 @@ def test_env_provider_is_managed_even_without_external_llm(tmp_path: Path) -> No
         assert refused.status_code == 409
         assert _code(refused) == "ai_managed_by_env"
     assert _db(app).get_ai_settings() == AISettings()
-    assert _engine(pc) == ("openai_compatible", False)
+    # D14: LLM externo bloqueado nao serve de motor.
+    assert _engine(pc) == ("local_extractive", False)
 
 
 # --- health reflete o motor efetivo ---------------------------------------------------------------
@@ -636,7 +637,9 @@ def test_health_reflects_active_engine(tmp_path: Path) -> None:
     assert pc.delete("/api/v1/ai/active").status_code == 200
     assert _engine(pc) == ("local_extractive", False)
 
-    managed = _app(tmp_path / "env", minutes_provider="openai_compatible")
+    managed = _app(
+        tmp_path / "env", minutes_provider="openai_compatible", llm_model="modelo-ficticio"
+    )
     _db(managed).turn_on_ai("claude", AI_CONSENT_VERSION)
     assert _engine(_pc(managed)) == ("openai_compatible", False)
 
@@ -1004,11 +1007,11 @@ def test_flag_off_after_use_keeps_data_and_goes_local(tmp_path: Path) -> None:
             if pc_off.get(f"/api/v1/meetings/{second_id}/status").json()["status"] == "completed":
                 break
             threading.Event().wait(0.02)
-        second_minutes = pc_off.get(f"/api/v1/meetings/{second_id}").json()["minutes"]
-        assert second_minutes["provider"] == "local_extractive"
-        assert second_minutes["provider_experimental"] is False
-        assert second_minutes["requested_provider"] is None
-        assert second_minutes["fallback_reason"] is None
+        second = pc_off.get(f"/api/v1/meetings/{second_id}").json()
+        assert second["meeting"]["status"] == "completed"
+        assert second["minutes"] is None
+        assert second["minutes_skip_reason"] == "ai_not_connected"
+        assert second["minutes_requested_provider"] is None
 
         # A ata antiga continua abrindo com a marca experimental intacta.
         still_there = pc_off.get(f"/api/v1/meetings/{first_id}").json()["minutes"]
@@ -1164,11 +1167,10 @@ def test_other_cli_version_makes_zero_model_calls(tmp_path: Path) -> None:
                     ):
                         break
                     threading.Event().wait(0.02)
-                fallback_min = pc.get(f"/api/v1/meetings/{second_id}").json()["minutes"]
-                assert fallback_min["provider"] == "local_extractive"
-                assert fallback_min["requested_provider"] == provider
-                assert fallback_min["fallback_reason"] == "cli_unsupported"
-                assert fallback_min["provider_experimental"] is False
+                second = pc.get(f"/api/v1/meetings/{second_id}").json()
+                assert second["minutes"] is None
+                assert second["minutes_requested_provider"] == provider
+                assert second["minutes_skip_reason"] == "cli_unsupported"
 
                 assert len([r for r in fake.records() if r["kind"] == "call"]) == 1
 

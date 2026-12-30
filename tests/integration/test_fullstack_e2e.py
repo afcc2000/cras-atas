@@ -66,6 +66,7 @@ from cras_atas.schemas import (
     RawDiarizationTurn,
 )
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError
+from cras_atas.services.minutes import LocalExtractiveMinutesGenerator
 from cras_atas.services.worker import ASR_MODEL_UNAVAILABLE_MESSAGE
 
 API = "/api/v1"
@@ -453,7 +454,12 @@ def test_fullstack_http_cycle_upload_status_rename_edit_export_delete(
     upload = _synthetic_upload(tmp_path)
     asr = ScriptedASR(upload.turns)
     diarizer = ScriptedDiarizer(upload.turns)
-    app = create_app(settings, asr=asr, diarizer=diarizer)
+    app = create_app(
+        settings,
+        asr=asr,
+        diarizer=diarizer,
+        minutes_generator=LocalExtractiveMinutesGenerator(),
+    )
     live = live_server_factory(app)
 
     report = _run_fullstack_flow(live, settings, upload, timeout_sec=SCRIPTED_TIMEOUT_SEC)
@@ -489,7 +495,12 @@ def test_fullstack_wave1_contracts_and_no_speech_recovery(
     )
     asr = NoSpeechThenScriptedASR(turns)
     diarizer = ScriptedDiarizer(turns)
-    live = live_server_factory(create_app(settings, asr=asr, diarizer=diarizer))
+    live = live_server_factory(create_app(
+        settings,
+        asr=asr,
+        diarizer=diarizer,
+        minutes_generator=LocalExtractiveMinutesGenerator(),
+    ))
     audio_hash = _sha256(upload.path.read_bytes())
     title = f"Reunião de recuperação sintética {uuid.uuid4().hex[:10]}"
 
@@ -616,7 +627,12 @@ def test_fullstack_wave2_meeting_layout_contract_and_api_fields(
     upload = _tone_fallback(tmp_path)
     asr = ScriptedASR(upload.turns)
     diarizer = ScriptedDiarizer(upload.turns)
-    live = live_server_factory(create_app(settings, asr=asr, diarizer=diarizer))
+    live = live_server_factory(create_app(
+        settings,
+        asr=asr,
+        diarizer=diarizer,
+        minutes_generator=LocalExtractiveMinutesGenerator(),
+    ))
     title = f"Reunião da onda 2 {uuid.uuid4().hex[:10]}"
 
     with httpx.Client(base_url=live.base_url, timeout=60.0) as client:
@@ -1044,7 +1060,12 @@ def test_fullstack_cohere_selection_failure_fallback_and_lgpd_delete(
         ASRProvider.COHERE_TRANSCRIBE: ASRModelUnavailableError("pesos indisponíveis (simulado)"),
     })
     diarizer = ScriptedDiarizer(upload.turns)
-    live = live_server_factory(create_app(settings, diarizer=diarizer, asr_factory=factory))
+    live = live_server_factory(create_app(
+        settings,
+        diarizer=diarizer,
+        asr_factory=factory,
+        minutes_generator=LocalExtractiveMinutesGenerator(),
+    ))
     marker = uuid.uuid4().hex[:10]
     title = f"Reunião Cohere com fallback {marker}"
 
@@ -1118,7 +1139,12 @@ def test_fullstack_cohere_happy_path_completes_end_to_end(
     upload = _synthetic_upload(tmp_path)
     factory = ScriptedASRFactory(upload.turns)
     diarizer = ScriptedDiarizer(upload.turns)
-    live = live_server_factory(create_app(settings, diarizer=diarizer, asr_factory=factory))
+    live = live_server_factory(create_app(
+        settings,
+        diarizer=diarizer,
+        asr_factory=factory,
+        minutes_generator=LocalExtractiveMinutesGenerator(),
+    ))
     marker = uuid.uuid4().hex[:10]
     title = f"Reunião transcrita com Cohere {marker}"
 
@@ -1170,6 +1196,7 @@ def test_fullstack_http_cycle_with_real_ml(
         settings,
         asr=FasterWhisperASR(WHISPER_MODEL, whisper_cache_dir=MODELS_DIR / "whisper"),
         diarizer=SherpaOnnxDiarizer(segmentation_model, embedding_model),
+        minutes_generator=LocalExtractiveMinutesGenerator(),
     )
     live = live_server_factory(app)
     report = _run_fullstack_flow(live, settings, upload, timeout_sec=REAL_ML_TIMEOUT_SEC)

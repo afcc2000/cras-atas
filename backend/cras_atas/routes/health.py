@@ -46,12 +46,14 @@ def _minutes_engine(request: Request, settings: Settings) -> tuple[MinutesProvid
     """
     runtime: Any = getattr(request.app.state, "ai_runtime", None)
     if runtime is None:
-        return MinutesProvider(settings.minutes_provider), settings.is_external_llm_active()
-    engine, _epoch = runtime.active()
-    engine = MinutesProvider(engine)
-    if engine in (MinutesProvider.CLAUDE, MinutesProvider.CHATGPT):
-        return engine, True
-    if engine == MinutesProvider.OPENAI_COMPATIBLE:
+        engine = MinutesProvider(settings.minutes_provider)
+    else:
+        active, _epoch = runtime.active()
+        engine = MinutesProvider(active)
+        if engine in (MinutesProvider.CLAUDE, MinutesProvider.CHATGPT):
+            return engine, True
+    # `openai_compatible` so conta quando o `.env` e utilizavel (D14).
+    if engine == MinutesProvider.OPENAI_COMPATIBLE and settings.is_llm_usable():
         return engine, settings.is_external_llm_active()
     return MinutesProvider.LOCAL_EXTRACTIVE, False
 
