@@ -42,7 +42,8 @@ EXPECTED_COLUMNS = {
     "meetings": [
         "id", "title", "source_type", "audio_path", "audio_mime", "audio_bytes", "duration_sec",
         "expected_speakers", "consent_confirmed_at", "status", "progress_pct", "error_code",
-        "error_message", "created_at", "updated_at", "asr_provider", "result_unseen", "minutes_requested_provider",
+        "error_message", "created_at", "updated_at", "asr_provider", "result_unseen",
+        "minutes_requested_provider",
         "minutes_skip_reason",
     ],
     "speakers": [
