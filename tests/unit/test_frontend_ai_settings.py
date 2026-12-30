@@ -72,6 +72,7 @@ HTTP_ERROR_CODES = (
     "ai_busy",
     "minutes_changed",
     "ai_test_too_soon",
+    "rate_limited",
 )
 
 
@@ -148,12 +149,128 @@ def test_get_failure_explains_and_offers_no_action() -> None:
 def test_phone_sees_pc_only_hint_and_keeps_turn_off() -> None:
     item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
     manage = item.index("if (data.canManage) {")
-    pc_only = item.index('lines.push(el("p", { className: "ai-pc-only", text: T.pcOnly }));')
+    blocked = item.index("text: T.manageBlocked[data.manageBlockedReason] || T.pcOnly,")
     turn_off = item.index('buttons.push(actionButton("off", provider));')
     # "Desligar" fica fora do `if (canManage)`: o celular pareado também desliga (D8).
-    assert manage < pc_only < turn_off
-    assert item.index("if (active) {") > pc_only
+    assert manage < blocked < turn_off
+    assert item.index("if (active) {") > blocked
     assert 'pcOnly: "Faça isso no PC' in AI_TEXT
+    # D11: o motivo vem do servidor; sem motivo reconhecido, o aviso antigo fica de reserva.
+    assert "T.manageBlocked[data.manageBlockedReason] || T.pcOnly" in _after(
+        item, "if (data.canManage) {", 'buttons.push(actionButton("off", provider));'
+    )
+
+
+def test_blocked_reason_has_text() -> None:
+    """CA-ATA-26 (tela): os cinco motivos e o fallback têm texto próprio; só eles passam."""
+    texts = _object_block("AI_SETTINGS_TEXT")
+    blocked = re.search(r"  manageBlocked: Object\.freeze\(\{\n(.*?)\n  \}\),", texts, re.S)
+    assert blocked, "manageBlocked sem os textos por motivo"
+    expected = {
+        "remote_disabled": (
+            "Para ligar pelo celular, ative uma vez no PC (veja o guia) e reinicie o app."
+        ),
+        "pairing_required": "Configure o pareamento no PC para ligar pelo celular.",
+        "public_access": "Pela internet pública, só dá para desligar.",
+        "https_required": "Para ligar pelo celular, abra o app pelo endereço https do PC.",
+        "cross_origin": "Para ligar, abra o app direto pelo endereço do PC.",
+    }
+    for reason, text in expected.items():
+        assert f'    {reason}: "{text}"' in blocked.group(1), reason
+    normalize = _function_body(AI_SETTINGS, "function normalizeSettings(raw)")
+    assert (
+        "const manageBlockedReason = BLOCKED_REASONS.includes(raw.manage_blocked_reason)"
+        in normalize
+    )
+    assert "? raw.manage_blocked_reason\n    : null;" in normalize
+    assert (
+        'const BLOCKED_REASONS = Object.freeze([\n'
+        '  "remote_disabled",\n'
+        '  "pairing_required",\n'
+        '  "public_access",\n'
+        '  "https_required",\n'
+        '  "cross_origin",\n'
+        "]);"
+    ) in AI_SETTINGS
+    assert "manageBlockedReason," in normalize
+    # O texto do motivo aparece no cartão; "Desligar" continua fora do `if (canManage)`.
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    assert "text: T.manageBlocked[data.manageBlockedReason] || T.pcOnly," in item
+    assert item.index("if (data.canManage) {") < item.index("T.manageBlocked") < item.index(
+        'buttons.push(actionButton("off", provider));'
+    )
+    # O limite remoto tem texto próprio, nunca o texto genérico nem a mensagem do servidor.
+    errors = _object_block("AI_HTTP_ERROR_TEXT")
+    assert (
+        '  rate_limited: "Muitas ações seguidas. Espere um minuto e tente de novo."' in errors
+    )
+
+
+def test_phone_dialog_line_is_outside_notice() -> None:
+    """CA-ATA-26 (tela): no celular, a explicação de "este PC" fica fora do aviso versionado."""
+    line = 'No celular: onde o aviso diz "este PC", é o computador onde o app roda.'
+    assert line not in _notice_excerpt(), "a linha do celular fora dos marcadores aviso:"
+    assert line not in _experimental_excerpt()
+    assert f"  phoneNotice: '{line}'," in AI_TEXT
+    assert AI_TEXT.count("onde o aviso diz") == 1
+    # Fora do loopback (PC direto): 127.0.0.1, localhost ou [::1] não mostram a linha.
+    assert (
+        'const LOCAL_HOSTNAMES = Object.freeze(["127.0.0.1", "localhost", "[::1]"]);'
+        in AI_SETTINGS
+    )
+    origin = _function_body(AI_SETTINGS, "function isPhoneOrigin()")
+    assert "return !LOCAL_HOSTNAMES.includes(location.hostname);" in origin
+    bind = _function_body(AI_SETTINGS, "function bind()")
+    assert (
+        'dom.consentItems.before(el("p", { className: "ai-phone-note", text: T.phoneNotice }));'
+        in bind
+    )
+    # O texto entra antes da lista do aviso e não como item `data-notice`.
+    assert "data-notice" not in bind and "_notice" not in bind
+    assert "if (isPhoneOrigin()) {" in bind
+    # O aviso versionado e o hash continuam os mesmos.
+    assert "No celular" not in _notice_excerpt()
+
+
+def test_paired_consent_is_shown() -> None:
+    """CA-006/CA-ATA-26: aceite pelo celular aparece em qualquer aparelho, com hora local."""
+    assert "  pairedConsent: (when) => `Ligada pelo celular em ${when}`,\n" in AI_TEXT
+    normalize = _function_body(AI_SETTINGS, "function normalizeSettings(raw)")
+    assert (
+        'const consentAt = typeof raw.consent_at === "string" ? raw.consent_at : null;'
+        in normalize
+    )
+    assert (
+        'const consentOrigin = raw.consent_origin === "pc" || raw.consent_origin === "paired"'
+        in normalize
+    )
+    assert "consentAt," in normalize and "consentOrigin," in normalize
+    # Formatação local: dd/mm às hh:mm, sem UTC e sem armazenar nada.
+    formatted = _function_body(AI_SETTINGS, "function formatPairedConsent(consentAt)")
+    for piece in (
+        "new Date(consentAt)",
+        "Number.isNaN(date.getTime())",
+        "date.getDate()",
+        "date.getMonth() + 1",
+        "date.getHours()",
+        "date.getMinutes()",
+        "padStart(2, \"0\")",
+        "return `${day} às ${time}`;",
+    ):
+        assert piece in formatted, piece
+    # Aparece no cartão do provedor ligado, com ou sem `canManage` (PC e celular pareado).
+    item = _function_body(AI_SETTINGS, "function providerItem(data, item)")
+    paired = _after(item, 'if (active && data.consentOrigin === "paired") {', "const buttons = [];")
+    assert "formatPairedConsent(data.consentAt)" in paired
+    assert "T.pairedConsent(pairedAt)" in paired
+    assert 'className: "ai-consent-origin"' in paired
+    manage = item.index("if (data.canManage) {")
+    turn_off = item.index('buttons.push(actionButton("off", provider));')
+    assert item.index('if (active && data.consentOrigin === "paired") {') < manage
+    assert item.index('if (active && data.consentOrigin === "paired") {') < turn_off
+    # Nada de consentAt/consentOrigin em armazenamento do navegador.
+    for storage in ("localStorage", "sessionStorage", "indexedDB", "document.cookie"):
+        assert storage not in AI_SETTINGS
 
 
 def test_turn_on_only_when_ready_and_not_managed_by_env() -> None:

@@ -43,6 +43,10 @@ tailscale serve --https=443 --set-path=/ off
 
 Esse comando remove apenas o caminho `/` da porta HTTPS 443, usado pelo Cras Atas. Outros caminhos dessa porta e as configurações de outras portas permanecem ativos.
 
+### Controle da ata com IA pelo celular
+
+Verificar, ligar e testar a ata com IA pelo celular exigem o endereço **HTTPS** do PC (o mesmo do Tailscale Serve acima). Pedidos que chegam pelo Tailscale Funnel (cabeçalho `Tailscale-Funnel-Request`) são **recusados**: nesse caso o celular só vê o estado, gera atas e desliga. O HTTP da rede local (`-ExposeLan`) também não permite ligar; nesse endereço a aba "Ajustes" mostra o motivo e mantém "Desligar". Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app. No PC, o dono ativa o controle com `CRAS_AI_REMOTE_CONTROL=true` no `.env` e reinicia o app; veja o [guia da ata com IA](ATA-COM-IA.md#controle-pelo-celular-pareado).
+
 ## 3. Alternativa: mesma rede Wi-Fi (LAN)
 
 Use esta opção somente quando o computador e o celular estiverem na mesma rede Wi-Fi confiável e não puder usar Tailscale:

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GUIDE = "Docs/ATA-COM-IA.md"
 PRIVACY = "Docs/PRIVACY.md"
 README = "README.md"
+ACCESS = "Docs/ACESSO-MOBILE.md"
 
 PROVIDERS = {
     "claude": {
@@ -183,3 +184,93 @@ def test_docs_describe_experimental_state() -> None:
         assert [item for item in statements if item not in text] == [], path
         # A `M1` troca a frase da situação oficial: o trecho novo não pode repeti-la.
         assert len(re.findall(r"ainda não foram avaliados", text.replace("**", ""))) <= 1, path
+
+
+def test_docs_describe_phone_control() -> None:
+    """D11 (R2; CA-ATA-26, CA-ATA-27): o controle pelo celular nos quatro documentos."""
+    texts = {
+        path: _flat((ROOT / path).read_text(encoding="utf-8"))
+        for path in (GUIDE, ACCESS, PRIVACY, README)
+    }
+    guide = texts[GUIDE]
+    assert "Ligar (só no PC)" not in guide
+    assert "Ligar (no PC ou no celular pareado)" in guide
+    for statement in (
+        # Como ativar e como desligar o controle.
+        "CRAS_AI_REMOTE_CONTROL=true",
+        "CRAS_AI_REMOTE_CONTROL=false",
+        # As seis condições, em palavras simples.
+        "as seis condições",
+        "Ativado no PC",
+        "Sessão pareada",
+        "CRAS_ACCESS_TOKEN",
+        "HTTPS",
+        "Mesma origem",
+        "Sec-Fetch-Site: same-origin",
+        "Cabeçalho próprio",
+        "X-Cras-Local: 1",
+        "Fora da internet pública",
+        "Tailscale-Funnel-Request",
+        # Os cinco motivos que a tela mostra.
+        "Para ligar pelo celular, ative uma vez no PC (veja o guia) e reinicie o app.",
+        "Configure o pareamento no PC para ligar pelo celular.",
+        "Pela internet pública, só dá para desligar.",
+        "Para ligar pelo celular, abra o app pelo endereço https do PC.",
+        "Para ligar, abra o app direto pelo endereço do PC.",
+        # Limite, origem do aceite e o que continua no PC.
+        "Muitas ações seguidas. Espere um minuto e tente de novo.",
+        "Ligada pelo celular em dd/mm às hh:mm",
+        "continua exigindo o PC",
+        "Celular perdido ou roubado",
+        "Tire o celular do Tailscale",
+        "Troque `CRAS_ACCESS_TOKEN` no `.env` do PC",
+        # Roteiro manual da CA-ATA-27 (HTTPS pelo Serve e depois HTTP pela LAN).
+        "Roteiro no celular real (CA-ATA-27)",
+        "scripts/start-local.ps1 -ExposeTailscale",
+        "reunião fictícia",
+        "só em loopback",
+        "scripts/start-local.ps1 -ExposeLan",
+        "pareie de novo nesse endereço",
+        "o cookie do endereço `https` não vale aqui",
+        # O botão "Desligar" só aparece com provedor ativo: depois de desligar no
+        # HTTPS, o roteiro manda religar no PC antes de conferir a tela na LAN.
+        "toque em **Ligar**, marque a conferência da opção de treino e confirme em **Ligar**",
+        "o botão **Desligar** no celular só aparece com um provedor ativo",
+        "mantém **Desligar**",
+        # O limite é só o cabeçalho do Funnel, não uma promessa de "só tailnet".
+        "Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app.",
+        "mudar o provedor definido no `.env`",
+    ):
+        assert statement in guide, statement
+    assert "só da tailnet privada" not in guide
+    assert "nem de endereço público" not in guide
+    script = guide[guide.index("Roteiro no celular real (CA-ATA-27)"):]
+    script = script[:script.index("## Teste experimental")]
+    assert (
+        script.index("toque em **Desligar**")
+        < script.index("toque em **Ligar**, marque a conferência da opção de treino")
+        < script.index("scripts/start-local.ps1 -ExposeLan")
+        < script.index("`https_required`")
+        < script.index("mantém **Desligar**")
+    )
+
+    access = texts[ACCESS]
+    for statement in ("HTTPS", "Tailscale Funnel", "recusado", "HTTP da rede local"):
+        assert statement in access, statement
+    assert "Outros túneis ou proxies" in access
+
+    privacy = texts[PRIVACY]
+    for statement in (
+        "O aceite pode ser dado no celular pareado",
+        "(`pc`/`paired`)",
+        "consent_at",
+        "Ligada pelo celular em dd/mm às hh:mm",
+        "CRAS_AI_REMOTE_CONTROL=true",
+        "Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app.",
+    ):
+        assert statement in privacy, statement
+    assert "dentro da tailnet privada" not in privacy
+
+    readme = texts[README]
+    assert readme.count("CRAS_AI_REMOTE_CONTROL") == 1
+    assert "celular pareado" in readme.split("CRAS_AI_REMOTE_CONTROL")[1][:200]

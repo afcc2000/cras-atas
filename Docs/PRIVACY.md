@@ -103,6 +103,8 @@ Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de
 
 **Como desligar:** toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado. As atas novas voltam a ser escritas no PC e uma geração em andamento é encerrada. Desligar não recolhe o que já foi enviado. Para apagar o login do PC, rode no terminal `claude auth logout` ou `codex logout`.
 
+**Controle pelo celular pareado:** o celular pareado só verifica, liga e testa com `CRAS_AI_REMOTE_CONTROL=true` no `.env` do PC, pelo endereço HTTPS do PC e na mesma origem. Pedidos com o cabeçalho `Tailscale-Funnel-Request` (Tailscale Funnel) são recusados. Outros túneis ou proxies montados pelo dono do PC não são detectados pelo app. O aceite pode ser dado no celular pareado, depois de ler o mesmo aviso e marcar a conferência da opção de treino. O banco local do PC guarda a data do aceite em `consent_at` e a origem (`pc`/`paired`); quando o aceite foi dado pelo celular, a aba "Ajustes" mostra `Ligada pelo celular em dd/mm às hh:mm` em qualquer aparelho. Desligar continua valendo pelo celular mesmo com o controle desativado. O guia de uso e os motivos exibidos estão em [Ata com IA](ATA-COM-IA.md#controle-pelo-celular-pareado).
+
 **Teste experimental:** o dono do PC pode liberar um provedor só para teste, com `CRAS_AI_EXPERIMENTAL=true` no `.env` e o app reiniciado. A opção vem desligada e não liga nenhum provedor sozinha.
 
 - A tela mostra "Em teste — qualidade não avaliada" e o aviso ao ligar ganha um item sobre isso. O aceite é próprio do teste: não vale para o uso oficial, nem o contrário.
