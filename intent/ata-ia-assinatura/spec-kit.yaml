@@ -59,10 +59,21 @@ amendment_g3_claude_login:
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
   risk_acceptance: "aceito por @afcc2000 em 2026-12-29 (ADR-0020); nao e permissao da Anthropic; a opcao e decidida de novo antes de main"
+amendment_g3_login_consent:
+  date: "2026-12-29"
+  applies_to: [L1, C1]
+  plan_section: "plan.md 8.4, 8.7, 8.9, 9.3 e 9.6"
+  decisions: [D12, D13]
+  spec_changed: false
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "667f8289cba2b66cadcd6eff92e1278a8f991f87"
+  reason: "review do PR #250: o aceite voltava apos reiniciar se a gravacao da limpeza falhasse; a limpeza antiga encerrava um teste novo"
+  rule: "PUT /api/v1/ai/active do provedor com login pendente responde 409 ai_login_in_progress e nao grava; o fim do login nao mexe na escolha"
+  integration: "integrar este plano e a terceira tentativa de codigo da L1 aguardam @afcc2000"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-29T22:10:11-03:00"
+locked_at: "2026-12-29T23:33:20-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -354,7 +365,7 @@ runtime_contract:
   turn_off_order: ["gravar epoch novo", "encerrar o processo"]
   statuses_not_persisted: [invalid_output, input_too_large, timeout, refused, turned_off]
   pc_only: "is_direct_loopback_request(scope) e X-Cras-Local: 1"
-  error_order: ["401", "403 ai_pc_only", "400", "409 ai_managed_by_env", "409 ai_not_available", "409 ai_consent_required"]
+  error_order: ["401", "403 ai_pc_only", "400", "409 ai_managed_by_env", "409 ai_not_available", "409 ai_consent_required", "409 ai_login_in_progress"]
   test_min_interval_sec: 30
   shutdown_order: ["ai_runtime.shutdown()", "worker.shutdown(wait=True)"]
   uvicorn_option: "--timeout-graceful-shutdown 5"
@@ -504,7 +515,7 @@ api_contract_changes:
       who: "so PC"
       change: "rota nova"
       request_body: { provider: "claude | chatgpt", consent_version: string, consent_accepted: true, training_setting_checked: true }
-      responses: { "200": "corpo de ai-get", "400": "corpo invalido", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_managed_by_env, ai_not_available ou ai_consent_required" }
+      responses: { "200": "corpo de ai-get", "400": "corpo invalido", "401": "envelope atual", "403": "ai_pc_only", "409": "ai_managed_by_env, ai_not_available, ai_consent_required ou (D12 e D13, login do provedor pendente) ai_login_in_progress" }
     - id: ai-turn-off
       method: DELETE
       path: "/api/v1/ai/active"
@@ -842,6 +853,7 @@ testable_invariants:
   - "A flag experimental nunca produz ready."
   - "Com CRAS_AI_REMOTE_CONTROL ausente, false ou invalida, nenhum pedido que nao seja do PC liga, verifica, testa ou inicia login."
   - "Com CRAS_AI_CLAUDE_LOGIN ausente, false ou invalida, nenhum pedido inicia o login do Claude."
+  - "Com o login de um provedor pendente, ele nao pode ser ligado e nenhum aceite vale para ele."
   - "O unico login como argumento de CLI e claude auth login --claudeai, so com a opcao ligada (antes da C1, nenhum); logout e setup-token nunca."
   - "Em C1 e C2 nao mudam: main.py, auth.py, security_headers.py, db.py, logging_utils.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
   - "Em R1, R2, L1 e L2 nao mudam: main.py, auth.py, security_headers.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
@@ -2118,11 +2130,15 @@ acceptance_criteria:
   - id: AC-ATA-32
     rf: [RF-14]
     ca: [CA-ATA-32]
-    description: "Comecar o login desliga o ChatGPT e apaga o aceite."
+    description: "Comecar o login desliga o ChatGPT e apaga o aceite; com o login pendente ninguem o liga; o fim do login nao mexe na escolha."
     tests:
       - "tests/unit/test_ai_login.py::test_starting_login_turns_chatgpt_off_and_forgets_consent"
+      - "tests/unit/test_ai_login.py::test_put_is_refused_while_login_is_pending"
+      - "tests/unit/test_ai_login.py::test_no_consent_survives_restart_after_login"
+      - "tests/unit/test_ai_login.py::test_login_does_not_start_if_consent_cannot_be_erased"
+      - "tests/unit/test_ai_login.py::test_login_end_does_not_touch_the_choice"
     command: "uv run pytest tests/unit/test_ai_login.py -v"
-    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte local."
+    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte local; PUT pendente da 409 ai_login_in_progress sem gravar; banco reaberto sem aceite; login nao comeca se o aceite nao puder ser apagado; o fim do login nao desliga nem encerra chamadas."
 
   - id: AC-ATA-33
     rf: [RF-16]
@@ -2199,9 +2215,10 @@ acceptance_criteria:
     description: "Comecar o login desliga o Claude; aviso de risco antes do botao."
     tests:
       - "tests/unit/test_ai_claude_login.py::test_start_turns_claude_off_and_check_keeps_session_expired"
+      - "tests/unit/test_ai_claude_login.py::test_put_claude_is_refused_while_claude_login_is_pending"
       - "tests/unit/test_frontend_ai_settings.py::test_claude_warning_comes_before_button"
     command: "uv run pytest tests/unit/test_ai_claude_login.py tests/unit/test_frontend_ai_settings.py -v"
-    expected: "Exit 0; epoch mais 1, aceite apagado, aviso antes do botao."
+    expected: "Exit 0; epoch mais 1, aceite apagado, PUT do Claude recusado com o login pendente, aviso antes do botao."
 
   - id: AC-ATA-40
     rf: [RF-16]

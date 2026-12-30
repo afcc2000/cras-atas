@@ -11,6 +11,7 @@
 - **Data / autoria:** 2026-12-23 · Arquiteto (IA), aprovado no G3. Emenda de 29/12/2026, para aprovação em um novo G3
 - **Emenda G3 (29/12/2026, controle pelo celular e login do ChatGPT):** ver a §8 (D11, D12, CA-ATA-20 a 34; fatias `R1`, `R2`, `L1`, `L2`). **Onde divergir das §1 a §7, vale a §8.** Spec pelo [PR #245](https://github.com/afcc2000/cras-atas/pull/245), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
 - **Emenda G3 (29/12/2026, login do Claude pelo app):** ver a §9 (D13, CA-ATA-33 e 35 a 40; fatias `C1` e `C2`, depois de `L1` e `L2`). **Onde divergir das §1 a §8, vale a §9.** Spec pelo [PR #248](https://github.com/afcc2000/cras-atas/pull/248), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
+- **Emenda G3 (29/12/2026, consentimento durante o login):** ninguém liga um provedor enquanto o login dele está pendente. Muda a §8.4, os testes da CA-ATA-32 (§8.7), os riscos da §8.9 e as §9.3 e §9.6; a spec não muda. Quem implementa a `L1` ou a `C1` relê essas seções. Origem: [review do PR #250](https://github.com/afcc2000/cras-atas/pull/250#pullrequestreview-6554323022)
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9.
 
@@ -1494,15 +1495,17 @@ Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou 
 | Link aceito | Igual a `https://auth.openai.com/codex/device`, sem tolerância. Outro: `failed`/`unavailable`, nada exibido |
 | Código aceito | `[A-Za-z0-9-]{1,32}`; outro: `failed`/`unavailable` |
 | Prazos | 30 s para a resposta `id 1` (`failed`/`unavailable`); 900 s no total (`expired`), com relógio injetável |
-| Fim | Sempre `close()` da sessão. No cancelamento e no prazo, manda `cancel` e espera até 2 s |
+| Fim | Sempre `close()` da sessão **antes** de publicar o estado final: `pending` só acaba com o processo encerrado. No cancelamento e no prazo, manda `cancel` e espera até 2 s |
 | Erro | `error` da resposta ou do `completed`: `classify_message(...) == NETWORK` → `network`; senão `login_unavailable`. O texto é descartado |
 | `login_id` devolvido | Próprio (`uuid4().hex`); o do Codex fica interno |
 | Memória | Link e código nunca vão a log, banco, disco, exceção ou `repr`; são apagados ao sair de `pending` |
 
 **Runtime** (`runtime.py`):
 
-- `start_login(origin, profiles)` (a rota já recusou `ai_managed_by_env`, como no `PUT`): (1) `is_usable`, senão `AiNotAvailableError`; (2) estado salvo `connected` ou `auth_method_mismatch` → já conectado; (3) login pendente → em andamento; (4) pega a vaga sem esperar (`AiBusyError`), roda `connector.check()` e **solta a vaga**: `auth_method_mismatch`, ou `connected` sem `session_expired` salvo → grava e responde já conectado; `connected` com `session_expired`, `not_logged_in` ou `session_expired` → segue; outro código → `{state:"failed", error_code}` (`cli_missing`, `cli_unsupported`, `network`, senão `unavailable`); (5) se o ChatGPT está ligado, `turn_off_ai(forget_consent=True)`, encerra as chamadas dele e emite `ai_disabled`; (6) começa o `CodexLogin`. A vaga **não** fica presa durante os 15 minutos.
-- Ao terminar com `succeeded`: grava `connected` (sem a regra de preservação) e, se o ChatGPT tiver sido ligado durante a espera, desliga e apaga o aceite outra vez.
+- `start_login(origin, profiles)` (a rota já recusou `ai_managed_by_env`, como no `PUT`): (1) `is_usable`, senão `AiNotAvailableError`; (2) estado salvo `connected` ou `auth_method_mismatch` → já conectado; (3) login pendente → em andamento; (4) pega a vaga sem esperar (`AiBusyError`), roda `connector.check()` e **solta a vaga**: `auth_method_mismatch`, ou `connected` sem `session_expired` salvo → grava e responde já conectado; `connected` com `session_expired`, `not_logged_in` ou `session_expired` → segue; outro código → `{state:"failed", error_code}` (`cli_missing`, `cli_unsupported`, `network`, senão `unavailable`); (5) sob a **trava de escolha** (a que serializa ligar, desligar e esquecer; no código, `_choice`): se o ChatGPT está ligado, `turn_off_ai(forget_consent=True)`, encerra as chamadas dele e emite `ai_disabled`, **tudo antes de soltar a trava**. Se a gravação falhar, o erro sobe, a reserva é solta e nenhum `app-server` é aberto; (6) começa o `CodexLogin`. A vaga **não** fica presa durante os 15 minutos.
+- Ao terminar com `succeeded`: grava `connected` (sem a regra de preservação). **O fim do login não mexe na escolha**: não chama `turn_off_ai` nem `disable_ai` e não encerra chamadas, porque ninguém ligou o provedor enquanto ele estava pendente.
+- **Ligar com login pendente:** `turn_on(provider, ...)` confere, **dentro da trava de escolha**, se o login daquele provedor está `pending` (vale desde a reserva, antes do código). Se estiver, levanta `AiLoginInProgressError` sem gravar nada: `epoch` igual e sem `ai_enabled`. O outro provedor liga normalmente. Assim, enquanto a conta pode mudar, ela não fica ligada nem ganha aceite no banco, e reiniciar não traz nada de volta; o mesmo quando o login termina em `canceled`, `expired` ou `failed`.
+- **No [PR #250](https://github.com/afcc2000/cras-atas/pull/250) @ `c5b683b`, saem:** a limpeza dentro do `finished`; `distrust_ai_choice` e `ai_choice_distrusted` (`db.py`); e os testes `test_chatgpt_turned_on_during_login_is_turned_off_again`, `test_put_while_login_finishes_does_not_survive_it` e `test_cleanup_write_failure_is_not_success_and_stays_off`, substituídos pelos da CA-ATA-32 (§8.7).
 - `check`: no `chatgpt`, `connected` com `session_expired` salvo continua `session_expired`. `generate` e `test` com sucesso seguem gravando `connected`.
 - `shutdown()` cancela o login e fecha a sessão antes de retornar (dentro dos 5 s de hoje). `DELETE /ai/active` não cancela o login.
 
@@ -1519,6 +1522,8 @@ Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou 
 `AILoginOut{state, login_id, verification_url, user_code, expires_at, error_code}`, todas as chaves presentes, `null` quando não se aplicam. O `main.py` já põe `Cache-Control: no-store` nas respostas de `/api/`; um teste confere nas três rotas.
 
 **Ordem das respostas do `POST`:** `401` · `403 ai_pc_only` · `429 rate_limited` · `409 ai_managed_by_env` · `409 ai_not_available` · `409 ai_already_connected` · `409 ai_login_in_progress` · `409 ai_busy`.
+
+**`PUT /api/v1/ai/active`** ganha `409 ai_login_in_progress` ("Já há um login em andamento."), o último da ordem: `401` · `403 ai_pc_only` · `429 rate_limited` · `400` · `409 ai_managed_by_env` · `409 ai_not_available` · `409 ai_consent_required` · `409 ai_login_in_progress`. A rota só traduz o erro do `turn_on`; não confere o estado do login fora da trava. `DELETE /api/v1/ai/active` não muda.
 
 **Erros novos** (`schemas.py`, em `ErrorCode` e `AI_HTTP_ERRORS`): `ai_already_connected` (409, "Já há uma conta conectada. Para trocar, saia no PC.") e `ai_login_in_progress` (409, "Já há um login em andamento.").
 
@@ -1628,7 +1633,7 @@ Pedido "de celular" nos testes de rota: `TestClient(base_url="https://pc.invalid
 | CA-ATA-29 | L1 | `test_ai_login.py::test_login_refusals_start_no_process`; `::test_check_keeps_session_expired` | Cada recusa na ordem da §8.4; 0 `app_server` no `record`; `POST` conta no limite |
 | CA-ATA-30 | L1 | `test_ai_login.py::test_no_secret_leaks_and_only_four_methods` | Iscas fora de log, banco, arquivos do `data_dir`, exportação e respostas a quem não controla; `auth.json` falso não é aberto; só os quatro métodos |
 | CA-ATA-31 | L1 | `test_ai_login.py::test_unofficial_link_is_refused`, `::test_login_expires_after_15_minutes`, `::test_cancel_and_shutdown_leave_no_process`; `test_ai_process.py::test_isolated_session_kills_tree_on_close` | `failed`; `expired`; 0 processos (`ProcessWatch`, como em `test_ai_process.py`); `status` da conta igual antes e depois |
-| CA-ATA-32 · RF-14 | L1 | `test_ai_login.py::test_starting_login_turns_chatgpt_off_and_forgets_consent` | `epoch` + 1, aceite apagado, geração seguinte local; Claude ligado não é tocado |
+| CA-ATA-32 · RF-14 | L1 | `test_ai_login.py::test_starting_login_turns_chatgpt_off_and_forgets_consent`, `::test_put_is_refused_while_login_is_pending`, `::test_no_consent_survives_restart_after_login`, `::test_login_does_not_start_if_consent_cannot_be_erased`, `::test_login_end_does_not_touch_the_choice` | Começo: `epoch` + 1, aceite apagado, geração seguinte local, Claude ligado intacto, trava tomada no `ai_disabled`. `PUT` do ChatGPT pendente (só com a reserva e com o código na tela): `409 ai_login_in_progress`, banco igual; `PUT` do Claude `200`; depois de `canceled` e de `succeeded`, o do ChatGPT volta a `200`. Com `disable_ai` quebrado depois do começo, banco reaberto ao fim: sem provedor e sem aceite. Quebrado no começo: `start_login` levanta, 0 `app_server` no `record`. No fim do login: nenhum `disable_ai` nem `ai_disabled`; `PUT` e `test` feitos depois não são encerrados |
 | CA-ATA-33 · RF-16 | L1, L2 | `test_ai_login.py::test_claude_has_no_login`; `test_frontend_ai_settings.py::test_login_button_follows_can_login`, `::test_claude_card_explains_pc_login` | `POST /ai/claude/login` é `404` ou `405`; `can_login` falso; o dublê nunca recebe `auth login` |
 | CA-ATA-28 (tela) · RF-15 | L2 | `test_frontend_ai_settings.py::test_login_code_is_never_stored`, `::test_login_polling_stops_outside_settings`; `test_ai_docs.py::test_docs_describe_chatgpt_login` | Sem armazenamento; consulta para ao sair; documentos atualizados |
 
@@ -1652,7 +1657,8 @@ Sem as duas, o que depende de Tailscale, Uvicorn atrás do proxy e conta real fi
 | Celular perdido gasta a cota até o dono agir | Flag, token, Tailscale (guia). Sessão por aparelho fica como issue própria antes de liberar ao público |
 | Sessão do `app-server` deixar processo órfão | Job Object com `KILL_ON_JOB_CLOSE`, `close()` em todos os caminhos, CA-ATA-31 |
 | Outra versão do Codex mudar o protocolo | Versão exata conferida antes de abrir; outra: `cli_unsupported` |
-| Trocar de conta pelo celular | Não há botão com conta conectada; login desliga a IA e apaga o aceite |
+| Trocar de conta pelo celular | Não há botão com conta conectada; login desliga a IA e apaga o aceite; com o login pendente, o provedor não pode ser ligado |
+| Login esquecido pendente segura o **Ligar** do provedor por até 15 min | Cancelar (`DELETE` do login, em qualquer aparelho pareado) ou reiniciar o app; a ata segue pelo motor local ou pelo outro provedor, se ligado |
 
 | Alternativa não escolhida | Por quê |
 | --- | --- |
@@ -1661,6 +1667,8 @@ Sem as duas, o que depende de Tailscale, Uvicorn atrás do proxy e conta real fi
 | Decidir HTTPS por `X-Forwarded-Proto` | Qualquer cliente forja |
 | `codex login --device-auth` | No 0.180.0 apaga o login atual antes de pedir o código |
 | Ocupar a vaga da IA durante o login | Pararia as atas do Claude por até 15 minutos |
+| Aceitar o `PUT` com login pendente e limpar no fim (como no #250) | Se a gravação falha, o aceite volta depois de reiniciar; a limpeza atrasada encerra um teste novo |
+| Gravar no banco uma marca de login pendente | Coluna e estado novos, também a limpar; a recusa resolve sem gravar |
 
 ### 8.10 Porta aberta para o login do Claude
 
@@ -1807,10 +1815,11 @@ def valid_code(code: str) -> bool
 
 - `__init__`: `self.claude_login = ClaudeLogin()` e `self._login_gate = threading.Lock()`.
 - `_reserve(target, other) -> str | None`: sob `_login_gate`, se `other.snapshot().state == "pending"` devolve `None`; senão `target.reserve()`. O `start_login` do ChatGPT passa a usar `_reserve(self.login, self.claude_login)`.
+- `turn_on` (§8.4) olha o login do provedor pedido: `self.claude_login` no `claude`, `self.login` no `chatgpt`. Pendente: `AiLoginInProgressError`, nada gravado. O login de um provedor não impede ligar o outro.
 - `start_claude_login(origin, profiles=None)` segue o `start_login`, nesta ordem: (1) opção desligada → `AiLoginDisabledError` (novo); (2) `is_usable("claude")`, senão `AiNotAvailableError`; (3) estado salvo `connected` ou `auth_method_mismatch` → `AiAlreadyConnectedError`; app parando → `AiCancelledError`; (4) `_reserve(self.claude_login, self.login)`, senão `AiLoginInProgressError`; (5) conferência na vaga com o **conector do login** (`EXPERIMENTAL_PROFILES["claude"]`, sem modelo; mesma injeção de teste do `_connector`), com as mesmas decisões do ChatGPT; (6) `_forget_choice("claude", origin)` e evento `ai_login_started`; (7) `claude_login.start(..., confirm=...)`. Sempre `release` no `finally`.
   - `open_session`: `call_workdir(connector._work_parent)` + `connector.open_auth_login(root)`, com `close()` no fim.
   - `confirm`: `connector.check() == AIStatus.CONNECTED`, sem ocupar a vaga.
-  - `finished`: igual ao do ChatGPT, com `provider="claude"`.
+  - `finished`: igual ao do ChatGPT, com `provider="claude"`, sem mexer na escolha (§8.4).
   - O corpo comum pode virar método privado. O comportamento do ChatGPT não muda.
 - `check`: a preservação de `session_expired` perde o `ai_provider in LOGIN_PROVIDERS`.
 - `shutdown()` também chama `claude_login.shutdown(SHUTDOWN_WAIT_SEC)`. `DELETE /ai/active` não cancela o login.
@@ -1827,6 +1836,7 @@ def valid_code(code: str) -> bool
 - Ordem no `POST /claude/login`: `401` · `403 ai_pc_only` · `429 rate_limited` · `409 ai_login_disabled` · `409 ai_managed_by_env` · `409 ai_not_available` · `409 ai_already_connected` · `409 ai_login_in_progress` · `409 ai_busy`.
 - Ordem no `POST /claude/login/code`: `401` · `403` · `429` · `409 ai_login_disabled` · `422` se o corpo não for JSON de até 4096 bytes com `login_id` e `code` em texto · `409 ai_login_not_pending` se não `awaits_code` · `422` se não `valid_code` (nada é escrito e a tentativa segue `pending`) · `submit` (`None` → `409`). O `422` usa `VALIDATION_ERROR` e `INVALID_BODY_MESSAGE` e **nunca repete o que veio**: ler o corpo à mão, como `_turn_on_body`, sem modelo no parâmetro da rota.
 - Os dois `POST` contam no limite remoto de 10 em 60 s; o `DELETE`, não.
+- O `PUT /api/v1/ai/active` do Claude com o login dele pendente responde `409 ai_login_in_progress`, como na §8.4.
 
 **Erros novos** (`schemas.py`, em `ErrorCode` e `AI_HTTP_ERRORS`): `ai_login_disabled` (409, "O login do Claude pelo app está desligado neste PC.") e `ai_login_not_pending` (409, "Este login não está mais esperando um código.").
 
@@ -1905,6 +1915,7 @@ Ordem na `C1`: (1) dublê e testes de `official_link` e `valid_code`; (2) `confi
 | CA-38 | `::test_login_expires_after_15_minutes` e `::test_no_answer_after_code_fails` (relógio injetado) | `expired`; `failed` |
 | CA-38 | `::test_cancel_and_shutdown_leave_no_process` | `ProcessWatch`: nada vivo |
 | CA-39, RF-14 | `::test_start_turns_claude_off_and_check_keeps_session_expired` | `epoch` + 1, aceite apagado, continua `session_expired` |
+| CA-39, RF-14 | `::test_put_claude_is_refused_while_claude_login_is_pending` | `409 ai_login_in_progress`, banco igual; `PUT` do ChatGPT `200`; depois de cancelar, `PUT` do Claude `200` |
 | CA-39, RF-17 | `test_frontend_ai_settings.py::test_claude_warning_comes_before_button` | Texto exato do aviso, antes do botão |
 | RF-17 | `test_ai_connector.py::test_claude_login_env_and_args` | `argv` exato; ambiente permitido mais as duas variáveis; sem `SystemRoot`, recusa |
 | RF-17 | `test_ai_process.py::test_isolated_session_reports_exit_code` | `None` rodando; o código ao sair |
