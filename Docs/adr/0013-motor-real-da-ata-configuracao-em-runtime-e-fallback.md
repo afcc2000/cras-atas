@@ -3,6 +3,7 @@
 - **Status:** Proposto (Gate G2 — `ata-ia-assinatura`)
 - **Data:** 2026-12-23
 - **Contexto:** `intent/ata-ia-assinatura/spec.md` · Issue [#105](https://github.com/afcc2000/cras-atas/issues/105) · **Complementa a ADR-0003**
+- **Revista por:** [ADR-0021](0021-a-ata-so-e-gerada-com-ia.md) (30/12/2026): substitui as decisões 5 e 7 (fallback local e motor local como padrão)
 
 ## Contexto
 

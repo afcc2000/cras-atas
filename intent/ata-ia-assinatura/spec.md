@@ -2,13 +2,14 @@
 
 - **Slug:** `ata-ia-assinatura` · **Issue viva:** [#105](https://github.com/afcc2000/cras-atas/issues/105)
 - **Intent aprovado (G1):** [`intent.md`](intent.md) (PR #106, `sandbox/ata-ia-assinatura` @ `35df2f4`)
-- **ADRs novas:** [ADR-0012](../../Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md) (integração), [ADR-0013](../../Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md) (contrato, configuração e fallback; complementa a ADR-0003), [ADR-0015](../../Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md) (emenda G2: disponibilidade experimental de teste separada de `ready`), [ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md) (emenda G2: controle da IA pelo celular pareado) e [ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md) (emenda G2: login pelo app no ChatGPT) e [ADR-0020](../../Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md) (emenda G2: login do Claude pelo app, com risco aceito)
+- **ADRs novas:** [ADR-0012](../../Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md) (integração), [ADR-0013](../../Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md) (contrato, configuração e fallback; complementa a ADR-0003), [ADR-0015](../../Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md) (emenda G2: disponibilidade experimental de teste separada de `ready`), [ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md) (emenda G2: controle da IA pelo celular pareado) e [ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md) (emenda G2: login pelo app no ChatGPT) e [ADR-0020](../../Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md) (emenda G2: login do Claude pelo app, com risco aceito) e [ADR-0021](../../Docs/adr/0021-a-ata-so-e-gerada-com-ia.md) (emenda G2: a ata só é gerada com IA)
 - **ADRs relacionadas:** ADR-0001, ADR-0003, ADR-0004, ADR-0005, ADR-0007
 - **Data:** 2026-12-23 · **Autor:** Arquiteto (Gate G2) · **Emenda G2:** 2026-12-29
 - **Emenda G2 (teste experimental):** sobre `sandbox/visual-liquid-glass` @ `ac8c22c` (contém `sandbox/ata-ia-assinatura` @ `09b08df5`, `F2`/PR #159 e `Q2`/PR #181), acrescenta o caminho experimental de teste da seção [D10](#d10-caminho-experimental-de-teste-emenda-g2-2026-12-29), a partir das decisões de `@afcc2000` em 25/12 ([comentário](https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880)) e 29/12 ("Pode liberar" Claude e ChatGPT em caráter experimental, sem declarar qualidade aprovada). Não altera `intent.md`, `plan.md`, `spec-kit.yaml`, código nem testes.
 - **Emenda G2 (controle pelo celular):** sobre `sandbox/visual-liquid-glass` @ `8acfc84` (contém `X1`/PR #242, `X2`/PR #243 e `X3`/PR #244), acrescenta a seção [D11](#d11-controle-da-ia-pelo-celular-pareado-emenda-g2-2026-12-29), a partir do pedido de `@afcc2000` em 29/12/2026: "Eu deveria conseguir ligar e desligar, iniciar ou nao a conexao direto do celular". Não altera `intent.md`, `plan.md`, `spec-kit.yaml`, código nem testes.
 - **Emenda G2 (login pelo app):** acrescenta a seção [D12](#d12-entrar-na-conta-pelo-app-emenda-g2-2026-12-29), a partir do pedido de `@afcc2000` em 29/12/2026: "independente de onde eu acesso eu devo conseguir fazer o login". Também só documento.
 - **Emenda G2 (login do Claude pelo app):** sobre `sandbox/visual-liquid-glass` @ `2f8cb09` (contém #245 e #246), acrescenta a seção [D13](#d13-login-do-claude-pelo-app-emenda-g2-2026-12-29), a partir da decisão de `@afcc2000` em 29/12/2026: "Aceito o risco. É para colocar". Também só documento; não muda o que a `R1` (PR #247) implementa.
+- **Emenda G2 (ata só com IA):** sobre `sandbox/visual-liquid-glass` @ `8db0fbf` (contém #252), acrescenta a seção [D14](#d14-a-ata-só-é-gerada-com-ia-emenda-g2-2026-12-30), a partir da decisão de `@afcc2000` em 30/12/2026: "a ata NÃO deve ser gerada se não tiver IA conectada. Só deve ser gerada com IA. Caso contrário vai fazer só a transcrição da reunião". Revê RF-01, RF-07, RF-09 e o que D1, D7, D8, D10, D12 e os critérios ligados dizem sobre o motor local; muda `intent.md`, `plan.md` (§10) e `spec-kit.yaml`; não altera código nem testes. **Onde as D1 a D13 divergirem da D14, vale a D14.**
 
 > **Decisão de conexão:** `@afcc2000` escolheu, em 23/12/2026, o login no **CLI oficial, fora do app**, para Claude e ChatGPT (seção [D2](#d2-conexão-login-no-cli-oficial-fora-do-app)). A emenda de 29/12 (D12) revê isso para o ChatGPT, e a D13 para o Claude (risco aceito pelo dono, sem permissão da Anthropic), cada uma depois do aceite no G2.
 >
@@ -18,16 +19,16 @@
 
 | RF | Requisito | Rastreabilidade no intent |
 | --- | --- | --- |
-| **RF-01** | De fábrica, a ata é local: nenhuma chamada externa, nenhuma conta pedida. | RF-ATA-01, CA-ATA-01 |
+| **RF-01** | De fábrica, há só a transcrição: nenhuma chamada externa, nenhuma conta pedida, nenhuma ata. | RF-ATA-01, CA-ATA-01; emenda de 30/12 |
 | **RF-02** | Nova aba **Configurações** com a seção "Ata com IA": Claude e ChatGPT, estado da conexão, **Verificar**, **Testar conexão**, **Ligar** e **Desligar**. Provedor em teste experimental mostra o rótulo permanente "Em teste — qualidade não avaliada" (D10). | RF-ATA-02, RF-ATA-12, CA-ATA-02 |
 | **RF-03** | Ligar exige aceite explícito do aviso do provedor escolhido e a confirmação de que o dono conferiu a opção de treino da conta (D8). O servidor recusa ligar sem os dois, na versão do aviso que vale para o estado atual do provedor (`2026-12` em `ready`, `2026-12-exp` em `experimental`, D10). | RF-ATA-03, RF-PRIV-02, CA-ATA-04 |
 | **RF-04** | Desligar vale na hora, inclusive com uma chamada em andamento. | RF-ATA-03, CA-ATA-03 |
 | **RF-05** | Estado e teste mostram só códigos traduzidos para PT-BR, nunca texto bruto do provedor, conta ou chave. | RF-ATA-04, RF-SEG-05 |
 | **RF-06** | Com a IA ligada, o processamento e a regeneração usam o provedor escolhido e devolvem a estrutura atual da ata. | RF-ATA-06, CA-ATA-05 |
-| **RF-07** | Cada ata grava o motor que **de fato** a gerou e, no fallback, qual IA foi tentada e por que falhou. Se gerada em estado experimental, grava também `provider_experimental` e mostra "em teste — qualidade não avaliada" (D10). A tela da reunião mostra isso. | RF-ATA-07, CA-ATA-05, CA-ATA-06 |
+| **RF-07** | Cada ata grava o motor que **de fato** a gerou. Quando a IA é tentada e falha, a reunião grava qual IA e por quê, sem ata (D14). Se gerada em estado experimental, grava também `provider_experimental` e mostra "em teste — qualidade não avaliada" (D10). A tela da reunião mostra isso. | RF-ATA-07, CA-ATA-05, CA-ATA-06 |
 | **RF-08** | A resposta da IA passa por validação de schema, evidência e fidelidade. Qualquer reprovação descarta a resposta **inteira**. | RF-ATA-08, CA-ATA-08 |
-| **RF-09** | Falha da IA nunca falha a reunião: no processamento, a ata local assume, com uma única tentativa externa por pedido. | RF-ATA-10, CA-ATA-06 |
-| **RF-10** | Ata editada só é substituída com confirmação, e uma falha da IA na regeneração não apaga a edição (D7). | RF-ATA-11, CA-ATA-07 |
+| **RF-09** | Falha da IA nunca falha a reunião nem gera ata de reserva: a transcrição é salva, com o motivo, e há uma única tentativa externa por pedido. | RF-ATA-10, CA-ATA-06 |
+| **RF-10** | Ata editada só é substituída com confirmação, e uma falha da IA na regeneração não apaga a ata que já existe (D7, D14). | RF-ATA-11, CA-ATA-07 |
 | **RF-11** | Ligar, trocar, verificar e testar: no PC; no celular pareado, só com o controle pelo celular ativado no PC e por HTTPS da própria origem (D11). Desligar: qualquer aparelho autorizado, sempre. Celular pareado vê o estado e gera com a IA ligada. | RF-SEG-06, RF-SEG-08, premissa 4, pergunta 4 |
 | **RF-12** | Avaliação comparativa com corpus fictício; provedor sem aprovação formal aparece como "Ainda não disponível" e não pode ser ligado, **exceto** no caminho experimental de teste do dono (D10), em que aparece como "Em teste — qualidade não avaliada", continua sem aprovação de qualidade e só liga com `CRAS_AI_EXPERIMENTAL=true` no `.env` do PC (pelo celular, também conforme D11). `ready` exige as 3 rodadas × 10 casos da D9 e relatório aprovado pela QA. | RF-ATA-09, CA-ATA-09, CA-ATA-10 |
 | **RF-13** | Aviso de gravação e de importação, Privacidade, `Docs/PRIVACY.md`, `README.md` e `.env.example` passam a descrever o envio opcional e o estado experimental de teste, sem afirmar qualidade aprovada. | RF-PRIV-01 a 03, CA-ATA-13 |
@@ -35,16 +36,21 @@
 | **RF-15** | No ChatGPT, entrar na conta começa e termina no aparelho (PC ou celular pareado): o app mostra o link e o código oficiais, sem ver senha nem token (D12). | RF-ATA-05, RF-SEG-02, premissa 4; pedido de 29/12 |
 | **RF-16** | No Claude, **com a opção ligada no PC** (desligada por padrão), entrar na conta começa e termina no aparelho: o app mostra o link oficial, a pessoa autoriza na página da Anthropic, copia o código que a página mostra e cola no app, que só o entrega ao CLI oficial (D13). Com a opção desligada, o app não inicia o login e explica como entrar pelo Claude Code (D12). | RF-ATA-05, RF-SEG-02, premissa 4; decisão de 29/12 |
 | **RF-17** | O login do Claude pelo app não usa OAuth próprio, não lê nem guarda token, mostra o risco de bloqueio da conta antes de começar e tem as proteções da D11 (sessão pareada, HTTPS, mesma origem) fora do PC. | RF-SEG-02, RF-SEG-06, RF-SEG-08; decisão de 29/12 |
+| **RF-18** | Sem IA conectada (D14.1), o processamento entrega só a transcrição. Nenhum caminho do app gera ata sem IA: processar gravação ou importação, reprocessar, gerar ou regenerar e o adaptador `openai_compatible` com falha. | Emenda de 30/12; RF-ATA-01, RF-ATA-10 |
+| **RF-19** | Sem ata, a tela diz por quê em PT-BR e como conectar uma IA; gravar e importar sem IA avisam antes que sairá só a transcrição. | Emenda de 30/12; RF-ATA-12 |
+| **RF-20** | Depois de conectar, o dono gera a ata de cada reunião com **Gerar ata**. Nada é enviado sozinho nem em lote. | Emenda de 30/12; RF-ATA-03, RF-ATA-06 |
+| **RF-21** | Atas já existentes não são apagadas nem reescritas: continuam para ler, editar e exportar, e um reprocessamento sem ata nova as mantém. | Emenda de 30/12; RF-ATA-11 |
+| **RF-22** | Reunião sem ata pode exportar e copiar a transcrição. **Proposta do Arquiteto**, que o G2 pode cortar. | Emenda de 30/12 ("fazer só a transcrição") |
 
 ## Requisitos não funcionais
 
 - **Desempenho:** limite total de **180 s** por chamada (`CRAS_AI_TIMEOUT_SEC`, 30 a 600), incluindo início do processo. Uma chamada por vez no app inteiro. Verificar o estado: até 10 s. Teste de conexão: até 60 s. O valor atual de 45 s continua só para `openai_compatible`.
-- **Tamanho:** entrada máxima de 400.000 caracteres e saída máxima de 1 MB. Acima disso, a ata é local, com motivo. Não há divisão em partes nesta entrega.
+- **Tamanho:** entrada máxima de 400.000 caracteres e saída máxima de 1 MB. Acima disso, não há ata: a transcrição fica salva, com o motivo (D14). Não há divisão em partes nesta entrega.
 - **Segurança:** seções [D3](#d3-segurança-seções-8-e-9-do-guia) e [D4](#d4-transcrição-como-texto-não-confiável).
 - **LGPD:** só saem título, rótulos de participantes e segmentos (`apelido`, falante, texto). Não saem áudio, caminhos, ids internos, campos de data do sistema, histórico nem outras reuniões. O título vai como está. Sem título digitado, o app usa "Reunião de dd/mm/aaaa hh:mm", e essa data e hora vão dentro dele; em arquivo importado, são as do envio. O adaptador atual envia mais campos da reunião do que precisa; o caminho novo não reutiliza essa montagem.
-- **Observabilidade:** eventos `ai_call_finished`, `ai_fallback`, `ai_enabled`, `ai_disabled` e `ai_check_finished`, só com campos já permitidos em `SAFE_FIELDS` (`provider`, `status`, `error_code`, `duration_ms`, `meeting_id`, `job_id`). Nenhum texto do provedor vai para o log. O caminho experimental (D10) usa estes mesmos eventos e campos, sem evento nem campo novo. A D11 acrescenta um campo, `origin` (`pc` ou `paired`), sem evento novo. A D12 acrescenta os eventos `ai_login_started` e `ai_login_finished`, sem link nem código; a D13 usa os mesmos, com `provider: claude`.
+- **Observabilidade:** eventos `ai_call_finished`, `minutes_skipped` (no lugar de `ai_fallback`, D14), `ai_enabled`, `ai_disabled` e `ai_check_finished`, só com campos já permitidos em `SAFE_FIELDS` (`provider`, `status`, `error_code`, `duration_ms`, `meeting_id`, `job_id`). Nenhum texto do provedor vai para o log. O caminho experimental (D10) usa estes mesmos eventos e campos, sem evento nem campo novo. A D11 acrescenta um campo, `origin` (`pc` ou `paired`), sem evento novo. A D12 acrescenta os eventos `ai_login_started` e `ai_login_finished`, sem link nem código; a D13 usa os mesmos, com `provider: claude`.
 - **Dependências:** zero dependência Python nova e zero Node.
-- **Compatibilidade:** bancos existentes abrem sem perda. O formato exportado (Markdown e JSON) não muda.
+- **Compatibilidade:** bancos existentes abrem sem perda, e as atas existentes não são alteradas nem apagadas. O formato exportado (Markdown e JSON) de uma ata não muda; sem ata, ver D14.
 
 ## Design
 
@@ -53,7 +59,7 @@
 ```mermaid
 flowchart LR
     T["Transcrição pronta"] --> R{"IA ligada?"}
-    R -- não --> L["Motor local"]
+    R -- não --> L["Só a transcrição (D14)"]
     R -- sim --> P["Montagem do pedido<br/>dados mínimos, apelidos"]
     P --> C["Conector (D2)<br/>CLI oficial"]
     C --> V{"Validação<br/>schema, evidência, fidelidade"}
@@ -62,7 +68,7 @@ flowchart LR
     C -- falhou --> L
     E -- sim --> S["Grava: motor = IA"]
     E -- não --> L
-    L --> SL["Grava: motor = local<br/>e motivo, se houve tentativa"]
+    L --> SL["Grava: transcrição sem ata<br/>e o motivo"]
 ```
 
 O desenho acima é o do processamento. Na regeneração, uma falha segue a regra de D7.
@@ -74,7 +80,7 @@ O desenho acima é o do processamento. Na regeneração, uma falha segue a regra
 | `services/ai/claude_login.py` (novo, D13) | Só o login do Claude pelo CLI oficial, com a opção ligada. Não lê nem guarda token. |
 | `services/ai/minutes_ai.py` (novo) | Monta o pedido, chama o conector, valida e converte apelidos em ids. Não conhece o CLI. |
 | `services/ai/settings.py` (novo) | Lê e grava a escolha no SQLite e devolve o motor a usar **a cada pedido**. |
-| `services/minutes.py` | Motor local e `openai_compatible` sem mudança de comportamento. |
+| `services/minutes.py` | Motor local só como referência de avaliação e dublê de teste; `openai_compatible` passa a devolver erro no lugar do texto local (D14). |
 | `services/worker.py` | Deixa de guardar o gerador para sempre; pede o motor atual no início da etapa `generating_minutes`. |
 | `routes/ai.py` (novo) | Endpoints de D5. |
 | `frontend/` | Aba Configurações, rótulo do motor, avisos. Texto sempre por `textContent`. |
@@ -297,13 +303,13 @@ ALTER TABLE ai_settings ADD COLUMN consent_origin TEXT; -- D11: 'pc' | 'paired'
 - Migração aditiva e idempotente no `init_db`, igual à de `asr_provider`. `minutes.provider` já é `TEXT` sem restrição: nenhum dado é reescrito.
 - Editar a ata preserva `provider`, `requested_provider`, `fallback_reason` e `provider_experimental`; a tela mostra "Gerada por Claude, editada por você".
 - Trocar de provedor pede novo aceite e nova conferência da opção de treino, porque a conta é outra.
-- `ai_settings` não guarda chave, conta nem texto. Mudar o aviso sobe `consent_version`, e a IA fica **desligada** até novo aceite. No caminho experimental (D10), `consent_version` pode ser `2026-12-exp`; mudar o estado do provedor (`experimental` ↔ `not_evaluated` ↔ `ready`) invalida o aceite anterior e a IA volta ao local até novo aceite na versão do estado atual.
+- `ai_settings` não guarda chave, conta nem texto. Mudar o aviso sobe `consent_version`, e a IA fica **desligada** até novo aceite. No caminho experimental (D10), `consent_version` pode ser `2026-12-exp`; mudar o estado do provedor (`experimental` ↔ `not_evaluated` ↔ `ready`) invalida o aceite anterior e a IA fica desligada até novo aceite na versão do estado atual.
 - **Volta de versão:** o app antigo não conhece `claude` nem `chatgpt` e falharia ao ler essas atas. O rollback do G3 deve trocar esses valores por `openai_compatible` (que também significa "IA externa"), nunca por `local_extractive`, depois de copiar o banco.
 
 ### D7. Configuração, fila, desligar, fallback e edição
 
 - **Troca de configuração:** o motor é resolvido a cada pedido, a partir do SQLite. Não há gerador em cache para invalidar. Cada ligar, desligar ou trocar soma 1 em `epoch`.
-- **Convivência com o `.env`:** se `CRAS_MINUTES_PROVIDER=openai_compatible`, a tela mostra "Definido no arquivo de configuração do PC" e não deixa ligar outra IA. Assim, desligar sempre significa voltar ao local.
+- **Convivência com o `.env`:** se `CRAS_MINUTES_PROVIDER=openai_compatible`, a tela mostra "Definido no arquivo de configuração do PC" e não deixa ligar outra IA. Assim, desligar sempre significa que nenhuma ata nova é gerada.
 - **Fila:** uma vaga para todo o app. O processamento espera a vaga e aceita cancelamento; a regeneração com a vaga ocupada recebe `409 ai_busy`. Teste também usa a vaga.
 - **Sem repetição automática:** uma tentativa por pedido. Próxima reunião, nova tentativa.
 - **Desligar durante a chamada:** a rota grava `epoch` novo e encerra o processo. A resposta que chegar depois é descartada, porque `epoch` é conferido **antes de chamar e na mesma transação que grava**. O texto que já saiu não volta; o aviso diz isso.
@@ -313,10 +319,11 @@ ALTER TABLE ai_settings ADD COLUMN consent_origin TEXT; -- D11: 'pc' | 'paired'
 
 | Situação | IA funcionou | IA falhou |
 | --- | --- | --- |
-| Primeiro processamento | Ata da IA | Ata local, com motivo |
-| Regenerar ata local sem edição | Ata da IA | Ata local, com motivo |
-| Regenerar ata de IA sem edição | Ata nova | **Mantém a atual**, avisa e oferece "Gerar com o motor local" |
-| Regenerar ata editada, **confirmado** | Ata da IA | **Mantém a edição**, avisa e oferece "Gerar com o motor local", com nova confirmação |
+| Primeiro processamento | Ata da IA | Sem ata, com motivo (D14) |
+| Regenerar ata antiga feita no PC, sem edição | Ata da IA | **Mantém a atual** e avisa |
+| Gerar ata em reunião sem ata | Ata da IA | Continua sem ata, com motivo |
+| Regenerar ata de IA sem edição | Ata nova | **Mantém a atual** e avisa |
+| Regenerar ata editada, **confirmado** | Ata da IA | **Mantém a edição** e avisa |
 | Regenerar ata editada, **cancelado** | Nada muda, nenhuma chamada | Nada muda, nenhuma chamada |
 
 A confirmação da ata editada informa o provedor: "Seu texto será substituído por uma ata nova do Claude. Se a IA falhar, seu texto fica como está."
@@ -336,9 +343,9 @@ Quem liga assume a conta e o envio de dados. Por isso, fora do PC, ligar exige q
 
 **Opção de treino, item obrigatório nos dois provedores:** o aviso explica que a conta é pessoal, que o texto da reunião pode treinar modelos se a opção estiver ligada e traz o link oficial de onde conferir. Uma caixa própria, desmarcada, diz "Conferi a opção de treino da minha conta". Sem ela, **Ligar** fica indisponível e o servidor responde `409 ai_consent_required`. O app não consegue ler essa opção: registra só que o dono declarou ter conferido, sem perguntar o valor.
 
-**Outros avisos:** com a IA ligada, o consentimento de gravação ganha a linha "O texto desta reunião será enviado a <empresa> para escrever a ata". A regeneração mostra a mesma linha, porque reuniões antigas foram gravadas sem esse aviso. O formulário de importar áudio também mostra, antes de enviar o arquivo, porque ali não há consentimento de gravação ([review da `D1`](https://github.com/afcc2000/cras-atas/pull/143#pullrequestreview-6489735116)). Com a IA desligada, nada muda nessas telas. Com o provedor ativo em estado `experimental` (D10), essas mesmas telas acrescentam, sem alterar a linha obrigatória, a frase "Em teste — qualidade não avaliada."
+**Outros avisos:** com a IA ligada, o consentimento de gravação ganha a linha "O texto desta reunião será enviado a <empresa> para escrever a ata". A regeneração mostra a mesma linha, porque reuniões antigas foram gravadas sem esse aviso. O formulário de importar áudio também mostra, antes de enviar o arquivo, porque ali não há consentimento de gravação ([review da `D1`](https://github.com/afcc2000/cras-atas/pull/143#pullrequestreview-6489735116)). Com a IA desligada, essas telas avisam que sairá só a transcrição (D14). Com o provedor ativo em estado `experimental` (D10), essas mesmas telas acrescentam, sem alterar a linha obrigatória, a frase "Em teste — qualidade não avaliada."
 
-**Tela da ata:** "Gerada no PC", "Gerada por Claude" ou "Gerada por ChatGPT". No fallback: "Gerada no PC. O Claude não respondeu: <motivo>." Quando `minutes.provider_experimental` é verdadeiro (D10): "Gerada por Claude (em teste — qualidade não avaliada)" (ou ChatGPT), mantendo ", editada por você" quando editada. A aba Configurações segue o Design System, com alvos de 44 px, foco visível, `role="status"` para resultados e `role="alert"` para erro.
+**Tela da ata:** "Gerada por Claude", "Gerada por ChatGPT" ou, em ata antiga, "Gerada no PC" (com o motivo, se era de fallback). Quando a geração falha não há ata nova, e a tela mostra o motivo (D14). Quando `minutes.provider_experimental` é verdadeiro (D10): "Gerada por Claude (em teste — qualidade não avaliada)" (ou ChatGPT), mantendo ", editada por você" quando editada. A aba Configurações segue o Design System, com alvos de 44 px, foco visível, `role="status"` para resultados e `role="alert"` para erro.
 
 ### D9. Avaliação de qualidade
 
@@ -393,9 +400,9 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 **Como o estado `experimental` é concedido:**
 
 - Novo campo do `.env` do PC: `CRAS_AI_EXPERIMENTAL=false` (padrão `false`; `.env` é ignorado pelo Git). É a **única** opção de ambiente que mexe em `availability`, e só promove provedor `not_evaluated` para `experimental`; **nunca** produz `ready`. Com `false` ou ausente, o app é exatamente o de hoje: os dois provedores em `not_evaluated`, `PUT` e `test` devolvem `409 ai_not_available`.
-- Com `CRAS_AI_EXPERIMENTAL=true`, o provedor só vira `experimental` com modelo padrão (sem `CRAS_AI_CLAUDE_MODEL` nem `CRAS_AI_CHATGPT_MODEL` para ele) e instrução `ata.md` com o hash da rodada 1, normalizado em LF como `sha256_file` do `scripts/run_minutes_eval.py`. Fora disso, continua `not_evaluated`: `test` e `PUT` devolvem `409 ai_not_available`, a geração usa o motor local e nada é enviado, mesmo com consentimento salvo. Modelo e hash são conferidos a cada pedido (`GET /ai`, `PUT`, `test`, geração e regeneração), não só na inicialização. "Modelo padrão" quer dizer que o app não passa `--model`; a configuração do usuário no CLI já fica de fora (`--restricted` no Claude, `--ignore-user-config` no Codex e ambiente por lista de permitidos, D2).
+- Com `CRAS_AI_EXPERIMENTAL=true`, o provedor só vira `experimental` com modelo padrão (sem `CRAS_AI_CLAUDE_MODEL` nem `CRAS_AI_CHATGPT_MODEL` para ele) e instrução `ata.md` com o hash da rodada 1, normalizado em LF como `sha256_file` do `scripts/run_minutes_eval.py`. Fora disso, continua `not_evaluated`: `test` e `PUT` devolvem `409 ai_not_available`, não há ata (D14) e nada é enviado, mesmo com consentimento salvo. Modelo e hash são conferidos a cada pedido (`GET /ai`, `PUT`, `test`, geração e regeneração), não só na inicialização. "Modelo padrão" quer dizer que o app não passa `--model`; a configuração do usuário no CLI já fica de fora (`--restricted` no Claude, `--ignore-user-config` no Codex e ambiente por lista de permitidos, D2).
 - **Versão exata, conferida a cada envio:** só Claude Code `2.1.332` e Codex `0.180.0`, sem faixa. Antes de todo envio (`test`, geração e regeneração), no mesmo pedido e com o mesmo executável que fará a chamada, o app lê `--version` (preflight de D2), sem aproveitar `check` anterior, status salvo nem consentimento. O primeiro número de versão da saída, com todo sufixo colado a ele, tem de ser igual ao evidenciado: `2.1.331`, `2.1.333`, `0.180.1`, `2.1.332-beta.1` e `2.1.332.1` são outra versão.
-- **Versão diferente ou ilegível bloqueia o provedor afetado**, inclusive com consentimento salvo, provedor ligado, `connected` anterior ou CLI atualizado depois de habilitar. Saída vazia, sem número de versão ou com código de saída diferente de zero conta como ilegível: status `cli_unsupported`; se `--version` estourar o prazo, vale o código de erro de sempre. Nos dois casos, nenhum texto sai e o modelo não é chamado. A reunião conclui com o motor local, `requested_provider`, `fallback_reason` e `provider_experimental: 0`; a regeneração mantém a ata editada ou de IA (D7). `availability` continua `experimental` e `PUT /active` pode registrar o aceite, mas nada é enviado enquanto a versão divergir. O outro provedor não é afetado.
+- **Versão diferente ou ilegível bloqueia o provedor afetado**, inclusive com consentimento salvo, provedor ligado, `connected` anterior ou CLI atualizado depois de habilitar. Saída vazia, sem número de versão ou com código de saída diferente de zero conta como ilegível: status `cli_unsupported`; se `--version` estourar o prazo, vale o código de erro de sempre. Nos dois casos, nenhum texto sai e o modelo não é chamado. A reunião conclui sem ata, com a IA tentada e o motivo gravados (D14); a regeneração mantém a ata que já existe. `availability` continua `experimental` e `PUT /active` pode registrar o aceite, mas nada é enviado enquanto a versão divergir. O outro provedor não é afetado.
 - A versão exata vale só para `experimental`. O caminho normal (`not_evaluated` e `ready`) mantém os perfis de hoje, e `allow_untested_version=True` continua restrito ao script de avaliação, nunca ao runtime do app.
 - O hash da instrução é constante no código (`EXPERIMENTAL_INSTRUCTION_SHA256`), conferido por teste unitário contra `ata.md`: se `ata.md` mudar, o CI falha e o teste experimental para até nova evidência e nova decisão. `ready` normal continua com a regra da D9 (hash do relatório da QA tem de ser o do `ata.md` atual).
 - A flag vive no `.env` do dono; a sandbox no GitHub permanece com o padrão `not_evaluated` para quem clonar ou baixar.
@@ -403,23 +410,23 @@ As metas são proposta do Arquiteto. O G4 mede o local primeiro e registra o nú
 | Critério verificável do conjunto `experimental` | Claude | ChatGPT (Codex) |
 | --- | --- | --- |
 | Versão aceita (exata) | `2.1.332` | `0.180.0` (hoje, sem a flag, o perfil de código não fixa versão e `check` devolve `cli_unsupported`) |
-| Versão diferente ou ilegível | zero envio e zero chamada ao modelo; `cli_unsupported` (prazo estourado: o código de sempre); fallback local | idem |
+| Versão diferente ou ilegível | zero envio e zero chamada ao modelo; `cli_unsupported` (prazo estourado: o código de sempre); sem ata (D14) | idem |
 | Modelo | padrão do CLI; override vazio | padrão do CLI; override vazio |
 | Instrução | `ata.md` em LF, SHA-256 `2191d569…` | idem |
 | `GET /api/v1/ai` com a flag | `availability: "experimental"` e `consent_version: "2026-12-exp"` no provedor | idem |
 | `check` | aceito; `connected` com a versão exata e a conta certa, senão o código de sempre | idem, incluindo a vigia de eventos de ferramenta do Codex (D2) |
 | `test` e `PUT /active` | no PC, ou celular conforme D11 (senão `403 ai_pc_only`); aceitos com `consent_version: "2026-12-exp"`, `consent_accepted: true` e `training_setting_checked: true`; sem isso, `409 ai_consent_required` | idem |
 | Geração | ata com `provider: "claude"`, `provider_experimental: 1` e rótulo "Gerada por Claude (em teste — qualidade não avaliada)" | idem para `chatgpt` |
-| Falha | fallback local com motivo e exatamente 1 chamada; regeneração mantém ata editada ou de IA (D7) | idem |
+| Falha | sem ata, com motivo e exatamente 1 chamada; regeneração mantém a ata que existe (D7, D14) | idem |
 | Celular pareado | vê o rótulo e o estado, desliga e gera com a IA ligada; ligar, verificar e testar conforme D11 (com o controle pelo celular desligado: `403 ai_pc_only`) | idem |
-| Reversão no PC | `CRAS_AI_EXPERIMENTAL=false` ou remover a linha e reiniciar: `availability: "not_evaluated"`, motor local na chamada seguinte, tela "Ainda não disponível"; `ai_settings`, `ai_provider_status` e `minutes` ficam como estão e são ignorados | idem |
+| Reversão no PC | `CRAS_AI_EXPERIMENTAL=false` ou remover a linha e reiniciar: `availability: "not_evaluated"`, sem ata na chamada seguinte, tela "Ainda não disponível"; `ai_settings`, `ai_provider_status` e `minutes` ficam como estão e são ignorados | idem |
 | Reversão no código | `git revert` do commit da fatia do G3; sem migração para desfazer (a coluna nova é aditiva e fica) | idem |
 
 **Aviso e consentimento do estado experimental:**
 
 - O aviso normal (`2026-12`) e o seu hash **não mudam**. O aviso experimental tem versão própria: `AI_EXPERIMENTAL_CONSENT_VERSION = "2026-12-exp"` (front e back), com hash fixado em `test_frontend_ai_settings.py` na chave `"2026-12-exp"`; nunca substitui a linha antiga do mapa de hashes.
 - O aviso experimental é o mesmo diálogo de D8, com os mesmos itens N1 a N8, os mesmos links de privacidade e de treino, o mesmo foco em "Agora não" e a mesma caixa desmarcada "Conferi a opção de treino da minha conta", **acrescido** de um item no topo: "Em teste — qualidade não avaliada. O Claude ainda não passou na avaliação de qualidade; as atas podem conter erros e servem só para teste." (para o ChatGPT, com o nome do provedor).
-- O servidor só aceita `PUT /api/v1/ai/active` com `consent_version` igual à versão que vale para o estado atual do provedor (`2026-12-exp` em `experimental`, `2026-12` em `ready`), mais `consent_accepted: true` e `training_setting_checked: true`. O motor só usa o provedor se o `consent_version` gravado em `ai_settings` for o da disponibilidade atual e `training_checked_at` existir; se o estado mudar (`experimental` → `not_evaluated`, ou `experimental` → `ready`), a IA volta ao local até um novo aceite na versão nova.
+- O servidor só aceita `PUT /api/v1/ai/active` com `consent_version` igual à versão que vale para o estado atual do provedor (`2026-12-exp` em `experimental`, `2026-12` em `ready`), mais `consent_accepted: true` e `training_setting_checked: true`. O motor só usa o provedor se o `consent_version` gravado em `ai_settings` for o da disponibilidade atual e `training_checked_at` existir; se o estado mudar (`experimental` → `not_evaluated`, ou `experimental` → `ready`), a IA fica desligada até um novo aceite na versão nova.
 - `GET /api/v1/ai` mantém `consent_version: "2026-12"` no topo e acrescenta `consent_version` em cada item de `providers`: `"2026-12-exp"` quando `experimental`, `"2026-12"` nos demais. O corpo de `PUT` não muda de formato.
 - O rótulo permanente é **"Em teste — qualidade não avaliada"**. Ele aparece: no cartão do provedor na aba Ajustes; no resumo quando o provedor experimental está ligado; no diálogo de ligar; na linha de envio de D8 (gravação, importação e regeneração) quando o provedor ativo é experimental, como frase acrescentada sem alterar a frase obrigatória existente; e na tela da ata, no rótulo de origem.
 
@@ -711,6 +718,119 @@ No ChatGPT a pessoa digita na OpenAI o código que o app mostra. No Claude é o 
 - `config.py` e `.env.example` (`CRAS_AI_CLAUDE_LOGIN=false`); `services/ai/claude_login.py` (novo); `routes/ai.py`; `services/ai/contracts.py` e `runtime.py`; `frontend/js/ai-settings.js`, `ai-text.js` e `sw.js`; `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md`, `README.md` e testes. Entra depois das fatias `L1` e `L2`, que tocam os mesmos arquivos; não muda a `R1`.
 - Reescrever o que ainda proíbe o login do Claude: no `spec-kit.yaml`, `SEC-01`, o invariante "Nenhuma rota de login do Claude existe" e as mudanças de teste permitidas; no teste, o dublê passa a aceitar `auth login --claudeai` e continua recusando `logout` e `setup-token`.
 
+### D14. A ata só é gerada com IA (emenda G2, 2026-12-30)
+
+> **Decisão de `@afcc2000`, 30/12/2026:** "a ata NÃO deve ser gerada se não tiver IA conectada. Só deve ser gerada com IA. Caso contrário vai fazer só a transcrição da reunião". Arquitetura na [ADR-0021](../../Docs/adr/0021-a-ata-so-e-gerada-com-ia.md).
+
+**Como ler as seções anteriores:** onde elas dizem "motor local", "ata local" ou "fallback" como resultado de uma geração, vale o que está aqui: nenhuma ata é gerada e a transcrição fica salva, com o motivo. Atas antigas feitas no PC continuam como estão.
+
+#### D14.1 O que conta como IA conectada
+
+"Conectada" é o motor que o servidor usaria **naquele pedido**. Ter feito login não basta.
+
+| Situação | Conta? |
+| --- | --- |
+| Claude ou ChatGPT **ligado** no app, com o aceite da versão atual, a opção de treino conferida e o provedor `ready` ou `experimental` | Sim |
+| `openai_compatible` no `.env`, com modelo e endereço local, ou endereço externo com `CRAS_ALLOW_EXTERNAL_LLM=true` | Sim |
+| Login feito no CLI, mas IA não ligada no app | Não |
+| `openai_compatible` sem modelo, ou externo sem a permissão | Não (a tela continua dizendo "Definido no arquivo de configuração do PC") |
+| Erro ao ler a escolha no banco | Não |
+
+Conectada não garante resposta: sessão vencida, limite ou versão diferente do CLI são **falha** (D14.3).
+
+#### D14.2 Caminhos que hoje geram ata sem IA (conferidos em `8db0fbf`)
+
+| # | Caminho | Hoje | Depois |
+| --- | --- | --- | --- |
+| 1 | Processar gravação ou arquivo importado sem IA (`services/worker.py`, `_generate_minutes`) | Ata do motor local | Só a transcrição, motivo `ai_not_connected` |
+| 2 | IA falha ou resposta reprovada no processamento (`worker._fallback_minutes`) | Ata local | Só a transcrição, com o código do erro |
+| 3 | IA desligada antes de gravar o resultado | Ata local, `turned_off` | Só a transcrição, `turned_off` |
+| 4 | App fechando ou chamada cancelada | Ata local | Só a transcrição, `unknown` |
+| 5 | **Reprocessar** (mesmo processamento) | Apaga a ata e grava outra | Com IA e sucesso, grava a nova; senão mantém a que existe |
+| 6 | **Gerar ata** ou **Gerar a ata de novo** sem IA (`routes/meetings.py`) | Ata local | `409 ai_not_connected`, nada muda |
+| 7 | **Gerar com o motor local** (`engine: "local"`) | Ata local | Removido: o botão sai e a API responde `400 validation_error` |
+| 8 | Gerar de novo com a IA e falhar, sem ata ou com ata local sem edição | Ata local | Sem ata: `not_generated`. Com ata: `kept` |
+| 9 | Falha do `openai_compatible` (`services/minutes.py`) | Ata local por dentro do adaptador | Erro com código, sem ata local |
+
+Exportar não gera ata. O exemplo estático da tela e o `scripts/run_minutes_eval.py` não são geração para o usuário.
+
+#### D14.3 Comportamento
+
+```mermaid
+flowchart LR
+    T["Transcrição pronta"] --> C{"IA conectada?"}
+    C -- não --> S["Salva a transcrição, sem ata<br/>motivo: ai_not_connected"]
+    C -- sim --> G["Uma chamada à IA"]
+    G -- falhou ou reprovou --> F["Salva a transcrição, sem ata<br/>motivo do erro"]
+    G -- ok --> L{"Ainda ligada?"}
+    L -- não --> F
+    L -- sim --> A["Salva a transcrição e a ata"]
+```
+
+| Situação | Estado da reunião | `minutes_skip_reason` |
+| --- | --- | --- |
+| Sem IA conectada | `completed` | `ai_not_connected` |
+| A IA falhou | `completed` | o código de D5 (`session_expired`, `usage_limit`, `timeout`, `invalid_output` e os demais) |
+| A IA foi desligada no meio | `completed` | `turned_off` |
+| Com ata | como hoje | `null` |
+
+Sem IA, a etapa `generating_minutes` não aparece. Não há repetição automática.
+
+#### D14.4 Gerar depois de conectar
+
+- Com IA conectada, a reunião sem ata mostra **Gerar ata**, com a linha de envio de D8: quem participou de uma reunião gravada sem IA não foi avisado.
+- É uma reunião por vez, por clique. Nada é gerado ao conectar, ao abrir o app ou em lote.
+- Sem IA, o botão não aparece; no lugar, **Conectar uma IA**.
+
+#### D14.5 Atas que já existem
+
+- Nenhuma migração apaga ou reescreve ata.
+- Atas feitas no PC continuam para ler, editar e exportar, com o rótulo "Gerada no PC" (e o motivo, se eram de fallback).
+- **Gerar a ata de novo** sem IA: `409 ai_not_connected`, nada muda.
+- **Reprocessar** sem ata nova (sem IA, falha ou reunião sem fala): a ata fica. Como os trechos mudam, saem os vínculos de evidência e de falante com os trechos antigos (o texto, inclusive o nome do responsável, fica), a ata é marcada com `from_previous_transcript` e a tela avisa "Ata feita com a transcrição anterior". Renomear falantes não reescreve essa ata.
+- Reunião que **falhou** no reprocessamento e já tinha ata: mostra o cartão de falha e a ata, para ler, editar e exportar, sem gerar de novo.
+- A edição manual continua como hoje. Reunião sem ata não ganha editor em branco: escrever ata à mão não faz parte desta emenda.
+
+#### D14.6 Textos (o texto final sai no G4, sem perder nenhum item)
+
+| Onde | Texto |
+| --- | --- |
+| Reunião sem ata, sem IA | "Transcrição pronta. A ata só é gerada com IA, e nenhuma está conectada." Botão **Conectar uma IA** (abre **Ajustes**). "Depois de conectar, volte aqui e toque em Gerar ata." |
+| Reunião sem ata, com IA ligada | "Transcrição pronta, sem ata." **Gerar ata** e a linha de envio de D8 |
+| A IA falhou | "A ata não foi gerada. O Claude não respondeu: <motivo>. A transcrição está salva." **Gerar ata** |
+| IA desligada no meio | "A ata não foi gerada porque a IA foi desligada. A transcrição está salva." |
+| Antes de gravar ou importar, sem IA | "Sem IA conectada: você terá só a transcrição, sem ata." |
+| Consentimento de gravação | "... para transcrever e, com IA conectada, gerar a ata" |
+| Histórico, selo e aviso de término sem ata | "Transcrição pronta" no lugar de "Ata pronta" |
+| Ajustes, introdução | "A ata só é escrita com IA. Sem ligar o Claude ou o ChatGPT, o app faz apenas a transcrição." |
+| Ajustes, desligada | "Desligada. As reuniões ficam só com a transcrição, sem ata." |
+| Depois de desligar | "IA desligada. As próximas reuniões ficam só com a transcrição." |
+| Privacidade, "Gerador da ata" sem IA | "Nenhum (sem IA conectada)" |
+
+**Como conectar** (na aba Ajustes, quando nenhum provedor pode ser ligado):
+
+1. no `.env` do PC, `CRAS_AI_EXPERIMENTAL=true` (guia em `Docs/ATA-COM-IA.md`);
+2. entrar na conta: ChatGPT por **Entrar** no app (D12); Claude por **Entrar**, com a opção ligada (D13), ou pelo Claude Code no PC;
+3. **Verificar** e **Ligar**.
+
+#### D14.7 Contratos e dados
+
+```sql
+ALTER TABLE meetings ADD COLUMN minutes_requested_provider TEXT;
+ALTER TABLE meetings ADD COLUMN minutes_skip_reason TEXT;
+ALTER TABLE minutes ADD COLUMN from_previous_transcript INTEGER NOT NULL DEFAULT 0;
+```
+
+- Aditivas e idempotentes no `init_db`. Bancos antigos abrem sem mudança nas atas, e o app antigo ignora as colunas.
+- `MeetingDetailResponse` ganha `minutes_skip_reason` e `minutes_requested_provider`; `MeetingSummaryOut`, `has_minutes`; `MinutesOut`, `from_previous_transcript`. Os campos novos não entram na exportação.
+- `POST .../minutes/regenerate`: `409 ai_not_connected` ("Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata."); `engine` só aceita `"active"`; `outcome` ganha `not_generated`, com `minutes: null`.
+- Ordem dos erros: `404` · `409 already_processing` · `409 minutes_not_ready` · `409 ai_not_connected` · `409 minutes_edited`.
+- `/health` não muda de formato: `local_extractive` com `external_llm_active: false` passa a significar "sem IA"; `openai_compatible` só aparece quando utilizável.
+
+#### D14.8 Transcrição exportável (proposta, pode ser cortada no G2)
+
+Sem ata e com trechos, `GET /export` entrega a transcrição (título, data, participantes e falas; JSON com `minutes: null`; arquivo `transcricao-...`); `404` só sem trechos. Na tela, copiar e exportar a transcrição. Sem isso, quem fica sem IA só lê a transcrição dentro do app.
+
 ## Decisões e alternativas descartadas
 
 | # | Decisão | Alternativa descartada e motivo |
@@ -727,17 +847,18 @@ No ChatGPT a pessoa digita na OpenAI o código que o app mostra. No Claude é o 
 | 10 | Controle pelo celular ativado no PC, só por HTTPS na própria origem ([ADR-0018](../../Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md)) | **Qualquer sessão pareada:** aberto por padrão para quem clonar o repositório. **PIN por ação:** atrito e mais um segredo. **Sessão por aparelho antes de liberar:** melhor defesa, mas muda toda a autenticação. **HTTP na LAN:** sem cifra |
 | 11 | Entrar no ChatGPT pelo app, pelo código do `codex app-server` ([ADR-0019](../../Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md); a parte do Claude foi revista pela 12) | **Repassar o link e o código do Claude:** contra o texto atual da Anthropic. **Sign in with ChatGPT no app:** o app guardaria o token. **`codex login --device-auth`:** obriga a ler texto feito para pessoas e, na versão 0.180.0, apaga o login atual antes de pedir o código. **Só acesso remoto ao PC:** não atende o pedido no ChatGPT, onde há caminho oficial dentro do app |
 | 12 | Login do Claude iniciado pelo app, pelo `claude auth login` oficial, desligado por padrão, com o risco aceito pelo dono ([ADR-0020](../../Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md)) | **OAuth próprio:** vetado, e o app receberia o token. **`claude setup-token`:** imprime um token de um ano que o app teria de capturar e guardar. **Terminal web:** vira comando remoto no PC. **Só retorno automático em `127.0.0.1`:** não funciona no celular. **Só acesso remoto ao PC:** continua existindo, mas o dono pediu o botão |
+| 13 | Sem IA conectada, ou com falha dela, não há ata: só a transcrição ([ADR-0021](../../Docs/adr/0021-a-ata-so-e-gerada-com-ia.md), decisão do dono em 30/12) | **Manter o motor local como reserva:** contraria a decisão. **Gerar e marcar como rascunho:** continua sendo ata sem IA. **Repetir a chamada sozinho:** gasta o limite da conta e envia de novo sem pedido. **Gerar em lote ao conectar:** envia reuniões antigas sem o dono escolher |
 
 ## Cobertura dos critérios de aceite
 
 | CA | Decisão | Como verificar |
 | --- | --- | --- |
-| **CA-ATA-01** | D1, D6: sem linha em `ai_settings`, motor local | Unitário e E2E com banco novo e rede bloqueada; Privacidade mostra processamento local |
+| **CA-ATA-01** | D1, D6, D14: sem linha em `ai_settings`, nenhuma ata | Unitário e E2E com banco novo e rede bloqueada: transcrição sem ata; Privacidade mostra processamento local |
 | **CA-ATA-02** | D5, D8 | API com valores-isca; tela em `390x844` e desktop com cada estado simulado |
-| **CA-ATA-03** | D7: `epoch` e motor por pedido | Desligar e gerar: contador do dublê não muda; também durante a chamada |
+| **CA-ATA-03** | D7: `epoch` e motor por pedido | Desligar e gerar: contador do dublê não muda e a reunião fica sem ata; também durante a chamada |
 | **CA-ATA-04** | D5, D8 | `PUT` sem aceite, sem a conferência da opção de treino ou com versão antiga: `409` e nada gravado, nos dois provedores; "Agora não" sem efeito |
 | **CA-ATA-05** | D5, D6 | E2E com dublê por provedor; exportação com as mesmas chaves de antes; manual com conta real |
-| **CA-ATA-06** | D5, D7 | Um teste por código de erro: reunião conclui, motor local, motivo na tela, exatamente 1 chamada |
+| **CA-ATA-06** | D5, D7 | Um teste por código de erro: reunião conclui com transcrição e sem ata, motivo na tela, exatamente 1 chamada |
 | **CA-ATA-07** | D7 (leitura registrada em Pontos de atenção, item 3) | Os 5 casos da tabela; texto comparado byte a byte |
 | **CA-ATA-08** | D4 | Teste por regra, com resposta inventada; avaliação D9 com 0 sem suporte |
 | **CA-ATA-09** | D9 | Relatório versionado no G4 e comando que refaz as métricas sem chamar a IA |
@@ -746,11 +867,11 @@ No ChatGPT a pessoa digita na OpenAI o código que o app mostra. No Claude é o 
 | **CA-ATA-12** | D2, D3 | Executável falso no Windows; contagem de processos depois de timeout, cancelamento e desligamento |
 | **CA-ATA-13** | D8, RF-13 | Revisão de textos e teste estático das frases obrigatórias, inclusive a da opção de treino para cada provedor |
 | **CA-ATA-14** | D8 | `verify-frontend-static.ps1`; teclado, leitor de tela e `360x800` a `430x932` |
-| **CA-ATA-15** | D10, RF-12 | `CRAS_AI_EXPERIMENTAL` ausente ou `false`: `GET /ai` com os dois `not_evaluated` e `PUT`/`test` `409 ai_not_available`; flag `true` com modelo padrão e hash de `ata.md` conferido: `availability: "experimental"` nos dois; modelo sobrescrito (só no provedor afetado) ou hash divergente (nos dois), mesmo com consentimento salvo: `not_evaluated`, motor local e zero chamadas; a flag nunca gera `ready` |
+| **CA-ATA-15** | D10, RF-12 | `CRAS_AI_EXPERIMENTAL` ausente ou `false`: `GET /ai` com os dois `not_evaluated` e `PUT`/`test` `409 ai_not_available`; flag `true` com modelo padrão e hash de `ata.md` conferido: `availability: "experimental"` nos dois; modelo sobrescrito (só no provedor afetado) ou hash divergente (nos dois), mesmo com consentimento salvo: `not_evaluated`, sem ata e zero chamadas; a flag nunca gera `ready` |
 | **CA-ATA-16** | D8, D10, RF-03 | Experimental exige `PUT` no PC com `consent_version: "2026-12-exp"`, aceite e caixa de treino; falta, versão antiga ou a versão normal `2026-12`: `409 ai_consent_required` e nada gravado; o aviso experimental tem os itens N1–N8 mais o item de teste e hash fixado; cartão, resumo e diálogo mostram "Em teste — qualidade não avaliada"; com o controle pelo celular desligado (padrão), o celular não liga, não verifica e não testa (`403 ai_pc_only`) e vê o rótulo |
-| **CA-ATA-17** | D6, D7, D8, D10, RF-06, RF-07, RF-09, RF-10 | Geração e regeneração com experimental gravam `provider` e `provider_experimental: 1` (e `0` no local/fallback); a tela mostra "Gerada por Claude (em teste — qualidade não avaliada)" e mantém edição e sufixo; falha mantém ata editada ou de IA e exatamente 1 chamada; exportação JSON com as mesmas chaves de antes |
-| **CA-ATA-18** | D10, RF-12, RF-13 | Desligar a flag e reiniciar: `not_evaluated` nos dois, motor local na chamada seguinte e `ai_settings`/`ai_provider_status`/`minutes` intactos; `git revert` da fatia desfaz código, textos e testes sem migração destrutiva; os três documentos e `test_ai_docs.py` com "Em teste — qualidade não avaliada" e sem afirmar qualidade aprovada; D9 e `ready` inalterados |
-| **CA-ATA-19** | D2, D7, D10, RF-03, RF-07, RF-12 | Com flag, consentimento `2026-12-exp` salvo e o provedor ligado, CLI falso por provedor. **Aceitos:** só `2.1.332` e `0.180.0`. **Bloqueados:** `2.1.331`, `2.1.333`, `0.180.1`, as mesmas versões com sufixo (`-beta.1`, `.1`), saída vazia ou sem número, código de saída diferente de zero, `--version` sem responder no prazo e versão trocada entre duas gerações (habilitou, depois atualizou). Em `test`, geração e regeneração o dublê registra zero chamadas ao modelo; a geração conclui no local com `requested_provider`, `fallback_reason` e `provider_experimental: 0`, e a ata editada ou de IA é mantida. Modelo sobrescrito ou `ata.md` alterado depois de habilitar: zero chamadas. Com a flag desligada, os testes de versão de hoje passam sem mudança |
+| **CA-ATA-17** | D6, D7, D8, D10, RF-06, RF-07, RF-09, RF-10 | Geração e regeneração com experimental gravam `provider` e `provider_experimental: 1` (e `0` fora dele); a tela mostra "Gerada por Claude (em teste — qualidade não avaliada)" e mantém edição e sufixo; falha mantém a ata que existe e há exatamente 1 chamada; exportação JSON com as mesmas chaves de antes |
+| **CA-ATA-18** | D10, RF-12, RF-13 | Desligar a flag e reiniciar: `not_evaluated` nos dois, sem ata na chamada seguinte e `ai_settings`/`ai_provider_status`/`minutes` intactos; `git revert` da fatia desfaz código, textos e testes sem migração destrutiva; os três documentos e `test_ai_docs.py` com "Em teste — qualidade não avaliada" e sem afirmar qualidade aprovada; D9 e `ready` inalterados |
+| **CA-ATA-19** | D2, D7, D10, RF-03, RF-07, RF-12 | Com flag, consentimento `2026-12-exp` salvo e o provedor ligado, CLI falso por provedor. **Aceitos:** só `2.1.332` e `0.180.0`. **Bloqueados:** `2.1.331`, `2.1.333`, `0.180.1`, as mesmas versões com sufixo (`-beta.1`, `.1`), saída vazia ou sem número, código de saída diferente de zero, `--version` sem responder no prazo e versão trocada entre duas gerações (habilitou, depois atualizou). Em `test`, geração e regeneração o dublê registra zero chamadas ao modelo; a reunião conclui sem ata, com a IA tentada e o motivo gravados, e a ata que já existe é mantida. Modelo sobrescrito ou `ata.md` alterado depois de habilitar: zero chamadas. Com a flag desligada, os testes de versão de hoje passam sem mudança |
 | **CA-ATA-20** | D11, RF-11 | **Padrão fechado.** `CRAS_AI_REMOTE_CONTROL` ausente, `false` ou inválido: celular pareado por HTTPS recebe `403 ai_pc_only` em `check`, `test` e `PUT`; `GET` traz `can_manage: false` e `remote_disabled`; zero chamadas ao dublê; banco anterior à emenda abre, ganha a coluna e mantém a escolha |
 | **CA-ATA-21** | D11, RF-11, RF-14 | **Caminho feliz.** Flag, token, HTTPS por proxy local e mesma origem: `check`, `PUT` com aceite e `test` respondem como no PC, nos dois provedores; `consent_origin: "paired"`; `DELETE` desliga. Teste de API com dublê, incluindo um com Uvicorn real iniciado como no `start-local.ps1` |
 | **CA-ATA-22** | D11 | **Uma recusa por condição:** sem sessão, `401`. Sem token configurado; HTTP com `X-Forwarded-Proto: https` forjado por cliente fora do loopback; `Origin` diferente, inclusive liberada no CORS; `Origin` ausente em `POST`/`PUT`; `Sec-Fetch-Site: cross-site`; sem `X-Cras-Local`; com `Tailscale-Funnel-Request`: `403 ai_pc_only`, nada gravado, zero chamadas e o motivo certo no `GET` |
@@ -763,7 +884,7 @@ No ChatGPT a pessoa digita na OpenAI o código que o app mostra. No Claude é o 
 | **CA-ATA-29** | D12, D11 | **Recusas, sem processo iniciado:** sem sessão `401`; cada condição da D11 ausente `403 ai_pc_only`; `not_evaluated` `409 ai_not_available`; motor fixado no `.env` `409 ai_managed_by_env`; conta conectada `409 ai_already_connected`; segundo login `409 ai_login_in_progress`; o `POST` conta no limite de 10 em 60 s; **Verificar** não apaga `session_expired` |
 | **CA-ATA-30** | D12, D3, RF-SEG-02 | **Sem vazamento:** valores-isca de código, link, token e `auth.json` não aparecem em log, banco, arquivo criado pelo app, exportação nem resposta a quem não pode controlar; o app não abre `auth.json`; o dublê recebe só `initialize`, `initialized`, `account/login/start` (`chatgptDeviceCode`) e `account/login/cancel`, nunca logout |
 | **CA-ATA-31** | D12 | **Fim do login:** link diferente do oficial vira `failed` e nada é mostrado; aos 15 min (relógio falso) vira `expired`; cancelar e fechar o app encerram o processo, sem órfão; em `failed`, `expired` e `canceled`, o login que o PC já tinha não é tocado |
-| **CA-ATA-32** | D12, D7, RF-14 | **Troca de conta:** com o ChatGPT ligado e `session_expired`, começar o login desliga (`epoch` + 1) e apaga o aceite; a geração seguinte é local; só **Ligar** com o aviso e a caixa de treino volta a enviar |
+| **CA-ATA-32** | D12, D7, RF-14 | **Troca de conta:** com o ChatGPT ligado e `session_expired`, começar o login desliga (`epoch` + 1) e apaga o aceite; a geração seguinte fica sem ata; só **Ligar** com o aviso e a caixa de treino volta a enviar |
 | **CA-ATA-33** | D13, RF-16 | **Claude com a opção desligada (padrão):** `CRAS_AI_CLAUDE_LOGIN` ausente, `false` ou inválido: `can_login: false`, não há botão, os `POST` respondem `409 ai_login_disabled` e o CLI falso nunca recebe `auth login`; em `not_logged_in` e `session_expired` a tela mostra o texto da D12; de `360x800` a `430x932`, o fluxo do ChatGPT cabe na tela, com alvos de 44 px |
 | **CA-ATA-34** | D12 | **Celular real (manual, `@afcc2000`):** ChatGPT: ativar o login por código na conta, **Entrar**, digitar o código, **Verificar**, **Ligar**, **Testar** e gerar uma ata fictícia. Claude: entrar pelo roteiro de acesso remoto e **Verificar**. Registro na #105, sem conta, código, endereço ou token |
 | **CA-ATA-35** | D13, RF-16 | **Login do Claude:** com CLI falso e a opção ligada, em `not_logged_in`, pelo PC e pelo celular nas condições da D11: `POST` devolve o link oficial; enviar o código faz o dublê terminar; `GET` vira `succeeded`; **Verificar** dá `connected`; a IA segue desligada até **Ligar** com o aviso |
@@ -772,8 +893,18 @@ No ChatGPT a pessoa digita na OpenAI o código que o app mostra. No Claude é o 
 | **CA-ATA-38** | D13 | **Fim do login:** link fora da lista vira `failed` e nada é mostrado; formato inválido `422` sem nada escrito no CLI; código recusado vira `code_rejected`; 15 min vira `expired`; cancelar e fechar o app encerram o processo; o login que o PC já tinha não é tocado |
 | **CA-ATA-39** | D13, RF-14 | **Troca de conta e sessão vencida:** com o Claude ligado e `session_expired`, começar o login desliga e apaga o aceite; **Verificar** não apaga `session_expired`; a tela mostra o aviso de risco antes do botão |
 | **CA-ATA-40** | D13 | **Conta real (manual, `@afcc2000`):** no PC e no celular pelo endereço https: ligar a opção, **Entrar**, autorizar, colar o código, **Verificar**, **Ligar**, **Testar** e gerar uma ata fictícia. Prova o que não foi testado. Registro na #105, sem conta, código, endereço ou token |
+| **CA-ATA-41** | D14, RF-18 | Sem IA, gravação e arquivo importado: reunião `completed`, transcrição, nenhuma linha em `minutes`, zero chamadas, motivo `ai_not_connected`, sem etapa `generating_minutes` |
+| **CA-ATA-42** | D14, RF-09, RF-18 | Cada falha da IA, inclusive desligar no meio e fechar o app: transcrição salva, sem ata, motivo gravado, exatamente 1 chamada |
+| **CA-ATA-43** | D14, RF-18 | Gerar ou gerar de novo sem IA: `409 ai_not_connected`, nada gravado; `engine: "local"` vira `400 validation_error` |
+| **CA-ATA-44** | D14, D7, RF-10, RF-21 | Falha ao gerar de novo: sem ata, `not_generated`; com ata, `kept`, texto igual byte a byte |
+| **CA-ATA-45** | D14, RF-20 | Conectar depois: nada é enviado sem o clique; **Gerar ata** cria a ata e limpa o motivo |
+| **CA-ATA-46** | D14, RF-21 | Banco antigo migra sem mudar atas; reprocessar sem IA, com falha ou sem fala mantém a ata, marcada como da transcrição anterior |
+| **CA-ATA-47** | D14, RF-18 | `openai_compatible` com erro ou bloqueado: nenhuma ata local |
+| **CA-ATA-48** | D14, RF-19 | Textos de D14.6, **Conectar uma IA**, aviso antes de gravar e importar, "Transcrição pronta", sem botão do motor local; `360x800` a `430x932`, alvos de 44 px, `role="status"` |
+| **CA-ATA-49** | D14.8, RF-22 | Exportar a transcrição sem ata (Markdown e JSON); `404` sem trechos. Sai se o G2 cortar a RF-22 |
+| **CA-ATA-50** | D14 | **Manual, `@afcc2000`, no PC dele:** sem IA sai só a transcrição; conectar pelo app, **Gerar ata** e conferir. Registro na #105, sem conta, código ou token |
 
-Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental (mesmos fluxos de D2 a D8); os CA-ATA-15 a CA-ATA-19 cobrem o que é específico do caminho experimental; os CA-ATA-20 a CA-ATA-27, o controle pelo celular; os CA-ATA-28 a CA-ATA-34, o login; os CA-ATA-35 a CA-ATA-40, o login do Claude.
+Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental (mesmos fluxos de D2 a D8); os CA-ATA-15 a CA-ATA-19 cobrem o que é específico do caminho experimental; os CA-ATA-20 a CA-ATA-27, o controle pelo celular; os CA-ATA-28 a CA-ATA-34, o login; os CA-ATA-35 a CA-ATA-40, o login do Claude; os CA-ATA-41 a CA-ATA-50, a D14. **Onde um critério anterior esperar ata do motor local, vale a D14.**
 
 ## Pontos de atenção
 
@@ -804,6 +935,13 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 25. **Limites do caminho do ChatGPT.** A OpenAI permite a autenticação do `app-server` em app local ou *open source*, mas recomenda migrar para o Sign in with ChatGPT e proíbe o uso em serviço comercial ou hospedado. Se o app for hospedado ou vendido, este login sai. O login por código é beta e precisa ser ativado na conta.
 26. **Login do Claude pelo app contra o texto da Anthropic (aceito pelo dono, não permitido).** **Política:** trechos citados na D13. **Conflito:** o app oferece o login do Claude.ai e leva o código de uso único ao CLI. **Decisão:** `@afcc2000`, 29/12/2026: "Aceito o risco. É para colocar". **O que o aceite não cobre:** não é autorização da Anthropic e não protege a conta nem a assinatura. **Opções se algo mudar:** desligar a opção; pedir autorização escrita à Anthropic; retirar o botão.
 27. **Intent e repositório público.** **Política:** o intent admite o login pela interface "se permitido" (RF-ATA-05) e põe fora de escopo oferecer login de assinatura a terceiros. **Conflito:** não é permitido pelo texto, e quem clonar o app pode ligar a opção na própria conta. **Opções:** (a) manter só na sandbox e decidir de novo antes de `main`/G5, como no ponto 13 (assumida por esta emenda); (b) levar para `main` com a opção desligada; (c) manter fora do repositório público. O `intent.md` não foi alterado: é do Produto.
+28. **Ordem de entrega: a decisão sozinha deixa o app sem ata.** Hoje quem não é técnico não conecta uma IA só pelo app: a `L2` ainda não entrou na sandbox (a `L1`, PR #250, entrou em 30/12). A D14 só entra depois da `L2` integrada e de o dono conectar uma IA pelo app no PC dele e gerar uma ata (plan §10). **Alternativa:** entrar agora e conectar pelo login no Claude Code ou no Codex do PC; serve para quem usa o terminal e foi descartada como padrão.
+29. **D10 (padrão desligado) contra a decisão de 30/12.** **Política:** D10, ADR-0015 e item 13: os provedores são `not_evaluated` e a flag nasce `false`. **Conflito:** com isso, uma instalação nova ou um clone público só transcreve, mesmo que a pessoa tenha conta. **Opções:** (a) **recomendada para a sandbox:** aceitar, com a tela explicando como ligar a flag; (b) concluir a `M1` e chegar a `ready` antes da `main`; (c) ligar a flag por padrão: rejeitada, afrouxa a D10 e o `CA-ATA-09`. Antes de `main`/G5, `@afcc2000` decide.
+30. **CLI que se atualiza sozinho para a ata.** Conferido em 30/12 neste PC: `claude` `2.1.332` e `codex` `0.180.0`, as únicas versões aceitas no estado experimental. Depois de uma atualização automática, as reuniões passam a ficar sem ata (antes caíam na ata local). A tela mostra o motivo; versão nova exige evidência e emenda (D10).
+31. **Reuniões antigas e LGPD.** Gerar ata depois envia falas de quem não foi avisado sobre IA na gravação. A linha de envio de D8 fica junto do botão; não há geração em lote.
+32. **Exportar a transcrição é extra** (RF-22, D14.8): não foi pedido com essas palavras. **Opções:** (a) **recomendada:** incluir, para a transcrição não ficar presa no app; (b) cortar: saem o `CA-ATA-49` e as linhas correspondentes do plano.
+33. **Intent alterado por este PR.** O `intent.md` é do Produto; a emenda foi pedida pelo Maestro para registrar a decisão do dono. **Conflito:** o intent aprovado dizia motor local como padrão e plano B (RF-ATA-01 e 10, CA-ATA-01, 03, 06 e 07). A decisão de 30/12 prevalece; o G2 confirma.
+34. **G2 e G3 no mesmo PR.** **Política:** o plano só começa com a spec mergeada. **Conflito:** o pedido quer spec e plano juntos. **Opções:** (a) **assumida:** commits separados; o plano só vale depois do aceite da D14, e mudança na spec refaz o plano; (b) dividir em dois PRs.
 
 ## Perguntas abertas do intent
 
@@ -813,14 +951,15 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 | 2 | Contrato, health e banco | **Respondida:** D5, D6 e ADR-0013. Migração aditiva |
 | 3 | Política e credenciais | **Respondida por `@afcc2000` em 23/12/2026:** CLI oficial, fora do app, nos dois provedores (D2). Risco de política aceito pelo dono da conta; avisos em D8. Emenda G2 de 29/12 (D12): no ChatGPT o app passa a iniciar o login do CLI oficial. D13: no Claude também, desligado por padrão e com o risco aceito pelo dono |
 | 4 | Celular pareado | **Respondida:** D8, revista pela D11 (emenda G2 de 29/12): ligar, verificar e testar também pelo celular pareado, com as condições da D11 |
-| 5 | Fallback e edição | **Respondida:** D7 |
+| 5 | Fallback e edição | **Respondida:** D7, revista pela D14 |
 | 6 | Configuração e status | **Respondida:** D5 a D8. Offline: a aba mostra o último estado e bloqueia as ações, como as demais |
 | 7 | Testes e avaliação | **Respondida:** D9. A execução real é do G4, com a conta do dono. Emenda G2: rodada 1 feita em 24/12 (isolamento 2/2 e 10/10 respostas válidas por provedor, sem nota de qualidade); rodadas 2 e 3 dispensadas pelo dono em 25/12 para o teste experimental (D10); a avaliação completa continua exigida para `ready` |
 | 8 | Liberação experimental | **Respondida por `@afcc2000` em 25/12 e 29/12/2026:** Claude e ChatGPT em caráter experimental na sandbox, para testar no PC e pelo celular pareado, sem declarar qualidade aprovada; D10 e ADR-0015 |
+| 9 | Sem IA conectada | **Respondida por `@afcc2000` em 30/12/2026:** só a transcrição, sem ata (D14, ADR-0021) |
 
 ## Risco
 
-**Alto (`risk:high`).** Dado pessoal de terceiros sai do PC, a integração usa a conta do dono, há migração aditiva e a política dos provedores não é conclusiva para este uso. O padrão local, o aceite explícito e o desligamento imediato limitam o alcance. A emenda G2 mantém o risco alto: o estado experimental envia dado pessoal de terceiros à conta do dono sem qualidade medida, com aviso próprio, padrão desligado e reversão pela flag; esta emenda é só documento e não altera código, testes, banco, contas ou servidores. A D11 também é `risk:high`: toca autorização e permite dar, em outro aparelho, o aceite para enviar dado de terceiros; nasce desligada, exige HTTPS e se desfaz pela flag. A D12 é `risk:high`: o app passa a iniciar autenticação de conta, com risco de troca de conta. A D13 é `risk:high`: autenticação contra o texto do provedor, com risco de perder a conta e a assinatura.
+**Alto (`risk:high`).** Dado pessoal de terceiros sai do PC, a integração usa a conta do dono, há migração aditiva e a política dos provedores não é conclusiva para este uso. O padrão sem envio, o aceite explícito e o desligamento imediato limitam o alcance. A emenda G2 mantém o risco alto: o estado experimental envia dado pessoal de terceiros à conta do dono sem qualidade medida, com aviso próprio, padrão desligado e reversão pela flag; esta emenda é só documento e não altera código, testes, banco, contas ou servidores. A D11 também é `risk:high`: toca autorização e permite dar, em outro aparelho, o aceite para enviar dado de terceiros; nasce desligada, exige HTTPS e se desfaz pela flag. A D12 é `risk:high`: o app passa a iniciar autenticação de conta, com risco de troca de conta. A D13 é `risk:high`: autenticação contra o texto do provedor, com risco de perder a conta e a assinatura. A D14 é `risk:high`: migração de dados, troca do comportamento de fábrica e risco de o app ficar sem ata até haver uma IA conectada.
 
 ## Esforço
 
@@ -832,4 +971,5 @@ Os CA-ATA-01 a CA-ATA-14 continuam valendo integralmente no estado experimental 
 - A D11 também não muda o número: entra no G3 como uma fatia própria.
 - A D12 mantém 4: mais uma fatia, com um protocolo novo (`app-server`) usado em três métodos.
 - A D13 mantém 4: reaproveita o contrato e a tela da D12; mais uma fatia de servidor e uma de tela.
+- A D14 mantém 4: uma fatia de servidor e uma de tela, com três colunas aditivas.
 - `intent/BACKLOG.md` não foi alterado: a atualização é do Produto.
