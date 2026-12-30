@@ -170,9 +170,9 @@
 
 ## Histórico recente
 
-- **2026-12-30 (`ata-ia-assinatura`, ajuste G3 da `C1`: liberação em teste, risco alto).** O Dev-1 apontou que o `CRAS_AI_CLAUDE_LOGIN=false` mandado para o `.env.example` (§9.3) quebra `test_env_example_matches_settings_without_secrets`. `plan.md` §9.5 e `spec-kit.yaml` liberam só a linha `"CRAS_AI_CLAUDE_LOGIN": "false"` em `PLAN_DEFAULTS`; nenhuma asserção muda. O arquivo já estava na lista da `C1` e não foi achado outro faltando. PR draft, sem código e sem merge.
-
 - **2026-12-30 (`ata-ia-assinatura`, ajuste G3 da `N1`: arquivos que faltavam, risco alto).** O Dev-1 apontou dois arquivos fora da lista da `N1`: `tests/unit/test_db_and_lgpd.py` (colunas novas e esquemas antigos) e `Docs/avaliacoes/ata-ia/local.json` (só regeneração, pelo campo `from_previous_transcript`). `plan.md` §10 e `spec-kit.yaml` passam a listá-los e explicitam duas liberações em `test_eta_and_unseen.py` e `test_ai_contracts.py`. Sem mudar escopo, contratos, RF ou CA. Nenhuma outra fatia em paralelo os toca. PR draft, sem código e sem merge.
+
+- **2026-12-30 (`ata-ia-assinatura`, ajuste G3 da `C1`: liberação em teste, risco alto).** O Dev-1 apontou que o `CRAS_AI_CLAUDE_LOGIN=false` mandado para o `.env.example` (§9.3) quebra `test_env_example_matches_settings_without_secrets`. `plan.md` §9.5 e `spec-kit.yaml` liberam só a linha `"CRAS_AI_CLAUDE_LOGIN": "false"` em `PLAN_DEFAULTS`; nenhuma asserção muda. O arquivo já estava na lista da `C1` e não foi achado outro faltando. PR draft, sem código e sem merge.
 
 - **2026-12-30 (`ata-ia-assinatura`, `L2`: tela e guia do login do ChatGPT, risco alto).** [PR #255](https://github.com/afcc2000/cras-atas/pull/255) (draft, `feat/ata-ia-l2` → `sandbox/visual-liquid-glass`): tela do código, polling de 3 s só na aba Ajustes, textos e guia; estado só em memória, sem link/código em storage. Correção do `qa:fail`: releituras tardias (`reloadState()`) não reabrem a tela nem religam o polling depois de `leave()`, com teste de navegador `test_late_refusal_after_leaving_settings_never_polls_login` (falha antes, passa depois). Cache do Service Worker em `cras-atas-shell-v40` (desvio do v30 por guardas antigas de `v3`). Teste instável de shutdown corrigido com `watch.wait_dead(5)` em `tests/unit/test_ai_login.py`. CI do head final em andamento; sem merge.
 
