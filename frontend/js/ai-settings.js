@@ -279,6 +279,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     claudeLogin: null,
     claudeLoginTimer: null,
     claudeLoginSeq: 0,
+    claudeLoginSubmitSeq: 0,
     claudeLoginStarting: false,
     claudeLoginCanceling: false,
     claudeLoginSubmitting: false,
@@ -407,8 +408,11 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       ]));
     } else if (!data.canManage) {
       nodes.push(el("p", { className: "field-hint", text: T.claudeLoginWaiting }));
+    } else {
+      // Se o link oficial não passou na conferência do cliente, não abre o campo sem destino.
+      nodes.push(el("p", { className: "field-hint", text: T.claudeLoginFailed }));
     }
-    if (data.canManage) {
+    if (showLink) {
       const inputId = "ai-claude-login-code";
       const input = el("input", {
         className: "ai-login-code-input",
@@ -873,6 +877,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     const seq = isClaude ? ++state.claudeLoginSeq : ++state.loginSeq;
     if (isClaude) {
       state.claudeLoginStarting = true;
+      state.claudeLoginSubmitSeq += 1;
+      state.claudeLoginSubmitting = false;
       clearClaudeLoginCode();
     } else {
       state.loginStarting = true;
@@ -919,7 +925,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       return;
     }
     const session = state.session;
-    const seq = ++state.claudeLoginSeq;
+    const submitSeq = ++state.claudeLoginSubmitSeq;
     state.claudeLoginSubmitting = true;
     clearClaudeLoginCode();
     clearMessages();
@@ -927,29 +933,35 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     render();
     try {
       const raw = await callApi(() => api.sendClaudeLoginCode(current.loginId, code));
-      if (session !== state.session || seq !== state.claudeLoginSeq) {
+      if (session !== state.session || submitSeq !== state.claudeLoginSubmitSeq) {
         return;
       }
       applyClaudeLogin(raw);
     } catch (error) {
-      if (session !== state.session || seq !== state.claudeLoginSeq) {
+      if (session !== state.session || submitSeq !== state.claudeLoginSubmitSeq) {
         return;
       }
       state.claudeLoginSubmitting = false;
+      const sameAttempt = Boolean(
+        state.claudeLogin
+        && state.claudeLogin.state === "pending"
+        && state.claudeLogin.loginId === current.loginId,
+      );
       if (error && error.status === 422) {
-        showError(T.claudeLoginInvalidCode);
+        if (sameAttempt) {
+          showError(T.claudeLoginInvalidCode);
+        }
       } else if (error && error.code === "ai_login_not_pending") {
         showError(errorText(error));
         reloadState();
-        recoverClaudeLogin();
       } else {
         showError(errorText(error));
       }
     } finally {
-      if (session === state.session && (!state.claudeLogin || state.claudeLogin.state !== "pending")) {
-        state.claudeLoginSubmitting = false;
-      }
-      if (session === state.session) {
+      if (session === state.session && submitSeq === state.claudeLoginSubmitSeq) {
+        if (!state.claudeLogin || state.claudeLogin.state !== "pending") {
+          state.claudeLoginSubmitting = false;
+        }
         render();
       }
     }
@@ -967,6 +979,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     const seq = isClaude ? ++state.claudeLoginSeq : ++state.loginSeq;
     if (isClaude) {
       state.claudeLoginCanceling = true;
+      state.claudeLoginSubmitSeq += 1;
+      state.claudeLoginSubmitting = false;
       clearClaudeLoginCode();
     } else {
       state.loginCanceling = true;
@@ -1373,6 +1387,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     state.viewOpen = false;
     state.loginSeq += 1;
     state.claudeLoginSeq += 1;
+    state.claudeLoginSubmitSeq += 1;
+    state.claudeLoginSubmitting = false;
     clearClaudeLoginCode();
     stopLoginPolling();
     stopClaudeLoginPolling();
@@ -1400,6 +1416,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     state.claudeLoginCanceling = false;
     state.claudeLoginSubmitting = false;
     state.claudeLoginSeq += 1;
+    state.claudeLoginSubmitSeq += 1;
     state.data = null;
     state.stale = false;
     clearMessages();

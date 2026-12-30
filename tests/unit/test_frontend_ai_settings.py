@@ -918,6 +918,8 @@ def test_claude_login_code_is_never_stored() -> None:
         'autocapitalize: "off"',
         'spellcheck: "false"',
         "isOfficialClaudeLoginUrl(login.verificationUrl)",
+        "T.claudeLoginFailed",
+        "if (showLink)",
         "T.claudeLoginCodeWarning",
         "T.claudeLoginChecking",
     ):
@@ -929,15 +931,21 @@ def test_claude_login_code_is_never_stored() -> None:
     assert "clearClaudeLoginCode();" in submit
     assert "error.status === 422" in submit
     assert 'error.code === "ai_login_not_pending"' in submit
+    assert "claudeLoginSubmitSeq" in submit
+    assert "claudeLoginSeq" not in submit
+    assert "recoverClaudeLogin()" not in submit
 
     # Polling do Claude para em leave() e reset() e não apaga o que foi digitado.
     leave = _function_body(AI_SETTINGS, "function leave()")
     assert "stopClaudeLoginPolling();" in leave
     assert "clearClaudeLoginCode();" in leave
+    assert "state.claudeLoginSubmitSeq += 1;" in leave
+    assert "state.claudeLoginSubmitting = false;" in leave
     reset = _function_body(AI_SETTINGS, "function reset()")
     assert "stopClaudeLoginPolling();" in reset
     assert "clearClaudeLoginCode();" in reset
     assert "state.claudeLogin = null;" in reset
+    assert "state.claudeLoginSubmitSeq += 1;" in reset
     apply_claude = _function_body(AI_SETTINGS, "function applyClaudeLogin(raw)")
     assert "previous.loginId !== next.loginId" in apply_claude
     assert "clearClaudeLoginCode();" in apply_claude
