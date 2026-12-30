@@ -78,7 +78,8 @@ amendment_g3_ai_only:
   decisions: [D14]
   spec_changed: true
   base_branch: "sandbox/visual-liquid-glass"
-  base_sha: "a508b36f3853bee3e813289c596dd11030c9b2cd"
+  base_sha: "c3a81a7ba4d712661ae46be8fe00687edd232dca"
+  correction: "30/12: a N1 ganha test_db_and_lgpd.py e a regeneracao de local.json, com liberacoes explicitas em test_eta_and_unseen.py e test_ai_contracts.py; escopo, contratos, RF e CA iguais"
   target_branch: "sandbox/visual-liquid-glass"
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
@@ -86,7 +87,7 @@ amendment_g3_ai_only:
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-30T09:16:21-03:00"
+locked_at: "2026-12-30T14:25:00-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -772,7 +773,7 @@ experimental_contract:
     waived: "rodadas 2 e 3, so para o teste pessoal na sandbox: https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880"
     rule: "ready continua exigindo a D9 inteira; o teste nao conta como rodada nem como relatorio"
     unchanged: ["scripts/run_minutes_eval.py", "tests/fixtures/minutes_eval/**", "PROVIDER_PROFILES"]
-    local_report: "Docs/avaliacoes/ata-ia/local.json muda so na regeneracao mecanica da X1 (ver X1.regenerated_files); nao e rodada nem relatorio novo"
+    local_report: "Docs/avaliacoes/ata-ia/local.json muda so nas regeneracoes mecanicas da X1 e da N1 (ver regenerated_files de cada uma); nao e rodada nem relatorio novo"
   owner_test:
     guide: "plan.md 5.4, teste experimental do dono (7 passos)"
     after: [X1, X2, X3]
@@ -1736,6 +1737,8 @@ slices:
       - { path: "tests/unit/test_eta_and_unseen.py", action: alterado }
       - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
       - { path: "tests/integration/test_fullstack_e2e.py", action: alterado }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado, only: "allowed_test_changes" }
+      - { path: "Docs/avaliacoes/ata-ia/local.json", action: alterado, only: "regenerated_files" }
     allowed_test_changes:
       - path: "tests/unit/test_ai_minutes_flow.py"
         exhaustive: false
@@ -1756,7 +1759,8 @@ slices:
         changes:
           - { test: "HTTP_ERRORS", action: ajustar, from: "codigos atuais", to: "mais ai_not_connected" }
           - { test: "casos com engine local", action: ajustar, from: "valido", to: "invalido" }
-          - { test: "test_migration_is_additive_and_idempotent", action: ajustar, from: "(None, None, 0)", to: "(None, None, 0, 0)" }
+          - { test: "test_migration_is_additive_and_idempotent", action: ajustar, from: "(None, None, 0)", to: "(None, None, 0, 0) e from_previous_transcript na lista de colunas" }
+          - { test: "_base_schema", action: ajustar, from: "tira 3 linhas", to: "tira tambem from_previous_transcript; 5 linhas com minutes_requested_provider" }
       - path: "tests/unit/test_minutes_and_export.py"
         exhaustive: false
         rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
@@ -1773,6 +1777,14 @@ slices:
         rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
         changes:
           - { test: "503 simulado", action: ajustar, from: "ata local", to: "ConnectorError; a assercao sobre o envio fica" }
+          - { test: "exported_fields em test_json_export_and_llm_context_do_not_carry_result_unseen", action: ajustar, from: "campos menos result_unseen", to: "menos result_unseen e has_minutes, com igualdade exata" }
+      - path: "tests/unit/test_db_and_lgpd.py"
+        exhaustive: true
+        changes:
+          - { test: "EXPECTED_COLUMNS['meetings']", action: acrescentar, from: "colunas atuais", to: "mais minutes_requested_provider e minutes_skip_reason, no fim" }
+          - { test: "EXPECTED_COLUMNS['minutes']", action: acrescentar, from: "colunas atuais", to: "mais from_previous_transcript, no fim" }
+          - { test: "_legacy_mvp_schema e a fatia do teste legado", action: ajustar, from: "- 2 e [:-2]", to: "tira tambem as duas colunas novas de meetings: - 4 e [:-4]" }
+          - { test: "_wave2_database", action: ajustar, from: "- 1 e [:-1]", to: "tira tambem as duas colunas novas de meetings: - 3 e [:-3]" }
       - path: "tests/integration/test_ai_minutes_e2e.py"
         exhaustive: false
         rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
@@ -1783,11 +1795,20 @@ slices:
         rule: "testes novos a vontade; quem so precisava de uma ata injeta LocalExtractiveMinutesGenerator sem mudar assercoes; o resto so o listado"
         changes:
           - { test: "test_fullstack_wave1_contracts_and_no_speech_recovery e o da wave2 do layout", action: ajustar, from: "motor padrao", to: "gerador injetado" }
+    regenerated_files:
+      - path: "Docs/avaliacoes/ata-ia/local.json"
+        command: 'uv run --locked python -c "from tests.unit.test_minutes_eval import write_local_report as w; w()"'
+        requires: "MinutesOut.from_previous_transcript declarado"
+        acceptance:
+          - "entram exatamente 10 chaves from_previous_transcript = false, uma em cada por_caso[*].saida"
+          - "nenhum outro valor muda: schema, revisao, gabarito_sha256, metricas, pior_rodada e folha_cega iguais"
+          - "tests/unit/test_minutes_eval.py nao muda e test_local_report_is_reproducible passa"
+        otherwise: "parar e devolver ao Maestro"
     covers_rfs: [RF-18, RF-20, RF-21, RF-22]
     covers_cas: [CA-ATA-41, CA-ATA-42, CA-ATA-43, CA-ATA-44, CA-ATA-45, CA-ATA-46, CA-ATA-47, CA-ATA-49]
     regression_proofs: "plan.md 10.3, 10.5 e 10.6"
     focused_commands:
-      - "uv run --locked pytest tests/unit/test_ai_only_minutes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_eta_and_unseen.py tests/integration/test_ai_minutes_e2e.py tests/integration/test_fullstack_e2e.py -v"
+      - "uv run --locked pytest tests/unit/test_ai_only_minutes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_eta_and_unseen.py tests/unit/test_db_and_lgpd.py tests/unit/test_minutes_eval.py tests/integration/test_ai_minutes_e2e.py tests/integration/test_fullstack_e2e.py -v"
     test_commands: *std
     rollback: { requires_reverted_first: [C2, C1, N2], command: "git revert -m 1 --no-edit <merge>", data: "as tres colunas ficam; o codigo anterior as ignora" }
 
