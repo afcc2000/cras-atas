@@ -1528,15 +1528,22 @@ function renderDelivery(container, detail, handlers, { editing = false, includeT
         }),
       );
     }
-    container.append(
+    const deliveryChildren = [
       el("h2", { text: "Transcrição pronta" }),
       el("p", { text: message }),
       el("div", { className: "btn-row screen-only" }, buttons),
-      connected === false ? el("p", { className: "field-hint", text: NO_MINUTES_AFTER_CONNECT_HINT }) : null,
+    ];
+    if (connected === false) {
+      deliveryChildren.push(
+        el("p", { className: "field-hint", text: NO_MINUTES_AFTER_CONNECT_HINT }),
+      );
+    }
+    deliveryChildren.push(
       aiSendNoticeLine("ai-send-notice-delivery"),
       offlineHint("minutes-offline-hint"),
       status,
     );
+    container.append(...deliveryChildren);
     return;
   }
   if (editing) {

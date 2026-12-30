@@ -1662,6 +1662,7 @@ def test_meeting_without_minutes_offers_connect_or_generate(
     assert got["has_copy_transcript"] is True
     assert got["has_export_transcript"] is True
     assert got["has_status"] is True
+    assert "null" not in got["text"]
     assert got["overflow"] is False, got
     assert got["min_target_height"] >= 44, got
     if provider is None:
