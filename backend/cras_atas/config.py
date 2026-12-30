@@ -186,8 +186,17 @@ class Settings(BaseSettings):
     ai_codex_cli_path: str = ""
     # Vazio = modelo do perfil avaliado. O valor nunca sai em API, tela ou log.
     ai_experimental: bool = False
+    ai_remote_control: bool = False  # CRAS_AI_REMOTE_CONTROL
     ai_claude_model: str = Field(default="", repr=False)
     ai_chatgpt_model: str = Field(default="", repr=False)
+
+    @field_validator("ai_remote_control", mode="before")
+    @classmethod
+    def _remote_control_fails_closed(cls, value: object) -> bool:
+        """So um "sim" explicito liga o controle pelo celular; o resto fica desligado."""
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
     @field_validator("cors_origins")
     @classmethod

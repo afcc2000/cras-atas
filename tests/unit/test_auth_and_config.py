@@ -106,6 +106,7 @@ PLAN_DEFAULTS = {
     "CRAS_AI_CLAUDE_CLI_PATH": "",
     "CRAS_AI_CODEX_CLI_PATH": "",
     "CRAS_AI_EXPERIMENTAL": "false",
+    "CRAS_AI_REMOTE_CONTROL": "false",
     "CRAS_AI_CLAUDE_MODEL": "",
     "CRAS_AI_CHATGPT_MODEL": "",
 }
@@ -1053,3 +1054,29 @@ def test_pair_request_requires_exactly_one_credential(token: str) -> None:
     assert set(PairTicketResponse.model_fields) == {
         "ticket", "expires_in_sec", "qr_size", "qr_svg_path",
     }
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("0", False),
+        ("talvez", False),
+        ("verdadeiro", False),
+        ("true", True),
+        (" TRUE ", True),
+        ("1", True),
+        ("yes", True),
+        ("on", True),
+    ],
+)
+def test_ai_remote_control_fails_closed(
+    monkeypatch: pytest.MonkeyPatch, raw: str | None, expected: bool
+) -> None:
+    if raw is None:
+        monkeypatch.delenv("CRAS_AI_REMOTE_CONTROL", raising=False)
+    else:
+        monkeypatch.setenv("CRAS_AI_REMOTE_CONTROL", raw)
+    assert Settings(_env_file=None).ai_remote_control is expected

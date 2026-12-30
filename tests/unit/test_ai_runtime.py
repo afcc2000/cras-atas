@@ -1088,3 +1088,49 @@ def test_one_profile_snapshot_per_request(
         _generate(race_rt, epoch)
     assert hash_info.value.code is AIStatus.UNAVAILABLE
     assert len([r for r in fake_cli.records() if r["kind"] == "call"]) == 1
+
+
+# --- D11 (fatia R1): limite remoto, origem do aceite e partida ---------------------------------
+
+
+def test_remote_limiter_is_a_sliding_window_and_thread_safe() -> None:
+    clock = Clock()
+    limiter = runtime_module.RemoteActionLimiter(clock=clock)
+    results: list[int] = []
+    def call() -> None:
+        results.append(limiter.acquire())
+
+    threads = [threading.Thread(target=call) for _ in range(40)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert sorted(results) == [0] * 10 + [60] * 30
+    clock.now += 59.5
+    assert limiter.acquire() == 1
+    clock.now += 0.5
+    assert limiter.acquire() == 0
+
+
+def test_runtime_limiter_uses_runtime_clock_and_records_origin(
+    settings: Settings, db: Database
+) -> None:
+    clock = Clock()
+    runtime = _runtime(settings, db, FakeConnector(), clock=clock)
+    for _ in range(10):
+        assert runtime.remote_limiter.acquire() == 0
+    assert runtime.remote_limiter.acquire() == 60
+    clock.now += 60
+    assert runtime.remote_limiter.acquire() == 0
+
+    runtime.turn_on("claude", AI_CONSENT_VERSION, consent_origin="paired")
+    assert db.get_ai_settings().consent_origin == "paired"
+
+
+def test_start_script_trusts_only_local_proxy() -> None:
+    script = (REPO_ROOT / "scripts" / "start-local.ps1").read_text(encoding="utf-8")
+    lines = [line for line in script.splitlines() if "uvicorn cras_atas.main:app" in line]
+    assert len(lines) == 1
+    assert "--forwarded-allow-ips '127.0.0.1,::1'" in lines[0]
+    assert "--no-access-log" in lines[0]
+    assert "--timeout-graceful-shutdown 5" in lines[0]
