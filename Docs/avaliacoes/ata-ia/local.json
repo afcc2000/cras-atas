@@ -226,7 +226,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -290,7 +291,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -367,7 +369,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -431,7 +434,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -521,7 +525,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -595,7 +600,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -676,7 +682,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -740,7 +747,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -848,7 +856,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     },
     {
@@ -919,7 +928,8 @@
         "updated_at": null,
         "requested_provider": null,
         "fallback_reason": null,
-        "provider_experimental": false
+        "provider_experimental": false,
+        "from_previous_transcript": false
       }
     }
   ]
