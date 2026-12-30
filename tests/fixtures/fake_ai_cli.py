@@ -99,6 +99,8 @@ def _serve_app_server(record: str, spec: dict[str, object]) -> int:
 
     def complete(success: bool) -> None:
         time.sleep(float(spec.get("delay", 0)))  # type: ignore[arg-type]
+        while spec.get("gate") and not Path(str(spec["gate"])).exists():
+            time.sleep(0.02)  # o teste decide a hora em que o login conclui
         params = {"loginId": "login-do-codex", "success": success}
         params["error"] = None if success else spec.get("error")
         send({"method": "account/login/completed", "params": params})

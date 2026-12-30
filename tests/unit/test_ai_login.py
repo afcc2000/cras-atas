@@ -33,6 +33,7 @@ from tests.unit.test_ai_routes import (
     _paired,
     _pc,
 )
+from tests.unit.test_ai_runtime import _generate, _wait_until
 
 from cras_atas.db import AISettings, Database
 from cras_atas.logging_utils import FIELDS_ATTR, JsonFormatter
@@ -432,18 +433,27 @@ def test_login_end_does_not_touch_the_choice(
 
 
 class _PausedChoice:
-    """Trava da escolha que roda `before` ou `after` uma vez, fora dela: a ordem e exata."""
+    """Trava da escolha que roda `before` ou `after` uma vez, fora dela: a ordem e exata.
+
+    `skip`: quantas entradas passam direto antes do `before`.
+    """
 
     def __init__(
-        self, before: Callable[[], None] | None = None, after: Callable[[], None] | None = None
+        self,
+        before: Callable[[], None] | None = None,
+        after: Callable[[], None] | None = None,
+        skip: int = 0,
     ) -> None:
         self._lock = threading.Lock()
-        self._before, self._after = before, after
+        self._before, self._after, self._skip = before, after, skip
 
     def __enter__(self) -> None:
-        action, self._before = self._before, None
-        if action is not None:
-            action()
+        if self._skip:
+            self._skip -= 1
+        else:
+            action, self._before = self._before, None
+            if action is not None:
+                action()
         self._lock.acquire()
 
     def __exit__(self, *_exc: object) -> None:
@@ -476,19 +486,20 @@ def test_canceled_login_never_erases_a_newer_consent(
 
     def preflight(*args: Any) -> Any:
         result = real_preflight(*args)
-        cancel_and_accept()
+        if point == "preflight":
+            cancel_and_accept()
+        else:
+            monkeypatch.setattr(runtime, "_choice", _PausedChoice(before=cancel_and_accept))
         return result
 
     def start(*args: Any) -> Any:
         cancel_and_accept()
         return real_start(*args)
 
-    if point == "preflight":
-        monkeypatch.setattr(runtime, "_preflight_login", preflight)
-    elif point == "before_lock":
-        monkeypatch.setattr(runtime, "_choice", _PausedChoice(before=cancel_and_accept))
-    else:
+    if point == "before_process":
         monkeypatch.setattr(runtime.login, "start", start)
+    else:
+        monkeypatch.setattr(runtime, "_preflight_login", preflight)
     try:
         assert pc.post(URL).json()["state"] == "canceled"
         assert [_db(app).get_ai_settings()] == confirmed
@@ -550,6 +561,199 @@ def test_old_choice_does_not_stop_calls_of_a_newer_consent(
     assert response.status_code == 200
     assert (before.reason, newer.reason) == ("turned_off", None)
     assert _db(app).get_ai_settings().active_provider == "chatgpt"
+
+
+def _saved(app: FastAPI) -> AIStatus:
+    return _db(app).get_ai_provider_statuses()["chatgpt"].status
+
+
+def test_consent_is_never_written_while_a_login_is_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O `PUT` viu que nao ha login; antes de ele gravar, chega um `POST` de login."""
+    app, _ = _login_app(tmp_path, _fake(tmp_path))
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    during_write: list[str] = []
+    answers: list[str] = []
+    blocked = threading.Event()
+    post = threading.Thread(target=lambda: answers.append(other.post(URL).json()["state"]))
+    real_turn_on = _db(app).turn_on_ai
+
+    def turn_on_ai(*args: Any, **kwargs: Any) -> int:
+        post.start()
+        _wait_until(lambda: blocked.is_set() or runtime.login.snapshot().state == "pending")
+        epoch = real_turn_on(*args, **kwargs)
+        during_write.append(runtime.login.snapshot().state)
+        return epoch
+
+    monkeypatch.setattr(_db(app), "turn_on_ai", turn_on_ai)
+    # A 1a entrada na trava e do `PUT`; a do `POST` avisa que ele ficou esperando.
+    monkeypatch.setattr(runtime, "_choice", _PausedChoice(before=blocked.set, skip=1))
+    try:
+        assert _put(pc, "chatgpt").status_code == 200
+        post.join(15)
+        assert during_write == ["idle"]
+        assert answers == ["pending"]
+        row = _db(app).get_ai_settings()  # o login que comecou depois apagou o aceite
+        assert (row.active_provider, row.consent_version, row.consent_at) == (None,) * 3
+    finally:
+        runtime.shutdown()
+
+
+def test_canceled_preflight_does_not_undo_a_login_that_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leu `auth_method_mismatch` e foi cancelado; B concluiu e ha aceite novo; A retoma."""
+    fake = _fake(tmp_path, status=API_KEY, completed=True)
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    confirmed: list[AISettings] = []
+    real_preflight = runtime._preflight_login
+
+    def preflight(*args: Any) -> Any:
+        monkeypatch.setattr(runtime, "_preflight_login", real_preflight)
+        result = real_preflight(*args)
+        assert other.delete(URL).json()["state"] == "canceled"
+        fake.set(**{**fake.scenario, "status": NOT_LOGGED})
+        assert other.post(URL).status_code == 200
+        _wait_state(other, "succeeded")
+        assert _put(other, "chatgpt").status_code == 200
+        confirmed.append(_db(app).get_ai_settings())
+        return result
+
+    monkeypatch.setattr(runtime, "_preflight_login", preflight)
+    try:
+        response = pc.post(URL)
+        assert _saved(app) == AIStatus.CONNECTED
+        assert (response.status_code, response.json()["state"]) == (200, "succeeded")
+        assert [_db(app).get_ai_settings()] == confirmed
+        assert _processes(fake) == 1
+    finally:
+        runtime.shutdown()
+
+
+@pytest.mark.parametrize("point", ["after_cli", "before_write"])
+def test_old_check_does_not_undo_a_login_that_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, point: str
+) -> None:
+    """O **Verificar** leu a conta com o login pendente e so grava depois de ele concluir."""
+    gate = tmp_path / "conclui"
+    status = NOT_LOGGED if point == "after_cli" else LOGGED
+    fake = _fake(tmp_path, status=status, completed=True, gate=str(gate))
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    if point == "before_write":
+        _db(app).save_ai_provider_status("chatgpt", AIStatus.SESSION_EXPIRED)
+    real_check, real_record = CliConnector.check, runtime._record
+
+    def finish_login() -> None:
+        gate.touch()
+        _wait_state(other, "succeeded")
+        assert _saved(app) == AIStatus.CONNECTED
+
+    def check(connector: CliConnector) -> AIStatus:
+        code = real_check(connector)
+        finish_login()
+        return code
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        finish_login()
+        return real_record(*args, **kwargs)
+
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        if point == "after_cli":
+            monkeypatch.setattr(CliConnector, "check", check)
+        else:
+            monkeypatch.setattr(runtime, "_record", record)
+        body = pc.post("/api/v1/ai/chatgpt/check").json()
+        assert _saved(app) == AIStatus.CONNECTED
+        assert body["status"] == "connected"  # a resposta mostra o estado que vale
+    finally:
+        runtime.shutdown()
+
+
+def test_login_refusal_does_not_undo_a_newer_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A verificacao do login leu `connected`; antes de ela gravar, **Verificar** leu a saida."""
+    fake = _fake(tmp_path, status=LOGGED)
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    real_preflight = runtime._preflight_login
+
+    def preflight(*args: Any) -> Any:
+        result = real_preflight(*args)
+        fake.set(**{**fake.scenario, "status": NOT_LOGGED})
+        assert other.post("/api/v1/ai/chatgpt/check").json()["status"] == "not_logged_in"
+        return result
+
+    monkeypatch.setattr(runtime, "_preflight_login", preflight)
+    assert _code(pc.post(URL)) == "ai_already_connected"
+    assert _saved(app) == AIStatus.NOT_LOGGED_IN
+    assert _processes(fake) == 0
+
+
+@pytest.mark.parametrize(
+    ("window", "use"),
+    [("before_preflight", "test"), ("before_preflight", "generate"), ("after_preflight", "test")],
+)
+def test_login_respects_a_use_that_proved_the_session_valid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window: str, use: str
+) -> None:
+    """O `POST` leu `session_expired`; antes de ele decidir, um uso de verdade da certo."""
+    fake = _fake(tmp_path, status=LOGGED)
+    answer = json.dumps({"summary": "Ok.", "topics_and_decisions": [], "action_items": []})
+    item = {"id": "i1", "type": "agent_message", "text": answer}
+    lines = [
+        json.dumps({"type": "thread.started", "thread_id": "t-1"}),
+        json.dumps({"type": "turn.started"}),
+        json.dumps({"type": "item.completed", "item": item}),
+        json.dumps({"type": "turn.completed", "usage": {}}),
+    ]
+    fake.set(**{**fake.scenario, "call": {"lines": lines}})
+    app, _ = _login_app(tmp_path, fake)
+    pc, other = _pc(app), _pc(app)
+    runtime = _runtime(app)
+    assert _put(pc, "chatgpt").status_code == 200
+    accepted = _db(app).get_ai_settings()
+    _db(app).save_ai_provider_status("chatgpt", AIStatus.SESSION_EXPIRED)
+    real_acquire, real_preflight = runtime._acquire, runtime._preflight_login
+
+    def use_session() -> None:
+        if use == "test":
+            body = other.post("/api/v1/ai/chatgpt/test").json()
+            assert body["status"] == "connected", body
+        else:
+            _generate(runtime, runtime.active()[1], provider="chatgpt")
+        assert _saved(app) == AIStatus.CONNECTED
+
+    def acquire(call: _Call, *args: Any, **kwargs: Any) -> None:
+        if call.kind == "login":
+            use_session()
+        real_acquire(call, *args, **kwargs)
+
+    def preflight(*args: Any) -> Any:
+        result = real_preflight(*args)
+        use_session()
+        return result
+
+    if window == "before_preflight":
+        monkeypatch.setattr(runtime, "_acquire", acquire)
+    else:
+        monkeypatch.setattr(runtime, "_preflight_login", preflight)
+    try:
+        response = pc.post(URL)
+        assert (response.status_code, _db(app).get_ai_settings()) == (409, accepted)
+        assert _code(response) == "ai_already_connected"
+        assert _saved(app) == AIStatus.CONNECTED
+        assert _processes(fake) == 0
+    finally:
+        runtime.shutdown()
 
 
 def test_login_that_cannot_open_its_thread_does_not_stay_pending(
