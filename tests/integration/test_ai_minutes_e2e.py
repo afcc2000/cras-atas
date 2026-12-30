@@ -395,6 +395,9 @@ def test_status_flow_for_both_providers(tmp_path: Path) -> None:
                 "can_manage",
                 "consent_version",
                 "providers",
+                "manage_blocked_reason",
+                "consent_at",
+                "consent_origin",
             }
             assert state["active_provider"] is None
             entry = next(item for item in state["providers"] if item["id"] == provider)

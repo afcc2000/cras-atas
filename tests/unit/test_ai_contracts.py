@@ -363,6 +363,7 @@ def test_ai_tables_use_exact_d6_ddl(db: Database) -> None:
         ("training_checked_at", "TEXT", 0, None, 0),
         ("epoch", "INTEGER", 1, "0", 0),
         ("updated_at", "TEXT", 1, None, 0),
+        ("consent_origin", "TEXT", 0, None, 0),  # D11: aditiva, no fim
     ]
     assert status_cols == [
         ("provider", "TEXT", 0, 1),
@@ -908,3 +909,28 @@ def test_experimental_minutes_round_trip(db, make_meeting, pipeline_data):
         _minutes(MinutesProvider.LOCAL_EXTRACTIVE, "Local", provider_experimental=True),
     )
     assert not db.get_meeting_detail(fake_marked.id).minutes.provider_experimental
+
+
+# --- D11 (fatia R1): origem do aceite ----------------------------------------------------------
+
+
+def test_consent_origin_is_added_and_keeps_choice(tmp_path: Path) -> None:
+    path = tmp_path / "antigo" / "cras_atas.sqlite3"
+    database = Database(path)
+    database.init_db()
+    database.turn_on_ai("claude", AI_CONSENT_VERSION)
+    with database.connect() as conn:  # banco de antes da emenda
+        conn.execute("ALTER TABLE ai_settings DROP COLUMN consent_origin")
+
+    database.init_db()
+    database.init_db()  # idempotente
+    saved = database.get_ai_settings()
+    assert (saved.active_provider, saved.epoch, saved.consent_origin) == ("claude", 1, None)
+    assert saved.consent_at and saved.training_checked_at
+
+    database.turn_on_ai("chatgpt", AI_CONSENT_VERSION, consent_origin="paired")
+    assert database.get_ai_settings().consent_origin == "paired"
+    database.turn_off_ai()
+    assert database.get_ai_settings().consent_origin == "paired"  # desligar nao apaga
+    database.turn_on_ai("claude", AI_CONSENT_VERSION)
+    assert database.get_ai_settings().consent_origin == "pc"
