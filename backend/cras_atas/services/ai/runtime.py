@@ -18,9 +18,11 @@ Nada aqui registra prompt, resposta, conta, caminho ou texto do CLI: so codigos.
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -170,6 +172,33 @@ def _test_request() -> tuple[MeetingSummaryOut, list[SpeakerOut], list[SegmentOu
     return meeting, speakers, segments
 
 
+class RemoteActionLimiter:
+    """Janela deslizante das acoes do celular pareado, somando todos os aparelhos."""
+
+    def __init__(
+        self,
+        limit: int = 10,
+        window_sec: float = 60,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._limit = limit
+        self._window_sec = window_sec
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._accepted: deque[float] = deque()
+
+    def acquire(self) -> int:
+        """`0` aceita e registra; senao, segundos para o `Retry-After`. Recusa nao conta."""
+        with self._lock:
+            now = self._clock()
+            while self._accepted and now - self._accepted[0] >= self._window_sec:
+                self._accepted.popleft()
+            if len(self._accepted) < self._limit:
+                self._accepted.append(now)
+                return 0
+            return max(1, math.ceil(self._accepted[0] + self._window_sec - now))
+
+
 class AiRuntime:
     """Estado da conexao, vaga unica e cancelamento da IA para todo o app.
 
@@ -197,6 +226,7 @@ class AiRuntime:
         self._calls: list[_Call] = []
         self._closed = False
         self._last_test: float | None = None
+        self.remote_limiter = RemoteActionLimiter(clock=clock)
 
     def __repr__(self) -> str:
         return "AiRuntime()"
@@ -224,9 +254,16 @@ class AiRuntime:
         *,
         can_manage: bool,
         profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+        manage_blocked_reason: str | None = None,
     ) -> AIStateOut:
         snapshot = self._snapshot_profiles() if profiles is None else profiles
-        return build_state(self._settings, self._db, snapshot, can_manage=can_manage)
+        return build_state(
+            self._settings,
+            self._db,
+            snapshot,
+            can_manage=can_manage,
+            manage_blocked_reason=manage_blocked_reason,
+        )
 
     def is_usable(
         self,
@@ -237,11 +274,17 @@ class AiRuntime:
         snapshot = self._snapshot_profiles() if profiles is None else profiles
         return is_usable(snapshot, provider)
 
+    def saved_provider(self) -> str | None:
+        """Provedor gravado como ligado, mesmo que o motor efetivo seja outro."""
+        return self._db.get_ai_settings().active_provider
+
     # --- Ligar e desligar ----------------------------------------------------------------
 
-    def turn_on(self, provider: AIProvider, consent_version: str) -> int:
+    def turn_on(
+        self, provider: AIProvider, consent_version: str, *, consent_origin: str = "pc"
+    ) -> int:
         """Grava a escolha (novo `epoch`) e encerra a geracao feita com o `epoch` antigo."""
-        epoch = self._db.turn_on_ai(provider, consent_version)
+        epoch = self._db.turn_on_ai(provider, consent_version, consent_origin=consent_origin)
         self._stop_calls("turned_off", kinds=("generate",))
         return epoch
 

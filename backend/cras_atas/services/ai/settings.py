@@ -60,6 +60,9 @@ class AIStateOut(_Model):
     can_manage: bool
     consent_version: str
     providers: list[AIProviderOut]
+    manage_blocked_reason: str | None = None
+    consent_at: str | None = None
+    consent_origin: str | None = None
 
 
 class AITurnOnRequest(_Model):
@@ -148,9 +151,15 @@ def build_state(
     profiles: Mapping[AIProvider, ProviderProfile],
     *,
     can_manage: bool,
+    manage_blocked_reason: str | None = None,
 ) -> AIStateOut:
     """Estado salvo, sem chamar CLI nem rede. Sempre os dois provedores, nesta ordem."""
-    engine, _epoch = read_engine(settings, db, profiles)
+    row: AISettings | None = None
+    try:
+        row = db.get_ai_settings()
+        engine = resolve_engine(settings, row, profiles)
+    except _READ_ERRORS:
+        engine = ENV_PROVIDER if is_managed_by_env(settings) else LOCAL
     try:
         saved = db.get_ai_provider_statuses()
     except _READ_ERRORS:
@@ -168,12 +177,16 @@ def build_state(
             )
         )
     active: AIProvider | None = engine.value if engine.value in AI_PROVIDERS else None  # type: ignore[assignment]
+    consent = row if active is not None else None
     return AIStateOut(
         active_provider=active,
         managed_by_env=is_managed_by_env(settings),
         can_manage=can_manage,
         consent_version=AI_CONSENT_VERSION,
         providers=providers,
+        manage_blocked_reason=manage_blocked_reason,
+        consent_at=consent.consent_at if consent is not None else None,
+        consent_origin=(consent.consent_origin or "pc") if consent is not None else None,
     )
 
 

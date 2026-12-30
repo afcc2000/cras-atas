@@ -197,6 +197,7 @@ class AISettings:
     training_checked_at: str | None = None
     epoch: int = 0
     updated_at: str | None = None
+    consent_origin: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,6 +310,12 @@ class Database:
                     "INTEGER NOT NULL DEFAULT 0"
                 )
             conn.executescript(AI_SCHEMA_SQL)
+            # Aditiva: de onde veio o aceite ("pc" ou "paired"); `NULL` vale "pc".
+            ai_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(ai_settings)").fetchall()
+            }
+            if "consent_origin" not in ai_columns:
+                conn.execute("ALTER TABLE ai_settings ADD COLUMN consent_origin TEXT")
 
     # --- Conversores ---------------------------------------------------------------------
 
@@ -957,9 +964,12 @@ class Database:
             training_checked_at=row["training_checked_at"],
             epoch=int(row["epoch"]),
             updated_at=row["updated_at"],
+            consent_origin=row["consent_origin"],
         )
 
-    def turn_on_ai(self, provider: str, consent_version: str) -> int:
+    def turn_on_ai(
+        self, provider: str, consent_version: str, *, consent_origin: str = "pc"
+    ) -> int:
         """Grava a escolha, o aceite e a conferencia do treino; soma 1 ao `epoch`."""
         if provider not in AI_PROVIDERS:
             raise ValueError("provedor de IA desconhecido")
@@ -971,17 +981,19 @@ class Database:
             conn.execute(
                 """
                 INSERT INTO ai_settings (id, active_provider, consent_version, consent_at,
-                                         training_checked_at, epoch, updated_at)
-                VALUES (1, ?, ?, ?, ?, ?, ?)
+                                         training_checked_at, epoch, updated_at,
+                                         consent_origin)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     active_provider = excluded.active_provider,
                     consent_version = excluded.consent_version,
                     consent_at = excluded.consent_at,
                     training_checked_at = excluded.training_checked_at,
                     epoch = excluded.epoch,
-                    updated_at = excluded.updated_at
+                    updated_at = excluded.updated_at,
+                    consent_origin = excluded.consent_origin
                 """,
-                (provider, consent_version, ts, ts, epoch, ts),
+                (provider, consent_version, ts, ts, epoch, ts, consent_origin),
             )
         return epoch
 

@@ -58,6 +58,7 @@ SAFE_FIELDS = frozenset(
         "asr_model",
         "pair_method",
         "processing_ms",
+        "origin",
     }
 )
 
