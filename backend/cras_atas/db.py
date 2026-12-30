@@ -249,7 +249,6 @@ class Database:
 
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
-        self._ai_choice_distrusted = False
 
     # --- Infra ---------------------------------------------------------------------------
 
@@ -953,16 +952,11 @@ class Database:
     # --- Ata com IA (D6) -----------------------------------------------------------------
 
     def get_ai_settings(self) -> AISettings:
-        """Linha unica ou o padrao (IA desligada, `epoch = 0`). Nunca cria linha.
-
-        Escolha desacreditada (`distrust_ai_choice`): sai desligada e sem aceite.
-        """
+        """Linha unica ou o padrao (IA desligada, `epoch = 0`). Nunca cria linha."""
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM ai_settings WHERE id = 1").fetchone()
         if row is None:
             return AISettings()
-        if self._ai_choice_distrusted:
-            return AISettings(epoch=int(row["epoch"]), updated_at=row["updated_at"])
         return AISettings(
             active_provider=row["active_provider"],
             consent_version=row["consent_version"],
@@ -972,17 +966,6 @@ class Database:
             updated_at=row["updated_at"],
             consent_origin=row["consent_origin"],
         )
-
-    @property
-    def ai_choice_distrusted(self) -> bool:
-        return self._ai_choice_distrusted
-
-    def distrust_ai_choice(self) -> None:
-        """A limpeza do aceite nao pode ser gravada: ignora a escolha salva (so em memoria).
-
-        Vale ate um aceite novo (`turn_on_ai`) ou uma limpeza que grave (`disable_ai`).
-        """
-        self._ai_choice_distrusted = True
 
     def turn_on_ai(
         self, provider: str, consent_version: str, *, consent_origin: str = "pc"
@@ -1012,7 +995,6 @@ class Database:
                 """,
                 (provider, consent_version, ts, ts, epoch, ts, consent_origin),
             )
-        self._ai_choice_distrusted = False
         return epoch
 
     def turn_off_ai(self, forget_consent: bool = False) -> int:
@@ -1024,7 +1006,6 @@ class Database:
 
     def disable_ai(self, forget_consent: bool = False) -> tuple[str | None, int]:
         """`turn_off_ai` que tambem devolve o provedor desligado por esta transacao (ou `None`)."""
-        forget_consent = forget_consent or self._ai_choice_distrusted
         with self._transaction() as conn:
             row = conn.execute(
                 "SELECT active_provider, epoch FROM ai_settings WHERE id = 1"
@@ -1045,7 +1026,6 @@ class Database:
                 "epoch = ?, updated_at = ? WHERE id = 1",
                 (epoch, now_iso()),
             )
-        self._ai_choice_distrusted = False
         return row["active_provider"], epoch
 
     def get_ai_provider_statuses(self) -> dict[str, AIProviderStatusRecord]:

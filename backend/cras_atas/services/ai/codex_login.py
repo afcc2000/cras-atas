@@ -44,8 +44,7 @@ LoginError = Literal[
     "network", "login_unavailable", "unavailable", "cli_missing", "cli_unsupported"
 ]
 OpenSession = Callable[[], AbstractContextManager[IsolatedSession]]
-Publish = Callable[[LoginState, LoginError | None], None]
-OnFinish = Callable[[str, str | None, int, Publish], None]
+OnFinish = Callable[[str, str | None, int], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,21 +154,11 @@ class CodexLogin:
                 state, error = self._talk(session, attempt, started)
         except Exception:  # nada do processo sobe, nem texto
             state, error = "failed", "unavailable"
-        published = False
-
-        def publish(final: LoginState, code: LoginError | None) -> None:
-            nonlocal published
-            with self._lock:
-                self._snapshot = LoginSnapshot(final, attempt.login_id, error_code=code)
-            published = True
-
         try:
-            on_finish(state, error, max(0, int((self._clock() - started) * 1000)), publish)
+            on_finish(state, error, max(0, int((self._clock() - started) * 1000)))
         finally:
-            if not published:  # `on_finish` nao terminou: nunca anuncia sucesso
-                if state == "succeeded":
-                    state, error = "failed", "unavailable"
-                publish(state, error)
+            with self._lock:
+                self._snapshot = LoginSnapshot(state, attempt.login_id, error_code=error)
             attempt.ready.set()
 
     def _talk(

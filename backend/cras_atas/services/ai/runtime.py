@@ -46,13 +46,7 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 from cras_atas.services.ai import minutes_ai, process
-from cras_atas.services.ai.codex_login import (
-    CodexLogin,
-    LoginError,
-    LoginSnapshot,
-    LoginState,
-    Publish,
-)
+from cras_atas.services.ai.codex_login import CodexLogin, LoginError, LoginSnapshot
 from cras_atas.services.ai.connector import CliConnector
 from cras_atas.services.ai.contracts import (
     AI_PROVIDERS,
@@ -304,6 +298,9 @@ class AiRuntime:
     ) -> int:
         """Grava a escolha (novo `epoch`) e encerra a geracao feita com o `epoch` antigo."""
         with self._choice:
+            # Com o login pendente a conta pode mudar: nada de escolha nem aceite gravados.
+            if provider == "chatgpt" and self.login.snapshot().state == "pending":
+                raise AiLoginInProgressError
             epoch = self._db.turn_on_ai(provider, consent_version, consent_origin=consent_origin)
         self._stop_calls("turned_off", kinds=("generate",))
         return epoch
@@ -496,36 +493,19 @@ class AiRuntime:
             self._forget_choice(provider, origin)
             log_event(logger, "ai_login_started", provider=provider, origin=origin)
 
-            def finished(
-                state: LoginState,
-                error_code: LoginError | None,
-                duration_ms: int,
-                publish: Publish,
-            ) -> None:
-                # Limpeza e publicacao do fim sob a mesma trava do `turn_on`: um `PUT` roda
-                # antes (e e limpo aqui) ou depois de o login aparecer como concluido.
-                forgotten = False
-                with self._choice:
-                    if state == "succeeded":
-                        self._save_status(provider, AIStatus.CONNECTED)
-                        try:  # ligado durante o login
-                            forgotten = self._forget_choice_locked(provider)
-                        except _STATUS_DB_ERRORS:  # o aceite antigo nao pode valer
-                            self._db.distrust_ai_choice()
-                            state, error_code = "failed", "unavailable"
-                            forgotten = True
-                    log_event(
-                        logger,
-                        "ai_login_finished",
-                        provider=provider,
-                        status=state,
-                        error_code=error_code,
-                        duration_ms=duration_ms,
-                        origin=origin,
-                    )
-                    publish(state, error_code)
-                if forgotten:
-                    self._stop_forgotten(provider, origin)
+            def finished(state: str, error_code: str | None, duration_ms: int) -> None:
+                # O fim do login nao mexe na escolha: `turn_on` recusa enquanto `pending`.
+                if state == "succeeded":
+                    self._save_status(provider, AIStatus.CONNECTED)
+                log_event(
+                    logger,
+                    "ai_login_finished",
+                    provider=provider,
+                    status=state,
+                    error_code=error_code,
+                    duration_ms=duration_ms,
+                    origin=origin,
+                )
 
             return self.login.start(login_id, lambda: self._app_server(connector), finished)
         finally:
@@ -566,30 +546,23 @@ class AiRuntime:
                 session.close()
 
     def _forget_choice(self, provider: AIProvider, origin: str) -> None:
-        """Se `provider` esta ligado: desliga, apaga o aceite e para as chamadas dele."""
+        """Se `provider` esta ligado: desliga, apaga o aceite e para as chamadas dele.
+
+        Tudo sob `_choice`: um aceite novo nao pode ter a chamada dele parada aqui.
+        """
         with self._choice:
-            forgotten = self._forget_choice_locked(provider)
-        if forgotten:
-            self._stop_forgotten(provider, origin)
-
-    def _forget_choice_locked(self, provider: AIProvider) -> bool:
-        """Parte de banco, com `_choice` na mao. `True` se havia o que esquecer."""
-        try:
-            row = self._db.get_ai_settings()
-            if row.active_provider != provider and not self._db.ai_choice_distrusted:
-                return False
-            self._db.turn_off_ai(forget_consent=True)
-        except _STATUS_DB_ERRORS:
-            _log_status_db_error("ai_choice_not_saved", provider, AIStatus.TURNED_OFF)
-            raise
-        return True
-
-    def _stop_forgotten(self, provider: AIProvider, origin: str) -> None:
-        with self._state:
-            for call in self._calls:
-                if call.provider == provider and call.kind in ("generate", "test"):
-                    call.stop("turned_off")
-        log_event(logger, "ai_disabled", provider=provider, origin=origin)
+            try:
+                if self._db.get_ai_settings().active_provider != provider:
+                    return
+                self._db.turn_off_ai(forget_consent=True)
+            except _STATUS_DB_ERRORS:
+                _log_status_db_error("ai_choice_not_saved", provider, AIStatus.TURNED_OFF)
+                raise
+            with self._state:
+                for call in self._calls:
+                    if call.provider == provider and call.kind in ("generate", "test"):
+                        call.stop("turned_off")
+            log_event(logger, "ai_disabled", provider=provider, origin=origin)
 
     # --- Interno -------------------------------------------------------------------------
 

@@ -240,9 +240,12 @@ async def turn_on(request: Request) -> AIStateOut | JSONResponse:
         raise _ai_error(ErrorCode.AI_NOT_AVAILABLE)
     if not body.has_consent(expected_consent_version(profiles, body.provider)):
         raise _ai_error(ErrorCode.AI_CONSENT_REQUIRED)
-    await run_in_threadpool(
-        runtime.turn_on, body.provider, body.consent_version, consent_origin=origin
-    )
+    try:
+        await run_in_threadpool(
+            runtime.turn_on, body.provider, body.consent_version, consent_origin=origin
+        )
+    except AiLoginInProgressError:
+        raise _ai_error(ErrorCode.AI_LOGIN_IN_PROGRESS) from None
     log_event(logger, "ai_enabled", provider=body.provider, origin=origin)
     return await run_in_threadpool(_state, request, runtime, profiles)
 
