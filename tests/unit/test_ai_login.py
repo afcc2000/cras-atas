@@ -1002,7 +1002,7 @@ def test_cancel_and_shutdown_leave_no_process(tmp_path: Path, how: str) -> None:
             assert pc.delete(URL).json()["state"] == "canceled"
         else:
             _runtime(app).shutdown()
-        assert watch.alive() == []
+        assert watch.wait_dead(5) == []
         assert _methods(fake)[-1] == "account/login/cancel"
         assert list((tmp_path / "work").iterdir()) == []
     finally:

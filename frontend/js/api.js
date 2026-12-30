@@ -419,6 +419,24 @@ export function turnOffAi({ signal } = {}) {
   return request("/ai/active", { method: "DELETE", signal });
 }
 
+// D12: login do ChatGPT por código (RF-15). O `POST` só vale no PC ou no celular pareado
+// nas condições da D11; o cabeçalho do PC é o mesmo das outras ações de escrita.
+export function startAiLogin({ signal } = {}) {
+  return request("/ai/chatgpt/login", {
+    method: "POST",
+    headers: PC_ONLY_HEADERS,
+    signal,
+  });
+}
+
+export function getAiLogin({ signal } = {}) {
+  return request("/ai/chatgpt/login", { signal });
+}
+
+export function cancelAiLogin({ signal } = {}) {
+  return request("/ai/chatgpt/login", { method: "DELETE", signal });
+}
+
 export function exportMeetingMarkdown(meetingId, { includeTranscript = false, signal } = {}) {
   return request(meetingPath(meetingId, "/export"), {
     query: { format: "markdown", include_transcript: includeTranscript },

@@ -274,3 +274,53 @@ def test_docs_describe_phone_control() -> None:
     readme = texts[README]
     assert readme.count("CRAS_AI_REMOTE_CONTROL") == 1
     assert "celular pareado" in readme.split("CRAS_AI_REMOTE_CONTROL")[1][:200]
+
+
+def test_docs_describe_chatgpt_login() -> None:
+    """D12 (L2; CA-ATA-28, CA-ATA-33, CA-ATA-34): login do ChatGPT, Claude remoto e roteiro."""
+    texts = {
+        path: _flat((ROOT / path).read_text(encoding="utf-8"))
+        for path in (GUIDE, PRIVACY, README)
+    }
+    for path, text in texts.items():
+        assert "não faz login" not in text, path
+
+    guide = texts[GUIDE]
+    for statement in (
+        # Login do ChatGPT por código (ativar na segurança da conta).
+        "**Entrar no ChatGPT**",
+        "login por código",
+        "segurança da conta do ChatGPT",
+        "https://auth.openai.com/codex/device",
+        "Digite este código só se você acabou de tocar em Entrar. Não envie a ninguém.",
+        "Conta conectada. Falta ligar.",
+        "Não deu para abrir o login. Confira se o login por código está ativado na "
+        "segurança do ChatGPT.",
+        "15 minutos",
+        "a cada 3 segundos",
+        "**Cancelar**",
+        "código vale",
+        # Roteiro do Claude por acesso remoto, marcado como não testado.
+        "Claude por acesso remoto (não testado)",
+        "não testado",
+        "Área de Trabalho Remota",
+        "Tailscale",
+        "`claude auth login`",
+        "**Verificar**",
+        "senha do Windows controla o PC inteiro",
+        # Roteiro da CA-ATA-34.
+        "Roteiro no celular real (CA-ATA-34)",
+        "codex login status",
+        "reunião fictícia",
+        "sem conta, código, endereço ou token",
+    ):
+        assert statement in guide, statement
+    assert "O app não faz login" not in guide
+
+    privacy = texts[PRIVACY]
+    assert "o app inicia o login por código" in privacy
+    assert "não vê nem guarda token" in privacy
+
+    readme = texts[README]
+    assert "login por código" in readme
+    assert "não guarda token" in readme

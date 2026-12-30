@@ -2,7 +2,7 @@
 
 A ata com IA é **opcional** e vem desligada. Sem ela, a ata é escrita no próprio PC. Ligada, quem escreve a ata é o Claude (da Anthropic) ou o ChatGPT (da OpenAI), com a sua própria conta.
 
-O app não faz login e não guarda token (a chave de acesso da conta). Você entra na conta pelo programa oficial do provedor, no terminal do PC, fora do app.
+No ChatGPT, o app inicia o login por código do programa oficial e não vê nem guarda token (a chave de acesso da conta). No Claude, você entra na conta pelo programa oficial, no terminal do PC, fora do app.
 
 ## Situação em 23 de dezembro de 2026
 
@@ -28,7 +28,7 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 
 ## Antes de ligar
 
-1. Instale o programa oficial e entre na sua conta (passos 1 e 2 do [roteiro](#roteiro-de-avaliação-etapa-manual-do-dono-do-pc)).
+1. Instale o programa oficial. No Claude, entre na sua conta no terminal; no ChatGPT, use **Entrar no ChatGPT** na aba "Ajustes" (veja [Entrar na conta](#entrar-na-conta)) ou entre pelo terminal.
 2. Confira a opção de treino da sua conta: [Claude](https://claude.ai/settings/data-privacy-controls) ou [ChatGPT](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance), no caminho "Settings > Data controls > Improve the model for everyone".
 3. Avise quem participa das reuniões que o texto será enviado à empresa escolhida.
 
@@ -79,6 +79,47 @@ Se o arquivo de configuração do PC (`.env`) usa `CRAS_MINUTES_PROVIDER=openai_
 - As atas que a IA já escreveu continuam no seu PC.
 - Desligar não sai da sua conta. Para apagar o login do PC, rode no terminal `claude auth logout` ou `codex logout`.
 
+## Entrar na conta
+
+### ChatGPT, por código
+
+No ChatGPT, o app inicia o login por código do programa oficial (`codex app-server`). A conta continua sendo a sua; o app não vê nem guarda token.
+
+1. Na segurança da conta do ChatGPT, ative o login por código (a opção é beta). Sem isso, o login pelo app não abre.
+2. Na aba "Ajustes", no cartão do ChatGPT, toque em **Entrar no ChatGPT**. O botão aparece quando o estado é "Falta entrar na conta." ou "A sessão expirou. Entre de novo.", com o provedor disponível para uso ou em teste e sem o `.env` fixando o motor da ata. No celular pareado, valem as condições do [controle pelo celular pareado](#controle-pelo-celular-pareado).
+3. Abra o link oficial `https://auth.openai.com/codex/device` (só esse endereço vira link na tela) e digite o código mostrado. O aviso na tela diz: "Digite este código só se você acabou de tocar em Entrar. Não envie a ninguém."
+4. O código vale por 15 minutos. Há um login por vez. A tela consulta o andamento a cada 3 segundos enquanto a aba "Ajustes" fica aberta; sair da aba interrompe a consulta, e **Cancelar** cancela o login.
+5. Quando a conta conecta, aparece "Conta conectada. Falta ligar.". Depois disso, **Ligar** pede o aviso e a caixa de treino de novo, porque a conta pode ser outra. Começar o login desliga o ChatGPT e apaga o aceite anterior.
+
+- Link e código ficam só na memória do app e nas respostas para quem pode controlar o aparelho; nunca vão ao armazenamento do navegador, ao endereço da página, ao log, ao banco ou ao disco.
+- Se o login não abrir, aparece: "Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT."
+- Com uma conta já conectada não há botão de entrar. Sair ou trocar de conta é no PC, no terminal (`codex logout` e depois o login de novo).
+
+### Claude por acesso remoto (não testado)
+
+Com a opção do login do Claude pelo app desligada, o app não inicia nem intermedeia o login do Claude. O cartão do Claude mostra: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)."
+
+Roteiro **não testado**:
+
+1. No PC com Windows Pro, ative a **Área de Trabalho Remota** só pela rede Tailscale, sem expor a porta fora dela. Ativar o acesso remoto é decisão e ato do dono, fora do app: quem tiver o aparelho e a senha do Windows controla o PC inteiro.
+2. Pelo celular na mesma tailnet, abra a Área de Trabalho Remota e conecte ao PC.
+3. No terminal do PC, rode `claude auth login` e conclua o login no navegador.
+4. Volte ao app, na aba "Ajustes", e toque em **Verificar** no cartão do Claude.
+
+O login do Claude vence de tempos em tempos e precisa ser refeito.
+
+### Roteiro no celular real (CA-ATA-34)
+
+Com reuniões fictícias e sem registrar conta, código, endereço ou token:
+
+1. Antes do primeiro login, no PC, rode `codex login status` e confira que o teste de isolamento do `codex app-server` (passo zero da §8.4 do plano) foi registrado.
+2. No PC, no `.env`, configure `CRAS_AI_REMOTE_CONTROL=true` e `CRAS_ACCESS_TOKEN`. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
+3. No ChatGPT, ative o login por código na segurança da conta.
+4. No celular real, pelo endereço `https` do PC, abra a aba "Ajustes" e toque em **Entrar no ChatGPT**. Digite o código na página oficial do ChatGPT.
+5. Espere "Conta conectada. Falta ligar." e toque em **Verificar**, **Ligar**, **Testar** e gere a ata de uma reunião fictícia.
+6. No Claude, no PC, siga o roteiro de acesso remoto acima e toque em **Verificar** no app.
+7. Registre o resultado na [#105](https://github.com/afcc2000/cras-atas/issues/105), sem conta, código, endereço ou token.
+
 ## Controle pelo celular pareado
 
 Por padrão, o celular pareado só vê o estado, gera atas e desliga. Para ele também **verificar**, **ligar** e **testar**, ative no `.env` do PC:
@@ -120,7 +161,7 @@ Sem um motivo reconhecido, aparece o aviso antigo: `Faça isso no PC: ligar, ver
 ### O que continua exigindo o PC
 
 - Editar o `.env` e reiniciar o app (para ativar ou desativar a flag, trocar o token ou mudar o provedor definido no `.env`).
-- Instalar o programa oficial e entrar na sua conta no terminal.
+- Instalar o programa oficial; no ChatGPT, sair ou trocar de conta; no Claude, entrar na sua conta no terminal.
 - Gerar o QR code ou o código permanente de pareamento.
 - Sair da conta (`claude auth logout` ou `codex logout`).
 - Desligar o servidor ou remover o Tailscale Serve.

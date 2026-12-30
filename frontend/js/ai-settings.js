@@ -17,6 +17,7 @@ import {
   AI_SETTINGS_TEXT as T,
   aiExperimentalNoticeItems,
   aiHttpErrorText,
+  aiLoginErrorText,
   aiNoticeItems,
   aiNoticeTitle,
   aiStatusText,
@@ -32,6 +33,17 @@ const BLOCKED_REASONS = Object.freeze([
   "cross_origin",
 ]);
 const LOCAL_HOSTNAMES = Object.freeze(["127.0.0.1", "localhost", "[::1]"]);
+// D12: só o endereço oficial exato ganha link na tela (o servidor já recusa outro).
+const OFFICIAL_LOGIN_URL = "https://auth.openai.com/codex/device";
+const LOGIN_STATES = Object.freeze([
+  "idle",
+  "pending",
+  "succeeded",
+  "failed",
+  "expired",
+  "canceled",
+]);
+const LOGIN_POLL_MS = 3000;
 
 // Versão do aviso que esta tela sabe mostrar. Provedor em teste tem aviso próprio (§4.12).
 function expectedConsentVersion(availability) {
@@ -52,7 +64,34 @@ function normalizeProvider(id, raw, fallbackVersion) {
       : (availability === "experimental" ? "" : fallbackVersion),
     status: typeof item.status === "string" ? item.status : "unknown",
     checkedAt: typeof item.checked_at === "string" ? item.checked_at : null,
+    canLogin: item.can_login === true,
   };
+}
+
+// D12: só os campos que a tela usa; link e código ficam em memória, nunca em armazenamento.
+function normalizeLogin(raw) {
+  const item = raw && typeof raw === "object" ? raw : {};
+  const state = LOGIN_STATES.includes(item.state) ? item.state : "idle";
+  const pending = state === "pending";
+  return {
+    state,
+    loginId: typeof item.login_id === "string" ? item.login_id : null,
+    // Fora de `pending`, link, código e prazo não são guardados nem que venham na resposta.
+    verificationUrl: pending && typeof item.verification_url === "string"
+      ? item.verification_url : null,
+    userCode: pending && typeof item.user_code === "string" ? item.user_code : null,
+    expiresAt: pending && typeof item.expires_at === "string" ? item.expires_at : null,
+    errorCode: typeof item.error_code === "string" ? item.error_code : null,
+  };
+}
+
+function sameLogin(a, b) {
+  if (!a || !b) {
+    return a === b;
+  }
+  return a.state === b.state && a.loginId === b.loginId
+    && a.verificationUrl === b.verificationUrl && a.userCode === b.userCode
+    && a.expiresAt === b.expiresAt && a.errorCode === b.errorCode;
 }
 
 function normalizeSettings(raw) {
@@ -128,6 +167,66 @@ function noticeItem(item) {
   return li;
 }
 
+// D12: estado sem "no PC" quando o provedor tem login pelo app; o Claude sem login explica
+// como entrar pelo Claude Code (CA-ATA-33).
+function providerStatusText(item) {
+  if (item.status === "not_logged_in" || item.status === "session_expired") {
+    if (item.canLogin) {
+      return item.status === "not_logged_in" ? T.loginNoAccount : T.loginSessionExpired;
+    }
+    if (item.id === "claude") {
+      return T.claudeLoginPc;
+    }
+  }
+  return aiStatusText(item.status);
+}
+
+// D12: link oficial, código em destaque, aviso contra golpe e prazo, só para quem controla.
+function loginPendingLines(data, login) {
+  const nodes = [];
+  const showLink = data.canManage && login.verificationUrl === OFFICIAL_LOGIN_URL;
+  const showCode = data.canManage && typeof login.userCode === "string" && login.userCode !== "";
+  if (showLink) {
+    nodes.push(el("p", { className: "ai-login-link" }, [
+      externalLink({ text: T.loginLinkText, href: login.verificationUrl }),
+    ]));
+  }
+  if (showCode) {
+    nodes.push(el("p", { className: "ai-login-code" }, [
+      `${T.loginCodeLabel} `,
+      el("strong", { text: login.userCode }),
+    ]));
+  }
+  if (!showLink && !showCode) {
+    nodes.push(el("p", { className: "field-hint", text: T.loginWaiting }));
+  }
+  nodes.push(el("p", { className: "ai-login-warning", text: T.loginCodeWarning }));
+  if (login.expiresAt) {
+    nodes.push(el("p", {
+      className: "field-hint",
+      text: T.loginExpires(formatDateTime(login.expiresAt)),
+    }));
+  }
+  return nodes;
+}
+
+// D12: texto do resultado de um login que não segue `pending` (CA-ATA-28).
+function loginResultText(login) {
+  if (!login) {
+    return null;
+  }
+  if (login.state === "expired") {
+    return T.loginExpired;
+  }
+  if (login.state === "canceled") {
+    return T.loginCanceled;
+  }
+  if (login.state === "failed") {
+    return aiLoginErrorText(login.errorCode);
+  }
+  return null;
+}
+
 // Desistiu antes do reenvio que `callApi` faz depois de parear (401): o PUT não sai de novo.
 const GAVE_UP = Object.freeze({ gaveUp: true });
 
@@ -146,6 +245,13 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     turningOn: null, // provedor do PUT em andamento, também depois de desistir
     focusKey: null,
     consent: null,
+    // D12: último estado do login do ChatGPT, só em memória; link e código nunca são salvos.
+    login: null,
+    loginTimer: null,
+    loginSeq: 0,
+    loginStarting: false,
+    loginCanceling: false,
+    viewOpen: false,
   };
 
   // --- Mensagens: resultado em role="status", erro em role="alert" (spec D8) ------------------
@@ -153,6 +259,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   // O texto entra um instante depois de limpar, para o leitor de tela anunciar de novo. Uma
   // mensagem nova cancela a que ainda não entrou ("Aguarde…" nunca chega depois do resultado).
   let statusTimer = null;
+  // D12: evita duas consultas de login ao mesmo tempo quando o GET demora mais que o intervalo.
+  let loginPollBusy = false;
 
   function cancelPendingStatus() {
     if (statusTimer !== null) {
@@ -231,6 +339,27 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     return button;
   }
 
+  // D12: "Entrar no ChatGPT" e "Cancelar" usam a mesma chave de foco das demais ações.
+  function loginButton(action, provider, { primary = false } = {}) {
+    const cancel = action === "login-cancel";
+    const text = cancel ? T.loginCancel : T.loginStart(provider);
+    const label = cancel ? T.loginCancelLabel : T.loginStartLabel(provider);
+    const pressed = cancel ? state.loginCanceling : state.loginStarting;
+    const button = el("button", {
+      className: primary ? "btn-primary" : "",
+      text: pressed ? T.working : text,
+      attrs: { type: "button", "aria-label": label, "data-requires-server": true },
+      dataset: { aiAction: action, aiProvider: provider.id },
+      on: { click: () => (cancel ? cancelLogin() : startLogin()) },
+    });
+    if (pressed) {
+      button.setAttribute("aria-disabled", "true");
+    } else if (state.loginStarting || state.loginCanceling) {
+      button.disabled = true;
+    }
+    return button;
+  }
+
   function isPressed(action, providerId) {
     if (action === "off") {
       return state.turningOff === providerId;
@@ -255,6 +384,11 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     const active = data.active === item.id;
     const experimental = item.availability === "experimental";
     const available = experimental || item.availability === "ready";
+    // D12: `can_login` vem do servidor (Claude falso; ChatGPT verdadeiro na L1).
+    const loginPending = Boolean(item.canLogin && state.login && state.login.state === "pending");
+    const canLoginNow = item.canLogin && data.canManage && available && !data.managedByEnv
+      && !loginPending
+      && (item.status === "not_logged_in" || item.status === "session_expired");
     const heading = el("h4", {
       attrs: { id: `ai-provider-${item.id}-name`, tabindex: "-1" },
       dataset: { aiHeading: item.id },
@@ -268,7 +402,10 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     } else if (!available) {
       lines.push(el("p", { className: "ai-availability", text: AI_NOT_EVALUATED_TEXT }));
     }
-    lines.push(el("p", { className: "ai-status", text: aiStatusText(item.status) }));
+    lines.push(el("p", { className: "ai-status", text: providerStatusText(item) }));
+    if (loginPending) {
+      lines.push(...loginPendingLines(data, state.login));
+    }
     lines.push(el("p", {
       className: "field-hint",
       text: item.checkedAt ? T.checkedAt(formatDateTime(item.checkedAt)) : T.neverChecked,
@@ -286,14 +423,18 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       if (available) {
         buttons.push(actionButton("test", provider));
       }
-      const canTurnOn = available && !active && !data.managedByEnv
+      // Sem "Ligar" no cartão enquanto o login está pendente (D12).
+      const canTurnOn = available && !active && !data.managedByEnv && !loginPending
         && item.consentVersion === expectedConsentVersion(item.availability);
       if (canTurnOn) {
         buttons.push(actionButton("on", provider, { primary: true }));
-      } else if (available && !active && !data.managedByEnv
+      } else if (available && !active && !data.managedByEnv && !loginPending
         && data.consentVersion === AI_CONSENT_VERSION) {
         // Só o aviso deste provedor mudou; quando muda o do topo, `render` avisa uma vez só.
         lines.push(el("p", { className: "notice", text: T.consentOutdated }));
+      }
+      if (canLoginNow) {
+        buttons.push(loginButton("login-start", provider));
       }
     } else {
       // Celular pareado (RF-11): vê o estado e desliga; o motivo vem do servidor (D11).
@@ -301,6 +442,9 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
         className: "ai-pc-only",
         text: T.manageBlocked[data.manageBlockedReason] || T.pcOnly,
       }));
+    }
+    if (loginPending) {
+      buttons.push(loginButton("login-cancel", provider));
     }
     if (active) {
       buttons.push(actionButton("off", provider));
@@ -348,7 +492,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     dom.panel.replaceChildren(...nodes);
     // F2 (review do PR #131): com o `.env` valendo, a IA da aba não é usada; o convite some.
     dom.intro.hidden = data.managedByEnv;
-    if (state.working || state.turningOff || state.turningOn) {
+    if (state.working || state.turningOff || state.turningOn
+      || state.loginStarting || state.loginCanceling) {
       dom.panel.setAttribute("aria-busy", "true");
     } else {
       dom.panel.removeAttribute("aria-busy");
@@ -395,9 +540,178 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     state.stale = false;
   }
 
+  // --- Login do ChatGPT por código (D12, RF-15) ------------------------------------------------
+
+  // D12: a consulta periódica só vale com a aba Ajustes aberta e o login pendente.
+  function stopLoginPolling() {
+    if (state.loginTimer !== null) {
+      window.clearInterval(state.loginTimer);
+      state.loginTimer = null;
+    }
+  }
+
+  function syncLoginPolling() {
+    const pending = Boolean(state.login) && state.login.state === "pending";
+    if (!state.viewOpen || !pending) {
+      stopLoginPolling();
+      return;
+    }
+    if (state.loginTimer === null) {
+      state.loginTimer = window.setInterval(pollLogin, LOGIN_POLL_MS);
+    }
+  }
+
+  // Link e código ficam só em `state.login` (memória); nada de armazenamento, URL ou console
+  function applyLogin(raw) {
+    const next = normalizeLogin(raw);
+    const previous = state.login;
+    state.login = next;
+    syncLoginPolling();
+    if (next.state === "pending") {
+      if (!sameLogin(previous, next)) {
+        render();
+      }
+      return;
+    }
+    if (next.state === "succeeded") {
+      if (previous && previous.state === "pending") {
+        showStatus(T.loginSucceeded);
+        reloadState();
+      }
+      return;
+    }
+    if (sameLogin(previous, next)) {
+      return;
+    }
+    const result = loginResultText(next);
+    if (result) {
+      if (next.state === "failed") {
+        showError(result);
+      } else {
+        showStatus(result);
+      }
+    }
+    render();
+  }
+
+  // Ao abrir a aba, um GET recupera um login em andamento no servidor.
+  async function recoverLogin() {
+    if (!state.viewOpen) {
+      return;
+    }
+    const session = state.session;
+    const seq = ++state.loginSeq;
+    try {
+      const raw = await callApi(() => api.getAiLogin());
+      if (session !== state.session || seq !== state.loginSeq || !state.viewOpen) {
+        return;
+      }
+      applyLogin(raw);
+    } catch (error) {
+      // Sem login legível (rede, servidor antigo): a tela segue sem o bloco de login.
+    }
+  }
+
+  async function pollLogin() {
+    if (!state.viewOpen || !state.login || state.login.state !== "pending") {
+      stopLoginPolling();
+      return;
+    }
+    if (loginPollBusy) {
+      return;
+    }
+    loginPollBusy = true;
+    const session = state.session;
+    const seq = ++state.loginSeq;
+    try {
+      const raw = await callApi(() => api.getAiLogin());
+      if (session !== state.session || seq !== state.loginSeq || !state.viewOpen) {
+        return;
+      }
+      applyLogin(raw);
+    } catch (error) {
+      // Falha passageira: o estado segue `pending` e a próxima consulta tenta de novo.
+    } finally {
+      loginPollBusy = false;
+    }
+  }
+
+  async function startLogin() {
+    if (state.loginStarting || state.loginCanceling || !state.data || isLocked("check")) {
+      return;
+    }
+    const session = state.session;
+    const seq = ++state.loginSeq;
+    state.loginStarting = true;
+    clearMessages();
+    render();
+    try {
+      const raw = await callApi(() => api.startAiLogin());
+      if (session !== state.session || seq !== state.loginSeq) {
+        return;
+      }
+      applyLogin(raw);
+    } catch (error) {
+      if (session !== state.session || seq !== state.loginSeq) {
+        return;
+      }
+      showError(errorText(error));
+      if (refusedByServer(error)) {
+        reloadState();
+      }
+    } finally {
+      if (session === state.session) {
+        state.loginStarting = false;
+        render();
+      }
+    }
+  }
+
+  async function cancelLogin() {
+    if (state.loginCanceling || state.loginStarting || !state.login
+      || state.login.state !== "pending") {
+      return;
+    }
+    const session = state.session;
+    const seq = ++state.loginSeq;
+    state.loginCanceling = true;
+    clearMessages();
+    render();
+    try {
+      const raw = await callApi(() => api.cancelAiLogin());
+      if (session !== state.session || seq !== state.loginSeq) {
+        return;
+      }
+      applyLogin(raw);
+    } catch (error) {
+      if (session !== state.session || seq !== state.loginSeq) {
+        return;
+      }
+      showError(errorText(error));
+    } finally {
+      if (session === state.session) {
+        state.loginCanceling = false;
+        render();
+      }
+    }
+  }
+
   // --- Leitura do estado -----------------------------------------------------------------------
 
+  // Releitura pedida por uma ação em andamento (recusa do servidor, login que conectou).
+  // Se a aba já foi deixada, não reabre a tela nem religa a consulta do login: só `load()`,
+  // chamado ao entrar em Ajustes, marca `viewOpen`.
+  async function reloadState() {
+    if (!state.viewOpen) {
+      return;
+    }
+    await load();
+  }
+
   async function load() {
+    state.viewOpen = true;
+    syncLoginPolling();
+    recoverLogin();
     const seq = ++state.loadSeq;
     if (!state.data) {
       dom.intro.hidden = false;
@@ -487,7 +801,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
     }
     if (reload) {
-      await load();
+      await reloadState();
     }
   }
 
@@ -535,7 +849,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
     }
     if (reload) {
-      await load();
+      await reloadState();
     }
   }
 
@@ -654,7 +968,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
         keepConsentFocus();
       }
       if (refusedByServer(error)) {
-        load();
+        reloadState();
       }
       return;
     }
@@ -723,7 +1037,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       }
     }
     if (reload) {
-      await load();
+      await reloadState();
     }
   }
 
@@ -751,6 +1065,9 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     if (state.consent) {
       giveUpConsent();
     }
+    state.viewOpen = false;
+    state.loginSeq += 1;
+    stopLoginPolling();
     state.loadSeq += 1;
     state.focusKey = null;
     clearMessages();
@@ -759,10 +1076,15 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   // Desconectar o aparelho: o último estado some da memória, e respostas pendentes também.
   function reset() {
     leave();
+    stopLoginPolling();
     state.session += 1;
     state.working = null;
     state.turningOff = null;
     state.turningOn = null;
+    state.login = null;
+    state.loginStarting = false;
+    state.loginCanceling = false;
+    state.loginSeq += 1;
     state.data = null;
     state.stale = false;
     clearMessages();

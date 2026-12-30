@@ -100,6 +100,8 @@ export const AI_HTTP_ERROR_TEXT = Object.freeze({
   minutes_changed: "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
   ai_test_too_soon: "Espere 30 segundos para testar de novo.",
   rate_limited: "Muitas ações seguidas. Espere um minuto e tente de novo.",
+  ai_already_connected: "Já há uma conta conectada. Para trocar, saia no PC.",
+  ai_login_in_progress: "Já há um login em andamento.",
 });
 
 export const AI_SETTINGS_TEXT = Object.freeze({
@@ -156,6 +158,24 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   actionFailed: "Não foi possível concluir. Tente de novo.",
   trainingPath: (path) => `Caminho: ${path}`,
   externalLinkHint: "(abre em outra aba)",
+  // D12: login do ChatGPT por código (RF-15, CA-ATA-28 e CA-ATA-33).
+  loginNoAccount: "Falta entrar na conta.",
+  loginSessionExpired: "A sessão expirou. Entre de novo.",
+  claudeLoginPc: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia).",
+  loginStart: (provider) => `Entrar no ${provider.name}`,
+  loginStartLabel: (provider) => `Entrar no ${provider.name}`,
+  loginCancel: "Cancelar",
+  loginCancelLabel: "Cancelar o login",
+  loginWaiting: "Aguardando o código do login no ChatGPT…",
+  loginLinkText: "Abrir a página oficial do ChatGPT",
+  loginCodeLabel: "Código:",
+  loginCodeWarning: "Digite este código só se você acabou de tocar em Entrar. Não envie a ninguém.",
+  loginExpires: (when) => `Válido até ${when}.`,
+  loginSucceeded: "Conta conectada. Falta ligar.",
+  loginFailed: "Não deu para entrar na conta. Tente de novo.",
+  loginExpired: "O código expirou. Toque em Entrar no ChatGPT para começar de novo.",
+  loginCanceled: "Login cancelado.",
+  loginUnavailable: "Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT.",
 });
 
 export function aiStatusText(code) {
@@ -164,6 +184,17 @@ export function aiStatusText(code) {
 
 export function aiHttpErrorText(code) {
   return Object.hasOwn(AI_HTTP_ERROR_TEXT, code) ? AI_HTTP_ERROR_TEXT[code] : AI_SETTINGS_TEXT.actionFailed;
+}
+
+// D12: `login_unavailable` tem texto próprio; os demais códigos de login são os de estado.
+export function aiLoginErrorText(code) {
+  if (code === "login_unavailable") {
+    return AI_SETTINGS_TEXT.loginUnavailable;
+  }
+  if (code && Object.hasOwn(AI_STATUS_TEXT, code)) {
+    return AI_STATUS_TEXT[code];
+  }
+  return AI_SETTINGS_TEXT.loginFailed;
 }
 
 // --- Tela da ata (F2, §4.9: T1 a T6) ----------------------------------------------------------
