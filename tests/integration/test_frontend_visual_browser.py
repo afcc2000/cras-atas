@@ -5796,7 +5796,8 @@ return result;
     assert result["arrowClosed"]["transform"] == "none", result["arrowClosed"]
     assert result["arrowOpened"]["transform"] in (ROTATED, "matrix(0, 1, -1, 0, 0, 0)"), result
     if not ai:
-        assert result["height"] <= 480, result
+        # D14.6: linha "Sem IA conectada..." também aparece sem IA (538px < 812px).
+        assert result["height"] <= 560, result
     assert result["locked"] and result["mic"] == 0, result
     assert "consent-check-hint" in result["hint"].split()
 
@@ -6594,6 +6595,8 @@ function footerTarget(doc, link) {
 }
 async function end(doc) {
   await doc.fonts.ready;
+  doc.defaultView.scrollTo(0,doc.documentElement.scrollHeight);
+  await settle(doc);
   doc.defaultView.scrollTo(0,doc.documentElement.scrollHeight);
   await settle(doc);
 }

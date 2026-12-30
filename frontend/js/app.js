@@ -533,8 +533,17 @@ async function refreshHealth() {
 // Atualiza só os botões dependentes de IA quando `/health` muda, sem fechar acordeões nem
 // perder foco, player ou diálogo aberto.
 function syncMeetingAiActions(connected) {
-  if (!state.detail || !state.detail.minutes) {
-    renderCurrentMeeting();
+  if (!state.detail) {
+    return;
+  }
+  if (!state.detail.minutes) {
+    // Sem IA, troca o botão "Gerar ata" por "Conectar uma IA"; com IA já ligada, preserva o nó
+    // focado para o `holdForNotice` manter `aria-describedby` e foco no botão.
+    const existingGenerate = dom.meetingView.querySelector("#entrega button[data-requires-server]");
+    const existingConnect = dom.meetingView.querySelector('#entrega a[href="#/configuracoes"]');
+    if ((connected === false && existingGenerate) || (connected === true && existingConnect)) {
+      renderCurrentMeeting();
+    }
     return;
   }
   const heading = dom.meetingView.querySelector("#regenerate-heading");
@@ -550,6 +559,9 @@ function syncMeetingAiActions(connected) {
       : "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição.";
   }
   if (connected === false) {
+    if (row.querySelector('a[href="#/configuracoes"]')) {
+      return;
+    }
     const link = views.el("a", {
       className: "button-link",
       attrs: { href: "#/configuracoes" },
@@ -557,6 +569,9 @@ function syncMeetingAiActions(connected) {
     });
     row.replaceChildren(link);
   } else {
+    if (row.querySelector("button[data-requires-server]")) {
+      return;
+    }
     const button = views.el("button", {
       text: "Gerar ata novamente",
       attrs: { type: "button" },

@@ -980,8 +980,7 @@ def _recording_spec(provider: str | None, mode: str) -> tuple[dict[str, Any], di
     asks_tap = {"creates": 0, "has_t1": True, "has_failure": False, "retry_focused": True}
     sent = {"creates": 1, "has_t1": False}
     expected: dict[str, Any] = {"dialog_at_once": True, "start_enabled": True,
-                                "mic_before_next_task": 1,
-                                "consent_notice": NO_AI_NOTICE}
+                                "mic_before_next_task": 1, "consent_notice": ""}
     if mode == "retido":
         # /health responde com o diálogo aberto: o confirmar só libera depois, com o T1 na tela.
         spec.update(config={"health": health, "meetings": [], "hold": ["/health"]},
@@ -1251,13 +1250,21 @@ def test_import_form_warns_before_upload(browser: Path, before: str | None,
                     "described": True,
                     "file_kept": True,
                 }
+            elif before is not None:
+                expected_first = {
+                    "creates": 0,
+                    "status": "Confira o aviso de envio e toque de novo.",
+                    "line": NO_AI_NOTICE,
+                    "described": True,
+                    "file_kept": True,
+                }
             else:
                 expected_first = {"creates": 1, "line": NO_AI_NOTICE, "described": True}
             expected = {
                 "line_at_start": send_notice(before) if before else NO_AI_NOTICE,
                 "first": expected_first,
-                # IA desligada: o 1º toque já envia (a API simulada recusa) e o 2º envia de novo.
-                "second": {"creates": 1 if after is not None else 2},
+                # Mudança de aviso (inclusive IA -> sem IA) pede um segundo toque antes de enviar.
+                "second": {"creates": 1 if (after is not None or before is not None) else 2},
             }
             first = {key: got["first"][key] for key in expected_first}
             seen = {**got, "first": first}
