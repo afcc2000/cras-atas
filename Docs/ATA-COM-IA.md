@@ -1,6 +1,6 @@
 # Ata com IA: guia de uso e roteiro de avaliação
 
-A ata com IA é **opcional** e vem desligada. Sem ela, a ata é escrita no próprio PC. Ligada, quem escreve a ata é o Claude (da Anthropic) ou o ChatGPT (da OpenAI), com a sua própria conta.
+A ata com IA é **opcional** e vem desligada. Sem ela, as reuniões ficam só com a transcrição, sem ata. Ligada, quem escreve a ata é o Claude (da Anthropic) ou o ChatGPT (da OpenAI), com a sua própria conta.
 
 No ChatGPT, o app inicia o login por código do programa oficial e não vê nem guarda token (a chave de acesso da conta). No Claude, você entra na conta pelo programa oficial, no terminal do PC, fora do app.
 
@@ -218,7 +218,7 @@ A opção libera, mas não liga: a IA continua desligada até você aceitar o av
 - Toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado; ou
 - volte para `CRAS_AI_EXPERIMENTAL=false` no `.env` e reinicie o app.
 
-A próxima ata é escrita no PC. As atas feitas em teste continuam no PC e mantêm o rótulo.
+As próximas reuniões ficam só com a transcrição, sem ata. As atas feitas em teste continuam no PC e mantêm o rótulo.
 
 ### O que foi medido e o que não foi
 

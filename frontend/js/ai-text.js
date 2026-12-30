@@ -117,7 +117,7 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   howToConnectTitle: "Como conectar",
   howToConnectSteps: Object.freeze([
     "no .env do PC, CRAS_AI_EXPERIMENTAL=true (guia em Docs/ATA-COM-IA.md);",
-    "entrar na conta: ChatGPT por Entrar no app (D12); Claude por Entrar, com a opção ligada (D13), ou pelo Claude Code no PC;",
+    "entrar na conta: ChatGPT pelo botão Entrar no app; Claude pelo botão Entrar, se a opção estiver ligada, ou pelo Claude Code no PC;",
     "Verificar e Ligar.",
   ]),
   activeBadge: "Ligada",
@@ -275,6 +275,23 @@ export const NO_MINUTES_WITH_AI_TEXT = "Transcrição pronta, sem ata.";
 export const NO_AI_BEFORE_ACTION_NOTICE = "Sem IA conectada: você terá só a transcrição, sem ata.";
 export const MINUTES_FROM_PREVIOUS_TRANSCRIPT = "Ata feita com a transcrição anterior";
 export const MINUTES_SKIPPED_TURNED_OFF = "A ata não foi gerada porque a IA foi desligada. A transcrição está salva.";
+export const REGENERATE_BUTTON_LABEL = "Gerar ata novamente";
+export const REGENERATE_DESCRIPTION_NO_AI = "Sem IA conectada, não é possível gerar uma nova ata. A ata atual continua salva.";
+export const REGENERATE_DESCRIPTION_WITH_AI = "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição.";
+export const REPROCESS_DESCRIPTION_NO_AI = "Refaz a transcrição e a separação de vozes a partir do áudio guardado no PC. Sem IA conectada, só a transcrição é refeita; a ata atual fica, marcada como feita com a transcrição anterior.";
+export const REPROCESS_DESCRIPTION_WITH_AI = "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída.";
+export const REPROCESS_NO_AI_TITLE = "Reprocessar só a transcrição?";
+export const REPROCESS_NO_AI_CONFIRM_LABEL = "Reprocessar transcrição";
+
+export function reprocessNoAiMessage(modeLabel, { hasEdits = false, hasMinutes = true } = {}) {
+  const ending = hasMinutes
+    ? "Sem IA conectada, só a transcrição é refeita; a ata atual fica, marcada como feita com a transcrição anterior."
+    : "Sem IA conectada, você terá só a transcrição, sem ata.";
+  if (hasEdits) {
+    return `Reprocessar com ${modeLabel} refaz a transcrição e os participantes a partir do áudio guardado no PC; nomes dados aos participantes serão descartados. ${ending}`;
+  }
+  return `Reprocessar com ${modeLabel} refaz a transcrição e os participantes a partir do áudio guardado no PC. ${ending}`;
+}
 
 export function minutesSkippedText(provider, code) {
   if (code === "turned_off") {

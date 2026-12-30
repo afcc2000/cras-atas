@@ -332,7 +332,12 @@ def test_docs_describe_ai_only_minutes() -> None:
     readme = _flat((ROOT / README).read_text(encoding="utf-8"))
 
     assert "Gerar com o motor local" not in guide
+    assert "Sem ela, a ata é escrita no próprio PC" not in guide
+    assert "A próxima ata é escrita no PC" not in guide
+    assert "Sem ela, as reuniões ficam só com a transcrição, sem ata." in guide
+    assert "As próximas reuniões ficam só com a transcrição, sem ata." in guide
     assert "A ata não foi gerada porque a IA foi desligada. A transcrição está salva." in guide
     assert "Transcrição pronta. A ata só é gerada com IA, e nenhuma está conectada." in guide
     assert "Sem IA conectada, o app gera apenas a transcrição, sem ata" in privacy
     assert "Sem IA conectada, o app faz apenas a transcrição, sem gerar ata" in readme
+    assert "Sem IA conectada, as reuniões ficam só com a transcrição, sem ata." in readme

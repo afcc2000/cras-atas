@@ -73,6 +73,14 @@ def test_texts_of_d14() -> None:
 
     assert "para transcrever e, com IA conectada, gerar a ata" in html
     assert 'engine === "local"' not in api
+    assert "REGENERATE_DESCRIPTION_NO_AI" in app
+    assert "REGENERATE_DESCRIPTION_WITH_AI" in app
+    assert "REPROCESS_DESCRIPTION_NO_AI" in views
+    assert "reprocessNoAiMessage" in app
+    assert (
+        "Sem IA conectada, só a transcrição é refeita; a ata atual fica, "
+        "marcada como feita com a transcrição anterior."
+    ) in ai_text
     assert "ai_local_engine" not in app.lower()
 
 
@@ -84,8 +92,8 @@ def test_how_to_connect() -> None:
     for step in (
         "no .env do PC, CRAS_AI_EXPERIMENTAL=true (guia em Docs/ATA-COM-IA.md);",
         (
-            "entrar na conta: ChatGPT por Entrar no app (D12); Claude por Entrar, "
-            "com a opção ligada (D13), ou pelo Claude Code no PC;"
+            "entrar na conta: ChatGPT pelo botão Entrar no app; Claude pelo botão Entrar, "
+            "se a opção estiver ligada, ou pelo Claude Code no PC;"
         ),
         "Verificar e Ligar.",
     ):

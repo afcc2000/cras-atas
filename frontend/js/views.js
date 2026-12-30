@@ -9,6 +9,11 @@ import {
   NO_MINUTES_AFTER_CONNECT_HINT,
   NO_MINUTES_NO_AI_TEXT,
   NO_MINUTES_WITH_AI_TEXT,
+  REGENERATE_BUTTON_LABEL,
+  REGENERATE_DESCRIPTION_NO_AI,
+  REGENERATE_DESCRIPTION_WITH_AI,
+  REPROCESS_DESCRIPTION_NO_AI,
+  REPROCESS_DESCRIPTION_WITH_AI,
   aiMinutesProvider,
   isAiWrittenMinutes,
   minutesOriginText,
@@ -853,9 +858,12 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
     asrProvider: select.value,
   }));
   sync();
+  const connected = health ? health.minutes_provider !== "local_extractive" : null;
   return el("section", { attrs: { id: "reprocessar-motor", "aria-labelledby": "reprocess-heading" } }, [
     el("h3", { text: "Reprocessar a reunião", attrs: { id: "reprocess-heading" } }),
-    el("p", { text: "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída." }),
+    el("p", {
+      text: connected === false ? REPROCESS_DESCRIPTION_NO_AI : REPROCESS_DESCRIPTION_WITH_AI,
+    }),
     el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Modo de transcrição" }),
     select,
     hint,
@@ -1072,9 +1080,7 @@ export function renderMeetingMain(
     advanced.push(el("section", { attrs: { "aria-labelledby": "regenerate-heading" } }, [
       el("h3", { text: "Gerar a ata de novo", attrs: { id: "regenerate-heading" } }),
       el("p", {
-        text: connected === false
-          ? "Sem IA conectada, não é possível gerar uma nova ata. A ata atual continua salva."
-          : "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição.",
+        text: connected === false ? REGENERATE_DESCRIPTION_NO_AI : REGENERATE_DESCRIPTION_WITH_AI,
       }),
       el("div", { className: "btn-row" }, [
         connected === false
@@ -1084,7 +1090,7 @@ export function renderMeetingMain(
             text: CONNECT_AI_LABEL,
           })
           : el("button", {
-            text: "Gerar ata novamente",
+            text: REGENERATE_BUTTON_LABEL,
             attrs: { type: "button" },
             dataset: { requiresServer: "" },
             on: { click: (event) => handlers.onRegenerate(event.currentTarget) },

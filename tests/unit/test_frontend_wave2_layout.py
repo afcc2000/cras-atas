@@ -147,7 +147,7 @@ def test_advanced_options_hold_reprocess_regenerate_and_danger_footer():
     _assert_in_order(main, (
         "const advanced = [reprocessWithEngine(meeting, handlers, { health })];",
         "if (detail.minutes) {",
-        'text: "Gerar ata novamente"',
+        "text: REGENERATE_BUTTON_LABEL",
         "handlers.onRegenerate(event.currentTarget)",
         'el("div", { className: "danger-footer" }',
         'className: "btn-tertiary-danger"',

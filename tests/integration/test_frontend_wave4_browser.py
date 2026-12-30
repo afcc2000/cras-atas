@@ -111,26 +111,49 @@ def case(name: str, config: dict[str, Any], target: dict[str, str], *, mode: str
     }
 
 
+def no_ai_reprocess(
+    mode: str, *, has_edits: bool = False, has_minutes: bool = True,
+) -> dict[str, str]:
+    ending = (
+        "Sem IA conectada, só a transcrição é refeita; a ata atual fica, marcada como feita com "
+        "a transcrição anterior."
+        if has_minutes
+        else "Sem IA conectada, você terá só a transcrição, sem ata."
+    )
+    middle = "; nomes dados aos participantes serão descartados" if has_edits else ""
+    return {
+        "title": "Reprocessar só a transcrição?",
+        "message": (
+            f"Reprocessar com {mode} refaz a transcrição e os participantes a partir do áudio "
+            f"guardado no PC{middle}. {ending}"
+        ),
+        "ok": "Reprocessar transcrição",
+    }
+
+
 # Tabela do §4.1 + falha com ata guardada + 409 + cancelar/Esc, por toque e por teclado.
 GROUPS: dict[str, list[dict[str, Any]]] = {
     "reprocessar": [
         case("R1 ata sem edição, confirma", scenario(), REPROCESS_BUTTON, mode="touch",
-             answers=["confirm"], dialogs=[simple_all(DEFAULT_MODE)], replace=["reprocess"]),
+             answers=["confirm"], dialogs=[no_ai_reprocess(DEFAULT_MODE)], replace=["reprocess"]),
         case("R2 ata editada, confirma", scenario(edited=True), REPROCESS_BUTTON,
-             mode="keyboard", answers=["confirm"], dialogs=[strong_reprocess(DEFAULT_MODE)],
+             mode="keyboard", answers=["confirm"],
+             dialogs=[no_ai_reprocess(DEFAULT_MODE, has_edits=True)],
              replace=["reprocess"]),
         case("R3 participante renomeado, confirma", scenario(renamed=True), REPROCESS_BUTTON,
-             mode="touch", answers=["confirm"], dialogs=[strong_reprocess(DEFAULT_MODE)],
+             mode="touch", answers=["confirm"],
+             dialogs=[no_ai_reprocess(DEFAULT_MODE, has_edits=True)],
              replace=["reprocess"]),
         case("R4 edição aberta, confirma", scenario(), REPROCESS_BUTTON, mode="keyboard",
-             prep=("edit",), answers=["confirm"], dialogs=[strong_reprocess(DEFAULT_MODE)],
+             prep=("edit",), answers=["confirm"],
+             dialogs=[no_ai_reprocess(DEFAULT_MODE, has_edits=True)],
              replace=["reprocess"], editor_open=False),
         case("R5 toque com áudio tocando, cancela", scenario(), REPROCESS_BUTTON, mode="touch",
-             prep=("play",), answers=["cancel"], dialogs=[simple_all(DEFAULT_MODE)], replace=[],
-             playing=True, focus_on_button=True, unchanged=True),
+             prep=("play",), answers=["cancel"], dialogs=[no_ai_reprocess(DEFAULT_MODE)],
+             replace=[], playing=True, focus_on_button=True, unchanged=True),
         case("R6 ata editada, Esc", scenario(edited=True), REPROCESS_BUTTON, mode="keyboard",
-             answers=["escape"], dialogs=[strong_reprocess(DEFAULT_MODE)], replace=[],
-             focus_on_button=True, unchanged=True),
+             answers=["escape"], dialogs=[no_ai_reprocess(DEFAULT_MODE, has_edits=True)],
+             replace=[], focus_on_button=True, unchanged=True),
     ],
     "gerar ata": [
         case("G1 ata sem edição, confirma", scenario(ai=True), REGENERATE_BUTTON, mode="touch",
@@ -200,16 +223,17 @@ GROUPS: dict[str, list[dict[str, Any]]] = {
              replace=["reprocess"]),
         case("F2 falha com ata guardada, confirma", scenario(status="failed"),
              {"text": "Processar novamente"}, mode="keyboard", answers=["confirm"],
-             dialogs=[simple_all(DEFAULT_MODE)], replace=["reprocess"]),
+             dialogs=[no_ai_reprocess(DEFAULT_MODE)], replace=["reprocess"]),
         case("F3 alternativo falhou com ata, modo padrão, cancela",
              scenario(status="failed", asr_provider="cohere_transcribe"),
              {"text": "Processar no modo padrão (já pronto no PC)"}, mode="touch",
-             answers=["cancel"], dialogs=[simple_all(DEFAULT_MODE)], replace=[],
+             answers=["cancel"], dialogs=[no_ai_reprocess(DEFAULT_MODE)], replace=[],
              focus_on_button=True, unchanged=True),
         case("F4 falha sem ata com participante renomeado, confirma",
              scenario(status="failed", minutes=False, renamed=True),
              {"text": "Processar novamente"}, mode="keyboard", answers=["confirm"],
-             dialogs=[strong_reprocess(DEFAULT_MODE)], replace=["reprocess"]),
+             dialogs=[no_ai_reprocess(DEFAULT_MODE, has_edits=True, has_minutes=False)],
+             replace=["reprocess"]),
     ],
 }
 

@@ -144,7 +144,7 @@ Veja a [Política de privacidade](Docs/PRIVACY.md) para detalhes sobre o ticket 
 
 ## Ata com IA (opcional)
 
-Se você quiser, a ata pode ser escrita pelo Claude ou pelo ChatGPT, com a sua própria conta. O envio é opcional e vem desligado. No ChatGPT, o app inicia o login por código e não guarda token; no Claude, a entrada é pelo programa oficial, no terminal do PC.
+Se você quiser, a ata pode ser escrita pelo Claude ou pelo ChatGPT, com a sua própria conta. O envio é opcional e vem desligado. Sem IA conectada, as reuniões ficam só com a transcrição, sem ata. No ChatGPT, o app inicia o login por código e não guarda token; no Claude, a entrada é pelo programa oficial, no terminal do PC.
 
 Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados. Na aba "Ajustes" eles aparecem como "Ainda não disponível" e não há promessa de que serão liberados.
 

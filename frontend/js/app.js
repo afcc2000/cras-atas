@@ -5,7 +5,13 @@ import * as api from "./api.js";
 import { createAiSettings } from "./ai-settings.js";
 import {
   AI_SETTINGS_TEXT,
+  CONNECT_AI_LABEL,
   NO_AI_BEFORE_ACTION_NOTICE,
+  REGENERATE_BUTTON_LABEL,
+  REGENERATE_DESCRIPTION_NO_AI,
+  REGENERATE_DESCRIPTION_WITH_AI,
+  REPROCESS_NO_AI_CONFIRM_LABEL,
+  REPROCESS_NO_AI_TITLE,
   aiFailureText,
   aiHttpErrorText,
   aiMinutesProvider,
@@ -15,6 +21,7 @@ import {
   minutesSkippedText,
   regeneratedText,
   regeneratedWithEditorText,
+  reprocessNoAiMessage,
 } from "./ai-text.js";
 import { createMeetingPlayer } from "./player.js";
 import { initPreferences, setReduceTransparency } from "./preferences.js";
@@ -530,8 +537,9 @@ async function refreshHealth() {
   return failure;
 }
 
-// Atualiza só os botões dependentes de IA quando `/health` muda, sem fechar acordeões nem
-// perder foco, player ou diálogo aberto.
+// Atualiza os botões dependentes de IA quando `/health` muda. Com ata, altera só `#regenerate-heading`
+// sem fechar acordeões nem perder foco, player ou diálogo aberto; sem ata, re-renderiza a tela
+// para manter `renderDelivery` como fonte única do estado de `#entrega`.
 function syncMeetingAiActions(connected) {
   if (!state.detail) {
     return;
@@ -555,8 +563,8 @@ function syncMeetingAiActions(connected) {
   const description = heading.nextElementSibling;
   if (description) {
     description.textContent = connected === false
-      ? "Sem IA conectada, não é possível gerar uma nova ata. A ata atual continua salva."
-      : "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição.";
+      ? REGENERATE_DESCRIPTION_NO_AI
+      : REGENERATE_DESCRIPTION_WITH_AI;
   }
   if (connected === false) {
     if (row.querySelector('a[href="#/configuracoes"]')) {
@@ -565,7 +573,7 @@ function syncMeetingAiActions(connected) {
     const link = views.el("a", {
       className: "button-link",
       attrs: { href: "#/configuracoes" },
-      text: "Conectar uma IA",
+      text: CONNECT_AI_LABEL,
     });
     row.replaceChildren(link);
   } else {
@@ -573,7 +581,7 @@ function syncMeetingAiActions(connected) {
       return;
     }
     const button = views.el("button", {
-      text: "Gerar ata novamente",
+      text: REGENERATE_BUTTON_LABEL,
       attrs: { type: "button" },
       dataset: { requiresServer: "" },
       on: { click: (event) => meetingHandlers.onRegenerate(event.currentTarget) },
@@ -2229,12 +2237,24 @@ async function handleReprocess(meeting, button, { asrProvider = null } = {}) {
   // O botão só é desabilitado depois do diálogo, para o foco voltar a ele ao cancelar;
   // `opener` cobre o toque que não foca o botão (Safari no iPhone). Com a IA ligada, a mensagem
   // ganha o `T1`; título, botão e força são os da Onda 4.
-  const prompt = completeReplacePrompt(replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail), {
+  const basePrompt = completeReplacePrompt(replaceMinutesPrompt({ type: "reprocess", modeLabel }, detail), {
     type: "reprocess",
     provider: minutesProviderId(),
     minutes: detail ? detail.minutes : null,
     experimental: state.aiExperimental,
   });
+  const noAi = Boolean(state.health && state.health.minutes_provider === "local_extractive");
+  const prompt = basePrompt && noAi
+    ? {
+      ...basePrompt,
+      title: REPROCESS_NO_AI_TITLE,
+      message: reprocessNoAiMessage(modeLabel, {
+        hasEdits: basePrompt.strong,
+        hasMinutes: Boolean(detail && detail.minutes),
+      }),
+      confirmLabel: REPROCESS_NO_AI_CONFIRM_LABEL,
+    }
+    : basePrompt;
   if (prompt) {
     const confirmed = await views.confirmWithDialog(dom.confirmDialog, {
       title: prompt.title,

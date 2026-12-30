@@ -1674,3 +1674,59 @@ def test_meeting_without_minutes_offers_connect_or_generate(
         assert got["has_generate"] is True
         assert got["has_connect"] is False
         assert send_notice(provider) in got["text"]
+
+
+D14_FAILED_WITH_MINUTES_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp(`#/reuniao/${SPEC.meeting_id}`, SPEC.viewport);
+const doc = appDocument();
+win.focus();
+await waitFor(() => doc.querySelector("#entrega article"), "ata em reunião com falha");
+await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+await quiet();
+const buttons = Array.from(doc.querySelectorAll("button, a.button-link"));
+const text = (el) => (el ? el.textContent.trim() : "");
+const hasButton = (label) => buttons.some((el) => text(el) === label);
+return {
+  has_failure_card: Boolean(doc.querySelector("#processamento")),
+  has_reprocess_button: hasButton("Processar novamente"),
+  has_minutes_article: Boolean(doc.querySelector("#entrega article")),
+  has_edit: hasButton("Editar ata") || hasButton("Editar"),
+  has_export: Boolean(
+    doc.querySelector('#entrega [data-export-action="copy"]')
+    || doc.querySelector('#entrega [data-export-action="download"]'),
+  ) || hasButton("Copiar ata") || hasButton("Exportar"),
+  has_regenerate: hasButton("Gerar ata novamente"),
+  overflow: doc.documentElement.scrollWidth > doc.documentElement.clientWidth,
+};
+"""
+
+
+def test_failed_reprocess_with_minutes_keeps_minutes_without_regenerate(browser: Path) -> None:
+    """D14.5: reunião failed com ata mostra falha + ata (editar/exportar), sem gerar de novo."""
+    item = meeting_detail(MEETING_ID, status="failed")
+    config = {
+        "health": ai_health("claude"),
+        "meetings": [item],
+        "ai": ai_state("claude", "ready", active=True),
+    }
+    width, height = next(iter(VIEWPORTS.values()))
+    spec = {
+        "config": config,
+        "meeting_id": MEETING_ID,
+        "viewport": {"width": width, "height": height},
+    }
+    with browser_harness(browser) as harness:
+        harness.api = ExperimentalAiMockApi()
+        script = (D14_FAILED_WITH_MINUTES_JS
+                  .replace("__VIEWPORT__", _viewport(width, height))
+                  .replace("__SPEC__", json.dumps(spec)))
+        got = harness.run(script, timeout=45)
+    assert got["has_failure_card"] is True
+    assert got["has_reprocess_button"] is True
+    assert got["has_minutes_article"] is True
+    assert got["has_edit"] is True
+    assert got["has_export"] is True
+    assert got["has_regenerate"] is False
+    assert got["overflow"] is False, got
