@@ -162,22 +162,13 @@ def six_cases(provider: str) -> list[dict[str, Any]]:
         case("C1 ata local sem edição, confirma", scenario(provider), REGENERATE_BUTTON,
              mode="touch", answers=["confirm"], dialogs=[simple], replace=[False],
              engines=["active"], origin=f"Gerada por {name}", check=True,
-             announced=f"Ata gerada novamente pelo {name}.", notice=False, t6=True),
+             announced=f"Ata gerada novamente pelo {name}.", notice=False, t6=False),
         case("C2 ata de IA sem edição, confirma", scenario(provider, minutes_by=provider),
              REGENERATE_BUTTON, mode="keyboard", answers=["confirm"], dialogs=[simple_ai],
              replace=[False], engines=["active"], origin=f"Gerada por {name}", check=True),
         case("C3 ata editada, confirma", scenario(provider, minutes_by=provider, edited=True),
              REGENERATE_BUTTON, mode="keyboard", answers=["confirm"], dialogs=[strong],
              replace=[True], engines=["active"], origin=f"Gerada por {name}"),
-        case("C4 T6 com ata de IA, confirma", scenario(provider, minutes_by=provider),
-             LOCAL_BUTTON, mode="touch", answers=["confirm"],
-             dialogs=[dialog(SIMPLE_MINUTES, f"{SIMPLE_MINUTES['message']} {LOCAL_ENDING}")],
-             replace=[False], engines=["local"], origin="Gerada no PC", check=False,
-             announced="Ata gerada novamente."),
-        case("C5 T6 com ata editada, Esc", scenario(provider, edited=True), LOCAL_BUTTON,
-             mode="keyboard", answers=["escape"],
-             dialogs=[dialog(STRONG_REGENERATE, f"{STRONG_REGENERATE['message']} {LOCAL_ENDING}")],
-             replace=[], focus_on_button=True, unchanged=True),
         case("C6 reprocessar com ata de IA, confirma", scenario(provider, minutes_by=provider),
              REPROCESS_BUTTON, mode="touch", answers=["confirm"],
              dialogs=[dialog(reprocess, f"{reprocess['message']} {t1}")], replace=["reprocess"]),
@@ -193,11 +184,6 @@ def six_cases(provider: str) -> list[dict[str, Any]]:
              REGENERATE_BUTTON, mode="keyboard", answers=["confirm", "confirm"],
              dialogs=[simple, strong], replace=[False, True], engines=["active", "active"],
              origin=f"Gerada por {name}"),
-        case("C10 409 de outro aparelho pelo T6, cancela", scenario(provider, conflicts=1),
-             LOCAL_BUTTON, mode="touch", answers=["confirm", "cancel"],
-             dialogs=[dialog(SIMPLE_MINUTES, f"{SIMPLE_MINUTES['message']} {LOCAL_ENDING}"),
-                      dialog(STRONG_REGENERATE, f"{STRONG_REGENERATE['message']} {LOCAL_ENDING}")],
-             replace=[False], engines=["local"], focus_on_button=True),
         case("C11 falha sem ata, Processar novamente",
              scenario(provider, status="failed", minutes=False), {"text": "Processar novamente"},
              mode="touch", answers=[], dialogs=[], replace=["reprocess"], notice=True),
@@ -635,7 +621,7 @@ def test_notice_appears_when_health_arrives_after_the_screen(browser: Path) -> N
                     "dialog_before_health": False,
                     "dialog": {**SIMPLE_MINUTES, "message": f"{SIMPLE_MINUTES['message']} {t1}"},
                     "dialog_count": 1,
-                    "after_t6": True,
+                    "after_t6": False,
                     "replace": [],
                     "import_before": False,
                     "import_after": t1,
@@ -1426,7 +1412,6 @@ const ask = async (target, answer) => {
 const origin = () => doc.querySelector("#view-reuniao .minutes-origin").textContent;
 out.origin_local = origin();
 out.reprocess = await ask({ selector: "#btn-reprocess-confirm" }, "cancel");
-out.local_engine = await ask({ text: "Gerar com o motor local" }, "cancel");
 out.regenerate = await ask({ text: "Gerar ata novamente" }, "ok");
 await waitFor(() => origin() !== out.origin_local, "ata nova");
 out.origin = origin();
@@ -1455,7 +1440,8 @@ def _experimental_expected(provider: str, *, pc: bool) -> dict[str, Any]:
     name = PROVIDERS[provider]["name"]
     line = f"{send_notice(provider)} {TEST_LABEL}."
     off = {"label": TEST_LABEL, "buttons": ["check", "test", "on"] if pc else [],
-           "pc_only": not pc, "summary": "Desligada. As atas são escritas neste PC."}
+           "pc_only": not pc,
+           "summary": "Desligada. As reuniões ficam só com a transcrição, sem ata."}
     active = {**off, "buttons": ["check", "test", "off"] if pc else ["off"],
               "summary": f"Ligada. As atas novas são escritas pelo {name}. {TEST_LABEL}."}
     expected: dict[str, Any] = {
@@ -1465,7 +1451,6 @@ def _experimental_expected(provider: str, *, pc: bool) -> dict[str, Any]:
         "meeting_line": line,
         "origin_local": "Gerada no PC",
         "reprocess": f"{simple_all(DEFAULT_MODE)['message']} {line}",
-        "local_engine": f"{SIMPLE_MINUTES['message']} {LOCAL_ENDING}",
         "regenerate": f"{SIMPLE_MINUTES['message']} {line}",
         "origin": f"Gerada por {name} (em teste — qualidade não avaliada)",
         "origin_edited": (f"Gerada por {name} (em teste — qualidade não avaliada), "
@@ -1606,3 +1591,74 @@ def test_experimental_state_source(browser: Path, mode: str, in_test: bool | Non
         "can_turn_on": can_turn_on,
         "outdated": outdated,
     }
+
+
+NO_MINUTES_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp(`#/reuniao/${SPEC.meeting_id}`, SPEC.viewport);
+const doc = appDocument();
+win.focus();
+await waitFor(() => doc.querySelector("#entrega h2"), "entrega sem ata");
+await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+await quiet();
+const buttons = Array.from(doc.querySelectorAll("#entrega button, #entrega a.button-link"));
+const rect = (el) => el.getBoundingClientRect();
+const minHeight = buttons.reduce((acc, el) => Math.min(acc, rect(el).height), 999);
+return {
+  heading: doc.querySelector("#entrega h2").textContent,
+  text: doc.querySelector("#entrega").textContent,
+  has_generate: buttons.some((el) => el.textContent.trim() === "Gerar ata"),
+  has_connect: buttons.some((el) => el.textContent.trim() === "Conectar uma IA"
+    && el.getAttribute("href") === "#/configuracoes"),
+  has_copy_transcript: buttons.some((el) => el.textContent.trim() === "Copiar transcrição"),
+  has_export_transcript: buttons.some((el) => el.textContent.trim() === "Exportar transcrição"),
+  has_status: Boolean(doc.querySelector('#entrega [role="status"]')),
+  overflow: doc.documentElement.scrollWidth > doc.documentElement.clientWidth,
+  min_target_height: Math.round(minHeight),
+};
+"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(360, 800), (430, 932)])
+@pytest.mark.parametrize("provider", [None, "claude"])
+def test_meeting_without_minutes_offers_connect_or_generate(
+    browser: Path, width: int, height: int, provider: str | None,
+) -> None:
+    """CA-ATA-48: sem IA não há Gerar ata (mostra Conectar uma IA); com IA há Gerar ata."""
+    item = meeting_detail(MEETING_ID)
+    item["minutes"] = None
+    item["meeting"]["has_minutes"] = False
+    item["meeting"]["minutes_skip_reason"] = "ai_not_connected"
+    config = {
+        "health": ai_health(provider),
+        "meetings": [item],
+        "ai": ai_state("claude", "ready", active=provider is not None),
+    }
+    spec = {
+        "config": config,
+        "meeting_id": MEETING_ID,
+        "viewport": {"width": width, "height": height},
+    }
+    with browser_harness(browser) as harness:
+        harness.api = ExperimentalAiMockApi()
+        script = (NO_MINUTES_JS
+                  .replace("__VIEWPORT__", _viewport(width, height))
+                  .replace("__SPEC__", json.dumps(spec)))
+        got = harness.run(script, timeout=45)
+    assert got["heading"] == "Transcrição pronta"
+    assert got["has_copy_transcript"] is True
+    assert got["has_export_transcript"] is True
+    assert got["has_status"] is True
+    assert got["overflow"] is False, got
+    assert got["min_target_height"] >= 44, got
+    if provider is None:
+        assert got["has_generate"] is False
+        assert got["has_connect"] is True
+        assert "Transcrição pronta. A ata só é gerada com IA, e nenhuma está conectada." in (
+            got["text"]
+        )
+    else:
+        assert got["has_generate"] is True
+        assert got["has_connect"] is False
+        assert send_notice(provider) in got["text"]

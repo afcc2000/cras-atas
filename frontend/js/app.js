@@ -5,12 +5,14 @@ import * as api from "./api.js";
 import { createAiSettings } from "./ai-settings.js";
 import {
   AI_SETTINGS_TEXT,
+  NO_AI_BEFORE_ACTION_NOTICE,
   aiFailureText,
   aiHttpErrorText,
   aiMinutesProvider,
   aiSendNotice,
   completeReplacePrompt,
   keptMinutesText,
+  minutesSkippedText,
   regeneratedText,
   regeneratedWithEditorText,
 } from "./ai-text.js";
@@ -498,6 +500,7 @@ function refreshAuthUi() {
 // --- Saúde do servidor e conexão (RF-M02/RF-M07) ---------------------------------------------
 
 async function refreshHealth() {
+  const previousConnected = state.health ? state.health.minutes_provider !== "local_extractive" : null;
   let failure = null;
   try {
     const health = await api.getHealth();
@@ -517,8 +520,12 @@ async function refreshHealth() {
     }
     views.renderHealth(dom.health, null, error);
   }
+  const nextConnected = state.health ? state.health.minutes_provider !== "local_extractive" : null;
   refreshAuthUi();
   syncAsrControls();
+  if (nextConnected !== previousConnected && state.detail && !state.editing && !dom.meetingView.hidden) {
+    renderCurrentMeeting();
+  }
   syncAiNotices();
   return failure;
 }
@@ -610,23 +617,22 @@ function setNoticeLine(line, text) {
 // `refreshHealth()`. Com a IA desligada, tudo fica oculto, vazio e sem `aria-describedby`.
 function syncAiNotices() {
   const ai = aiProvider();
-  const notice = ai ? aiSendNotice(ai) : "";
+  const sendNotice = ai ? aiSendNotice(ai) : "";
+  const noAi = !ai && state.health && state.health.minutes_provider === "local_extractive";
+  const formNotice = ai ? sendNotice : (noAi ? NO_AI_BEFORE_ACTION_NOTICE : "");
   // Na reunião, a linha só vale sem ata: com ata, o `T1` entra no diálogo de confirmação.
   const hasMinutes = Boolean(state.detail && state.detail.minutes);
   for (const line of dom.meetingView.querySelectorAll("[data-ai-send-notice]")) {
-    setNoticeLine(line, hasMinutes ? "" : notice);
+    setNoticeLine(line, hasMinutes ? "" : sendNotice);
     const group = line.previousElementSibling;
     const buttons = group ? group.querySelectorAll("button[data-requires-server]") : [];
     for (const button of buttons) {
       toggleDescribedBy(button, line.id, !line.hidden);
     }
   }
-  for (const button of dom.meetingView.querySelectorAll("[data-ai-local-engine]")) {
-    button.hidden = !ai;
-  }
-  setNoticeLine(dom.importAiNotice, notice);
+  setNoticeLine(dom.importAiNotice, formNotice);
   toggleDescribedBy(dom.importButton, "import-ai-notice", !dom.importAiNotice.hidden);
-  setNoticeLine(dom.consentAiNotice, notice);
+  setNoticeLine(dom.consentAiNotice, formNotice);
   toggleDescribedBy(dom.consentDialog, "consent-ai-notice", !dom.consentAiNotice.hidden);
   const intro = views.privacyIntroText(state.health) || PRIVACY_INTRO_LOCAL;
   if (dom.privacyIntro.textContent !== intro) {
@@ -638,11 +644,11 @@ function syncAiNotices() {
   }
 }
 
-// Onde a ata vai ser escrita, para o aviso de envio: com a IA ligada, não é no PC.
+// Onde a ata vai ser escrita, para o aviso de envio: sem IA, só sai a transcrição.
 function minutesPlaceText() {
   return state.health && state.health.minutes_provider !== "local_extractive"
     ? "A ata está sendo gerada."
-    : "A ata está sendo gerada no PC.";
+    : "A transcrição está sendo gerada.";
 }
 
 function isOffline() {
@@ -1994,7 +2000,8 @@ async function loadMeeting(meetingId, { focus = false, announceResult = false, k
       state.watch.active.delete(meetingId);
     }
     if (announceResult) {
-      announce(status === "completed" ? "Ata pronta." : "O processamento falhou.");
+      const doneText = detail.minutes ? "Ata pronta." : "Transcrição pronta.";
+      announce(status === "completed" ? doneText : "O processamento falhou.");
       if (isTerminal(status)) {
         handleMeetingFinished(detail.meeting, { announced: true });
       }
@@ -2303,11 +2310,12 @@ async function handleSaveMinutes(payload, { form, status }) {
   }
 }
 
-async function handleRegenerate(button, { engine = "active" } = {}) {
+async function handleRegenerate(button) {
   const meetingId = state.detail && state.detail.meeting.id;
   if (!meetingId) {
     return;
   }
+  const engine = "active";
   // F2 (§4.9): o diálogo diz para onde vai o texto; sem `/health` ainda, lê antes de perguntar.
   const healthAtTap = Boolean(state.health);
   if (!(await ensureHealth()) || !state.detail || state.detail.meeting.id !== meetingId) {
@@ -2318,7 +2326,6 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
   let before = state.detail.minutes;
   const completion = () => ({
     type: "regenerate",
-    engine,
     provider: minutesProviderId(),
     minutes: state.detail ? state.detail.minutes : null,
     experimental: state.aiExperimental,
@@ -2338,7 +2345,7 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
     if (!confirmed) {
       return;
     }
-  } else if (engine !== "local" && holdForNotice(button, healthAtTap)) {
+  } else if (holdForNotice(button, healthAtTap)) {
     return;
   }
   button.disabled = true;
@@ -2395,6 +2402,14 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
       showAlert(keptMinutesText(aiProvider(), result.ai_error));
       return;
     }
+    // D14: sem ata e com falha da IA, a reunião fica só com a transcrição e o motivo.
+    if (result.outcome === "not_generated") {
+      state.detail.meeting.minutes_skip_reason = result.ai_error || null;
+      state.detail.meeting.minutes_requested_provider = minutesProviderId();
+      renderCurrentMeeting();
+      showAlert(minutesSkippedText(minutesProviderId(), result.ai_error));
+      return;
+    }
     // IA falhou com o editor aberto e a ata salva foi refeita no PC: o texto digitado fica.
     if (keepOpenEditor(result.minutes)) {
       return;
@@ -2414,7 +2429,7 @@ async function handleRegenerate(button, { engine = "active" } = {}) {
       }
     } else if (!isCurrentMeeting(meetingId)) {
       showMeetingAlert(meetingFailureText("regenerate", title, error));
-    } else if (error.code === "ai_busy" || error.code === "minutes_changed") {
+    } else if (error.code === "ai_busy" || error.code === "minutes_changed" || error.code === "ai_not_connected") {
       showAlert(aiHttpErrorText(error.code));
     } else {
       showAlert(error.code === "already_processing"
@@ -2541,26 +2556,36 @@ async function handleExport(action, { status, button }) {
     const markdown = await callApi(() => api.exportMeetingMarkdown(detail.meeting.id, {
       includeTranscript: state.includeTranscript,
     }));
-    const title = detail.meeting.title || "Ata de reunião";
+    const hasMinutes = Boolean(detail.minutes);
+    const title = detail.meeting.title || (hasMinutes ? "Ata de reunião" : "Transcrição de reunião");
     let message = "";
     if (action === "copy") {
       await copyMinutesToClipboard(markdown);
-      message = "Ata copiada. Cole no WhatsApp, e-mail ou documento.";
+      message = hasMinutes
+        ? "Ata copiada. Cole no WhatsApp, e-mail ou documento."
+        : "Transcrição copiada. Cole no WhatsApp, e-mail ou documento.";
     } else if (action === "share") {
-      // Web Share abre a folha nativa (WhatsApp, e-mail…); sem ela, a ata vai para a área de
+      // Web Share abre a folha nativa (WhatsApp, e-mail…); sem ela, o texto vai para a área de
       // transferência (RF-M05).
       await shareMinutes({ title, text: markdown });
       message = typeof navigator.share === "function"
-        ? "Ata compartilhada."
-        : "Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado.";
+        ? (hasMinutes ? "Ata compartilhada." : "Transcrição compartilhada.")
+        : (hasMinutes
+          ? "Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado."
+          : "Compartilhamento nativo indisponível neste navegador; o texto da transcrição foi copiado.");
     } else if (action === "download") {
       try {
-        triggerMarkdownDownload(markdown, `${title}.md`);
+        const filename = hasMinutes ? `${title}.md` : `transcricao-${title}.md`;
+        triggerMarkdownDownload(markdown, filename);
       } catch {
         // A mensagem técnica de export.js não chega à tela (RF-02: sem jargão de formato).
         throw new Error("Este navegador não permite baixar o arquivo de texto. Use “Copiar texto”.");
       }
-      status.textContent = "Arquivo de texto baixado.";
+      if (hasMinutes) {
+        status.textContent = "Arquivo de texto baixado.";
+      } else {
+        status.textContent = "Arquivo de transcrição baixado.";
+      }
     }
     // Mensagem única: só copy/share preenchem `message`; o download já escreveu a sua acima.
     if (message) {

@@ -3254,7 +3254,7 @@ const count = async (method, test) => (await apiRequests())
   .filter((item) => item.method === method && test(item.path)).length;
 const out = {};
 for (const width of [375, 1265]) {
-  await configure({meetings: [MEETING]});
+  await configure({meetings: [MEETING], health: __HEALTH__});
   await openApp(`#/reuniao/${ID}`, {width, height: 812});
   const doc = appDocument();
   const dialog = doc.getElementById("confirm-dialog");
@@ -3322,7 +3322,9 @@ RESET_STATE = {"open": False, "danger": False, "primary": True, "icon": "#i-ok",
 
 def test_delete_confirmation_is_red_safe_and_resets(browser: Path) -> None:
     """DC-19: só a exclusão é vermelha com a lixeira; Enter e Esc cancelam; tudo volta ao fechar."""
+    health = {**default_health(), "minutes_provider": "claude", "external_llm_active": True}
     script = (DELETE_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__HEALTH__", json.dumps(health))
               .replace("__KEY_STEP__", KEY_STEP))
     port = _free_port()
     with browser_harness(browser) as harness:
@@ -6507,7 +6509,7 @@ return result;
         assert engine not in row["visibleText"] and "Gerador da ata" not in row["visibleText"]
         assert rows["Espaço livre no PC"] == "366 GB livres"
         if mode == "local_extractive":
-            assert engine == "Local extrativo (sem internet)"
+            assert engine == "Nenhum (sem IA conectada)"
             assert rows["Processamento"] == "100% local no seu PC"
             assert "nenhum áudio, transcrição ou ata é enviado" in text and "vai para" not in text
         else:

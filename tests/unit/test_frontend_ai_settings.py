@@ -43,7 +43,7 @@ NOTICE_SHA256_BY_VERSION = {
 # `CRAS_ALLOW_EXTERNAL_LLM`.
 ENV_SUMMARY = (
     "Definida no arquivo de configuração do PC. A IA desta aba não é usada; o arquivo decide"
-    " se a ata é escrita neste PC ou por um serviço externo."
+    " se a ata é escrita por um serviço externo ou se fica só a transcrição."
 )
 
 STATUS_CODES = (

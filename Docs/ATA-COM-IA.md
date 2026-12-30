@@ -237,20 +237,20 @@ A próxima ata é escrita no PC. As atas feitas em teste continuam no PC e mant�
 
 **Quem escreveu a ata:**
 
-- `Gerada no PC`, `Gerada por Claude` ou `Gerada por ChatGPT`, com o final `, editada por você` quando você mudou o texto.
+- `Gerada no PC` (em atas antigas), `Gerada por Claude` ou `Gerada por ChatGPT`, com o final `, editada por você` quando você mudou o texto.
 - Toda ata de IA mostra: `Confira com a transcrição antes de compartilhar`.
 
-**Se a IA falhar** ao processar uma reunião, a reunião não é perdida: o PC escreve a ata e mostra o motivo.
+**Sem IA conectada ou se a IA falhar**, nenhuma ata é gerada e a reunião não é perdida: a transcrição fica salva e a tela mostra o motivo. Atas antigas continuam salvas como estavam.
 
-- `Gerada no PC. O Claude não respondeu: <motivo>`
-- `Gerada no PC. O ChatGPT não respondeu: <motivo>`
+- `Transcrição pronta. A ata só é gerada com IA, e nenhuma está conectada.`
+- `A ata não foi gerada. O Claude não respondeu: <motivo>. A transcrição está salva.`
+- `A ata não foi gerada. O ChatGPT não respondeu: <motivo>. A transcrição está salva.`
+- `A ata não foi gerada porque a IA foi desligada. A transcrição está salva.`
 
 **Ao gerar de novo uma ata que você editou**, o app pede confirmação:
 
 - `Seu texto será substituído por uma ata nova do Claude. Se a IA falhar, seu texto fica como está.`
 - `Seu texto será substituído por uma ata nova do ChatGPT. Se a IA falhar, seu texto fica como está.`
-
-**"Gerar com o motor local"** refaz a ata no PC, sem enviar nada.
 
 ## Limites
 
@@ -259,7 +259,7 @@ A próxima ata é escrita no PC. As atas feitas em teste continuam no PC e mant�
 - **Uma tentativa por pedido:** não há repetição automática.
 - **Uma chamada por vez** no app inteiro.
 - **Tempo:** até 180 segundos por chamada (`CRAS_AI_TIMEOUT_SEC`, de 30 a 600).
-- **Tamanho:** reunião longa demais (mais de 400 mil caracteres de dados) não é dividida. A ata é escrita no PC, com o motivo na tela.
+- **Tamanho:** reunião longa demais (mais de 400 mil caracteres de dados) não é dividida. A transcrição fica salva, sem ata, com o motivo na tela.
 - **Programas aceitos:** só o `.exe` oficial. O `.cmd` criado pela instalação do Codex via npm é recusado.
 - **Versões:** Claude Code de 2.1.259 até antes de 2.2.0. A versão mínima do Codex ainda não foi definida.
 - **Programa não encontrado:** informe o caminho completo do `.exe` em `CRAS_AI_CLAUDE_CLI_PATH` ou `CRAS_AI_CODEX_CLI_PATH`, no `.env`.

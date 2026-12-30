@@ -102,17 +102,24 @@ export const AI_HTTP_ERROR_TEXT = Object.freeze({
   rate_limited: "Muitas ações seguidas. Espere um minuto e tente de novo.",
   ai_already_connected: "Já há uma conta conectada. Para trocar, saia no PC.",
   ai_login_in_progress: "Já há um login em andamento.",
+  ai_not_connected: "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata.",
 });
 
 export const AI_SETTINGS_TEXT = Object.freeze({
   tabName: "Ajustes",
   sectionTitle: "Ata com IA",
-  intro: "Por padrão, a ata é escrita neste PC. Se quiser, ligue o Claude ou o ChatGPT para escrever a ata com a sua própria conta.",
+  intro: "A ata só é escrita com IA. Sem ligar o Claude ou o ChatGPT, o app faz apenas a transcrição.",
   loading: "Lendo o estado da ata com IA…",
-  summaryOff: "Desligada. As atas são escritas neste PC.",
+  summaryOff: "Desligada. As reuniões ficam só com a transcrição, sem ata.",
   summaryOn: (provider) => `Ligada. As atas novas são escritas pelo ${provider.name}.`,
   // `.env` decide: vale com e sem serviço externo, sem prometer ata local nem externa (§4.6, regra 1).
-  summaryEnv: "Definida no arquivo de configuração do PC. A IA desta aba não é usada; o arquivo decide se a ata é escrita neste PC ou por um serviço externo.",
+  summaryEnv: "Definida no arquivo de configuração do PC. A IA desta aba não é usada; o arquivo decide se a ata é escrita por um serviço externo ou se fica só a transcrição.",
+  howToConnectTitle: "Como conectar",
+  howToConnectSteps: Object.freeze([
+    "no .env do PC, CRAS_AI_EXPERIMENTAL=true (guia em Docs/ATA-COM-IA.md);",
+    "entrar na conta: ChatGPT por Entrar no app (D12); Claude por Entrar, com a opção ligada (D13), ou pelo Claude Code no PC;",
+    "Verificar e Ligar.",
+  ]),
   activeBadge: "Ligada",
   checkedAt: (when) => `Última verificação: ${when}.`,
   neverChecked: "Nunca verificado.",
@@ -150,7 +157,7 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   testOk: (provider) => `Teste concluído: o ${provider.name} respondeu.`,
   testFailed: (provider, text) => `Teste do ${provider.name}: ${text}`,
   turnedOn: (provider) => `Ata com IA ligada. As atas novas são escritas pelo ${provider.name}.`,
-  turnedOff: "Ata com IA desligada. As atas novas são escritas neste PC.",
+  turnedOff: "IA desligada. As próximas reuniões ficam só com a transcrição.",
   turnOnUnconfirmed: "Sem conexão com o PC. Não deu para confirmar se a IA ligou. Tente de novo, ou toque em \"Agora não\" para desligar.",
   gaveUpTurnedOff: "Você desistiu de ligar. A ata com IA está desligada.",
   gaveUpOffFailed: "Você desistiu de ligar, mas não deu para confirmar que a IA ficou desligada. Ela pode estar ligada: toque em \"Desligar\".",
@@ -260,43 +267,55 @@ export function isAiWrittenMinutes(minutes) {
   return Boolean(minutes) && Boolean(minutes.provider) && minutes.provider !== "local_extractive";
 }
 
+// D14.6: textos de reunião sem ata, aviso antes de gravar/importar e ata da transcrição anterior.
+export const NO_MINUTES_NO_AI_TEXT = "Transcrição pronta. A ata só é gerada com IA, e nenhuma está conectada.";
+export const CONNECT_AI_LABEL = "Conectar uma IA";
+export const NO_MINUTES_AFTER_CONNECT_HINT = "Depois de conectar, volte aqui e toque em Gerar ata.";
+export const NO_MINUTES_WITH_AI_TEXT = "Transcrição pronta, sem ata.";
+export const NO_AI_BEFORE_ACTION_NOTICE = "Sem IA conectada: você terá só a transcrição, sem ata.";
+export const MINUTES_FROM_PREVIOUS_TRANSCRIPT = "Ata feita com a transcrição anterior";
+export const MINUTES_SKIPPED_TURNED_OFF = "A ata não foi gerada porque a IA foi desligada. A transcrição está salva.";
+
+export function minutesSkippedText(provider, code) {
+  if (code === "turned_off") {
+    return MINUTES_SKIPPED_TURNED_OFF;
+  }
+  if (!code || code === "ai_not_connected") {
+    return NO_MINUTES_NO_AI_TEXT;
+  }
+  return `A ata não foi gerada. ${aiFailureText(aiMinutesProvider(provider), code)} A transcrição está salva.`;
+}
+
 // T5: diálogo forte de gerar de novo com a IA ligada.
 export function aiReplaceEditedText(provider) {
   return `Seu texto será substituído por uma ata nova do ${provider.name}. Se a IA falhar, seu texto fica como está.`;
 }
 
-// T6: gerar de novo sem a IA, na seção "Gerar a ata de novo".
-export const AI_LOCAL_ENGINE_LABEL = "Gerar com o motor local";
-
 // Fim da mensagem simples da Onda 4 (`replaceMinutesPrompt`, em app.js). Um teste confere que a
 // frase existe lá: se mudar, a troca abaixo deixa de acontecer e o teste avisa.
 export const ONDA4_REPLACED_ENDING = "A ata atual será substituída e não dá para recuperá-la.";
 export const AI_KEEPS_CURRENT_ENDING = "Se a IA falhar, a ata atual fica como está.";
-export const LOCAL_ENGINE_ENDING = "A ata será refeita neste PC.";
 export const KEPT_MINUTES_ENDING = "A ata atual ficou como está.";
-// IA falhou com o editor aberto e a ata salva (local, sem edição) foi refeita no PC: o texto
-// digitado continua no editor, como prometido pelo T5.
+// IA falhou com o editor aberto e a ata salva foi mantida: o texto digitado continua no editor.
 export const EDITOR_KEPT_ENDING = "O texto que você digitou continua no editor.";
 
 // Completa a mensagem do diálogo decidido por `replaceMinutesPrompt` (§4.9). Pura: sem `prompt`
 // ou com a IA desligada devolve o próprio `prompt`; nos outros casos troca só `message`. Com o
 // provedor em teste, toda mensagem que termina no T1 ganha a frase de teste (X2-L).
-export function completeReplacePrompt(prompt, { type, engine = "active", provider = null, minutes = null, experimental = false } = {}) {
+export function completeReplacePrompt(prompt, { type, provider = null, minutes = null, experimental = false } = {}) {
   const ai = aiMinutesProvider(provider);
   if (!prompt || !ai) {
     return prompt;
   }
   let message;
-  if (type === "regenerate" && engine === "local") {
-    message = `${prompt.message} ${LOCAL_ENGINE_ENDING}`;
-  } else if (type === "regenerate" && prompt.strong) {
+  if (type === "regenerate" && prompt.strong) {
     message = `${aiReplaceEditedText(ai)} ${aiSendNotice(ai)}`;
   } else if (type === "regenerate" && isAiWrittenMinutes(minutes)) {
     message = `${prompt.message.replace(ONDA4_REPLACED_ENDING, AI_KEEPS_CURRENT_ENDING)} ${aiSendNotice(ai)}`;
   } else {
     message = `${prompt.message} ${aiSendNotice(ai)}`;
   }
-  if (experimental && engine !== "local") {
+  if (experimental) {
     message = `${message} ${AI_EXPERIMENTAL_SENTENCE}`;
   }
   return { ...prompt, message };

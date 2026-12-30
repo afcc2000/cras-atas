@@ -256,7 +256,9 @@ def test_notification_body_has_no_title():
     text = _function_source(VIEWS_JS, "export function finishNotificationText(")
     assert "title" not in text
     _assert_in_order(text, (
-        'meeting.status === "completed" ? "Ata pronta" : "Falha no processamento"',
+        'meeting.status === "completed"',
+        'meeting.has_minutes === false ? "Transcrição pronta" : "Ata pronta"',
+        '"Falha no processamento"',
         'const created = new Date(meeting.created_at || "");',
         "return `${prefix}: reunião de ${day} às ${notifyTimeFormatter.format(created)}`;",
     ))
@@ -408,7 +410,7 @@ def test_history_unseen_badges_are_textual():
     badge = _function_source(VIEWS_JS, "export function unseenBadgeText(")
     _assert_in_order(badge, (
         'if (meeting.status === "completed") {',
-        'return "Ata pronta · nova";',
+        'return meeting.has_minutes === false ? "Transcrição pronta · nova" : "Ata pronta · nova";',
         'return meeting.status === "failed" ? "Falhou · nova" : "";',
     ))
     assert badge.count("Ata pronta") == 1  # falha nunca usa o selo de ata pronta
