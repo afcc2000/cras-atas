@@ -13,6 +13,7 @@
 - **Emenda G3 (29/12/2026, login do Claude pelo app):** ver a §9 (D13, CA-ATA-33 e 35 a 40; fatias `C1` e `C2`, depois de `L1` e `L2`). **Onde divergir das §1 a §8, vale a §9.** Spec pelo [PR #248](https://github.com/afcc2000/cras-atas/pull/248), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
 - **Emenda G3 (29/12/2026, consentimento durante o login):** ninguém liga um provedor enquanto o login dele está pendente. Muda a §8.4, os testes da CA-ATA-32 (§8.7), os riscos da §8.9 e as §9.3 e §9.6; a spec não muda. Quem implementa a `L1` ou a `C1` relê essas seções. Origem: [review do PR #250](https://github.com/afcc2000/cras-atas/pull/250#pullrequestreview-6554323022)
 - **Emenda G3 (30/12/2026, ata só com IA):** ver a §10 (D14, ADR-0021, CA-ATA-41 a 50; fatias `N1` e `N2`). **Onde divergir das §1 a §9, vale a §10**, inclusive na regra de que sem IA o app gera a ata no PC. Só vale depois do G2 da D14 e tem aprovação em um novo G3.
+- **Correção da emenda D14 (30/12/2026, testes da `N1`):** a `N1` ganha `tests/unit/test_db_and_lgpd.py` e a regeneração de `Docs/avaliacoes/ata-ia/local.json`, e ficam explícitas duas liberações em testes que já estavam na lista (§10.5). Sem mudar RF, CA, contrato ou desenho. Origem: Dev-1, durante a `N1`
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9.
 
@@ -826,7 +827,7 @@ Falhou outro teste já existente? A `F2` para e devolve ao Maestro. Não edita o
 - **O que existe:** só a rodada 1, com isolamento 2/2 e 10/10 respostas válidas por provedor, **sem nota de qualidade**. `@afcc2000` dispensou as rodadas 2 e 3 **para o teste pessoal na sandbox** ([decisão na #105](https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880)).
 - **Qualidade não foi aferida nem aprovada.** Nenhum texto, rótulo ou documento pode dizer o contrário.
 - **`ready` não mudou:** continua exigindo a D9 inteira (3 rodadas × 10 casos, leitura cega, relatório aprovado pela QA; CA-ATA-09 e CA-ATA-10), e só a `M1` altera `PROVIDER_PROFILES`.
-- O uso no teste não conta como rodada nem como relatório. `run_minutes_eval.py`, `scoring.py` e o gabarito não mudam; `local.json` só muda na regeneração mecânica da `X1` (§3.1).
+- O uso no teste não conta como rodada nem como relatório. `run_minutes_eval.py`, `scoring.py` e o gabarito não mudam; `local.json` só muda nas regenerações mecânicas da `X1` (§3.1) e da `N1` (§10.5).
 
 **`Q1`, antes de existir qualquer saída de IA:**
 
@@ -1977,7 +1978,8 @@ Decisão de `@afcc2000`: sem IA conectada, o app faz só a transcrição. O comp
 ### 10.0 Situação e base
 
 - Base lida: `sandbox/visual-liquid-glass` @ `8db0fbfb5ac035c07482ebe736c4670d35a96930` (depois do PR #252) e conferida de novo em `006651a600dc011f43478844832a5be47424191c` (depois do PR #249, a `R2`, que só mudou tela, guias e testes dela; o cache passou a `v29`). Conferida outra vez em `a508b36f3853bee3e813289c596dd11030c9b2cd` (depois do PR #250, a `L1`): os nomes citados nesta seção continuam no código.
-- Em 30/12: `R2` (PR #249) e `L1` (PR #250) integradas; `L2`, `C1` e `C2` sem PR.
+- Conferida de novo em `c3a81a7ba4d712661ae46be8fe00687edd232dca` (depois do PR #255, a `L2`, que não mudou o servidor).
+- Em 30/12: `R2` (PR #249), `L1` (PR #250) e `L2` (PR #255) integradas; `N1` em desenvolvimento (Dev-1); `C1` e `C2` sem PR.
 - Esta seção vale depois do G2 da D14. Se o G2 mudar a spec, ela é refeita antes de qualquer código.
 - Quem recebe `N1` ou `N2` lê a spec D14 e esta §10 e reconfere os nomes citados já com a `L1` (na `N2`, também a `L2`) integrada. Números de linha não são citados de propósito.
 
@@ -2012,6 +2014,8 @@ Decisão de `@afcc2000`: sem IA conectada, o app faz só a transcrição. O comp
 | `tests/unit/test_ai_only_minutes.py` | **novo** | `N1` | CA-ATA-41 a 47 e 49 |
 | `tests/unit/{test_ai_minutes_flow,test_ai_contracts,test_ai_routes,test_minutes_and_export,test_meetings_api,test_eta_and_unseen}.py` | alterado | `N1` | §10.5 |
 | `tests/integration/{test_ai_minutes_e2e,test_fullstack_e2e}.py` | alterado | `N1` | §10.5 |
+| `tests/unit/test_db_and_lgpd.py` | alterado | `N1` | Colunas esperadas e esquemas antigos (§10.5) |
+| `Docs/avaliacoes/ata-ia/local.json` | alterado, **só por regeneração** | `N1` | Chave nova `from_previous_transcript` na saída de cada caso (§10.5) |
 | `frontend/js/{views,app,ai-text,ai-settings,api}.js`, `frontend/index.html` | alterado | `N2` | §10.4 |
 | `frontend/sw.js` | alterado | `N2` | Só `CACHE_NAME`: maior já usado + 1 |
 | `frontend/css/app.css` | alterado, só se preciso | `N2` | Sem folha de estilo nova |
@@ -2020,7 +2024,7 @@ Decisão de `@afcc2000`: sem IA conectada, o app faz só a transcrição. O comp
 | `tests/unit/{test_ai_docs,test_frontend_ai_minutes,test_frontend_ai_settings,test_frontend_shell_cache,test_frontend_wave2_layout,test_frontend_wave3_progress}.py` | alterado | `N2` | §10.5 |
 | `tests/integration/{test_frontend_ai_minutes_browser,test_frontend_visual_browser,test_frontend_wave4_browser,browser_harness}.py` (e `visual_data.py`, se preciso) | alterado | `N2` | §10.5 |
 
-**Não mudam:** `main.py`, `auth.py`, `security_headers.py`, `services/ai/*`, `routes/ai.py`, `ata.md`, `PROVIDER_PROFILES`, o texto entre `aviso:inicio` e `aviso:fim`, `AI_CONSENT_VERSION`, `scripts/run_minutes_eval.py`, `pyproject.toml`, `uv.lock`.
+**Não mudam:** `main.py`, `auth.py`, `security_headers.py`, `services/ai/*`, `routes/ai.py`, `ata.md`, `PROVIDER_PROFILES`, o texto entre `aviso:inicio` e `aviso:fim`, `AI_CONSENT_VERSION`, `scripts/run_minutes_eval.py`, `tests/unit/test_minutes_eval.py`, `tests/fixtures/minutes_eval/**`, `pyproject.toml`, `uv.lock`.
 
 ### 10.3 Contratos do servidor (fatia `N1`)
 
@@ -2169,9 +2173,10 @@ Ordem na `N1`: (1) `test_ai_only_minutes.py` falhando; (2) `config`, `schemas`, 
 | `N1`, `N2` | Qualquer teste que só precisava de uma ata para conferir outra coisa | Injetar `LocalExtractiveMinutesGenerator()` em `create_app` ou `_worker` (no `MockApi`, `has_minutes: True`), sem mudar asserções |
 | `N1` | `test_ai_minutes_flow.py` | Todo caso que espera ata local por falta ou falha de IA, ou usa `local_minutes_generator`, `ai_engine` ou `engine: "local"`, passa a esperar o da D14 |
 | `N1` | `test_ai_routes.py` | `test_flag_off_after_use_keeps_data_and_goes_local` e `test_other_cli_version_makes_zero_model_calls`: sem ata nova. `test_health_reflects_active_engine` (caso do `.env`): dar `llm_model` fictício. `test_env_provider_is_managed_even_without_external_llm`: health vira `("local_extractive", False)` |
-| `N1` | `test_ai_contracts.py` | `HTTP_ERRORS` ganha `ai_not_connected`; `engine="local"` passa a ser inválido; colunas novas na migração (`(None, None, 0, 0)`) |
+| `N1` | `test_ai_contracts.py` | `HTTP_ERRORS` ganha `ai_not_connected`; `engine="local"` passa a ser inválido; colunas novas na migração (`(None, None, 0, 0)`): `_base_schema` também tira `from_previous_transcript` (a `minutes_requested_provider` já sai pelo filtro `requested_provider`), a contagem vai de `- 3` para `- 5` e a lista de colunas ganha `from_previous_transcript` |
 | `N1` | `test_minutes_and_export.py` | Os três casos de fallback do adaptador passam a esperar `ConnectorError` e nenhuma ata; podem ser renomeados |
-| `N1` | `test_eta_and_unseen.py` | O `503` simulado passa a levantar `ConnectorError`; a asserção sobre o que foi enviado fica |
+| `N1` | `test_eta_and_unseen.py` | O `503` simulado passa a levantar `ConnectorError`; a asserção sobre o que foi enviado fica. No mesmo teste, `exported_fields` passa a tirar também `has_minutes`, que a §10.3 deixa fora da exportação e do envio; a comparação segue por igualdade exata |
+| `N1` | `test_db_and_lgpd.py` | `EXPECTED_COLUMNS`: `meetings` ganha `minutes_requested_provider` e `minutes_skip_reason`, e `minutes` ganha `from_previous_transcript`, no fim de cada tabela (ordem da D14.7). `_legacy_mvp_schema` e `_wave2_database` também tiram as duas colunas novas de `meetings`: contagens de `- 2` para `- 4` e de `- 1` para `- 3`, fatias de `[:-2]` para `[:-4]` e de `[:-1]` para `[:-3]`. Nenhuma outra asserção muda |
 | `N1` | `test_meetings_api.py` | `test_speaker_rename_propagates_to_segments_minutes_and_export`: injetar o gerador. `test_no_speech_reprocess_clears_previous_minutes_and_segments`: passa a conferir que ata e trechos ficam (renomear o teste) |
 | `N1` | `test_ai_minutes_e2e.py`, `test_fullstack_e2e.py` | Casos que esperam fallback: sem ata e com motivo. `test_fullstack_wave1_contracts_and_no_speech_recovery` e `..._wave2_meeting_layout_...`: injetar o gerador |
 | `N2` | `test_ai_docs.py` | A frase e a expressão sobre "Gerar com o motor local" saem; passam a cobrar o texto da D14 |
@@ -2179,6 +2184,16 @@ Ordem na `N1`: (1) `test_ai_only_minutes.py` falhando; (2) `config`, `schemas`, 
 | `N2` | `test_frontend_wave2_layout.py`, `test_frontend_wave3_progress.py`, `test_frontend_visual_browser.py`, `browser_harness.py` | Só o que depender de "Ata indisponível", de "Ata pronta" sem ata ou do passo "Gerando a ata" sem IA |
 | `N2` | `test_frontend_shell_cache.py` | Número novo |
 | `N2` | Teste de tela que aperta **Gerar ata** ou **Gerar ata novamente** (`test_frontend_wave4_browser.py`, `test_frontend_visual_browser.py`) | O `/health` do `MockApi` passa a ter IA ligada (`ai_health("claude")`), sem mudar asserções: sem IA a seção some, mas o literal continua no código |
+
+**Relatório local regenerado (`N1`).** `test_local_report_is_reproducible` compara `local.json` com a saída atual do motor local, que passa a trazer o campo novo. Depois de declarar o campo em `MinutesOut`:
+
+```powershell
+uv run --locked python -c "from tests.unit.test_minutes_eval import write_local_report as w; w()"
+```
+
+Aceite: entram 10 chaves `from_previous_transcript: false`, uma em cada `por_caso[*].saida` (mais a vírgula da linha anterior, se o campo for o último); `schema`, `revisao`, `gabarito_sha256`, `metricas`, `pior_rodada` e `folha_cega` iguais; nada editado à mão; `test_minutes_eval.py`, `scoring.py` e o gabarito não mudam. Qualquer outra diferença: parar e devolver ao Maestro.
+
+Nenhuma outra fatia aberta ou em paralelo toca `test_db_and_lgpd.py` ou `local.json`: `N2` e `C2` não os listam, `C1` não muda o banco nem `MinutesOut` e só começa depois da `N1`, e a `M1` só lê o `local.json`.
 
 Os testes que o `spec-kit.yaml` cita mantêm o nome, mesmo quando o esperado muda (por exemplo `..._uses_local_...`); muda o corpo. Se outro teste existente quebrar por motivo diferente desses, o Dev para e devolve ao Maestro.
 
@@ -2205,7 +2220,7 @@ Sem prefixo de arquivo, o teste é de `tests/unit/test_ai_only_minutes.py` (novo
 
 Comandos, todos com saída `0`:
 
-- `N1`: `uv run --locked pytest tests/unit/test_ai_only_minutes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_eta_and_unseen.py tests/integration/test_ai_minutes_e2e.py tests/integration/test_fullstack_e2e.py -v`
+- `N1`: `uv run --locked pytest tests/unit/test_ai_only_minutes.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_minutes_and_export.py tests/unit/test_meetings_api.py tests/unit/test_eta_and_unseen.py tests/unit/test_db_and_lgpd.py tests/unit/test_minutes_eval.py tests/integration/test_ai_minutes_e2e.py tests/integration/test_fullstack_e2e.py -v`
 - `N2`: `uv run --locked pytest tests/unit/test_frontend_ai_only.py tests/unit/test_frontend_ai_minutes.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_wave2_layout.py tests/unit/test_frontend_wave3_progress.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py tests/integration/test_frontend_ai_minutes_browser.py tests/integration/test_frontend_visual_browser.py tests/integration/test_frontend_wave4_browser.py tests/integration/test_frontend_alerts_browser.py -v` e `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all`
 - As duas: os comandos padrão da §8.7.
 
