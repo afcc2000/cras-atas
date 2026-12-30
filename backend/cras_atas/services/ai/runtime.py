@@ -302,7 +302,8 @@ class AiRuntime:
             if provider == "chatgpt" and self.login.snapshot().state == "pending":
                 raise AiLoginInProgressError
             epoch = self._db.turn_on_ai(provider, consent_version, consent_origin=consent_origin)
-        self._stop_calls("turned_off", kinds=("generate",))
+            # Ainda sob a trava: depois dela pode haver chamada de um aceite mais novo.
+            self._stop_calls("turned_off", kinds=("generate",))
         return epoch
 
     def turn_off(self) -> int:
@@ -316,7 +317,7 @@ class AiRuntime:
     def _turn_off(self) -> tuple[str | None, int]:
         with self._choice:
             result = self._db.disable_ai()
-        self._stop_calls("turned_off", kinds=("generate", "test"))
+            self._stop_calls("turned_off", kinds=("generate", "test"))
         return result
 
     def cancel_meeting(self, meeting_id: str) -> None:
@@ -467,9 +468,7 @@ class AiRuntime:
         snapshot = self._snapshot_profiles() if profiles is None else profiles
         if not is_usable(snapshot, provider):
             raise AiNotAvailableError
-        saved = self._saved_status(provider)
-        if saved in (AIStatus.CONNECTED, AIStatus.AUTH_METHOD_MISMATCH):
-            raise AiAlreadyConnectedError
+        self._login_needed(provider)
         with self._state:
             if self._closed:
                 raise AiCancelledError
@@ -477,8 +476,9 @@ class AiRuntime:
         if login_id is None:
             raise AiLoginInProgressError
         try:
+            # De novo, ja com a reserva: outro login pode ter terminado antes dela.
+            expired = self._login_needed(provider) == AIStatus.SESSION_EXPIRED
             connector, code = self._preflight_login(provider, snapshot)
-            expired = saved == AIStatus.SESSION_EXPIRED
             if code == AIStatus.AUTH_METHOD_MISMATCH or (
                 code == AIStatus.CONNECTED and not expired
             ):
@@ -488,9 +488,8 @@ class AiRuntime:
                 return LoginSnapshot("failed", error_code=_login_error(code))
             if not isinstance(connector, CliConnector):
                 return LoginSnapshot("failed", error_code="unavailable")
-            if not self.login.holds(login_id):  # cancelado durante a verificacao
-                return self.login.snapshot()
-            self._forget_choice(provider, origin)
+            if not self._forget_choice(provider, origin, login_id):
+                return self.login.snapshot()  # cancelado antes de comecar
             log_event(logger, "ai_login_started", provider=provider, origin=origin)
 
             def finished(state: str, error_code: str | None, duration_ms: int) -> None:
@@ -510,6 +509,13 @@ class AiRuntime:
             return self.login.start(login_id, lambda: self._app_server(connector), finished)
         finally:
             self.login.release(login_id)  # sem efeito depois que o login comecou
+
+    def _login_needed(self, provider: AIProvider) -> AIStatus | None:
+        """Estado salvo; com conta ja conectada, levanta `AiAlreadyConnectedError`."""
+        saved = self._saved_status(provider)
+        if saved in (AIStatus.CONNECTED, AIStatus.AUTH_METHOD_MISMATCH):
+            raise AiAlreadyConnectedError
+        return saved
 
     def _preflight_login(
         self, provider: AIProvider, profiles: Mapping[AIProvider, ProviderProfile]
@@ -545,15 +551,18 @@ class AiRuntime:
             finally:
                 session.close()
 
-    def _forget_choice(self, provider: AIProvider, origin: str) -> None:
+    def _forget_choice(self, provider: AIProvider, origin: str, login_id: str) -> bool:
         """Se `provider` esta ligado: desliga, apaga o aceite e para as chamadas dele.
 
-        Tudo sob `_choice`: um aceite novo nao pode ter a chamada dele parada aqui.
+        Tudo sob `_choice`, inclusive conferir a reserva: um login ja cancelado nao mexe no
+        aceite dado depois do cancelamento. `False`: a reserva nao vale mais e nada mudou.
         """
         with self._choice:
+            if not self.login.holds(login_id):
+                return False
             try:
                 if self._db.get_ai_settings().active_provider != provider:
-                    return
+                    return True
                 self._db.turn_off_ai(forget_consent=True)
             except _STATUS_DB_ERRORS:
                 _log_status_db_error("ai_choice_not_saved", provider, AIStatus.TURNED_OFF)
@@ -563,6 +572,7 @@ class AiRuntime:
                     if call.provider == provider and call.kind in ("generate", "test"):
                         call.stop("turned_off")
             log_event(logger, "ai_disabled", provider=provider, origin=origin)
+        return True
 
     # --- Interno -------------------------------------------------------------------------
 

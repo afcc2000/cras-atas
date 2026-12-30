@@ -114,13 +114,14 @@ class CodexLogin:
             attempt = self._attempt
             if attempt is None or attempt.login_id != login_id or self._snapshot.state != "pending":
                 return self._snapshot  # cancelado antes de comecar
-            attempt.thread = threading.Thread(
+            thread = threading.Thread(
                 target=self._run,
                 args=(attempt, open_session, on_finish),
                 name="ai-login",
                 daemon=True,
             )
-            attempt.thread.start()
+            thread.start()  # se falhar, `release` ainda solta a reserva
+            attempt.thread = thread
         attempt.ready.wait(READY_WAIT_SECONDS)
         return self.snapshot()
 
