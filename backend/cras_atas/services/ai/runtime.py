@@ -12,18 +12,27 @@ Regras de 4.6 que moram aqui:
    nao falam da conexao nao sobrescrevem o estado.
 7. `shutdown` encerra a chamada em andamento; o app o chama antes do worker.
 
+Login do ChatGPT (D12, plano 8.4): a vaga so cobre a verificacao previa; comecar o login
+desliga o ChatGPT e apaga o aceite, porque a conta pode mudar.
+
+Aceite, reserva do login e estado salvo so sao decididos e gravados sob `_choice`, com o que
+esta gravado **naquele momento**. O CLI roda fora da trava, entao cada leitura da conta leva
+um numero antes de comecar (o fim do login tambem): leitura mais antiga que a ja salva nao
+grava nada. Ordem das travas: vaga, `_choice`, `_state` ou a do `CodexLogin`.
+
 Nada aqui registra prompt, resposta, conta, caminho ou texto do CLI: so codigos.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import sqlite3
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -41,10 +50,12 @@ from cras_atas.schemas import (
     SegmentOut,
     SpeakerOut,
 )
-from cras_atas.services.ai import minutes_ai
+from cras_atas.services.ai import minutes_ai, process
+from cras_atas.services.ai.codex_login import CodexLogin, LoginError, LoginSnapshot
 from cras_atas.services.ai.connector import CliConnector
 from cras_atas.services.ai.contracts import (
     AI_PROVIDERS,
+    LOGIN_PROVIDERS,
     AiBusyError,
     AiCancelledError,
     AIProvider,
@@ -68,6 +79,9 @@ SLOT_POLL_SEC = 0.2  # regra 2: consulta do cancelamento enquanto espera a vaga
 TEST_MIN_INTERVAL_SEC = 30.0
 TEST_MAX_TIMEOUT_SEC = 60.0  # spec, "Desempenho": teste de conexao ate 60 s
 SHUTDOWN_WAIT_SEC = 5.0  # igual ao --timeout-graceful-shutdown do start-local.ps1
+LOGIN_CHECKS = 3  # verificacoes por pedido de login, se outra leitura superar a dele
+# Ja ha conta no CLI: o login pelo app nao comeca.
+HAS_ACCOUNT = (AIStatus.CONNECTED, AIStatus.AUTH_METHOD_MISMATCH)
 
 # Regra 4: nao falam da conexao; aparecem so na resposta. `unknown` = chamada interrompida.
 NOT_PERSISTED: frozenset[AIStatus] = frozenset(
@@ -87,7 +101,7 @@ _STATUS_DB_ERRORS: tuple[type[BaseException], ...] = (sqlite3.Error, DatabaseErr
 logger = logging.getLogger(f"{LOGGER_NAME}.ai")
 
 StopReason = Literal["turned_off", "cancelled", "shutdown"]
-CallKind = Literal["generate", "check", "test"]
+CallKind = Literal["generate", "check", "test", "login"]
 
 
 class _GenerationEpoch(int):
@@ -113,6 +127,14 @@ class AiConsentRequiredError(Exception):
     """Teste experimental sem aceite valido do provedor solicitado."""
 
 
+class AiAlreadyConnectedError(Exception):
+    """Login pedido com conta ja conectada (`409 ai_already_connected`)."""
+
+
+class AiLoginInProgressError(Exception):
+    """Ja ha um login pendente (`409 ai_login_in_progress`)."""
+
+
 @dataclass(eq=False, slots=True)
 class _Call:
     """Uma chamada registrada, esperando a vaga ou dentro dela."""
@@ -120,6 +142,8 @@ class _Call:
     kind: CallKind
     meeting_id: str | None = None
     reason: StopReason | None = field(default=None)
+    provider: AIProvider | None = None
+    epoch: int | None = None  # so no `generate`: o aceite que autorizou a chamada
 
     def stop(self, reason: StopReason) -> None:
         # Cancelamento (nao gravar) vence `turned_off` (gravar a local com motivo).
@@ -222,11 +246,15 @@ class AiRuntime:
         self._injected_profiles = profiles
         self._clock = clock
         self._slot = threading.Lock()
-        self._state = threading.Lock()  # protege _calls, _closed e _last_test
+        self._state = threading.Lock()  # protege _calls, _closed, _last_test e _last_read
         self._calls: list[_Call] = []
         self._closed = False
         self._last_test: float | None = None
         self.remote_limiter = RemoteActionLimiter(clock=clock)
+        self.login = CodexLogin()
+        self._choice = threading.Lock()  # decide e grava aceite, reserva do login e estado
+        self._last_read = 0  # leituras da conta, na ordem em que comecaram
+        self._saved_read: dict[AIProvider, int] = {}  # a do estado salvo (sob `_choice`)
 
     def __repr__(self) -> str:
         return "AiRuntime()"
@@ -280,8 +308,14 @@ class AiRuntime:
         self, provider: AIProvider, consent_version: str, *, consent_origin: str = "pc"
     ) -> int:
         """Grava a escolha (novo `epoch`) e encerra a geracao feita com o `epoch` antigo."""
-        epoch = self._db.turn_on_ai(provider, consent_version, consent_origin=consent_origin)
-        self._stop_calls("turned_off", kinds=("generate",))
+        with self._choice:
+            # Com o login pendente a conta pode mudar: nada de escolha nem aceite gravados.
+            if provider == "chatgpt" and self.login.snapshot().state == "pending":
+                raise AiLoginInProgressError
+            epoch = self._db.turn_on_ai(provider, consent_version, consent_origin=consent_origin)
+            # Ainda sob a trava: depois dela pode haver chamada de um aceite mais novo. As
+            # deste aceite podem ter comecado logo apos a gravacao e seguem.
+            self._stop_calls("turned_off", kinds=("generate",), before_epoch=epoch)
         return epoch
 
     def turn_off(self) -> int:
@@ -293,8 +327,9 @@ class AiRuntime:
         return self._turn_off()[0]
 
     def _turn_off(self) -> tuple[str | None, int]:
-        result = self._db.disable_ai()
-        self._stop_calls("turned_off", kinds=("generate", "test"))
+        with self._choice:
+            result = self._db.disable_ai()
+            self._stop_calls("turned_off", kinds=("generate", "test"))
         return result
 
     def cancel_meeting(self, meeting_id: str) -> None:
@@ -306,11 +341,13 @@ class AiRuntime:
 
     def shutdown(self) -> None:
         """Parada do app: recusa chamadas novas, encerra a atual e espera a vaga (ate 5 s)."""
+        end = time.monotonic() + SHUTDOWN_WAIT_SEC
         with self._state:
             self._closed = True
             for call in self._calls:
                 call.stop("shutdown")
-        if self._slot.acquire(timeout=SHUTDOWN_WAIT_SEC):
+        self.login.shutdown(SHUTDOWN_WAIT_SEC)
+        if self._slot.acquire(timeout=max(0.0, end - time.monotonic())):
             self._slot.release()
 
     # --- Chamadas ------------------------------------------------------------------------
@@ -332,7 +369,7 @@ class AiRuntime:
         chamada; quem chama grava a ata local com esse motivo (4.7).
         """
         ai_provider = self._ai_provider(provider)
-        call = _Call("generate", meeting_id=meeting.id)
+        call = _Call("generate", meeting_id=meeting.id, provider=ai_provider, epoch=epoch)
         self._register(call)
         try:
             self._acquire(call, cancelled, wait=wait)
@@ -367,6 +404,7 @@ class AiRuntime:
             self._acquire(call, _never, wait=False)
             try:
                 profiles = self._snapshot_profiles()
+                read = self._next_read()
                 try:
                     code = AIStatus(self._connector(ai_provider, profiles).check())
                 except ConnectorError as exc:
@@ -375,7 +413,14 @@ class AiRuntime:
                     code = AIStatus.UNAVAILABLE
                 if call.reason is not None:
                     code = AIStatus.UNKNOWN
-                return self._record(ai_provider, code, profiles)
+                # O status do CLI nao mostra sessao expirada: so um uso de verdade a desfaz.
+                return self._record(
+                    ai_provider,
+                    code,
+                    profiles,
+                    read,
+                    keep_expired=ai_provider in LOGIN_PROVIDERS,
+                )
             finally:
                 self._slot.release()
         finally:
@@ -392,7 +437,7 @@ class AiRuntime:
         snapshot = self._snapshot_profiles() if profiles is None else profiles
         if not is_usable(snapshot, ai_provider):
             raise AiNotAvailableError
-        call = _Call("test")
+        call = _Call("test", provider=ai_provider)
         self._register(call)
         try:
             if profile_availability(snapshot, ai_provider) == AIAvailability.EXPERIMENTAL:
@@ -415,16 +460,169 @@ class AiRuntime:
                     raise AiBusyError
                 self._last_test = now
             try:
+                read = self._next_read()
                 code = self._run_test(
                     call, ai_provider, snapshot, deadline=now + self._test_timeout()
                 )
-                return self._record(ai_provider, code, snapshot)
+                return self._record(ai_provider, code, snapshot, read)
             finally:
                 self._slot.release()
         finally:
             self._unregister(call)
 
+    # --- Login do ChatGPT (D12) ----------------------------------------------------------
+
+    def start_login(
+        self,
+        origin: str,
+        profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+    ) -> LoginSnapshot:
+        """Verifica, desliga o ChatGPT e abre o login. A vaga nao fica presa nos 15 minutos."""
+        provider: AIProvider = "chatgpt"
+        snapshot = self._snapshot_profiles() if profiles is None else profiles
+        if not is_usable(snapshot, provider):
+            raise AiNotAvailableError
+        login_id = self._reserve_login(provider)
+        try:
+            for _ in range(LOGIN_CHECKS):
+                result = self._preflight_login(provider, snapshot)
+                connector = self._authorize_login(provider, origin, login_id, *result)
+                if connector is not None:
+                    break
+            else:
+                raise AiBusyError
+            if isinstance(connector, LoginSnapshot):
+                return connector  # cancelado ou recusado antes de comecar
+            log_event(logger, "ai_login_started", provider=provider, origin=origin)
+
+            def finished(state: str, error_code: str | None, duration_ms: int) -> None:
+                # O fim do login nao mexe na escolha: `turn_on` recusa enquanto `pending`.
+                if state == "succeeded":
+                    self._save_status(provider, AIStatus.CONNECTED, self._next_read())
+                log_event(
+                    logger,
+                    "ai_login_finished",
+                    provider=provider,
+                    status=state,
+                    error_code=error_code,
+                    duration_ms=duration_ms,
+                    origin=origin,
+                )
+
+            return self.login.start(login_id, lambda: self._app_server(connector), finished)
+        finally:
+            self.login.release(login_id)  # sem efeito depois que o login comecou
+
+    def _reserve_login(self, provider: AIProvider) -> str:
+        """Confere o estado salvo e toma o login num passo so: `turn_on` nao grava no meio."""
+        with self._choice:
+            if self._saved_status(provider) in HAS_ACCOUNT:
+                raise AiAlreadyConnectedError
+            with self._state:
+                if self._closed:
+                    raise AiCancelledError
+            login_id = self.login.reserve()
+        if login_id is None:
+            raise AiLoginInProgressError
+        return login_id
+
+    def _authorize_login(
+        self,
+        provider: AIProvider,
+        origin: str,
+        login_id: str,
+        connector: MinutesConnector | None,
+        code: AIStatus,
+        read: int,
+    ) -> CliConnector | LoginSnapshot | None:
+        """Decide sob `_choice` com a leitura mais nova da conta: a salva ou a deste pedido.
+
+        Devolve o conector para comecar o login (aceite ja apagado), o `LoginSnapshot` da
+        resposta ou `None`: outra leitura superou esta, que nao responde nem apaga nada, e a
+        conta precisa ser verificada de novo. Pedido cancelado tambem nao grava nada.
+        """
+        with self._choice:
+            if not self.login.holds(login_id):
+                return self.login.snapshot()
+            saved = self._saved_status(provider)
+            if self._is_old(provider, read):
+                if saved in HAS_ACCOUNT:
+                    raise AiAlreadyConnectedError
+                return None
+            # O CLI nao mostra sessao expirada: `connected` so recusa sem esse estado salvo.
+            refused = code in HAS_ACCOUNT and (code, saved) != (
+                AIStatus.CONNECTED,
+                AIStatus.SESSION_EXPIRED,
+            )
+            if refused or saved in HAS_ACCOUNT:  # um `connected` velho nao sobrevive a esta
+                self._write_status(provider, code, read)
+            if refused:
+                raise AiAlreadyConnectedError
+            if code not in (AIStatus.CONNECTED, AIStatus.NOT_LOGGED_IN, AIStatus.SESSION_EXPIRED):
+                return LoginSnapshot("failed", error_code=_login_error(code))
+            if not isinstance(connector, CliConnector):
+                return LoginSnapshot("failed", error_code="unavailable")
+            self._forget_choice(provider, origin)
+            return connector
+
+    def _preflight_login(
+        self, provider: AIProvider, profiles: Mapping[AIProvider, ProviderProfile]
+    ) -> tuple[MinutesConnector | None, AIStatus, int]:
+        """Versao e forma de login, dentro da vaga, com o numero desta leitura."""
+        call = _Call("login", provider=provider)
+        self._register(call)
+        try:
+            self._acquire(call, _never, wait=False)
+            try:
+                connector = None
+                read = self._next_read()
+                try:
+                    connector = self._connector(provider, profiles)
+                    code = AIStatus(connector.check())
+                except ConnectorError as exc:
+                    code = exc.code
+                except Exception:  # nada do conector sobe, nem texto
+                    code = AIStatus.UNAVAILABLE
+                self._raise_if_stopped(call, _never)
+                return connector, code, read
+            finally:
+                self._slot.release()
+        finally:
+            self._unregister(call)
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _app_server(connector: CliConnector) -> Iterator[process.IsolatedSession]:
+        with process.call_workdir(connector._work_parent) as root:
+            session = connector.open_app_server(root)
+            try:
+                yield session
+            finally:
+                session.close()
+
+    def _forget_choice(self, provider: AIProvider, origin: str) -> None:
+        """Se `provider` esta ligado: desliga, apaga o aceite e para as chamadas dele.
+
+        Quem chama segura `_choice` e ja conferiu a reserva.
+        """
+        try:
+            if self._db.get_ai_settings().active_provider != provider:
+                return
+            self._db.turn_off_ai(forget_consent=True)
+        except _STATUS_DB_ERRORS:
+            _log_status_db_error("ai_choice_not_saved", provider, AIStatus.TURNED_OFF)
+            raise
+        self._stop_calls("turned_off", kinds=("generate", "test"), provider=provider)
+        log_event(logger, "ai_disabled", provider=provider, origin=origin)
+
     # --- Interno -------------------------------------------------------------------------
+
+    def _saved_status(self, provider: AIProvider) -> AIStatus | None:
+        try:
+            record = self._db.get_ai_provider_statuses().get(provider)
+        except (*_STATUS_DB_ERRORS, ValueError):
+            return None
+        return record.status if record is not None else None
 
     def _test_timeout(self) -> float:
         """Prazo do `test`: `min(60, CRAS_AI_TIMEOUT_SEC)`. O `generate` usa o do `.env`."""
@@ -483,11 +681,22 @@ class AiRuntime:
             if call in self._calls:
                 self._calls.remove(call)
 
-    def _stop_calls(self, reason: StopReason, *, kinds: tuple[CallKind, ...]) -> None:
+    def _stop_calls(
+        self,
+        reason: StopReason,
+        *,
+        kinds: tuple[CallKind, ...],
+        provider: AIProvider | None = None,
+        before_epoch: int | None = None,
+    ) -> None:
+        """`before_epoch`: poupa as chamadas autorizadas por esse aceite."""
         with self._state:
             for call in self._calls:
-                if call.kind in kinds:
-                    call.stop(reason)
+                if call.kind not in kinds or provider not in (None, call.provider):
+                    continue
+                if before_epoch is not None and (call.epoch or 0) >= before_epoch:
+                    continue
+                call.stop(reason)
 
     @staticmethod
     def _raise_if_stopped(call: _Call, cancelled: Callable[[], bool]) -> None:
@@ -526,6 +735,7 @@ class AiRuntime:
 
         failure: ConnectorError | None = None
         result: MinutesOut | None = None
+        read = self._next_read()
         try:
             result = minutes_ai.generate(
                 self._connector(provider, profiles),
@@ -544,11 +754,11 @@ class AiRuntime:
         # Parado durante a chamada: a resposta, se veio, e descartada.
         self._raise_if_stopped(call, cancelled)
         if failure is not None:
-            self._save_status(provider, failure.code)
+            self._save_status(provider, failure.code, read)
             raise failure from None
         if result is None:  # conector cancelou sem pedido de parada: nao gravar
             raise AiCancelledError
-        self._save_status(provider, AIStatus.CONNECTED)
+        self._save_status(provider, AIStatus.CONNECTED, read)
         experimental = profile_availability(profiles, provider) == AIAvailability.EXPERIMENTAL
         return result.model_copy(update={"provider_experimental": experimental})
 
@@ -583,13 +793,31 @@ class AiRuntime:
             return AIStatus.UNKNOWN
         return code
 
-    def _save_status(self, provider: AIProvider, code: AIStatus) -> bool:
-        """Grava o codigo de conexao. Falha do banco: registra so os codigos e segue."""
-        if code in NOT_PERSISTED:
+    def _next_read(self) -> int:
+        """Numero de uma leitura da conta: antes de rodar o CLI ou no fim do login."""
+        with self._state:
+            self._last_read += 1
+            return self._last_read
+
+    def _is_old(self, provider: AIProvider, read: int) -> bool:
+        """Outra leitura, comecada depois desta, ja foi salva. Quem chama segura `_choice`."""
+        return read < self._saved_read.get(provider, 0)
+
+    def _save_status(self, provider: AIProvider, code: AIStatus, read: int) -> None:
+        with self._choice:
+            self._write_status(provider, code, read)
+
+    def _write_status(self, provider: AIProvider, code: AIStatus, read: int) -> bool:
+        """Unico ponto que grava o estado da conta. Quem chama segura `_choice`.
+
+        Falha do banco: registra so os codigos e segue.
+        """
+        if code in NOT_PERSISTED or self._is_old(provider, read):
             return False
         with self._state:
             if self._closed:
                 return False
+        self._saved_read[provider] = read  # mesmo se o banco falhar: as antigas nao valem mais
         try:
             self._db.save_ai_provider_status(provider, code)
         except _STATUS_DB_ERRORS:
@@ -602,14 +830,31 @@ class AiRuntime:
         provider: AIProvider,
         code: AIStatus,
         profiles: Mapping[AIProvider, ProviderProfile],
+        read: int,
+        *,
+        keep_expired: bool = False,
     ) -> AIProviderOut:
-        """Grava se for codigo de conexao e devolve o objeto do provedor desta tentativa."""
+        """Grava se for codigo de conexao e devolve o objeto do provedor desta tentativa.
+
+        Leitura antiga nao grava e a resposta traz o estado salvo, que e o que vale.
+        `keep_expired`: `connected` nao desfaz um `session_expired` salvo.
+        """
         saved = None
-        if self._save_status(provider, code):
-            try:
-                saved = self._db.get_ai_provider_statuses().get(provider)
-            except _STATUS_DB_ERRORS:
-                _log_status_db_error("ai_status_not_read", provider, code)
+        with self._choice:
+            old = code not in NOT_PERSISTED and self._is_old(provider, read)
+            if (
+                keep_expired
+                and code == AIStatus.CONNECTED
+                and self._saved_status(provider) == AIStatus.SESSION_EXPIRED
+            ):
+                code = AIStatus.SESSION_EXPIRED
+            if old or self._write_status(provider, code, read):
+                try:
+                    saved = self._db.get_ai_provider_statuses().get(provider)
+                except _STATUS_DB_ERRORS:
+                    _log_status_db_error("ai_status_not_read", provider, code)
+            if old:
+                code = saved.status if saved is not None else AIStatus.UNKNOWN
         checked_at = saved.checked_at if saved is not None else now_iso()
         return AIProviderOut(
             id=provider,
@@ -617,11 +862,20 @@ class AiRuntime:
             status=code,
             checked_at=checked_at,
             consent_version=expected_consent_version(profiles, provider),
+            can_login=provider in LOGIN_PROVIDERS,
         )
 
 
 def _never() -> bool:
     return False
+
+
+def _login_error(code: AIStatus) -> LoginError:
+    if code == AIStatus.CLI_MISSING:
+        return "cli_missing"
+    if code == AIStatus.CLI_UNSUPPORTED:
+        return "cli_unsupported"
+    return "network" if code == AIStatus.NETWORK else "unavailable"
 
 
 def _log_status_db_error(event: str, provider: AIProvider, code: AIStatus) -> None:

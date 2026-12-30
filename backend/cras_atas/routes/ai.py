@@ -7,6 +7,8 @@
 | `POST /api/v1/ai/{provider}/test` | PC; celular pareado se permitido |
 | `PUT /api/v1/ai/active` | PC; celular pareado se permitido |
 | `DELETE /api/v1/ai/active` | PC e celular pareado |
+| `POST /api/v1/ai/chatgpt/login` | PC; celular pareado se permitido |
+| `GET`/`DELETE /api/v1/ai/chatgpt/login` | PC e celular pareado; link e codigo so p/ quem age |
 
 Quem pode agir sai de uma funcao so (`manage_access`, plano 8.3): o PC
 (`is_direct_loopback_request` **e** `X-Cras-Local: 1`) ou o celular pareado, com
@@ -37,6 +39,7 @@ from cras_atas.config import normalize_origin
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.routes.meetings import ApiError
 from cras_atas.schemas import AI_HTTP_ERRORS, ErrorCode
+from cras_atas.services.ai.codex_login import LoginSnapshot
 from cras_atas.services.ai.contracts import (
     AI_PROVIDERS,
     AiBusyError,
@@ -45,12 +48,15 @@ from cras_atas.services.ai.contracts import (
     ProviderProfile,
 )
 from cras_atas.services.ai.runtime import (
+    AiAlreadyConnectedError,
     AiConsentRequiredError,
+    AiLoginInProgressError,
     AiNotAvailableError,
     AiRuntime,
     AiTestTooSoonError,
 )
 from cras_atas.services.ai.settings import (
+    AILoginOut,
     AIProviderOut,
     AIStateOut,
     AITurnOnRequest,
@@ -234,9 +240,12 @@ async def turn_on(request: Request) -> AIStateOut | JSONResponse:
         raise _ai_error(ErrorCode.AI_NOT_AVAILABLE)
     if not body.has_consent(expected_consent_version(profiles, body.provider)):
         raise _ai_error(ErrorCode.AI_CONSENT_REQUIRED)
-    await run_in_threadpool(
-        runtime.turn_on, body.provider, body.consent_version, consent_origin=origin
-    )
+    try:
+        await run_in_threadpool(
+            runtime.turn_on, body.provider, body.consent_version, consent_origin=origin
+        )
+    except AiLoginInProgressError:
+        raise _ai_error(ErrorCode.AI_LOGIN_IN_PROGRESS) from None
     log_event(logger, "ai_enabled", provider=body.provider, origin=origin)
     return await run_in_threadpool(_state, request, runtime, profiles)
 
@@ -250,3 +259,51 @@ def turn_off(request: Request) -> AIStateOut:
         origin = "pc" if is_direct_loopback_request(request.scope) else "paired"
         log_event(logger, "ai_disabled", provider=previous, origin=origin)
     return _state(request, runtime)
+
+
+def _login_out(snapshot: LoginSnapshot, *, reveal: bool) -> AILoginOut:
+    """Link e codigo so enquanto `pending` e so para quem pode gerenciar."""
+    show = reveal and snapshot.state == "pending"
+    return AILoginOut(
+        state=snapshot.state,
+        login_id=snapshot.login_id,
+        verification_url=snapshot.verification_url if show else None,
+        user_code=snapshot.user_code if show else None,
+        expires_at=snapshot.expires_at,
+        error_code=snapshot.error_code,
+    )
+
+
+@router.post("/chatgpt/login", response_model=AILoginOut)
+def start_chatgpt_login(request: Request) -> AILoginOut | JSONResponse:
+    """Comeca o login por codigo de dispositivo. Espera o codigo (ou a falha)."""
+    runtime = _runtime(request)
+    origin, limited = _require_manage(request, runtime)
+    if limited is not None:
+        return limited
+    if is_managed_by_env(request.app.state.settings):
+        raise _ai_error(ErrorCode.AI_MANAGED_BY_ENV)
+    try:
+        snapshot = runtime.start_login(origin)
+    except AiNotAvailableError:
+        raise _ai_error(ErrorCode.AI_NOT_AVAILABLE) from None
+    except AiAlreadyConnectedError:
+        raise _ai_error(ErrorCode.AI_ALREADY_CONNECTED) from None
+    except AiLoginInProgressError:
+        raise _ai_error(ErrorCode.AI_LOGIN_IN_PROGRESS) from None
+    except (AiBusyError, AiCancelledError):
+        raise _ai_error(ErrorCode.AI_BUSY) from None
+    return _login_out(snapshot, reveal=True)
+
+
+@router.get("/chatgpt/login", response_model=AILoginOut)
+def get_chatgpt_login(request: Request) -> AILoginOut:
+    runtime = _runtime(request)
+    origin, _reason = manage_access(request, write=False)
+    return _login_out(runtime.login.snapshot(), reveal=origin is not None)
+
+
+@router.delete("/chatgpt/login", response_model=AILoginOut)
+def cancel_chatgpt_login(request: Request) -> AILoginOut:
+    """Cancela o login pendente. Pode repetir sem erro."""
+    return _login_out(_runtime(request).login.cancel(), reveal=False)

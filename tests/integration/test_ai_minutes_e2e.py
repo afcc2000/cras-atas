@@ -71,7 +71,7 @@ CONNECTOR_ERRORS = tuple(
     for code in AIStatus
     if code not in (AIStatus.UNKNOWN, AIStatus.CONNECTED, AIStatus.TURNED_OFF)
 )
-PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version"}
+PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version", "can_login"}
 
 
 # --- Dublês -----------------------------------------------------------------------------------
@@ -408,6 +408,7 @@ def test_status_flow_for_both_providers(tmp_path: Path) -> None:
                 "status": "unknown",
                 "checked_at": None,
                 "consent_version": "2026-12",
+                "can_login": provider == "chatgpt",
             }
 
             checked = client.post(f"{AI}/{provider}/check", headers=PC_HEADERS)

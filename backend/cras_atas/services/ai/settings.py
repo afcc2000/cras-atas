@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import StrictBool, StringConstraints
 
@@ -23,6 +23,7 @@ from cras_atas.services.ai.contracts import (
     AI_CONSENT_VERSION,
     AI_EXPERIMENTAL_CONSENT_VERSION,
     AI_PROVIDERS,
+    LOGIN_PROVIDERS,
     AIProvider,
     ProviderProfile,
 )
@@ -50,6 +51,18 @@ class AIProviderOut(_Model):
     status: AIStatus
     checked_at: str | None = None
     consent_version: str = AI_CONSENT_VERSION
+    can_login: bool = False
+
+
+class AILoginOut(_Model):
+    """Corpo das rotas de login (D12). Todas as chaves sempre presentes."""
+
+    state: Literal["idle", "pending", "succeeded", "failed", "expired", "canceled"]
+    login_id: str | None = None
+    verification_url: str | None = None
+    user_code: str | None = None
+    expires_at: str | None = None
+    error_code: str | None = None
 
 
 class AIStateOut(_Model):
@@ -174,6 +187,7 @@ def build_state(
                 status=record.status if record is not None else AIStatus.UNKNOWN,
                 checked_at=record.checked_at if record is not None else None,
                 consent_version=expected_consent_version(profiles, provider),
+                can_login=provider in LOGIN_PROVIDERS,
             )
         )
     active: AIProvider | None = engine.value if engine.value in AI_PROVIDERS else None  # type: ignore[assignment]
