@@ -8,7 +8,8 @@ out_of_scope_issues: [101]
 scope_cut_notes:
   - "Os dois provedores ficam not_evaluated no codigo ate a fatia M1; com a configuracao padrao, nenhum merge anterior pode enviar texto para fora do PC. Excecao unica: o teste experimental da emenda G3 (experimental_contract)."
   - "Emenda G3 (2026-12-29): teste experimental do dono (D10, ADR-0015, CA-ATA-15 a CA-ATA-19) nas fatias X1, X2 e X3. Rodadas 2 e 3 dispensadas so para esse teste, sem declarar qualidade aprovada; a M1 formal fica intacta."
-  - "Fora: login dentro do app, API key propria, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica."
+  - "Fora: login do Claude dentro do app (o do ChatGPT entrou pela D12, em amendment_g3_remote), API key propria, bridge Node, SDK de agente, fila nova de jobs, segunda tentativa automatica."
+  - "Emenda G3 (2026-12-29, celular e login): D11 e D12 nas fatias R1, R2, L1 e L2. Onde divergir das fatias anteriores, vale a plan.md secao 8."
   - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
 repository: "afcc2000/cras-atas"
@@ -30,10 +31,23 @@ amendment_g3:
     status: "resolvido, opcao a"
     rule: "Maestro integra G1 a G4 em sandbox/* depois de evidencias verdes, por autorizacao escrita de @afcc2000 de 2026-12-11; main e G5 so com @afcc2000"
     recorded_in: ["https://github.com/afcc2000/cras-atas/pull/237", "https://github.com/afcc2000/cras-atas/issues/105"]
+amendment_g3_remote:
+  date: "2026-12-29"
+  applies_to: [R1, R2, L1, L2]
+  plan_section: "plan.md secao 8"
+  decisions: [D11, D12]
+  spec_amendment_pr: "https://github.com/afcc2000/cras-atas/pull/245"
+  spec_merge_sha: "8607b4a963d9f59c8c3cd3053a675bf412557991"
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "8607b4a963d9f59c8c3cd3053a675bf412557991"
+  target_branch: "sandbox/visual-liquid-glass"
+  in_main: false
+  merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
+  excluded: "login do Claude pelo app: aguarda confirmacao expressa de @afcc2000 sobre o risco a conta; se vier, emenda separada"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-29T11:36:52-03:00"
+locked_at: "2026-12-29T21:01:32-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -43,6 +57,8 @@ artifacts:
     - "Docs/adr/0012-conector-de-ia-chamado-do-python-sem-bridge-node.md"
     - "Docs/adr/0013-motor-real-da-ata-configuracao-em-runtime-e-fallback.md"
     - "Docs/adr/0015-disponibilidade-experimental-de-teste-separada-de-ready.md"
+    - "Docs/adr/0018-controle-da-ia-pelo-celular-pareado.md"
+    - "Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md"
 
 environment:
   os: "windows-11-x64"
@@ -89,8 +105,12 @@ waves:
   - { wave: "X-1", slices: [X1], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
   - { wave: "X-2", slices: [X2], merge_condition: "X1 mergeada" }
   - { wave: "X-3", slices: [X3], merge_condition: "X2 mergeada; a flag so e ligada depois desta" }
+  - { wave: "R-1", slices: [R1], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
+  - { wave: "R-2", slices: [R2, L1], merge_condition: "R1 mergeada; R2 e L1 sem arquivo em comum; CRAS_AI_REMOTE_CONTROL so e ligada depois da R2" }
+  - { wave: "R-3", slices: [L2], merge_condition: "R2 e L1 mergeadas" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
 experimental_path: [X1, X2, X3]
+remote_path: [R1, L1, L2]
 max_parallel_slices: 3
 
 # ---------------------------------------------------------------------------
@@ -770,16 +790,18 @@ ci_contract:
   measured_on_pc: { unit: "636 passed em 30.45 s", integration: "12 passed, 3 deselected em 11.92 s" }
 
 security_and_lgpd_rules:
-  - { id: SEC-01, rule: "O app nao le, guarda, mostra nem repassa credencial, token ou e-mail dos provedores; nao inicia login nem logout." }
+  - { id: SEC-01, rule: "O app nao le, guarda, mostra nem repassa credencial, token ou e-mail dos provedores; nunca faz logout. Unico login iniciado pelo app: ChatGPT por codigo de dispositivo via codex app-server (D12); o do Claude nao." }
   - { id: SEC-02, rule: "Ambiente do processo por lista de permitidos; ANTHROPIC_*, OPENAI_*, CODEX_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_* e CRAS_* ficam de fora." }
   - { id: SEC-03, rule: "Texto da reuniao so em stdin; nunca em argumento, arquivo, log, excecao ou banco fora da ata." }
   - { id: SEC-04, rule: "Conector devolve so codigo; prompt, resposta e stderr nunca sao logados." }
-  - { id: SEC-05, rule: "Ligar, trocar, verificar e testar so com acesso direto em loopback e X-Cras-Local: 1; desligar em qualquer aparelho pareado." }
+  - { id: SEC-05, rule: "Ligar, trocar, verificar, testar e iniciar login: no PC (loopback direto e X-Cras-Local: 1) ou no pareado com as seis condicoes da SEC-11; desligar e cancelar login em qualquer aparelho pareado." }
   - { id: SEC-06, rule: "Processo dentro de Job Object; zero processo sobrando apos timeout, cancelamento, desligar ou queda do app." }
   - { id: SEC-07, rule: "Qualquer evento de ferramenta do Codex encerra o processo com refused." }
   - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
   - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento." }
-  - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp feito no PC, versao exata do CLI e hash de ata.md; nunca vira ready." }
+  - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp dado no app (no PC, ou no pareado pela D11), versao exata do CLI e hash de ata.md; nunca vira ready." }
+  - { id: SEC-11, rule: "Pareado so controla com: CRAS_AI_REMOTE_CONTROL=true (padrao false, invalido e false), CRAS_ACCESS_TOKEN e sessao, scheme https visto pelo servidor, Origin igual a https://Host e Sec-Fetch-Site same-origin quando houver, X-Cras-Local: 1 e sem Tailscale-Funnel-Request; limite de 10 acoes remotas por 60 s." }
+  - { id: SEC-12, rule: "Link e codigo do login so em memoria e nas respostas a quem controla; nunca em log, banco, disco, excecao ou armazenamento do navegador; link exibido so se for exatamente https://auth.openai.com/codex/device; 15 min; um login por vez." }
   - { id: LGPD-01, rule: "Audio nunca sai do PC; saem so texto, titulo e nomes ou rotulos, depois do aceite." }
   - { id: LGPD-02, rule: "Aceite versionado e conferencia da opcao de treino obrigatorios por provedor; texto novo do aviso desliga a IA ate novo aceite." }
   - { id: LGPD-03, rule: "A copia do banco no rollback tem reuniao real, fica fora do Git e e apagada depois de conferir." }
@@ -787,7 +809,7 @@ security_and_lgpd_rules:
 
 testable_invariants:
   - "Nenhum arquivo aparece em duas fatias da mesma leva; no maximo 3 fatias por leva."
-  - "pyproject.toml, uv.lock, services/minutes.py, auth.py, logging_utils.py, frontend/js/{export,player,recorder}.js e frontend/css/{print,tokens}.css permanecem inalterados."
+  - "pyproject.toml, uv.lock, services/minutes.py, auth.py, frontend/js/{export,player,recorder}.js e frontend/css/{print,tokens}.css permanecem inalterados; logging_utils.py muda so na R1 (origin em SAFE_FIELDS)."
   - "As listas de CORS em main.py permanecem inalteradas: sem PUT e sem X-Cras-Local."
   - "GET /api/v1/health continua com 11 campos."
   - "Exportacao JSON continua com as mesmas chaves de hoje."
@@ -798,6 +820,9 @@ testable_invariants:
   - "No CI so ha dubles, respostas gravadas ficticias e o motor local: nenhuma chave, login ou rede."
   - "Com CRAS_AI_EXPERIMENTAL false, nenhum provedor not_evaluated e ligado e nenhuma chamada sai, mesmo com aceite 2026-12-exp salvo."
   - "A flag experimental nunca produz ready."
+  - "Com CRAS_AI_REMOTE_CONTROL ausente, false ou invalida, nenhum pedido que nao seja do PC liga, verifica, testa ou inicia login."
+  - "Nenhuma rota de login do Claude existe e o CLI nunca recebe login ou logout como argumento."
+  - "Em R1, R2, L1 e L2 nao mudam: main.py, auth.py, security_headers.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
   - "Perfil experimental so envia com a versao exata do CLI e o hash de ata.md fixado."
   - "Em X1 a X3 nao mudam: services/worker.py, routes/meetings.py, routes/health.py, main.py, services/ai/{minutes_ai,fidelity,process}.py, ata.md, frontend/js/api.js, scripts/run_minutes_eval.py, test_run_minutes_eval.py e browser_harness.py."
 
@@ -1348,6 +1373,189 @@ slices:
     test_commands: *std
     rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero novo, nunca o v27" }
 
+  - id: R1
+    name: "Servidor do controle pelo celular (D11)"
+    wave: "R-1"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: []
+    branch: "feat/ata-ia-r1"
+    files:
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/logging_utils.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/routes/ai.py", action: alterado }
+      - { path: "scripts/start-local.ps1", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_runtime.py", action: alterado }
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
+      - { path: "tests/integration/test_ai_remote_control_e2e.py", action: novo }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "STATE_KEYS", action: ajustar, from: "5 chaves", to: "mais manage_blocked_reason, consent_at, consent_origin" }
+      - path: "tests/integration/test_ai_minutes_e2e.py"
+        exhaustive: false
+        rule: "so o conjunto de chaves do estado"
+        changes:
+          - { test: "conjunto de chaves do GET /api/v1/ai", action: ajustar, from: "5 chaves", to: "8 chaves" }
+      - path: "tests/unit/test_ai_contracts.py"
+        exhaustive: false
+        rule: "so a coluna nova de ai_settings"
+        changes:
+          - { test: "expectativas de colunas e de AISettings", action: ajustar, from: "sem consent_origin", to: "com consent_origin" }
+    covers_rfs: [RF-04, RF-11, RF-14]
+    covers_cas: [CA-ATA-20, CA-ATA-21, CA-ATA-22, CA-ATA-23, CA-ATA-24, CA-ATA-25, CA-ATA-26]
+    regression_proofs: "plan.md 8.3, 8.6 e 8.7"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_contracts.py tests/unit/test_auth_and_config.py tests/integration/test_ai_remote_control_e2e.py tests/integration/test_ai_minutes_e2e.py"
+    test_commands: *std
+    rollback: { requires_reverted_first: [L2, L1, R2], command: "git revert -m 1 --no-edit <merge>", data: "coluna consent_origin fica; sem DROP" }
+
+  - id: R2
+    name: "Tela e guia do controle pelo celular (D11)"
+    wave: "R-2"
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: [R1]
+    branch: "feat/ata-ia-r2"
+    files:
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado, only_if_needed: true }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/ACESSO-MOBILE.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        rule: "so o numero do cache"
+        changes:
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "cras-atas-shell-v28", to: "cras-atas-shell-v29" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "test_phone_sees_pc_only_hint_and_keeps_turn_off", action: ajustar, from: "linha fixa com T.pcOnly", to: "texto por motivo, com pcOnly de reserva; a ordem canManage, texto, off continua" }
+    covers_rfs: [RF-11]
+    covers_cas: [CA-ATA-26, CA-ATA-27]
+    regression_proofs: "plan.md 8.5, 8.7 e 8.8; o trecho entre aviso:inicio e aviso:fim nao muda"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py"
+      - "powershell -ExecutionPolicy Bypass -File scripts\\verify-frontend-static.ps1 -Stage all"
+    test_commands: *std
+    rollback: { requires_reverted_first: [L2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
+
+  - id: L1
+    name: "Servidor do login do ChatGPT por codigo (D12)"
+    wave: "R-2"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [R1]
+    branch: "feat/ata-ia-l1"
+    gate_zero: "plan.md 8.4: com Codex 0.180.0 real e CODEX_HOME temporario, app-server nao pode executar servidor MCP nem hook do config.toml; reprovou, parar e devolver ao Maestro"
+    files:
+      - { path: "backend/cras_atas/services/ai/codex_login.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/process.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/connector.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/routes/ai.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "tests/fixtures/fake_ai_cli.py", action: alterado }
+      - { path: "tests/unit/test_ai_login.py", action: novo }
+      - { path: "tests/unit/test_ai_process.py", action: alterado }
+      - { path: "tests/unit/test_ai_connector.py", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_runtime.py", action: alterado }
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "PROVIDER_KEYS", action: ajustar, from: "5 chaves", to: "mais can_login" }
+      - path: "tests/integration/test_ai_minutes_e2e.py"
+        exhaustive: false
+        rule: "so as chaves do provedor"
+        changes:
+          - { test: "PROVIDER_KEYS", action: ajustar, from: "5 chaves", to: "mais can_login" }
+      - path: "tests/unit/test_ai_contracts.py"
+        exhaustive: false
+        rule: "so os codigos de erro novos"
+        changes:
+          - { test: "HTTP_ERRORS", action: acrescentar, from: "codigos atuais", to: "mais ai_already_connected e ai_login_in_progress" }
+      - path: "tests/unit/test_ai_connector.py"
+        exhaustive: false
+        rule: "a regra nao afrouxa"
+        changes:
+          - { test: "test_login_and_logout_are_never_run", action: ajustar, from: "comentario sem login", to: "cita o login por app-server; login e logout continuam proibidos como argumento" }
+    covers_rfs: [RF-14, RF-15, RF-16]
+    covers_cas: [CA-ATA-28, CA-ATA-29, CA-ATA-30, CA-ATA-31, CA-ATA-32, CA-ATA-33]
+    regression_proofs: "plan.md 8.4, 8.6 e 8.7"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_login.py tests/unit/test_ai_process.py tests/unit/test_ai_connector.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_contracts.py tests/integration/test_ai_minutes_e2e.py"
+    test_commands: *std
+    rollback: { requires_reverted_first: [L2], command: "git revert -m 1 --no-edit <merge>", data: "nenhuma coluna nova; login ja feito fica no CLI (codex logout e do dono)" }
+
+  - id: L2
+    name: "Tela e guia do login do ChatGPT (D12)"
+    wave: "R-3"
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: [R2, L1]
+    branch: "feat/ata-ia-l2"
+    files:
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado, only_if_needed: true }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        rule: "so o numero do cache"
+        changes:
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "cras-atas-shell-v29", to: "cras-atas-shell-v30" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: false
+        rule: "testes novos a vontade; nos existentes so o listado"
+        changes:
+          - { test: "HTTP_ERROR_CODES", action: acrescentar, from: "codigos atuais", to: "mais ai_already_connected e ai_login_in_progress" }
+    covers_rfs: [RF-15, RF-16]
+    covers_cas: [CA-ATA-28, CA-ATA-33, CA-ATA-34]
+    regression_proofs: "plan.md 8.5, 8.7 e 8.8"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/unit/test_ai_docs.py"
+      - "powershell -ExecutionPolicy Bypass -File scripts\\verify-frontend-static.ps1 -Stage all"
+    test_commands: *std
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
+
 rollback:
   fastest: "desligar a IA na aba Ajustes"
   for_everyone: "git revert -m 1 --no-edit <M1>"
@@ -1367,6 +1575,14 @@ rollback:
     before_full_rollback: "se X1 a X3 estiverem na branch, reverter primeiro, nesta ordem"
     data: "a coluna provider_experimental fica e o codigo anterior a ignora; sem DROP e sem rodar o script de banco; atas do teste perdem o rotulo depois do revert"
     after_m1: "manter o PROVIDER_PROFILES da M1; conflito em contracts.py se resolve a mao"
+  remote:
+    fastest: "CRAS_AI_REMOTE_CONTROL=false no .env do PC e reiniciar; desfaz o controle pelo celular, o login no PC continua"
+    command: "git revert -m 1 --no-edit <L2> <L1> <R2> <R1>"
+    order: [L2, L1, R2, R1]
+    login_only: "git revert -m 1 --no-edit <L2> <L1>"
+    branch: "sandbox/visual-liquid-glass"
+    before_experimental_rollback: "reverter estas antes de X3, X2 e X1"
+    data: "a coluna consent_origin fica e o codigo anterior a ignora; sem DROP; subir CACHE_NAME para numero nunca usado"
 
 acceptance_criteria:
   - id: AC-ATA-01
@@ -1655,6 +1871,163 @@ acceptance_criteria:
       - "tests/unit/test_ai_runtime.py::test_one_profile_snapshot_per_request"
     command: "uv run pytest tests/unit/test_ai_connector.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py -v"
     expected: "Exit 0; so 2.1.332 e 0.180.0; nos outros casos, 0 chamadas ao modelo."
+
+  - id: AC-ATA-20
+    rf: [RF-11]
+    ca: [CA-ATA-20]
+    description: "Controle pelo celular nasce desligado e o banco antigo mantem a escolha."
+    tests:
+      - "tests/unit/test_auth_and_config.py::test_ai_remote_control_fails_closed"
+      - "tests/unit/test_ai_routes.py::test_remote_control_is_closed_by_default"
+      - "tests/unit/test_ai_contracts.py::test_consent_origin_is_added_and_keeps_choice"
+    command: "uv run pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_auth_and_config.py -v"
+    expected: "Exit 0; 403 ai_pc_only, remote_disabled, zero chamadas e coluna nova sem perder a escolha."
+
+  - id: AC-ATA-21
+    rf: [RF-11, RF-14]
+    ca: [CA-ATA-21]
+    description: "Pareado em HTTPS controla como no PC, com Uvicorn real por tras de proxy local."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_paired_https_phone_manages_like_pc"
+      - "tests/integration/test_ai_remote_control_e2e.py::test_phone_through_real_uvicorn"
+      - "tests/unit/test_ai_runtime.py::test_start_script_trusts_only_local_proxy"
+    command: "uv run pytest tests/integration/test_ai_remote_control_e2e.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py -v"
+    expected: "Exit 0; 200 nos dois provedores, consent_origin paired, DELETE desliga."
+
+  - id: AC-ATA-22
+    rf: [RF-11]
+    ca: [CA-ATA-22]
+    description: "Cada condicao que falta recusa sem gravar nem chamar."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_remote_control_refuses_each_missing_condition"
+      - "tests/unit/test_ai_routes.py::test_forged_forwarded_proto_from_lan_is_ignored"
+    command: "uv run pytest tests/unit/test_ai_routes.py -v"
+    expected: "Exit 0; 401 sem sessao; 403 nas demais, com o motivo no GET, banco intacto e zero chamadas."
+
+  - id: AC-ATA-23
+    rf: [RF-14]
+    ca: [CA-ATA-23]
+    description: "Aceite por provedor tambem pelo celular."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_remote_consent_is_per_provider"
+    command: "uv run pytest tests/unit/test_ai_routes.py -v"
+    expected: "Exit 0; 409 ai_consent_required e nada gravado."
+
+  - id: AC-ATA-24
+    rf: [RF-11]
+    ca: [CA-ATA-24]
+    description: "Limite de acoes remotas."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_remote_actions_are_rate_limited"
+    command: "uv run pytest tests/unit/test_ai_routes.py -v"
+    expected: "Exit 0; 11a acao em 60 s recebe 429 com Retry-After, sem chamada; DELETE passa; PC nao conta."
+
+  - id: AC-ATA-25
+    rf: [RF-04]
+    ca: [CA-ATA-25]
+    description: "Desligar pelo celular, trocar o token e desativar a flag."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_remote_turn_off_token_change_and_flag_off"
+    command: "uv run pytest tests/unit/test_ai_routes.py -v"
+    expected: "Exit 0; chamada encerrada, cookie antigo 401, nada apagado."
+
+  - id: AC-ATA-26
+    rf: [RF-11]
+    ca: [CA-ATA-26]
+    description: "Telas do celular e log com origem, sem segredo."
+    tests:
+      - "tests/unit/test_ai_routes.py::test_remote_events_log_origin_without_secrets"
+      - "tests/unit/test_frontend_ai_settings.py::test_blocked_reason_has_text"
+      - "tests/unit/test_frontend_ai_settings.py::test_phone_dialog_line_is_outside_notice"
+      - "tests/unit/test_frontend_ai_settings.py::test_paired_consent_is_shown"
+      - "tests/unit/test_ai_docs.py::test_docs_describe_phone_control"
+    manual: "plan.md 8.7, passada no navegador em 360x800, 430x932 e 1280x800"
+    command: "uv run pytest tests/unit/test_ai_docs.py tests/unit/test_ai_routes.py tests/unit/test_frontend_ai_settings.py -v"
+    expected: "Exit 0; tres eventos com origin e nenhuma isca; textos por motivo; hash do aviso igual."
+
+  - id: AC-ATA-27
+    rf: [RF-11]
+    ca: [CA-ATA-27]
+    description: "Conferencia em celular real por @afcc2000."
+    tests:
+      - "tests/unit/test_ai_docs.py::test_docs_describe_phone_control"
+    manual: "plan.md 8.8, CA-ATA-27; bloqueia main, nao o merge na sandbox"
+    command: "uv run pytest tests/unit/test_ai_docs.py -v"
+    expected: "Exit 0; roteiro presente; o resultado real e registrado na #105, sem endereco nem token."
+
+  - id: AC-ATA-28
+    rf: [RF-15]
+    ca: [CA-ATA-28]
+    description: "Login do ChatGPT por codigo, no PC e no celular."
+    tests:
+      - "tests/unit/test_ai_login.py::test_pc_and_phone_get_official_link_and_code"
+      - "tests/unit/test_ai_login.py::test_success_marks_connected_and_stays_off"
+      - "tests/unit/test_frontend_ai_settings.py::test_login_code_is_never_stored"
+      - "tests/unit/test_frontend_ai_settings.py::test_login_polling_stops_outside_settings"
+      - "tests/unit/test_ai_docs.py::test_docs_describe_chatgpt_login"
+    command: "uv run pytest tests/unit/test_ai_docs.py tests/unit/test_ai_login.py tests/unit/test_frontend_ai_settings.py -v"
+    expected: "Exit 0; link oficial e codigo, succeeded, connected e IA desligada."
+
+  - id: AC-ATA-29
+    rf: [RF-15]
+    ca: [CA-ATA-29]
+    description: "Recusas do login nao abrem processo e Verificar nao apaga session_expired."
+    tests:
+      - "tests/unit/test_ai_login.py::test_login_refusals_start_no_process"
+      - "tests/unit/test_ai_login.py::test_check_keeps_session_expired"
+    command: "uv run pytest tests/unit/test_ai_login.py -v"
+    expected: "Exit 0; cada recusa na ordem do plan.md 8.4, zero app-server."
+
+  - id: AC-ATA-30
+    rf: [RF-15]
+    ca: [CA-ATA-30]
+    description: "Nenhum segredo vaza e so quatro metodos saem."
+    tests:
+      - "tests/unit/test_ai_login.py::test_no_secret_leaks_and_only_four_methods"
+    command: "uv run pytest tests/unit/test_ai_login.py -v"
+    expected: "Exit 0; iscas fora de log, banco, arquivos, exportacao e respostas; auth.json nao aberto."
+
+  - id: AC-ATA-31
+    rf: [RF-15]
+    ca: [CA-ATA-31]
+    description: "Link estranho, prazo, cancelamento e fechamento do app."
+    tests:
+      - "tests/unit/test_ai_login.py::test_unofficial_link_is_refused"
+      - "tests/unit/test_ai_login.py::test_login_expires_after_15_minutes"
+      - "tests/unit/test_ai_login.py::test_cancel_and_shutdown_leave_no_process"
+      - "tests/unit/test_ai_process.py::test_isolated_session_kills_tree_on_close"
+    command: "uv run pytest tests/unit/test_ai_login.py tests/unit/test_ai_process.py -v"
+    expected: "Exit 0; failed, expired, zero processo sobrando e login existente intacto."
+
+  - id: AC-ATA-32
+    rf: [RF-14]
+    ca: [CA-ATA-32]
+    description: "Comecar o login desliga o ChatGPT e apaga o aceite."
+    tests:
+      - "tests/unit/test_ai_login.py::test_starting_login_turns_chatgpt_off_and_forgets_consent"
+    command: "uv run pytest tests/unit/test_ai_login.py -v"
+    expected: "Exit 0; epoch mais 1, aceite apagado, geracao seguinte local."
+
+  - id: AC-ATA-33
+    rf: [RF-16]
+    ca: [CA-ATA-33]
+    description: "Claude sem login pelo app."
+    tests:
+      - "tests/unit/test_ai_login.py::test_claude_has_no_login"
+      - "tests/unit/test_frontend_ai_settings.py::test_login_button_follows_can_login"
+      - "tests/unit/test_frontend_ai_settings.py::test_claude_card_explains_pc_login"
+    command: "uv run pytest tests/unit/test_ai_login.py tests/unit/test_frontend_ai_settings.py -v"
+    expected: "Exit 0; sem rota nem botao, can_login falso, texto do PC exibido."
+
+  - id: AC-ATA-34
+    rf: [RF-15, RF-16]
+    ca: [CA-ATA-34]
+    description: "Conferencia em celular e conta reais por @afcc2000."
+    tests:
+      - "tests/unit/test_ai_docs.py::test_docs_describe_chatgpt_login"
+    manual: "plan.md 8.8, CA-ATA-34; bloqueia main, nao o merge na sandbox"
+    command: "uv run pytest tests/unit/test_ai_docs.py -v"
+    expected: "Exit 0; roteiro presente; o resultado real e registrado na #105, sem conta, codigo, endereco nem token."
 
   - id: AC-CI
     rf: []

@@ -9,6 +9,7 @@
 - **Ponto 16 da spec (quem faz o merge): resolvido**, opção (a). A autorização escrita de `@afcc2000` de 11/12/2026, no `AGENTS.md` do Maestro (fora deste repositório), deixa o Maestro integrar G1 a G4 em `sandbox/*` depois de evidências verdes. Está registrada na descrição do [PR #237](https://github.com/afcc2000/cras-atas/pull/237) e na [#105](https://github.com/afcc2000/cras-atas/issues/105). `main` e G5 continuam só com `@afcc2000`. O texto do item 16 na `spec.md` é anterior a essa conferência
 - **Risco:** `alto` (`risk:high`) · **Esforço:** `4` · **WSJF:** `2.75`
 - **Data / autoria:** 2026-12-23 · Arquiteto (IA), aprovado no G3. Emenda de 29/12/2026, para aprovação em um novo G3
+- **Emenda G3 (29/12/2026, controle pelo celular e login do ChatGPT):** ver a §8 (D11, D12, CA-ATA-20 a 34; fatias `R1`, `R2`, `L1`, `L2`). **Onde divergir das §1 a §7, vale a §8.** Spec pelo [PR #245](https://github.com/afcc2000/cras-atas/pull/245), integrado na sandbox e ainda não em `main`; aprovação em um novo G3
 
 > **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4.
 
@@ -1335,3 +1336,337 @@ git revert -m 1 --no-edit <X3> <X2> <X1>
 - Depois do revert, o rótulo "em teste" deixa de aparecer nessas atas. Se o dono quiser mantê-lo, usar só o desligar pela flag.
 - Se a `M1` já tiver sido mergeada, manter o `PROVIDER_PROFILES` dela; conflito em `contracts.py` se resolve à mão.
 - O `.env` do PC pode ficar com a chave: o código anterior a ignora.
+
+
+## 8. Emenda de 29/12/2026: controle pelo celular pareado (D11) e login do ChatGPT pelo app (D12)
+
+Esta seção se implementa sozinha. **Onde ela divergir das §1 a §7** (por exemplo, "ligar só no PC" ou "o app não inicia login"), vale a §8.
+
+### 8.0 Situação e base
+
+- **Fonte:** spec §D11 e §D12, `Docs/adr/0018` e `0019`, CA-ATA-20 a CA-ATA-34.
+- **Base:** a emenda G2 está integrada em `sandbox/visual-liquid-glass` (merge `8607b4a` do [PR #245](https://github.com/afcc2000/cras-atas/pull/245)), **não em `main`**. Os branches `feat/ata-ia-*` saem dessa sandbox e voltam para ela, com merge commit. `main` e G5 só com `@afcc2000`.
+- **Aceite do dono:** comentário na [issue #105](https://github.com/afcc2000/cras-atas/issues/105) de 29/12/2026, com a frase "Coloque para os dois, não quero saber", lida como aceite da D11 e do login do ChatGPT.
+- **Fora:** login do Claude pelo app. Foi pedido, mas depende de confirmação expressa do dono sobre o risco à conta. Se vier, entra por emenda separada (§8.10). Nada de Claude se implementa aqui.
+
+### 8.1 Spec × código da base (continua a tabela do topo)
+
+| # | A spec diz | O código em `8607b4a` | O plano faz |
+| --- | --- | --- | --- |
+| 25 | `ai_enabled`, `ai_disabled`, `ai_check_finished` "ganham `origin`" | Esses eventos não existem. Só `ai_status_not_saved` e `ai_status_not_read` | A `R1` cria os três em `routes/ai.py`. `ai_call_finished` e `ai_fallback` também não existem: dívida de observabilidade anterior, fora desta emenda |
+| 26 | `consent_origin` `pc` ou `paired` | `turn_on_ai(provider, consent_version)` | Argumento nomeado `consent_origin="pc"`; o padrão mantém os testes atuais |
+| 27 | Flag ausente ou inválida vale `false` | `bool` do pydantic derruba a partida com valor inválido | `field_validator(mode="before")` só para `ai_remote_control` |
+| 28 | `--forwarded-allow-ips 127.0.0.1,::1` | No PowerShell 5.1, a vírgula solta vira array | Valor entre aspas simples: `--forwarded-allow-ips '127.0.0.1,::1'` |
+| 29 | CA-ATA-22: "o motivo certo no `GET`" para cada condição | O `GET` chega sem `Origin` e o `api.js` não manda `X-Cras-Local` nele | No `GET`, `Origin` e `Sec-Fetch-Site` só quando vêm; `X-Cras-Local` não é conferido. Nas recusas por `Origin` ausente ou sem o cabeçalho, o `GET` segue `can_manage: true` e motivo `null` |
+| 30 | **Verificar** não apaga `session_expired` | `check` grava o `connected` do `codex login status` | Só no `chatgpt`, o `check` preserva o `session_expired` salvo. No Claude nada muda (o roteiro remoto depende do **Verificar**) |
+| 31 | `codex app-server` por `stdio` | `run_isolated` escreve o `stdin` e fecha | Função nova `open_isolated_session` em `process.py`, com o mesmo Job Object |
+| 32 | Começar o login "apaga o aceite" | `turn_off_ai` só zera `active_provider` | `turn_off_ai(forget_consent=True)` zera também os campos de aceite |
+| 33 | Lista de arquivos da D12 | O desenho também toca `schemas.py`, `process.py`, `connector.py`, `runtime.py`, `db.py`, `settings.py`, `api.js` | Incluídos na §8.2 |
+| 34 | A ordem das respostas do login não cobre vaga ocupada nem estados além de `not_logged_in` e `session_expired` | A conferência da conta usa a vaga única da IA | §8.4: `connected` ou `auth_method_mismatch` → `ai_already_connected`; vaga ocupada → `409 ai_busy`, depois de `ai_login_in_progress` |
+| 35 | Recusa por limite `429 rate_limited` | A tela nunca mostra a mensagem do servidor | Texto próprio em `AI_HTTP_ERROR_TEXT.rate_limited` |
+| 36 | Campos novos no `GET` | Testes fixam as chaves exatas (`STATE_KEYS`, `PROVIDER_KEYS`) | Mudanças liberadas na §8.6 |
+
+### 8.2 Arquivos que mudam
+
+| Caminho | Ação | Fatia(s) | O que muda |
+| --- | --- | --- | --- |
+| `backend/cras_atas/config.py` | alterado | R1 | `ai_remote_control` e validador |
+| `.env.example` | alterado | R1 | `CRAS_AI_REMOTE_CONTROL=false` com comentário |
+| `backend/cras_atas/db.py` | alterado | R1, L1 | Coluna `consent_origin`; `turn_on_ai`; `turn_off_ai(forget_consent)` |
+| `backend/cras_atas/logging_utils.py` | alterado | R1 | `origin` em `SAFE_FIELDS` |
+| `backend/cras_atas/services/ai/settings.py` | alterado | R1, L1 | Campos novos do `GET`; `can_login`; `AILoginOut` |
+| `backend/cras_atas/services/ai/runtime.py` | alterado | R1, L1 | Origem do aceite, limite remoto, login, `check` |
+| `backend/cras_atas/routes/ai.py` | alterado | R1, L1 | Função única de acesso, limite, eventos, rotas de login |
+| `scripts/start-local.ps1` | alterado | R1 | `--forwarded-allow-ips` |
+| `backend/cras_atas/services/ai/codex_login.py` | **novo** | L1 | Sessão de login por código |
+| `backend/cras_atas/services/ai/process.py` | alterado | L1 | `open_isolated_session` |
+| `backend/cras_atas/services/ai/connector.py` | alterado | L1 | `open_app_server` |
+| `backend/cras_atas/services/ai/contracts.py` | alterado | L1 | `LOGIN_PROVIDERS` |
+| `backend/cras_atas/schemas.py` | alterado | L1 | Dois códigos de erro |
+| `frontend/js/ai-settings.js`, `frontend/js/ai-text.js` | alterado | R2, L2 | Telas. Trecho entre `aviso:inicio` e `aviso:fim` não muda |
+| `frontend/js/api.js` | alterado | L2 | Três funções de login |
+| `frontend/sw.js` | alterado | R2, L2 | Só `CACHE_NAME`: v29 na R2, v30 na L2 (ou o maior já usado + 1) |
+| `frontend/css/app.css` | alterado, se preciso | R2, L2 | Sem folha de estilo nova |
+| `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md`, `README.md` | alterado | R2, L2 | §8.5 |
+| `Docs/ACESSO-MOBILE.md` | alterado | R2 | §8.5 |
+| `tests/unit/test_auth_and_config.py` | alterado | R1 | Flag |
+| `tests/unit/test_ai_contracts.py` | alterado | R1, L1 | Migração; códigos de erro |
+| `tests/unit/test_ai_routes.py`, `tests/unit/test_ai_runtime.py` | alterado | R1, L1 | §8.7 |
+| `tests/integration/test_ai_minutes_e2e.py` | alterado | R1, L1 | Só as chaves esperadas |
+| `tests/integration/test_ai_remote_control_e2e.py` | **novo** | R1 | Uvicorn real |
+| `tests/unit/test_ai_login.py` | **novo** | L1 | Login com dublê |
+| `tests/unit/test_ai_process.py`, `tests/unit/test_ai_connector.py`, `tests/fixtures/fake_ai_cli.py` | alterado | L1 | Sessão, lista de métodos, dublê do `app-server` |
+| `tests/unit/test_frontend_ai_settings.py`, `tests/unit/test_frontend_shell_cache.py`, `tests/unit/test_ai_docs.py` | alterado | R2, L2 | §8.7 |
+
+**Não mudam:** `main.py`, `auth.py`, `security_headers.py`, `services/worker.py`, `routes/meetings.py`, `ata.md`, `minutes_ai.py`, `fidelity.py`, `pyproject.toml`, `uv.lock`, `PROVIDER_PROFILES`, as listas de CORS e o `GET /api/v1/health`.
+
+### 8.3 Contratos da D11 (fatia `R1`)
+
+**Configuração** (`config.py`):
+
+```python
+ai_remote_control: bool = False  # CRAS_AI_REMOTE_CONTROL
+
+@field_validator("ai_remote_control", mode="before")
+@classmethod
+def _remote_control_fails_closed(cls, value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+```
+
+**Uma função decide o acesso** (`routes/ai.py`), usada pelo `GET` e pelas ações. Devolve `origin` (`"pc"`, `"paired"` ou `None`, recusado) e `reason`:
+
+1. `is_direct_loopback_request(scope)` verdadeiro: é o PC. No `GET`, `origin="pc"`. Em `POST` e `PUT`, `pc` só com `X-Cras-Local: 1`; sem ele, recusado. É o comportamento de hoje.
+2. Senão, na ordem (a primeira que falhar é o `reason`):
+
+| `reason` | Falha quando |
+| --- | --- |
+| `remote_disabled` | `not settings.ai_remote_control` |
+| `pairing_required` | `not settings.access_token` |
+| `public_access` | o cabeçalho `Tailscale-Funnel-Request` existe |
+| `https_required` | `scope["scheme"] != "https"`. **Nunca** usar `is_https_request` nem ler `X-Forwarded-Proto` |
+| `cross_origin` | Em `POST` e `PUT`: `Origin` ausente, ou `normalize_origin(origin) != normalize_origin(f"https://{host}")` (`ValueError` recusa); `Sec-Fetch-Site` presente e diferente de `same-origin`. No `GET`, as duas regras valem só para o cabeçalho que vier |
+
+3. Em `POST` e `PUT`, por fim, `X-Cras-Local: 1`; sem ele, recusado com `reason=None`.
+4. Passou tudo: `origin="paired"`.
+
+A sessão pareada já é garantida pelo middleware (`401` antes da rota quando há token). `can_manage = origin is not None`. `_require_pc` e `is_pc_request` dão lugar a essa função; a recusa continua `403 ai_pc_only`. `DELETE /ai/active` não chama a função para recusar: usa só `"pc" if is_direct_loopback_request(scope) else "paired"` para o log.
+
+**`GET`, `PUT` e `DELETE /api/v1/ai`** ganham três chaves, sempre presentes:
+
+| Chave | Valor |
+| --- | --- |
+| `manage_blocked_reason` | um dos cinco `reason` ou `null` (sempre `null` quando `can_manage`) |
+| `consent_at` | `ai_settings.consent_at` se há provedor ligado, senão `null` |
+| `consent_origin` | se há provedor ligado, `pc` ou `paired` (`NULL` no banco vale `pc`), senão `null` |
+
+`build_state(..., can_manage, manage_blocked_reason=None)`. Falha de leitura do banco: os dois campos de aceite saem `null`.
+
+**Ordem das respostas:** `401` · `403 ai_pc_only` · `429 rate_limited` · `400` · `409` (na ordem de hoje).
+
+**Limite remoto:** classe `RemoteActionLimiter(limit=10, window_sec=60, clock)`, com `acquire() -> int` (0 libera e registra; senão, segundos para o `Retry-After`), thread-safe, janela deslizante. Uma instância no `AiRuntime`, com o mesmo `clock` dele. Só conta `origin == "paired"` em `check`, `test` e `PUT` (e no `POST` de login, na L1), somando todos os aparelhos. A 11ª em 60 s devolve `auth.rate_limited_response(retry_after)` sem tocar no CLI nem no banco. Recusa por limite não entra na janela. `DELETE` e `GET` nunca são limitados. O intervalo de 30 s do teste continua.
+
+**Banco** (`db.py`), em `init_db`, depois de `executescript(AI_SCHEMA_SQL)`: se `PRAGMA table_info(ai_settings)` não tiver `consent_origin`, `ALTER TABLE ai_settings ADD COLUMN consent_origin TEXT`. `AISettings` ganha `consent_origin: str | None = None`. `turn_on_ai(provider, consent_version, *, consent_origin="pc")` grava a coluna; `AiRuntime.turn_on` repassa. `turn_off_ai` não a apaga.
+
+**Eventos** (`routes/ai.py`, logger como em `runtime.py`; `origin` entra em `SAFE_FIELDS`):
+
+| Evento | Quando | Campos |
+| --- | --- | --- |
+| `ai_enabled` | `PUT` com sucesso | `provider`, `origin` |
+| `ai_disabled` | `DELETE` que desligou algo | `provider` (o que estava ligado), `origin` |
+| `ai_check_finished` | `check` respondido | `provider`, `status`, `origin` |
+
+Nunca token, cookie, IP, `Host` ou `Origin` no log.
+
+**Partida** (`start-local.ps1`, linha do `uvicorn`): acrescentar `--forwarded-allow-ips '127.0.0.1,::1'` e manter `--no-access-log --timeout-graceful-shutdown 5`.
+
+### 8.4 Contratos da D12 (fatia `L1`)
+
+**Passo zero, antes de escrever rota ou tela (porta de isolamento):** com o Codex CLI `0.180.0` oficial (baixado em pasta nova, hash conferido com o do release) e um `CODEX_HOME` **temporário e vazio**, pôr no `config.toml` dele um servidor MCP e um hook que só criam um arquivo-marca. Rodar `app-server` com os argumentos abaixo, mandar `initialize`, `initialized`, `account/login/start` e `account/login/cancel`. **Esperado: nenhuma marca.** Se aparecer marca e não houver opção que desligue, **parar**: o botão não é entregue, e o Dev devolve ao Maestro (ADR-0019). Registrar no PR o comando e o resultado, sem código de login nem conta. O passo usa rede (`auth.openai.com`), sem conta.
+
+**Quem tem botão** (`contracts.py`): `LOGIN_PROVIDERS: Final = ("chatgpt",)`. `providers[].can_login` = `provider in LOGIN_PROVIDERS`, em `GET`, `check` e `test`. A tela decide por `can_login`, não pelo id.
+
+**Sessão** (`process.py`): `open_isolated_session(argv, *, cwd, env, stdout_limit=STDOUT_LIMIT, stderr_limit=STDERR_LIMIT) -> IsolatedSession`, reusando `_Job` e `_start_suspended`. Métodos: `send_line(bytes)` (pipe fechado → `IsolatedProcessError("failed")`), `read_line(timeout) -> bytes | None` (`None` no prazo, `b""` no fim) e `close()` (idempotente; encerra o Job e espera esvaziar). `stdout` por thread e fila, com o limite somado; `stderr` drenado e descartado. `run_isolated` não muda de comportamento.
+
+**Conector** (`connector.py`): `open_app_server(root) -> IsolatedSession` = `_base_command()` + `("app-server", "-c", "features.hooks=false", "-c", "features.apps=false", "-c", "mcp_servers={}")`, `env=child_env("chatgpt", environ)`, `cwd=root / WORKDIR_NAME`. O passo zero confirma os argumentos.
+
+**Protocolo** (JSON por linha, sem o campo `jsonrpc`; nomes conferidos no código do `openai/codex`, tag `rust-v0.180.0`, `codex-rs/app-server-protocol`):
+
+```json
+{"method":"initialize","id":0,"params":{"clientInfo":{"name":"cras_atas","title":"Cras Atas","version":"<versão do app>"}}}
+{"method":"initialized"}
+{"method":"account/login/start","id":1,"params":{"type":"chatgptDeviceCode"}}
+{"method":"account/login/cancel","id":2,"params":{"loginId":"<loginId do codex>"}}
+```
+
+Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou `error.message`; notificação `account/login/completed` com `params.{loginId, success, error}` do mesmo `loginId`. Qualquer outra linha, inclusive pedido do servidor, é ignorada sem resposta. **Só esses quatro métodos saem.** Nunca `logout`, `apiKey`, `chatgpt` ou `chatgptAuthTokens`; nunca ler `auth.json` nem o cofre.
+
+**`codex_login.py`:** classe `CodexLogin` com um login por vez, em thread daemon.
+
+| Regra | Valor |
+| --- | --- |
+| Estados | `idle`, `pending`, `succeeded`, `failed`, `expired`, `canceled` |
+| Reserva | Atômica, antes de abrir processo; o segundo pedido leva `ai_login_in_progress`. Enquanto o código não chega, `GET` mostra `pending` sem link |
+| Link aceito | Igual a `https://auth.openai.com/codex/device`, sem tolerância. Outro: `failed`/`unavailable`, nada exibido |
+| Código aceito | `[A-Za-z0-9-]{1,32}`; outro: `failed`/`unavailable` |
+| Prazos | 30 s para a resposta `id 1` (`failed`/`unavailable`); 900 s no total (`expired`), com relógio injetável |
+| Fim | Sempre `close()` da sessão. No cancelamento e no prazo, manda `cancel` e espera até 2 s |
+| Erro | `error` da resposta ou do `completed`: `classify_message(...) == NETWORK` → `network`; senão `login_unavailable`. O texto é descartado |
+| `login_id` devolvido | Próprio (`uuid4().hex`); o do Codex fica interno |
+| Memória | Link e código nunca vão a log, banco, disco, exceção ou `repr`; são apagados ao sair de `pending` |
+
+**Runtime** (`runtime.py`):
+
+- `start_login(origin, profiles)` (a rota já recusou `ai_managed_by_env`, como no `PUT`): (1) `is_usable`, senão `AiNotAvailableError`; (2) estado salvo `connected` ou `auth_method_mismatch` → já conectado; (3) login pendente → em andamento; (4) pega a vaga sem esperar (`AiBusyError`), roda `connector.check()` e **solta a vaga**: `auth_method_mismatch`, ou `connected` sem `session_expired` salvo → grava e responde já conectado; `connected` com `session_expired`, `not_logged_in` ou `session_expired` → segue; outro código → `{state:"failed", error_code}` (`cli_missing`, `cli_unsupported`, `network`, senão `unavailable`); (5) se o ChatGPT está ligado, `turn_off_ai(forget_consent=True)`, encerra as chamadas dele e emite `ai_disabled`; (6) começa o `CodexLogin`. A vaga **não** fica presa durante os 15 minutos.
+- Ao terminar com `succeeded`: grava `connected` (sem a regra de preservação) e, se o ChatGPT tiver sido ligado durante a espera, desliga e apaga o aceite outra vez.
+- `check`: no `chatgpt`, `connected` com `session_expired` salvo continua `session_expired`. `generate` e `test` com sucesso seguem gravando `connected`.
+- `shutdown()` cancela o login e fecha a sessão antes de retornar (dentro dos 5 s de hoje). `DELETE /ai/active` não cancela o login.
+
+**Banco:** `turn_off_ai(forget_consent=False)`. Com `True`: `active_provider`, `consent_version`, `consent_at`, `training_checked_at`, `consent_origin` = `NULL`, `epoch` + 1. Sem coluna nova.
+
+**Rotas** (`routes/ai.py`; só `chatgpt`, caminho literal, sem `{provider}`):
+
+| Rota | Acesso | Resposta `200` |
+| --- | --- | --- |
+| `POST /api/v1/ai/chatgpt/login` | regra de escrita da §8.3 | `AILoginOut` (`pending` ou `failed`) |
+| `GET /api/v1/ai/chatgpt/login` | PC ou pareado | `AILoginOut`; `verification_url` e `user_code` só em `pending` e só se `can_manage` |
+| `DELETE /api/v1/ai/chatgpt/login` | PC ou pareado | `AILoginOut` sem link e código; repetível |
+
+`AILoginOut{state, login_id, verification_url, user_code, expires_at, error_code}`, todas as chaves presentes, `null` quando não se aplicam. O `main.py` já põe `Cache-Control: no-store` nas respostas de `/api/`; um teste confere nas três rotas.
+
+**Ordem das respostas do `POST`:** `401` · `403 ai_pc_only` · `429 rate_limited` · `409 ai_managed_by_env` · `409 ai_not_available` · `409 ai_already_connected` · `409 ai_login_in_progress` · `409 ai_busy`.
+
+**Erros novos** (`schemas.py`, em `ErrorCode` e `AI_HTTP_ERRORS`): `ai_already_connected` (409, "Já há uma conta conectada. Para trocar, saia no PC.") e `ai_login_in_progress` (409, "Já há um login em andamento.").
+
+**Eventos:** `ai_login_started` (`provider`, `origin`) e `ai_login_finished` (`provider`, `status` = estado, `error_code`, `duration_ms`, `origin`). Sem link, código ou `login_id`.
+
+**Dublê** (`fake_ai_cli.py`): tipo novo `app_server` quando os argumentos começam por `app-server`; lê linha a linha, grava cada método recebido no `record` e responde pelo cenário (`app_server: {url, code, completed, delay, error}`). `login` e `logout` como argumento continuam proibidos (saída 97).
+
+### 8.5 Tela e documentos (fatias `R2` e `L2`)
+
+**`R2`, tela** (`ai-settings.js`, `ai-text.js`, `sw.js`):
+
+- `normalizeSettings` lê `manageBlockedReason` (só os cinco valores; outro vira `null`), `consentAt` e `consentOrigin`.
+- Sem `canManage`, o cartão mostra `AI_SETTINGS_TEXT.manageBlocked[reason]`, com `pcOnly` de reserva:
+
+| `reason` | Texto |
+| --- | --- |
+| `remote_disabled` | Para ligar pelo celular, ative uma vez no PC (veja o guia) e reinicie o app. |
+| `pairing_required` | Configure o pareamento no PC para ligar pelo celular. |
+| `public_access` | Pela internet pública, só dá para desligar. |
+| `https_required` | Para ligar pelo celular, abra o app pelo endereço https do PC. |
+| `cross_origin` | Para ligar, abra o app direto pelo endereço do PC. |
+
+- **Desligar** continua fora do `if (data.canManage)`.
+- No diálogo, quando `location.hostname` não é `127.0.0.1`, `localhost` nem `[::1]`, mostrar acima do aviso, **fora** dos marcadores `aviso:`: `No celular: onde o aviso diz "este PC", é o computador onde o app roda.` O hash do aviso não muda.
+- Com provedor ligado e `consentOrigin === "paired"`, em qualquer aparelho: `Ligada pelo celular em dd/mm às hh:mm` (hora local, de `consentAt`).
+- `AI_HTTP_ERROR_TEXT.rate_limited`: "Muitas ações seguidas. Espere um minuto e tente de novo."
+- Alvos de 44 px; foco inicial em "Agora não", como hoje.
+
+**`R2`, documentos:** `ATA-COM-IA.md` troca "Ligar (só no PC)" por ligar no PC ou no celular pareado (como ativar, as seis condições em palavras simples, os motivos, o que continua exigindo o PC, celular perdido: desligar, tirar do Tailscale, trocar `CRAS_ACCESS_TOKEN`, flag `false`) e traz o roteiro da CA-ATA-27. `ACESSO-MOBILE.md`: HTTPS obrigatório, Funnel recusado. `PRIVACY.md`: o aceite pode ser dado no celular pareado e a origem (`pc`/`paired`) fica salva. `README.md`: a chave nova, em uma frase.
+
+**`L2`, tela** (`api.js`, `ai-settings.js`, `ai-text.js`, `sw.js`):
+
+- `startAiLogin()` (com `PC_ONLY_HEADERS`), `getAiLogin()`, `cancelAiLogin()`.
+- Cartão com `can_login`, `canManage`, provedor usável, sem `.env`, e estado `not_logged_in` ou `session_expired`: botão **Entrar no ChatGPT**. Nesses estados o texto é "Falta entrar na conta." ou "A sessão expirou. Entre de novo.", sem "no PC" (`AI_STATUS_TEXT` não muda).
+- `pending`: link (`externalLink`, só o endereço oficial; a tela também compara o texto exato), código em destaque, "Digite este código só se você acabou de tocar em Entrar. Não envie a ninguém.", prazo e botão **Cancelar**. Sem **Ligar** nesse cartão enquanto `pending`.
+- Consulta `GET` a cada 3 s só com a aba Ajustes aberta e `pending`; para em `leave()`, `reset()` e fora de `pending`. Ao abrir a aba, um `GET` recupera o login em andamento.
+- `succeeded`: relê o estado e avisa "Conta conectada. Falta ligar." `failed`, `expired`, `canceled`: texto próprio; `login_unavailable`: "Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT."
+- Link e código nunca vão a `localStorage`, `sessionStorage`, URL, cache do service worker nem console.
+- Cartão do Claude (`can_login` falso) em `not_logged_in` ou `session_expired`: "Entrar no Claude é feito no Claude Code, no PC. De longe, use o acesso remoto ao PC (veja o guia)."
+- `AI_HTTP_ERROR_TEXT` ganha `ai_already_connected` e `ai_login_in_progress`.
+
+**`L2`, documentos:** `ATA-COM-IA.md` descreve o login por código do ChatGPT (ativar na segurança da conta), o roteiro do Claude por acesso remoto **marcado como não testado** (Área de Trabalho Remota só pela rede Tailscale; `claude auth login`; **Verificar**; quem tiver o aparelho e a senha do Windows controla o PC) e o roteiro da CA-ATA-34; troca a frase "O app não faz login". `PRIVACY.md`: o app inicia o login do ChatGPT, não vê nem guarda token. `README.md`: uma frase.
+
+### 8.6 Ordem do trabalho e fatias
+
+```mermaid
+flowchart LR
+  R1["R1 servidor do controle pelo celular"] --> R2["R2 tela e guia do controle"]
+  R1 --> L1["L1 servidor do login ChatGPT"]
+  R2 --> L2["L2 tela e guia do login"]
+  L1 --> L2
+```
+
+| Fatia | Leva | Depende de | RFs / CAs | Risco | Perfil | Dono sugerido |
+| --- | --- | --- | --- | --- | --- | --- |
+| `R1` servidor D11 | 1 | — | RF-11, RF-14; CA-ATA-20 a 25, 26 (log) | alto | sênior | Dev-1 |
+| `R2` tela e guia D11 | 2 | R1 | RF-11; CA-ATA-26 (tela), 27 | médio | padrão | Dev-2 |
+| `L1` servidor D12 | 2 | R1 | RF-14, RF-15, RF-16; CA-ATA-28 a 33 | alto | sênior | Dev-1 |
+| `L2` tela e guia D12 | 3 | R2, L1 | RF-15, RF-16; CA-ATA-28, 33, 34 | médio | padrão | Dev-2 |
+
+- Branches `feat/ata-ia-r1`, `-r2`, `-l1`, `-l2`. `R2` e `L1` não têm arquivo em comum e rodam em paralelo.
+- A flag só é ligada no PC do dono depois da `R2` mergeada. Com a flag `false` (padrão), a `R1` sozinha não muda o que o app permite.
+- Gates de cada PR: QA, Revisor e CI verde no último commit.
+
+**Testes existentes que mudam, só nisto** (testes novos à vontade):
+
+| Fatia | Arquivo | Mudança |
+| --- | --- | --- |
+| R1 | `test_ai_routes.py` | `STATE_KEYS` ganha `manage_blocked_reason`, `consent_at`, `consent_origin` |
+| R1 | `test_ai_minutes_e2e.py` | O mesmo conjunto de chaves |
+| R1 | `test_ai_contracts.py` | Expectativas de `AISettings` e de colunas ganham `consent_origin` |
+| R2 | `test_frontend_shell_cache.py` | v28 → v29 |
+| R2 | `test_frontend_ai_settings.py` | Literal da linha `pcOnly` passa a ser o do texto por motivo; a ordem `canManage` < motivo < `off` continua |
+| L1 | `test_ai_routes.py`, `test_ai_minutes_e2e.py` | `PROVIDER_KEYS` ganha `can_login` |
+| L1 | `test_ai_contracts.py` | `HTTP_ERRORS` ganha os dois códigos |
+| L1 | `test_ai_connector.py::test_login_and_logout_are_never_run` | Continua: nenhum `login` ou `logout` como argumento. Comentário passa a citar o login por `app-server` |
+| L2 | `test_frontend_shell_cache.py` | v29 → v30 |
+| L2 | `test_frontend_ai_settings.py` | `HTTP_ERROR_CODES` ganha os dois códigos |
+
+Se outro teste existente quebrar, o Dev para e devolve ao Maestro.
+
+### 8.7 Testes que provam
+
+Comandos, em todas as fatias (esperado: saída `0`):
+
+```powershell
+uv run ruff check backend tests
+uv run pytest tests/unit tests/integration -m "not ml_e2e" -v
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1
+```
+
+Pedido "de celular" nos testes de rota: `TestClient(base_url="https://pc.invalid", client=("203.0.113.10", 50000))`, com `Origin` igual, `Sec-Fetch-Site: same-origin`, `X-Cras-Local: 1` e a sessão. O `verify-hygiene.ps1` recusa endereço privado e nome de tailnet no repositório: nos testes, usar `.invalid` e a faixa de documentação `203.0.113.0/24`. Iscas (token, cookie, código, link) são montadas em tempo de execução, com domínio `.invalid`. Nenhum teste usa rede, conta ou CLI real.
+
+| CA / RF | Fatia | Teste | Resultado esperado |
+| --- | --- | --- | --- |
+| CA-ATA-20 · RF-11 | R1 | `test_auth_and_config.py::test_ai_remote_control_fails_closed`; `test_ai_routes.py::test_remote_control_is_closed_by_default`; `test_ai_contracts.py::test_consent_origin_is_added_and_keeps_choice` | Ausente, `false` e inválido: `403 ai_pc_only` nas três ações, `remote_disabled`, 0 chamadas; banco antigo ganha a coluna e mantém a escolha |
+| CA-ATA-21 · RF-11, RF-14 | R1 | `test_ai_routes.py::test_paired_https_phone_manages_like_pc`; `test_ai_remote_control_e2e.py::test_phone_through_real_uvicorn` (`uvicorn.Config(..., forwarded_allow_ips="127.0.0.1,::1")`, com `X-Forwarded-Proto: https` e `X-Forwarded-For`); `test_ai_runtime.py::test_start_script_trusts_only_local_proxy` | Os dois provedores: `200`, `consent_origin: "paired"`, `DELETE` desliga; o script tem o valor entre aspas |
+| CA-ATA-22 | R1 | `test_ai_routes.py::test_remote_control_refuses_each_missing_condition` (parametrizado); `::test_forged_forwarded_proto_from_lan_is_ignored` (app dentro do `ProxyHeadersMiddleware(trusted_hosts="127.0.0.1,::1")`) | `401` sem sessão; nas demais, `403`, 0 chamadas, banco intacto; motivo conforme a §8.3 |
+| CA-ATA-23 · RF-14 | R1 | `test_ai_routes.py::test_remote_consent_is_per_provider` | `409 ai_consent_required`, nada gravado |
+| CA-ATA-24 | R1 | `test_ai_routes.py::test_remote_actions_are_rate_limited` (relógio falso) | 11ª em 60 s: `429` com `Retry-After`, sem chamada; `DELETE` passa; PC não conta; libera depois da janela |
+| CA-ATA-25 · RF-04 | R1 | `test_ai_routes.py::test_remote_turn_off_token_change_and_flag_off` | Chamada encerrada; cookie antigo `401` depois do token novo; com a flag `false`, o celular vê, desliga e gera; nada apagado |
+| CA-ATA-26 (log) | R1 | `test_ai_routes.py::test_remote_events_log_origin_without_secrets` | Três eventos com `origin`; nenhuma isca |
+| CA-ATA-26 (tela) | R2 | `test_frontend_ai_settings.py::test_blocked_reason_has_text`, `::test_phone_dialog_line_is_outside_notice`, `::test_paired_consent_is_shown`; passada no navegador (abaixo) | Cinco textos; hash do aviso igual; linha "Ligada pelo celular em" |
+| RF-11 (documentos) | R2 | `test_ai_docs.py::test_docs_describe_phone_control` | Os documentos citam a flag, HTTPS, celular perdido e o que exige o PC |
+| CA-ATA-28 · RF-15 | L1 | `test_ai_login.py::test_pc_and_phone_get_official_link_and_code`; `::test_success_marks_connected_and_stays_off` | `pending` com link e código; `succeeded`; **Verificar** `connected`; IA desligada |
+| CA-ATA-29 | L1 | `test_ai_login.py::test_login_refusals_start_no_process`; `::test_check_keeps_session_expired` | Cada recusa na ordem da §8.4; 0 `app_server` no `record`; `POST` conta no limite |
+| CA-ATA-30 | L1 | `test_ai_login.py::test_no_secret_leaks_and_only_four_methods` | Iscas fora de log, banco, arquivos do `data_dir`, exportação e respostas a quem não controla; `auth.json` falso não é aberto; só os quatro métodos |
+| CA-ATA-31 | L1 | `test_ai_login.py::test_unofficial_link_is_refused`, `::test_login_expires_after_15_minutes`, `::test_cancel_and_shutdown_leave_no_process`; `test_ai_process.py::test_isolated_session_kills_tree_on_close` | `failed`; `expired`; 0 processos (`ProcessWatch`, como em `test_ai_process.py`); `status` da conta igual antes e depois |
+| CA-ATA-32 · RF-14 | L1 | `test_ai_login.py::test_starting_login_turns_chatgpt_off_and_forgets_consent` | `epoch` + 1, aceite apagado, geração seguinte local; Claude ligado não é tocado |
+| CA-ATA-33 · RF-16 | L1, L2 | `test_ai_login.py::test_claude_has_no_login`; `test_frontend_ai_settings.py::test_login_button_follows_can_login`, `::test_claude_card_explains_pc_login` | `POST /ai/claude/login` é `404` ou `405`; `can_login` falso; o dublê nunca recebe `auth login` |
+| CA-ATA-28 (tela) · RF-15 | L2 | `test_frontend_ai_settings.py::test_login_code_is_never_stored`, `::test_login_polling_stops_outside_settings`; `test_ai_docs.py::test_docs_describe_chatgpt_login` | Sem armazenamento; consulta para ao sair; documentos atualizados |
+
+**Passada no navegador (QA, R2 e L2), com IA dublê**, em `360x800`, `430x932` e `1280x800`: (a) PC direto em `127.0.0.1`; (b) recusa: cabeçalho extra `X-Forwarded-For: 203.0.113.10` (vê o motivo `https_required` e **Desligar**); (c) visão de quem controla: também `X-Forwarded-Proto: https`, com a flag e o token (o `GET` libera os botões; as ações por essa via são recusadas por origem, o que é esperado). Na L2, o fluxo completo do login é feito pela via (a). Alvos de 44 px, sem rolagem horizontal, foco visível.
+
+### 8.8 Conferência manual de `@afcc2000` (não bloqueia o merge na sandbox; bloqueia `main`)
+
+- **CA-ATA-27** (depois da `R2`): no PC, `CRAS_AI_REMOTE_CONTROL=true`, `CRAS_ACCESS_TOKEN` e `scripts/start-local.ps1 -ExposeTailscale`. No celular real, pelo endereço `https`: **Verificar**, **Ligar**, **Testar**, gerar ata de reunião fictícia, **Desligar**. Pelo endereço `http` da rede local: aparece o motivo. Registrar na #105, sem endereço ou token.
+- **CA-ATA-34** (depois da `L2`): ativar o login por código na segurança do ChatGPT; pelo celular, **Entrar no ChatGPT**, digitar o código, **Verificar**, **Ligar**, **Testar**, gerar ata fictícia. No Claude, seguir o roteiro de acesso remoto e **Verificar**. Antes do primeiro login, conferir `codex login status` e que o passo zero da §8.4 foi registrado. Registrar sem conta, código, endereço ou token.
+
+Sem as duas, o que depende de Tailscale, Uvicorn atrás do proxy e conta real fica **não provado**. Se o `PUT` pelo celular der `cross_origin`, conferir se o proxy trocou o `Host`; corrigir por plano novo, nunca relaxando a comparação sozinho.
+
+### 8.9 Riscos e alternativas
+
+| Risco | Mitigação |
+| --- | --- |
+| **Passo mais arriscado:** `app-server` carregar MCP ou hook do `config.toml` do dono | Passo zero da `L1`, antes de qualquer rota; reprovou, o botão não sai |
+| A função de acesso abrir brecha (o controle deixa de ser "só o PC") | Padrão fechado, uma única função, um teste por condição, revisão sênior; flag `false` desfaz |
+| Proxy local que não mande `X-Forwarded-*` pareceria o PC | Já vale hoje; só o Tailscale Serve é suportado. Não muda nesta emenda |
+| Celular perdido gasta a cota até o dono agir | Flag, token, Tailscale (guia). Sessão por aparelho fica como issue própria antes de liberar ao público |
+| Sessão do `app-server` deixar processo órfão | Job Object com `KILL_ON_JOB_CLOSE`, `close()` em todos os caminhos, CA-ATA-31 |
+| Outra versão do Codex mudar o protocolo | Versão exata conferida antes de abrir; outra: `cli_unsupported` |
+| Trocar de conta pelo celular | Não há botão com conta conectada; login desliga a IA e apaga o aceite |
+
+| Alternativa não escolhida | Por quê |
+| --- | --- |
+| Uma fatia só por decisão (D11 e D12) | Diff grande demais para revisar autenticação; e não paralelizaria |
+| Limite em `auth.PairingRateLimiter` | Outra regra e `auth.py` fica intocado |
+| Decidir HTTPS por `X-Forwarded-Proto` | Qualquer cliente forja |
+| `codex login --device-auth` | No 0.180.0 apaga o login atual antes de pedir o código |
+| Ocupar a vaga da IA durante o login | Pararia as atas do Claude por até 15 minutos |
+
+### 8.10 Porta aberta para o login do Claude
+
+Nada é implementado. O desenho deixa a emenda futura só somar: `LOGIN_PROVIDERS` ganha `claude`, um módulo próprio ao lado de `codex_login.py` com o mesmo `AILoginOut`, rota literal própria e a tela que já decide por `can_login`. Até lá, valem CA-ATA-33 e o roteiro por acesso remoto.
+
+### 8.11 Rollback
+
+- **Mais rápido:** `CRAS_AI_REMOTE_CONTROL=false` no `.env` e reiniciar (desfaz o controle pelo celular; o login no PC continua).
+- **Código, em um comando** (ordem inversa; incluir só as mergeadas): `git revert -m 1 --no-edit <L2> <L1> <R2> <R1>`, em `sandbox/visual-liquid-glass`. Só o login: `git revert -m 1 --no-edit <L2> <L1>`.
+- **Antes de reverter X1 a X3 ou mais:** reverter estas primeiro.
+- **Banco:** a coluna `consent_origin` fica e o código anterior a ignora. Sem `DROP`.
+- **Conta:** o revert não sai da conta do ChatGPT no PC; isso é `codex logout`, ato do dono.
+- **Cache:** depois do revert, subir `CACHE_NAME` para um número nunca usado, à mão.
