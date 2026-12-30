@@ -1014,7 +1014,8 @@ def _recording_spec(provider: str | None, mode: str) -> tuple[dict[str, Any], di
         # Motor trocado entre o consentimento (IA desligada) e o envio (IA ligada).
         spec.update(config={"health": ai_health(None), "meetings": []},
                     during={"health": health, "meetings": []})
-        expected.update(after_stop=asks_tap if provider else sent,
+        expected.update(consent_notice=NO_AI_NOTICE,
+                        after_stop=asks_tap if provider else sent,
                         retries=[sent] if provider else [])
         spec["retries"] = [{}] if provider else []
     return spec, expected
