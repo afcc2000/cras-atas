@@ -85,6 +85,8 @@ HTTP_ERRORS = {
         "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
     ),
     "ai_test_too_soon": (429, "Espere 30 segundos para testar de novo."),
+    "ai_already_connected": (409, "Já há uma conta conectada. Para trocar, saia no PC."),
+    "ai_login_in_progress": (409, "Já há um login em andamento."),
 }
 
 BASE_MINUTES_COLUMNS = [

@@ -78,7 +78,7 @@ amendment_g3_ai_only:
   decisions: [D14]
   spec_changed: true
   base_branch: "sandbox/visual-liquid-glass"
-  base_sha: "006651a600dc011f43478844832a5be47424191c"
+  base_sha: "a508b36f3853bee3e813289c596dd11030c9b2cd"
   target_branch: "sandbox/visual-liquid-glass"
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"

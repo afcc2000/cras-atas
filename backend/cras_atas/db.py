@@ -997,11 +997,14 @@ class Database:
             )
         return epoch
 
-    def turn_off_ai(self) -> int:
-        """Ja desligada: nada muda e devolve o `epoch` atual. Senao zera a escolha e soma 1."""
-        return self.disable_ai()[1]
+    def turn_off_ai(self, forget_consent: bool = False) -> int:
+        """Ja desligada: nada muda e devolve o `epoch` atual. Senao zera a escolha e soma 1.
 
-    def disable_ai(self) -> tuple[str | None, int]:
+        `forget_consent` (troca de conta, D12) apaga tambem o aceite, sempre somando 1.
+        """
+        return self.disable_ai(forget_consent)[1]
+
+    def disable_ai(self, forget_consent: bool = False) -> tuple[str | None, int]:
         """`turn_off_ai` que tambem devolve o provedor desligado por esta transacao (ou `None`)."""
         with self._transaction() as conn:
             row = conn.execute(
@@ -1009,12 +1012,18 @@ class Database:
             ).fetchone()
             if row is None:
                 return None, 0
-            if row["active_provider"] is None:
+            if row["active_provider"] is None and not forget_consent:
                 return None, int(row["epoch"])
             epoch = int(row["epoch"]) + 1
+            forgotten = (
+                "consent_version = NULL, consent_at = NULL, training_checked_at = NULL, "
+                "consent_origin = NULL, "
+                if forget_consent
+                else ""
+            )
             conn.execute(
-                "UPDATE ai_settings SET active_provider = NULL, epoch = ?, updated_at = ? "
-                "WHERE id = 1",
+                f"UPDATE ai_settings SET active_provider = NULL, {forgotten}"  # noqa: S608
+                "epoch = ?, updated_at = ? WHERE id = 1",
                 (epoch, now_iso()),
             )
         return row["active_provider"], epoch

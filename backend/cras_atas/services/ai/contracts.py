@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from cras_atas.schemas import AIAvailability, AIStatus
 
@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 AIProvider = Literal["claude", "chatgpt"]
 AI_PROVIDERS: tuple[AIProvider, ...] = ("claude", "chatgpt")
 AI_CONSENT_VERSION = "2026-12"
+# Quem tem login pelo app (D12). O Claude aguarda emenda.
+LOGIN_PROVIDERS: Final = ("chatgpt",)
 
 NOT_EVALUATED = AIAvailability.NOT_EVALUATED
 READY = AIAvailability.READY

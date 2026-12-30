@@ -510,6 +510,36 @@ def test_switching_provider_ends_call_of_old_epoch(settings: Settings, db: Datab
     assert running.error.code is AIStatus.TURNED_OFF
 
 
+def test_turn_on_keeps_the_generation_of_its_own_consent(
+    settings: Settings, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gravada a escolha, o worker ja le o `epoch` novo antes de as chamadas antigas pararem."""
+    claude = FakeConnector("claude", block=True)
+    runtime = _runtime(settings, db, claude)
+    epoch = runtime.turn_on("claude", AI_CONSENT_VERSION)
+    old = _start(lambda: _generate(runtime, epoch))
+    assert claude.started.wait(WAIT)
+    newer: list[Runner] = []
+    real_turn_on = db.turn_on_ai
+
+    def turn_on_ai(*args: object, **kwargs: object) -> int:
+        current = real_turn_on(*args, **kwargs)  # type: ignore[arg-type]
+        newer.append(_start(lambda: _generate(runtime, current, wait=True)))
+        _wait_until(lambda: len(runtime._calls) == 2)
+        return current
+
+    monkeypatch.setattr(db, "turn_on_ai", turn_on_ai)
+    try:
+        runtime.turn_on("claude", AI_CONSENT_VERSION)
+        old.finish()
+    finally:
+        claude.release.set()
+    assert isinstance(old.error, ConnectorError)
+    assert old.error.code is AIStatus.TURNED_OFF
+    assert newer[0].finish().error is None
+    assert isinstance(newer[0].result, MinutesOut)
+
+
 def test_answer_after_turn_off_is_discarded(
     settings: Settings, db: Database, connector: FakeConnector
 ) -> None:

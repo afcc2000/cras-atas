@@ -1503,7 +1503,7 @@ Lê: resposta `id 1` com `result.{type, loginId, verificationUrl, userCode}` ou 
 
 **Runtime** (`runtime.py`):
 
-- `start_login(origin, profiles)` (a rota já recusou `ai_managed_by_env`, como no `PUT`): (1) `is_usable`, senão `AiNotAvailableError`; (2) estado salvo `connected` ou `auth_method_mismatch` → já conectado; (3) login pendente → em andamento; (4) pega a vaga sem esperar (`AiBusyError`), roda `connector.check()` e **solta a vaga**: `auth_method_mismatch`, ou `connected` sem `session_expired` salvo → grava e responde já conectado; `connected` com `session_expired`, `not_logged_in` ou `session_expired` → segue; outro código → `{state:"failed", error_code}` (`cli_missing`, `cli_unsupported`, `network`, senão `unavailable`); (5) sob a **trava de escolha** (a que serializa ligar, desligar e esquecer; no código, `_choice`): se o ChatGPT está ligado, `turn_off_ai(forget_consent=True)`, encerra as chamadas dele e emite `ai_disabled`, **tudo antes de soltar a trava**. Se a gravação falhar, o erro sobe, a reserva é solta e nenhum `app-server` é aberto; (6) começa o `CodexLogin`. A vaga **não** fica presa durante os 15 minutos.
+- `start_login(origin, profiles)` (a rota já recusou `ai_managed_by_env`, como no `PUT`): (1) `is_usable`, senão `AiNotAvailableError`; (2) estado salvo `connected` ou `auth_method_mismatch` → já conectado; (3) login pendente → em andamento; (4) pega a vaga sem esperar (`AiBusyError`), roda `connector.check()` e **solta a vaga**: `auth_method_mismatch`, ou `connected` sem `session_expired` salvo → grava e responde já conectado; `connected` com `session_expired`, `not_logged_in` ou `session_expired` → segue; outro código → `{state:"failed", error_code}` (`cli_missing`, `cli_unsupported`, `network`, senão `unavailable`). Vale a leitura mais nova da conta: se outra (**Verificar**, **Testar**, geração) começou depois desta e já foi salva, esta é descartada; com `connected` ou `auth_method_mismatch` salvo responde já conectado, senão repete a verificação, até 3 por pedido, e depois `AiBusyError`; (5) sob a **trava de escolha** (a que serializa ligar, desligar e esquecer; no código, `_choice`): se o ChatGPT está ligado, `turn_off_ai(forget_consent=True)`, encerra as chamadas dele e emite `ai_disabled`, **tudo antes de soltar a trava**. Se a gravação falhar, o erro sobe, a reserva é solta e nenhum `app-server` é aberto; (6) começa o `CodexLogin`. A vaga **não** fica presa durante os 15 minutos.
 - Ao terminar com `succeeded`: grava `connected` (sem a regra de preservação). **O fim do login não mexe na escolha**: não chama `turn_off_ai` nem `disable_ai` e não encerra chamadas, porque ninguém ligou o provedor enquanto ele estava pendente.
 - **Ligar com login pendente:** `turn_on(provider, ...)` confere, **dentro da trava de escolha**, se o login daquele provedor está `pending` (vale desde a reserva, antes do código). Se estiver, levanta `AiLoginInProgressError` sem gravar nada: `epoch` igual e sem `ai_enabled`. O outro provedor liga normalmente. Assim, enquanto a conta pode mudar, ela não fica ligada nem ganha aceite no banco, e reiniciar não traz nada de volta; o mesmo quando o login termina em `canceled`, `expired` ou `failed`.
 - **No [PR #250](https://github.com/afcc2000/cras-atas/pull/250) @ `c5b683b`, saem:** a limpeza dentro do `finished`; `distrust_ai_choice` e `ai_choice_distrusted` (`db.py`); e os testes `test_chatgpt_turned_on_during_login_is_turned_off_again`, `test_put_while_login_finishes_does_not_survive_it` e `test_cleanup_write_failure_is_not_success_and_stays_off`, substituídos pelos da CA-ATA-32 (§8.7).
@@ -1976,8 +1976,8 @@ Decisão de `@afcc2000`: sem IA conectada, o app faz só a transcrição. O comp
 
 ### 10.0 Situação e base
 
-- Base lida: `sandbox/visual-liquid-glass` @ `8db0fbfb5ac035c07482ebe736c4670d35a96930` (depois do PR #252) e conferida de novo em `006651a600dc011f43478844832a5be47424191c` (depois do PR #249, a `R2`, que só mudou tela, guias e testes dela; o cache passou a `v29`).
-- Em 30/12: `R2` integrada (PR #249); `L1` (PR #250) em draft, na 3ª tentativa; `L2`, `C1` e `C2` sem PR.
+- Base lida: `sandbox/visual-liquid-glass` @ `8db0fbfb5ac035c07482ebe736c4670d35a96930` (depois do PR #252) e conferida de novo em `006651a600dc011f43478844832a5be47424191c` (depois do PR #249, a `R2`, que só mudou tela, guias e testes dela; o cache passou a `v29`). Conferida outra vez em `a508b36f3853bee3e813289c596dd11030c9b2cd` (depois do PR #250, a `L1`): os nomes citados nesta seção continuam no código.
+- Em 30/12: `R2` (PR #249) e `L1` (PR #250) integradas; `L2`, `C1` e `C2` sem PR.
 - Esta seção vale depois do G2 da D14. Se o G2 mudar a spec, ela é refeita antes de qualquer código.
 - Quem recebe `N1` ou `N2` lê a spec D14 e esta §10 e reconfere os nomes citados já com a `L1` (na `N2`, também a `L2`) integrada. Números de linha não são citados de propósito.
 
@@ -2149,7 +2149,7 @@ flowchart LR
 
 | Leva | Em paralelo | Sem arquivo em comum porque |
 | --- | --- | --- |
-| A | `L1` (em validação); `R2` já integrada | §8.6 |
+| A | `L1` e `R2` (já integradas) | §8.6 |
 | B | `L2`, `N1` | `L2` é tela e guia; `N1` é servidor |
 | C | `N2`, `C1` | `N2` é tela e guia; `C1` é servidor (o `.env.example` da D14 saiu na `N1`) |
 | D | `C2` | Divide `ai-text.js`, `ai-settings.js` e `sw.js` com a `N2` |

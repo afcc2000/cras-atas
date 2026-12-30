@@ -60,7 +60,7 @@ GOOD_ANSWER = {
     "topics_and_decisions": [],
     "action_items": [],
 }
-PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version"}
+PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version", "can_login"}
 STATE_KEYS = {
     "active_provider",
     "managed_by_env",
