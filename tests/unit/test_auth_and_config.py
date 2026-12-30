@@ -107,6 +107,7 @@ PLAN_DEFAULTS = {
     "CRAS_AI_CODEX_CLI_PATH": "",
     "CRAS_AI_EXPERIMENTAL": "false",
     "CRAS_AI_REMOTE_CONTROL": "false",
+    "CRAS_AI_CLAUDE_LOGIN": "false",
     "CRAS_AI_CLAUDE_MODEL": "",
     "CRAS_AI_CHATGPT_MODEL": "",
 }
@@ -1080,3 +1081,18 @@ def test_ai_remote_control_fails_closed(
     else:
         monkeypatch.setenv("CRAS_AI_REMOTE_CONTROL", raw)
     assert Settings(_env_file=None).ai_remote_control is expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, False), ("", False), ("0", False), ("xyz", False),
+     ("true", True), ("1", True), ("yes", True), ("on", True)],
+)
+def test_ai_claude_login_fails_closed(
+    monkeypatch: pytest.MonkeyPatch, raw: str | None, expected: bool
+) -> None:
+    if raw is None:
+        monkeypatch.delenv("CRAS_AI_CLAUDE_LOGIN", raising=False)
+    else:
+        monkeypatch.setenv("CRAS_AI_CLAUDE_LOGIN", raw)
+    assert Settings(_env_file=None).ai_claude_login is expected

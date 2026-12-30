@@ -414,6 +414,20 @@ def test_isolated_session_kills_tree_on_close(tmp_path: Path) -> None:
             watch.close()
 
 
+def test_isolated_session_reports_exit_code(tmp_path: Path) -> None:
+    fake = FakeCli(tmp_path / "fake", claude_login={"url": "x", "exit": 7})
+    session = process.open_isolated_session(
+        [*fake.prefix(), "auth", "login", "--claudeai"], cwd=tmp_path, env=_env()
+    )
+    try:
+        assert session.wait(0.05) is None  # esperando o codigo
+        session.send_line(b"a#b")
+        assert session.wait(10) == 7
+        assert session.wait(0) == 7
+    finally:
+        session.close()
+
+
 def test_isolated_session_start_failure(tmp_path: Path) -> None:
     with pytest.raises(process.IsolatedProcessError):
         process.open_isolated_session(

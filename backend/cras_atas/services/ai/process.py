@@ -594,6 +594,13 @@ class IsolatedSession:
             self._lines.put(b"")  # o fim continua sendo o fim
         return line
 
+    def wait(self, timeout: float) -> int | None:
+        """Codigo de saida do processo; `None` se ele nao terminou no prazo."""
+        try:
+            return self._proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            return None
+
     def close(self) -> None:
         """Encerra a arvore toda. Pode repetir."""
         with self._lock:

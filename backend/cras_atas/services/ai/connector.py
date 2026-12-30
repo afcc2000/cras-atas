@@ -90,6 +90,7 @@ APP_SERVER_ARGS: tuple[str, ...] = (
     "-c",
     "mcp_servers={}",
 )
+AUTH_LOGIN_ARGS: tuple[str, ...] = ("auth", "login", "--claudeai")
 CODEX_SCHEMA_FILE = "schema.json"
 CLAUDE_AUTH_METHOD = "claude.ai"
 CODEX_CHATGPT_STATUS = "logged in using chatgpt"
@@ -430,6 +431,26 @@ class CliConnector:
             [*self._base_command(), *APP_SERVER_ARGS],
             cwd=root / _process.WORKDIR_NAME,
             env=child_env(self.provider, self._environ),
+        )
+
+    def open_auth_login(self, root: Path) -> _process.IsolatedSession:
+        """`claude auth login --claudeai` na pasta `root` (D13). Quem chama fecha a sessao.
+
+        `BROWSER` aponta para um `.exe` do Windows que nao abre nada: o link vai para a tela
+        do app. `CLAUDE_CONFIG_DIR` nao e definido: o login grava onde o dono ja usa.
+        """
+        if self.provider != "claude":
+            raise ConnectorError(AIStatus.UNAVAILABLE)
+        env = child_env(self.provider, self._environ)
+        system_root = env.get("SYSTEMROOT") or env.get("WINDIR")
+        if not system_root:
+            raise ConnectorError(AIStatus.UNAVAILABLE)
+        env["BROWSER"] = ntpath.join(system_root, "System32", "where.exe")
+        env["CLAUDE_CODE_FULL_SIGN_IN_LINK"] = "1"
+        return _process.open_isolated_session(
+            [*self._base_command(), *AUTH_LOGIN_ARGS],
+            cwd=root / _process.WORKDIR_NAME,
+            env=env,
         )
 
     # --- Interno ---------------------------------------------------------------------------

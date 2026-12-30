@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 AIProvider = Literal["claude", "chatgpt"]
 AI_PROVIDERS: tuple[AIProvider, ...] = ("claude", "chatgpt")
 AI_CONSENT_VERSION = "2026-12"
-# Quem tem login pelo app (D12). O Claude aguarda emenda.
+# Login pelo app sempre disponivel (D12). O do Claude depende de opcao (D13): `can_login`.
 LOGIN_PROVIDERS: Final = ("chatgpt",)
 
 NOT_EVALUATED = AIAvailability.NOT_EVALUATED
