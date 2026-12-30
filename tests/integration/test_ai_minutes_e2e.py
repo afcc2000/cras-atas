@@ -71,7 +71,7 @@ CONNECTOR_ERRORS = tuple(
     for code in AIStatus
     if code not in (AIStatus.UNKNOWN, AIStatus.CONNECTED, AIStatus.TURNED_OFF)
 )
-PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version"}
+PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version", "can_login"}
 
 
 # --- Dublês -----------------------------------------------------------------------------------

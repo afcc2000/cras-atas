@@ -385,3 +385,37 @@ def test_start_failure_and_past_deadline_start_nothing(tmp_path: Path) -> None:
         )
     assert info.value.reason == "timeout"
     assert fake.records() == []
+
+
+def test_isolated_session_kills_tree_on_close(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pids.json"
+    fake = FakeCli(tmp_path / "fake", app_server={"pid_file": str(pid_file)})
+    fake.pid_file = pid_file
+    session = process.open_isolated_session(
+        [*fake.prefix(), "app-server"], cwd=tmp_path, env=_env()
+    )
+    watch = None
+    try:
+        session.send_line(b'{"method":"initialize","id":0}')
+        assert json.loads(session.read_line(10) or b"{}") == {"id": 0, "result": {}}
+        assert session.read_line(0.05) is None  # prazo sem linha
+        pids = fake.pids()
+        assert pids is not None
+        watch = ProcessWatch(pids, fake.created())
+        session.close()
+        session.close()  # idempotente
+        assert watch.wait_dead(5) == []
+        assert session.read_line(0.05) == b""
+        with pytest.raises(process.IsolatedProcessError):
+            session.send_line(b"x")
+    finally:
+        session.close()
+        if watch is not None:
+            watch.close()
+
+
+def test_isolated_session_start_failure(tmp_path: Path) -> None:
+    with pytest.raises(process.IsolatedProcessError):
+        process.open_isolated_session(
+            [str(tmp_path / "nao-existe.exe")], cwd=tmp_path, env=_env()
+        )

@@ -1,0 +1,499 @@
+"""Login do ChatGPT pelo app (D12, plano 8.4, fatia L1), so com o CLI falso.
+
+Nenhum teste usa rede, conta ou CLI real. Iscas (link, codigo) sao montadas em tempo de
+execucao com dominio `.invalid`.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from tests.fixtures.fake_ai_cli import FakeCli, ProcessWatch
+from tests.unit.test_ai_routes import (
+    PHONE_ORIGIN,
+    FakeConnector,
+    _app,
+    _Clock,
+    _code,
+    _consent,
+    _db,
+    _exp_consent,
+    _paired,
+    _pc,
+)
+
+from cras_atas.db import AISettings
+from cras_atas.logging_utils import FIELDS_ATTR, JsonFormatter
+from cras_atas.schemas import AIStatus
+from cras_atas.services.ai.codex_login import OFFICIAL_URL, CodexLogin
+from cras_atas.services.ai.connector import CliConnector
+from cras_atas.services.ai.runtime import AiRuntime
+
+URL = "/api/v1/ai/chatgpt/login"
+CODE = "ABCD-" + "1234"
+NOT_LOGGED = {"stderr": "Not logged in\n", "exit": 1}
+LOGGED = {"stdout": "Logged in using ChatGPT\n"}
+API_KEY = {"stdout": "Logged in using an API key\n"}
+FOUR_METHODS = {"initialize", "initialized", "account/login/start", "account/login/cancel"}
+LOGIN_KEYS = {"state", "login_id", "verification_url", "user_code", "expires_at", "error_code"}
+
+
+def _fake(tmp_path: Path, *, status: dict[str, Any] = NOT_LOGGED, **app_server: Any) -> FakeCli:
+    spec = {"url": OFFICIAL_URL, "code": CODE, **app_server}
+    return FakeCli(
+        tmp_path / "fake",
+        version={"stdout": "codex-cli 0.180.0\n"},
+        status=status,
+        app_server=spec,
+    )
+
+
+def _login_app(
+    tmp_path: Path, fake: FakeCli, **kwargs: Any
+) -> tuple[FastAPI, FakeConnector]:
+    claude = FakeConnector("claude")
+    chatgpt = CliConnector(
+        "chatgpt", command_prefix=fake.prefix(), work_parent=tmp_path / "work"
+    )
+    kwargs.setdefault("ai_experimental", True)
+    app = _app(
+        tmp_path,
+        profiles=None,
+        connectors={"claude": claude, "chatgpt": chatgpt},  # type: ignore[dict-item]
+        **kwargs,
+    )
+    return app, claude
+
+
+def _runtime(app: FastAPI) -> AiRuntime:
+    return app.state.ai_runtime
+
+
+def _wait_state(client: TestClient, state: str) -> dict[str, Any]:
+    end = time.monotonic() + 15
+    while True:
+        body = client.get(URL).json()
+        if body["state"] == state or time.monotonic() > end:
+            assert body["state"] == state, body
+            return body
+        time.sleep(0.02)
+
+
+def _methods(fake: FakeCli) -> list[str]:
+    return [str(e["method"]) for e in fake.records() if e["kind"] == "method"]
+
+
+def _processes(fake: FakeCli) -> int:
+    return fake.kinds().count("app_server")
+
+
+def test_pc_and_phone_get_official_link_and_code(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    token = "t" * 64
+    app, _ = _login_app(tmp_path, fake, access_token=token, ai_remote_control=True)
+    pc = _pc(app)
+    assert pc.post("/api/v1/auth/pair", json={"token": token}).status_code == 200
+    phone = _paired(app, token)
+    try:
+        assert pc.get(URL).json() == dict.fromkeys(LOGIN_KEYS) | {"state": "idle"}
+        started = phone.post(URL)
+        assert started.status_code == 200, started.text
+        assert started.headers["Cache-Control"] == "no-store"
+        body = started.json()
+        assert set(body) == LOGIN_KEYS
+        assert (body["state"], body["error_code"]) == ("pending", None)
+        assert (body["verification_url"], body["user_code"]) == (OFFICIAL_URL, CODE)
+        assert body["login_id"] not in (None, "login-do-codex")
+        assert body["expires_at"]
+        for client in (pc, phone):
+            seen = client.get(URL)
+            assert seen.headers["Cache-Control"] == "no-store"
+            assert seen.json() == body
+        canceled = phone.delete(URL)
+        assert canceled.headers["Cache-Control"] == "no-store"
+        assert canceled.json()["state"] == "canceled"
+        assert (canceled.json()["verification_url"], canceled.json()["user_code"]) == (None, None)
+        assert phone.delete(URL).json()["state"] == "canceled"  # repetivel
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_success_marks_connected_and_stays_off(tmp_path: Path) -> None:
+    fake = _fake(tmp_path, completed=True, delay=0.3)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        done = _wait_state(pc, "succeeded")
+        assert (done["verification_url"], done["user_code"], done["error_code"]) == (None,) * 3
+        state = pc.get("/api/v1/ai").json()
+        chatgpt = state["providers"][1]
+        assert (chatgpt["status"], chatgpt["can_login"]) == ("connected", True)
+        assert state["active_provider"] is None
+        fake.set(**{**fake.scenario, "status": LOGGED})
+        assert pc.post("/api/v1/ai/chatgpt/check").json()["status"] == "connected"
+        assert _code(pc.post(URL)) == "ai_already_connected"
+    finally:
+        _runtime(app).shutdown()
+
+
+@pytest.mark.parametrize(
+    ("completed", "message", "expected"),
+    [
+        (False, "network error: connection refused", "network"),
+        (False, "access denied", "login_unavailable"),
+        (None, "device code login is not enabled", "login_unavailable"),
+    ],
+)
+def test_codex_errors_become_codes(
+    tmp_path: Path, completed: bool | None, message: str, expected: str
+) -> None:
+    fake = _fake(tmp_path, completed=completed, error=message)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        assert pc.post(URL).status_code == 200
+        body = _wait_state(pc, "failed")
+        assert body["error_code"] == expected
+        assert message not in json.dumps(body)
+    finally:
+        _runtime(app).shutdown()
+
+
+@pytest.mark.parametrize(
+    ("status", "version", "expected"),
+    [(NOT_LOGGED, "codex-cli 0.179.0\n", "cli_unsupported")],
+)
+def test_preflight_failure_starts_no_process(
+    tmp_path: Path, status: dict[str, Any], version: str, expected: str
+) -> None:
+    fake = _fake(tmp_path, status=status)
+    fake.set(**{**fake.scenario, "version": {"stdout": version}})
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    body = pc.post(URL).json()
+    assert (body["state"], body["error_code"], body["login_id"]) == ("failed", expected, None)
+    assert _processes(fake) == 0
+    assert pc.get(URL).json()["state"] == "idle"
+
+
+def test_login_refusals_start_no_process(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    token = "t" * 64
+    app, _ = _login_app(tmp_path, fake, access_token=token, ai_remote_control=True)
+    runtime = _runtime(app)
+    clock = _Clock()
+    pc = _pc(app)
+    assert pc.post("/api/v1/auth/pair", json={"token": token}).status_code == 200
+    phone = _paired(app, token)
+
+    anonymous = _paired(app, "")
+    assert anonymous.post(URL).status_code == 401
+    assert _code(phone.post(URL, headers={"X-Cras-Local": "0"})) == "ai_pc_only"
+    assert _code(pc.post(URL, headers={"X-Cras-Local": "0"})) == "ai_pc_only"
+
+    # 429 antes do resto, e o POST do celular conta no limite.
+    runtime.remote_limiter._clock = clock
+    for _ in range(10):
+        assert runtime.remote_limiter.acquire() == 0
+    assert _code(phone.post(URL)) == "rate_limited"
+    clock.now += 60
+
+    app.state.settings.minutes_provider = "openai_compatible"
+    assert _code(pc.post(URL)) == "ai_managed_by_env"
+    app.state.settings.minutes_provider = "local_extractive"
+
+    for status in (AIStatus.CONNECTED, AIStatus.AUTH_METHOD_MISMATCH):
+        _db(app).save_ai_provider_status("chatgpt", status)
+        assert _code(phone.post(URL)) == "ai_already_connected"
+    assert fake.kinds() == []
+
+    _db(app).save_ai_provider_status("chatgpt", AIStatus.UNKNOWN)
+    assert runtime._slot.acquire(blocking=False)
+    try:
+        assert _code(pc.post(URL)) == "ai_busy"
+    finally:
+        runtime._slot.release()
+    assert pc.get(URL).json()["state"] == "idle"
+
+    for status in (LOGGED, API_KEY):
+        fake.set(**{**fake.scenario, "status": status})
+        _db(app).save_ai_provider_status("chatgpt", AIStatus.UNKNOWN)
+        assert _code(pc.post(URL)) == "ai_already_connected"
+    assert _processes(fake) == 0
+
+    fake.set(**{**fake.scenario, "status": NOT_LOGGED})
+    _db(app).save_ai_provider_status("chatgpt", AIStatus.UNKNOWN)
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        assert runtime._slot.acquire(blocking=False)  # a vaga nao fica presa
+        runtime._slot.release()
+        assert _code(phone.post(URL)) == "ai_login_in_progress"
+        assert _processes(fake) == 1
+    finally:
+        runtime.shutdown()
+
+
+def test_login_not_available_without_usable_profile(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake, ai_experimental=False)
+    assert _code(_pc(app).post(URL)) == "ai_not_available"
+    assert fake.kinds() == []
+
+
+def test_check_keeps_session_expired(tmp_path: Path) -> None:
+    fake = _fake(tmp_path, status=LOGGED)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    _db(app).save_ai_provider_status("chatgpt", AIStatus.SESSION_EXPIRED)
+    assert pc.post("/api/v1/ai/chatgpt/check").json()["status"] == "session_expired"
+    saved = _db(app).get_ai_provider_statuses()["chatgpt"]
+    assert saved.status == AIStatus.SESSION_EXPIRED
+    try:  # com sessao expirada, o login segue mesmo o status dizendo conectado
+        assert pc.post(URL).json()["state"] == "pending"
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_starting_login_turns_chatgpt_off_and_forgets_consent(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, claude = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        # Claude ligado nao e tocado.
+        assert pc.put("/api/v1/ai/active", json=_exp_consent("claude")).status_code == 200
+        kept = _db(app).get_ai_settings()
+        assert pc.post(URL).json()["state"] == "pending"
+        assert _db(app).get_ai_settings() == kept
+        assert pc.delete(URL).json()["state"] == "canceled"
+
+        assert pc.put("/api/v1/ai/active", json=_exp_consent("chatgpt")).status_code == 200
+        epoch = _db(app).get_ai_settings().epoch
+        assert pc.post(URL).json()["state"] == "pending"
+        row = _db(app).get_ai_settings()
+        assert row == AISettings(epoch=epoch + 1, updated_at=row.updated_at)
+        assert _runtime(app).active()[0].value == "local_extractive"
+        assert claude.calls == 0
+        # `DELETE /ai/active` nao cancela o login.
+        assert pc.delete("/api/v1/ai/active").status_code == 200
+        assert pc.get(URL).json()["state"] == "pending"
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_chatgpt_turned_on_during_login_is_turned_off_again(tmp_path: Path) -> None:
+    fake = _fake(tmp_path, completed=True, delay=1.5)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        _runtime(app).turn_on("chatgpt", "2026-12-exp")
+        _wait_state(pc, "succeeded")
+        row = _db(app).get_ai_settings()
+        assert (row.active_provider, row.consent_version, row.consent_origin) == (None,) * 3
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_claude_has_no_login(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, claude = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    for method in ("POST", "GET", "DELETE"):
+        response = pc.request(method, "/api/v1/ai/claude/login")
+        assert response.status_code in (404, 405), method
+    providers = pc.get("/api/v1/ai").json()["providers"]
+    assert [p["can_login"] for p in providers] == [False, True]
+    assert pc.post("/api/v1/ai/claude/check").json()["can_login"] is False
+    assert claude.calls == 0
+    assert fake.kinds() == []
+
+
+@pytest.mark.parametrize(
+    ("url", "code"),
+    [
+        (OFFICIAL_URL + "/", CODE),
+        (OFFICIAL_URL + "?x=1", CODE),
+        ("https://auth.openai.invalid/codex/device", CODE),
+        (None, CODE),
+        (OFFICIAL_URL, "codigo com espaco"),
+        (OFFICIAL_URL, "A" * 33),
+    ],
+)
+def test_unofficial_link_is_refused(tmp_path: Path, url: str | None, code: str) -> None:
+    fake = _fake(tmp_path, url=url, code=code)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        body = pc.post(URL).json()
+        assert (body["state"], body["error_code"]) == ("failed", "unavailable")
+        assert (body["verification_url"], body["user_code"]) == (None, None)
+        assert pc.get(URL).json() == body
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_login_expires_after_15_minutes(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    clock = _Clock()
+    _runtime(app).login = CodexLogin(clock=clock)
+    pc = _pc(app)
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        clock.now += 899
+        time.sleep(0.5)
+        assert pc.get(URL).json()["state"] == "pending"
+        clock.now += 1
+        body = _wait_state(pc, "expired")
+        assert (body["verification_url"], body["user_code"]) == (None, None)
+        assert _methods(fake)[-1] == "account/login/cancel"
+    finally:
+        _runtime(app).shutdown()
+
+
+def test_no_answer_in_30_seconds_fails(tmp_path: Path) -> None:
+    fake = _fake(tmp_path, silent=True)
+    app, _ = _login_app(tmp_path, fake)
+
+    class Jumping(_Clock):
+        def __call__(self) -> float:
+            self.now += 1
+            return self.now
+
+    _runtime(app).login = CodexLogin(clock=Jumping())
+    body = _pc(app).post(URL).json()
+    assert (body["state"], body["error_code"]) == ("failed", "unavailable")
+
+
+@pytest.mark.parametrize("how", ["cancel", "shutdown"])
+def test_cancel_and_shutdown_leave_no_process(tmp_path: Path, how: str) -> None:
+    fake = _fake(tmp_path, pid_file=str(tmp_path / "fake" / "pids.json"))
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    watch = None
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        pids = fake.pids()
+        assert pids is not None
+        watch = ProcessWatch(pids, fake.created())
+        if how == "cancel":
+            assert pc.delete(URL).json()["state"] == "canceled"
+        else:
+            _runtime(app).shutdown()
+        assert watch.alive() == []
+        assert _methods(fake)[-1] == "account/login/cancel"
+        assert list((tmp_path / "work").iterdir()) == []
+    finally:
+        _runtime(app).shutdown()
+        if watch is not None:
+            watch.close()
+
+
+def test_no_secret_leaks_and_only_four_methods(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "ISCA-" + "9Z9Z9Z"
+    link_bait = "https://isca.invalid/entrar"
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir()
+    (codex_home / "auth.json").write_text('{"token":"isca"}', encoding="utf-8")
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    opened: list[str] = []
+    real_open = io.open
+
+    def spy(file: Any, *args: Any, **kwargs: Any) -> Any:
+        opened.append(str(file))
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(io, "open", spy)
+    monkeypatch.setattr("builtins.open", spy)
+
+    fake = _fake(tmp_path, code=secret, completed=True, delay=1.0, error=link_bait)
+    token = "t" * 64
+    app, _ = _login_app(tmp_path, fake, access_token=token, ai_remote_control=True)
+    records: list[logging.LogRecord] = []
+
+    class Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    target = logging.getLogger("cras_atas")
+    handler, previous = Capture(), target.level
+    target.addHandler(handler)
+    target.setLevel(logging.DEBUG)
+    pc = _pc(app)
+    assert pc.post("/api/v1/auth/pair", json={"token": token}).status_code == 200
+    # Quem nao controla (origem alheia) nunca ve link nem codigo.
+    stranger = _paired(app, token, headers={**PHONE_ORIGIN, "Origin": "https://outro.invalid"})
+    try:
+        started = pc.post(URL).json()
+        assert started["user_code"] == secret
+        seen = stranger.get(URL).json()
+        assert (seen["state"], seen["verification_url"], seen["user_code"]) == (
+            "pending",
+            None,
+            None,
+        )
+        _wait_state(pc, "succeeded")
+    finally:
+        _runtime(app).shutdown()
+        target.removeHandler(handler)
+        target.setLevel(previous)
+
+    events = [
+        (r.getMessage(), dict(getattr(r, FIELDS_ATTR)))
+        for r in records
+        if r.getMessage().startswith("ai_login")
+    ]
+    assert [name for name, _ in events] == ["ai_login_started", "ai_login_finished"]
+    assert events[0][1] == {"provider": "chatgpt", "origin": "pc"}
+    finished = events[1][1]
+    assert finished.pop("duration_ms") >= 0
+    assert finished == {
+        "provider": "chatgpt",
+        "status": "succeeded",
+        "error_code": None,
+        "origin": "pc",
+    }
+    logs = "\n".join(JsonFormatter().format(r) for r in records)
+    stored = b"".join(
+        path.read_bytes() for path in (tmp_path / "synthetic-data").rglob("*") if path.is_file()
+    )
+    for bait in (secret, OFFICIAL_URL, link_bait, started["login_id"], "login-do-codex"):
+        assert bait not in logs
+        assert bait.encode() not in stored
+    assert secret not in repr(_runtime(app).login.__dict__)
+    assert not [name for name in opened if name.endswith("auth.json")]
+    assert set(_methods(fake)) <= FOUR_METHODS
+    assert None not in [e.get("method") for e in fake.records() if e["kind"] == "method"]
+    argv = next(e["argv"] for e in fake.records() if e["kind"] == "app_server")
+    assert argv == [
+        "app-server",
+        "-c",
+        "features.hooks=false",
+        "-c",
+        "features.apps=false",
+        "-c",
+        "mcp_servers={}",
+    ]
+
+
+def test_turn_on_consent_is_not_needed_to_log_in(tmp_path: Path) -> None:
+    fake = _fake(tmp_path)
+    app, _ = _login_app(tmp_path, fake)
+    pc = _pc(app)
+    try:
+        assert pc.post(URL).json()["state"] == "pending"
+        assert _db(app).get_ai_settings() == AISettings()
+        assert pc.put("/api/v1/ai/active", json=_consent("chatgpt")).status_code == 409
+    finally:
+        _runtime(app).shutdown()

@@ -8,7 +8,7 @@ Registra argumentos, ambiente, diretorio e `stdin` de cada execucao (uma linha J
 `record`). Falha com codigo 97 se receber `login` ou `logout` (o unico `login` aceito e o
 `login status` do Codex, que so le o estado). Pode criar um neto e travar.
 
-Cenario (JSON), uma entrada por tipo de execucao (`version`, `status`, `call`):
+Cenario (JSON), uma entrada por tipo de execucao (`version`, `status`, `call`, `app_server`):
 
     {"record": "...", "version": {"stdout": "2.1.300 (Claude Code)"},
      "status": {"stdout": "...", "stderr": "...", "exit": 0},
@@ -23,6 +23,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -34,6 +35,8 @@ def _kind(args: list[str]) -> str:
         return "version"
     if args in (["auth", "status"], ["login", "status"]):
         return "status"
+    if args[:1] == ["app-server"]:
+        return "app_server"
     if "login" in args or "logout" in args:
         return "forbidden"
     return "call"
@@ -85,6 +88,50 @@ def _hang() -> None:
         time.sleep(0.2)
 
 
+def _serve_app_server(record: str, spec: dict[str, object]) -> int:
+    """`codex app-server` falso: JSON por linha; registra cada metodo recebido."""
+    lock = threading.Lock()
+
+    def send(message: dict[str, object]) -> None:
+        with lock:
+            sys.stdout.buffer.write(json.dumps(message).encode("utf-8") + b"\n")
+            sys.stdout.buffer.flush()
+
+    def complete(success: bool) -> None:
+        time.sleep(float(spec.get("delay", 0)))  # type: ignore[arg-type]
+        params = {"loginId": "login-do-codex", "success": success}
+        params["error"] = None if success else spec.get("error")
+        send({"method": "account/login/completed", "params": params})
+
+    for raw in sys.stdin.buffer:
+        message = json.loads(raw)
+        method, rid = message.get("method"), message.get("id")
+        with open(record, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "method", "method": method, "line": message}) + "\n")
+        if method == "initialize":
+            send({"id": rid, "result": {}})
+        elif method == "account/login/start":
+            # Pedido do servidor e notificacao alheia: o app ignora sem responder.
+            send({"id": 99, "method": "item/tool/call", "params": {}})
+            send({"method": "account/login/completed", "params": {"loginId": "x", "success": True}})
+            if spec.get("error") and spec.get("completed") is None:
+                send({"id": rid, "error": {"message": spec["error"]}})
+                continue
+            if spec.get("silent"):
+                continue
+            result = {"type": "chatgptDeviceCode", "loginId": "login-do-codex"}
+            result["verificationUrl"] = spec.get("url")
+            result["userCode"] = spec.get("code")
+            send({"id": rid, "result": result})
+            if spec.get("completed") is not None:
+                threading.Thread(
+                    target=complete, args=(bool(spec["completed"]),), daemon=True
+                ).start()
+        elif method == "account/login/cancel":
+            send({"id": rid, "result": {"status": "canceled"}})
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--grandchild"]:
         _hang()
@@ -93,6 +140,12 @@ def main(argv: list[str]) -> int:
         return 2
     scenario = json.loads(Path(scenario_path).read_text(encoding="utf-8"))
     kind = _kind(args)
+    if kind == "app_server":
+        _record(scenario["record"], kind, args, "")
+        spec = scenario.get(kind) or {}
+        if spec.get("pid_file"):
+            _spawn_grandchild(spec["pid_file"])
+        return _serve_app_server(scenario["record"], spec)
     stdin_text = sys.stdin.buffer.read().decode("utf-8")
     _record(scenario["record"], kind, args, stdin_text)
     if kind == "forbidden":
