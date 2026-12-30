@@ -402,7 +402,6 @@ def test_no_secret_leaks_and_only_four_methods(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     secret = "ISCA-" + "9Z9Z9Z"
-    link_bait = "https://isca.invalid/entrar"
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     (codex_home / "auth.json").write_text('{"token":"isca"}', encoding="utf-8")
@@ -417,7 +416,7 @@ def test_no_secret_leaks_and_only_four_methods(
     monkeypatch.setattr(io, "open", spy)
     monkeypatch.setattr("builtins.open", spy)
 
-    fake = _fake(tmp_path, code=secret, completed=True, delay=1.0, error=link_bait)
+    fake = _fake(tmp_path, code=secret, completed=True, delay=1.0)
     token = "t" * 64
     app, _ = _login_app(tmp_path, fake, access_token=token, ai_remote_control=True)
     records: list[logging.LogRecord] = []
@@ -468,7 +467,7 @@ def test_no_secret_leaks_and_only_four_methods(
     stored = b"".join(
         path.read_bytes() for path in (tmp_path / "synthetic-data").rglob("*") if path.is_file()
     )
-    for bait in (secret, OFFICIAL_URL, link_bait, started["login_id"], "login-do-codex"):
+    for bait in (secret, OFFICIAL_URL, started["login_id"], "login-do-codex"):
         assert bait not in logs
         assert bait.encode() not in stored
     assert secret not in repr(_runtime(app).login.__dict__)

@@ -149,6 +149,8 @@ class ErrorCode(StrEnum):
     AI_BUSY = "ai_busy"
     MINUTES_CHANGED = "minutes_changed"
     AI_TEST_TOO_SOON = "ai_test_too_soon"
+    AI_ALREADY_CONNECTED = "ai_already_connected"
+    AI_LOGIN_IN_PROGRESS = "ai_login_in_progress"
 
 
 # Erros HTTP da ata com IA: codigo -> (status HTTP, texto exato do plano 4.2).
@@ -163,6 +165,8 @@ AI_HTTP_ERRORS: dict[ErrorCode, tuple[int, str]] = {
         "A reunião mudou enquanto a ata era gerada. Nada foi substituído.",
     ),
     ErrorCode.AI_TEST_TOO_SOON: (429, "Espere 30 segundos para testar de novo."),
+    ErrorCode.AI_ALREADY_CONNECTED: (409, "Já há uma conta conectada. Para trocar, saia no PC."),
+    ErrorCode.AI_LOGIN_IN_PROGRESS: (409, "Já há um login em andamento."),
 }
 
 

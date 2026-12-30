@@ -18,6 +18,7 @@ import contextlib
 import ctypes
 import functools
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -53,7 +54,7 @@ _RESUME_FAILED = 0xFFFFFFFF
 _POLL_SECONDS = 0.05
 _JOIN_SECONDS = 5.0
 
-IsolatedFailure = str  # start_failed | timeout | cancelled | stdout_too_large
+IsolatedFailure = str  # start_failed | timeout | cancelled | stdout_too_large | failed
 
 
 class IsolatedProcessError(Exception):
@@ -537,3 +538,122 @@ def _start_pipes(
     for thread in threads:
         thread.start()
     return threads
+
+
+# --- Sessao de linhas (login pelo `app-server`, plano 8.4) --------------------------------
+
+
+class IsolatedSession:
+    """Conversa linha a linha com um processo dentro de um Job Object. Sempre `close()`."""
+
+    def __init__(
+        self,
+        proc: subprocess.Popen[bytes],
+        job: _Job,
+        *,
+        stdout_limit: int,
+        stderr_limit: int,
+    ) -> None:
+        self._proc = proc
+        self._job = job
+        self._lines: queue.Queue[bytes] = queue.Queue()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._threads = [
+            threading.Thread(
+                target=self._read_stdout, args=(stdout_limit,), name="ai-stdout", daemon=True
+            ),
+            threading.Thread(
+                target=self._drain_stderr, args=(stderr_limit,), name="ai-stderr", daemon=True
+            ),
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def __repr__(self) -> str:
+        return "IsolatedSession()"
+
+    def send_line(self, data: bytes) -> None:
+        stdin = self._proc.stdin
+        assert stdin is not None  # noqa: S101
+        try:
+            if self._closed:
+                raise ValueError
+            stdin.write(data + b"\n")
+            stdin.flush()
+        except (OSError, ValueError):
+            raise IsolatedProcessError("failed") from None
+
+    def read_line(self, timeout: float) -> bytes | None:
+        """A proxima linha; `None` se o prazo passou; `b""` no fim da saida."""
+        try:
+            line = self._lines.get(timeout=timeout)
+        except queue.Empty:
+            return None
+        if not line:
+            self._lines.put(b"")  # o fim continua sendo o fim
+        return line
+
+    def close(self) -> None:
+        """Encerra a arvore toda. Pode repetir."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._job.terminate()
+            self._job.wait_empty(_JOIN_SECONDS)
+            for thread in self._threads:
+                thread.join(_JOIN_SECONDS)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self._proc.wait(_JOIN_SECONDS)
+            self._job.close()
+            # stdout e stderr com a thread presa no read nao sao fechados: travaria.
+            pipes = [self._proc.stdin]
+            readers = zip(self._threads, (self._proc.stdout, self._proc.stderr), strict=True)
+            pipes.extend(pipe for thread, pipe in readers if not thread.is_alive())
+            for pipe in pipes:
+                if pipe is not None:
+                    with contextlib.suppress(OSError, ValueError):
+                        pipe.close()
+
+    def _read_stdout(self, limit: int) -> None:
+        stdout = self._proc.stdout
+        assert stdout is not None  # noqa: S101
+        total = 0
+        with contextlib.suppress(OSError, ValueError):
+            while True:
+                line = stdout.readline(limit + 1 - total)
+                total += len(line)
+                if not line or total > limit:  # fim ou limite somado: para de ler
+                    break
+                self._lines.put(line)
+        self._lines.put(b"")
+
+    def _drain_stderr(self, limit: int) -> None:
+        stderr = self._proc.stderr
+        assert stderr is not None  # noqa: S101
+        with contextlib.suppress(OSError, ValueError):
+            while stderr.read1(min(limit, 65_536)):
+                pass  # descartado
+
+
+def open_isolated_session(
+    argv: Sequence[str],
+    *,
+    cwd: Path,
+    env: Mapping[str, str],
+    stdout_limit: int = STDOUT_LIMIT,
+    stderr_limit: int = STDERR_LIMIT,
+) -> IsolatedSession:
+    """Como `run_isolated`, mas devolve o processo aberto para conversa. Sempre `close()`."""
+    job = None
+    if sys.platform == "win32":
+        with contextlib.suppress(OSError):
+            job = _Job()
+    if job is None:
+        raise IsolatedProcessError("start_failed")
+    proc = _start_suspended(argv, cwd=cwd, env=env, job=job)
+    if proc is None:
+        job.close()
+        raise IsolatedProcessError("start_failed")
+    return IsolatedSession(proc, job, stdout_limit=stdout_limit, stderr_limit=stderr_limit)

@@ -2,7 +2,8 @@
 
 Unico modulo que conhece o CLI e o estado do login (ADR-0012). Devolve so o texto da
 resposta ou `ConnectorError(codigo)`; nunca loga nem repassa prompt, resposta ou `stderr`.
-Nao inicia login nem logout e nao le arquivo de credencial.
+Nao executa `login` nem `logout` e nao le arquivo de credencial. O login pelo app e o
+`app-server` de `open_app_server`, conduzido por `codex_login` (D12).
 """
 
 from __future__ import annotations
@@ -79,6 +80,15 @@ STATUS_ARGS: Mapping[AIProvider, tuple[str, ...]] = MappingProxyType(
 )
 FORBIDDEN_ARGS = frozenset(
     {"--bare", "--dangerously-skip-permissions", "--mcp-config", "--add-dir"}
+)
+APP_SERVER_ARGS: tuple[str, ...] = (
+    "app-server",
+    "-c",
+    "features.hooks=false",
+    "-c",
+    "features.apps=false",
+    "-c",
+    "mcp_servers={}",
 )
 CODEX_SCHEMA_FILE = "schema.json"
 CLAUDE_AUTH_METHOD = "claude.ai"
@@ -407,6 +417,20 @@ class CliConnector:
         except Exception:  # erro inesperado vira codigo, sem texto
             failure = AIStatus.UNAVAILABLE
         raise ConnectorError(failure) from None
+
+    def open_app_server(self, root: Path) -> _process.IsolatedSession:
+        """`codex app-server` para o login, na pasta `root`. Quem chama fecha a sessao.
+
+        `-c mcp_servers={}` nao desliga os servidores MCP do `config.toml` quando ha thread
+        (passo zero da L1): o isolamento vem de nunca abrir uma.
+        """
+        if self.provider != "chatgpt":
+            raise ConnectorError(AIStatus.UNAVAILABLE)
+        return _process.open_isolated_session(
+            [*self._base_command(), *APP_SERVER_ARGS],
+            cwd=root / _process.WORKDIR_NAME,
+            env=child_env(self.provider, self._environ),
+        )
 
     # --- Interno ---------------------------------------------------------------------------
 
