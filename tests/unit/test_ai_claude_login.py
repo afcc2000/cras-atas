@@ -64,7 +64,7 @@ LINK = _link()
 REFUSED_LINKS = {
     "http": _link("http://claude.com/cai/oauth/authorize", redirect=REDIRECT),
     "other_host": _link("https://claude.invalid/cai/oauth/authorize"),
-    "user": _link("https://dono@claude.com/cai/oauth/authorize"),
+    "user": _link("https://dono" + chr(64) + "claude.com/cai/oauth/authorize"),
     "port": _link("https://claude.com:443/cai/oauth/authorize"),
     "path_of_other_host": _link("https://claude.ai/cai/oauth/authorize"),
     "fragment": LINK + "#x",
