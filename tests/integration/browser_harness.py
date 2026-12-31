@@ -725,8 +725,20 @@ async function waitFor(check, label, timeout = 8000) {
     await sleep(15);
   }
 }
+async function timedFetch(url, init = {}, ms = 10000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(`Tempo esgotado: ${url}`);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function postJson(url, payload) {
-  const response = await fetch(url, {
+  const response = await timedFetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -736,14 +748,24 @@ const step = (label) => postJson("/__test__/step", { label });
 const configure = (config) => postJson("/__test__/configure", config);
 const release = (path) => postJson("/__test__/release", { path });
 async function apiRequests() {
-  return (await fetch("/__test__/requests", { cache: "no-store" })).json();
+  return (await timedFetch("/__test__/requests", { cache: "no-store" })).json();
 }
 let opened = 0;
 async function openApp(hash, { width, height }) {
   frame.style.width = `${width}px`;
   frame.style.height = `${height}px`;
   opened += 1;
-  const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+  const loaded = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      frame.removeEventListener("load", onLoad);
+      reject(new Error(`Tempo esgotado: abrir o app (${hash})`));
+    }, 20000);
+    const onLoad = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    frame.addEventListener("load", onLoad, { once: true });
+  });
   frame.src = `/?abertura=${opened}${hash}`;
   await loaded;
   return frame.contentWindow;
