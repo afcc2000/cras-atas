@@ -19,12 +19,12 @@ spec_note: "spec e plano no mesmo PR (PA-8): o plano so vale se a spec for aceit
 risk: alto
 effort: 3
 wsjf: 3.00
-locked_at: "2026-12-31T13:42:00-03:00"
+locked_at: "2026-12-31T14:09:13-03:00"
 
-amendment_g3_m1_files:
+amendment_g3_file_lists:
   date: "2026-12-31"
-  reason: "4 testes existentes comparam resposta, colunas e relatorio inteiros; faltavam 2 arquivos na lista da M1"
-  verified_at: "fa13c5215de237abd25289c60280e4d3fecff58c"
+  reason: "testes e relatorio existentes comparam resposta, colunas ou log inteiros; faltavam 2 arquivos na M1 e 2 na M2"
+  verified_at: "fa13c5215de237abd25289c60280e4d3fecff58c"  # M2 medida com prototipo descartavel sobre este commit
   base_sha: "4dc585150e25b5e3356a81ee242eec2f12d2df2f"
   unchanged: [spec, contracts, acceptance_criteria]
 
@@ -136,6 +136,9 @@ slices:
       - { path: "tests/unit/test_ai_model_choice.py", action: novo }
       - { path: "tests/unit/test_ai_routes.py", action: alterado }
       - { path: "tests/unit/test_ai_docs.py", action: alterado }
+      # emenda 1: mudanca fechada no passo 11 da M2 no plan.md
+      - { path: "tests/unit/test_ai_minutes_flow.py", action: alterado }          # so model_unavailable: False no log esperado
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }    # so os 4 campos novos em PROVIDER_KEYS e no objeto esperado
     covers_rfs: [RF-01, RF-03, RF-04, RF-05, RF-07, RF-08, RF-09, RF-10, RF-12, RF-13]
     shares_files_with_105_r3:
       - "backend/cras_atas/config.py"
