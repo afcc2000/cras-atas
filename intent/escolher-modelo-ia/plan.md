@@ -6,6 +6,8 @@
 - **Data:** 2026-12-31 · **Autor:** Arquiteto
 
 > Este plano foi escrito no mesmo PR da spec (PA-8). **Só vale se a spec for aceita como está.** A etapa 2 (ChatGPT) não tem plano: depende da PA-1.
+>
+> **Emenda 1 (2026-12-31):** entram na lista arquivos que comparam resposta, colunas, log ou relatório inteiros. **M1:** `test_ai_only_minutes.py` e `local.json` (passos 8 e 9), conferidos em `feat/escolher-modelo-m1` @ `fa13c52`. **M2:** `test_ai_minutes_flow.py` e `test_ai_minutes_e2e.py` (passo 11), achados com um protótipo descartável da M2. Também entra na tabela Textos o aviso de escolha salva (M3). Spec, contratos e critérios não mudam.
 
 ## Regras que valem em todas as fatias
 
@@ -15,6 +17,7 @@
 4. Só CLI falso (`tests/fixtures/fake_ai_cli.py`) e dados fictícios. Nenhuma chamada a provedor real.
 5. Log sem nome de modelo. O valor do `.env` não aparece em Ajustes, erro nem log.
 6. Não mudar `AIStatus`, o texto do aviso de consentimento nem `CRAS_AI_CLAUDE_LOGIN`.
+7. `Docs/STATE.md` pode receber a nota de andamento da fatia, fora da lista e da contagem de arquivos (a M1 e a M3 já a anotam). No conflito, merge da base e manter as duas notas.
 
 ## Contratos (valem para M1, M2 e M3)
 
@@ -63,6 +66,7 @@ class ConnectorError(Exception):
 | Primeira opção | `Padrão da conta` |
 | Sob o seletor | `Nomes publicados pelo programa oficial. Sua conta ou assinatura pode não oferecer todos. O consumo da conta muda conforme o modelo.` |
 | Sem permissão de gerenciar | `Modelo: {nome ou Padrão da conta}` |
+| Aviso depois de salvar a escolha | `Modelo do {provedor}: {nome ou Padrão da conta}.` |
 | Salvo fora da lista (opção) | `{nome} (não disponível nesta versão)` |
 | `.env` (`model_managed_by_env`) | `Definido no arquivo de configuração do PC.` e, se `availability != "ready"`, ` No teste experimental, deixe a variável do modelo vazia.` |
 | Indisponível, nome | `O modelo {modelo} não está disponível para esta conta ou assinatura. Escolha outro modelo ou Padrão da conta em Ajustes.` |
@@ -87,6 +91,8 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 | `tests/unit/test_ai_contracts.py` | alterado | M1 |
 | `tests/unit/test_db_and_lgpd.py` | alterado | M1 |
 | `tests/unit/test_ai_model_db.py` | novo | M1 |
+| `tests/unit/test_ai_only_minutes.py` | alterado, só as 3 trocas do passo 8 | M1 |
+| `Docs/avaliacoes/ata-ia/local.json` | alterado, só por regeneração (passo 9) | M1 |
 | `frontend/js/api.js` | alterado | M3 |
 | `frontend/js/ai-settings.js` | alterado | M3 |
 | `frontend/js/ai-text.js` | alterado | M3 |
@@ -115,6 +121,8 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 | `tests/unit/test_ai_model_choice.py` | novo | M2 |
 | `tests/unit/test_ai_routes.py` | alterado | M2 |
 | `tests/unit/test_ai_docs.py` | alterado | M2 |
+| `tests/unit/test_ai_minutes_flow.py` | alterado, só a linha do passo 11 | M2 |
+| `tests/integration/test_ai_minutes_e2e.py` | alterado, só os campos do passo 11 | M2 |
 
 ## Ordem do trabalho
 
@@ -128,8 +136,8 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 
 | Fatia | Arquivos | Depende de | Risco | Perfil do Dev | Testes da fatia |
 | --- | --- | --- | --- | --- | --- |
-| **M1** banco e contratos | os 7 marcados M1 | nada | alto (migração) | sênior (Dev-1) | RF-02, RF-04, RF-05, RF-11 |
-| **M2** chamada, API e docs | os 15 marcados M2 | M1 integrada **e** R3 da #105 integrada | alto (argv, permissão) | sênior (Dev-1) | RF-01, RF-03 a RF-05, RF-07 a RF-10, RF-12, RF-13 |
+| **M1** banco e contratos | os 9 marcados M1 | nada | alto (migração) | sênior (Dev-1) | RF-02, RF-04, RF-05, RF-11 |
+| **M2** chamada, API e docs | os 17 marcados M2 | M1 integrada **e** R3 da #105 integrada | alto (argv, permissão) | sênior (Dev-1) | RF-01, RF-03 a RF-05, RF-07 a RF-10, RF-12, RF-13 |
 | **M3** tela | os 13 marcados M3 | contratos acima; integra depois da M2 | médio | padrão (Dev-2) | RF-06, RF-07, RF-09, RF-10 |
 
 **Conflito com a fatia do #266 (R3, hoje com o Dev-1):** a R3 altera `config.py`, `.env.example`, `Docs/ATA-COM-IA.md`, `Docs/ACESSO-MOBILE.md`, `Docs/PRIVACY.md`, `README.md`, `test_auth_and_config.py`, `test_ai_routes.py` e `test_ai_docs.py`. A **M2 divide com ela** `config.py`, `.env.example`, `ATA-COM-IA.md`, `PRIVACY.md`, `test_ai_routes.py` e `test_ai_docs.py`, por isso espera a R3. **M1 e M3 não dividem arquivo com a R3** e podem andar já. O Dev-1 está na R3: se o Orquestrador quiser ganhar tempo, a M3 sai primeiro com o Dev-2 e a M1 entra quando o Dev-1 liberar.
@@ -155,6 +163,17 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 5. `test_ai_contracts.py`: `_base_schema()` passa a filtrar também as quatro colunas novas (a contagem vai de 6 para 10 linhas); o teste de migração espera as três colunas novas no fim de `minutes` e o fim da linha antiga vira `(None, None, 0, 0, None, None, None)`; `test_http_errors_match_plan` ganha o código novo.
 6. `test_db_and_lgpd.py`: `EXPECTED_COLUMNS` (`minutes_skip_model` no fim de `meetings`; as três no fim de `minutes`). Em `_legacy_mvp_schema` e `_wave2_database`, incluir `minutes_skip_model` na lista de linhas retiradas: a contagem passa a `-5` e `-4`, e as fatias da lista a `[:-5]` e `[:-4]`.
 7. `test_ai_model_db.py`: `now_iso()` tem precisão de segundo. Para imitar a versão anterior regravando a ata, o teste põe um `updated_at` diferente à mão.
+8. `test_ai_only_minutes.py`: só estas três trocas; o resto do arquivo, `OLD_SCHEMA` incluído, não muda.
+   - `test_failed_regenerate_without_minutes_is_not_generated`: o dicionário esperado da resposta ganha `"model_unavailable": None`.
+   - `test_old_database_migrates_without_changing_minutes`: `assert after == (*before, 0)` vira `assert after == (*before, 0, None, None, None)`.
+   - No mesmo teste, `assert meeting[-2:] == (None, None)` vira `assert meeting[-3:] == (None, None, None)`. Esta **não falha sozinha** e é obrigatória: com a coluna nova no fim, o `[-2:]` deixaria de conferir `minutes_requested_provider`.
+9. `Docs/avaliacoes/ata-ia/local.json`: só regravando, nunca à mão, depois dos passos 1 a 4:
+
+   ```powershell
+   uv run --locked python -c "from tests.unit.test_minutes_eval import write_local_report as w; w()"
+   ```
+
+   Diferença permitida: cada uma das 10 `por_caso[].saida` ganha `"model_requested": null` e `"model_reported": null` (`git diff --numstat`: `30 10`). Textos, métricas e `folha_cega` (da QA) ficam iguais. Com qualquer outra diferença, parar e devolver ao Arquiteto. `test_minutes_eval.py` não muda.
 
 ### M2: chamada, API e docs
 
@@ -169,8 +188,8 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 2. `runtime.py`:
    - `_model_for(provider, profiles) -> (nome | None, "default" | "app" | "env")`. Claude: `.env` preenchido → `env`; senão a escolha do banco: sem linha → `default`; fora de `model_options(profiles, "claude")` → `ConnectorError(UNAVAILABLE, model_unavailable=escolha[:64])`; senão `app`. ChatGPT: `.env` → `env`; senão `default` (**não lê a tabela**).
    - `_connector(provider, profiles, app_model=None)`: a regra da D10 (experimental + `.env` → `turned_off`) fica igual; o modelo passado é `configured_model or app_model` (na cópia do conector injetado, `... or connector._model`). `check` não passa `app_model` nem chama `_model_for`.
-   - `_run_generate`: chamar `_model_for` **dentro** do `try`; guardar o conector numa variável. Falha com `model_unavailable`: se a origem é `env`, trocar o valor por `"env"`; **não** chamar `_save_status`. Sucesso: `model_requested` = `stored_model_name(conector._model)` quando o conector passou `--model`, senão `"default"`; `model_reported` = `getattr(conector, "reported_model", None)`; ambos no `model_copy` que já marca `provider_experimental`.
-   - `_run_test` devolve `(código, model_unavailable)`, com a mesma troca para `"env"`. `test`: com `model_unavailable`, devolve o objeto do provedor com `status=unavailable` e o sinal, **sem gravar**.
+   - `_run_generate`: chamar `_model_for` **dentro** do `try`; guardar o conector numa variável. Falha com `model_unavailable`: se a origem é `env`, trocar o valor por `"env"`; **não** chamar `_save_status`. Sucesso: `model_requested` = `stored_model_name(getattr(conector, "_model", None))` quando o conector passou `--model`, senão `"default"` (os conectores falsos não têm `_model`); `model_reported` = `getattr(conector, "reported_model", None)`; ambos no `model_copy` que já marca `provider_experimental`.
+   - `_run_test` devolve `(código, model_unavailable)`, com a mesma troca para `"env"`. `test`: com `model_unavailable`, devolve o objeto do provedor com `status=unavailable`, o sinal e `checked_at` da tentativa (`now_iso()`), **sem gravar**.
    - `set_model_choice(provider, model | None)`: grava pelo banco.
 3. `services/ai/settings.py`: `AIProviderOut` ganha `model`, `model_options`, `model_managed_by_env`, `model_unavailable`; uma função única preenche os três primeiros para `build_state` e `_record`. ChatGPT: `None`, `[]`, `False`. Claude: `model_managed_by_env` = `ai_claude_model` preenchida; `model_options` = `[]` se `is_managed_by_env`, senão `model_options(...)`; erro ao ler a escolha → `None`. Novo `AIModelRequest(_Model): model: str | None` (chave obrigatória).
 4. `routes/ai.py`: `PUT /{provider}/model`, nesta ordem:
@@ -181,6 +200,9 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 8. `logging_utils.py`: `model_source` e `model_unavailable` em `SAFE_FIELDS`. **Não** passar modelo de IA no campo `model`.
 9. `config.py`: o comentário sobre os modelos vira "O valor não aparece em Ajustes, erro nem log; a ata gerada registra o modelo pedido." `.env.example` (linha 75): mesmo sentido, e "vazio = escolha feita em Ajustes (Claude) ou padrão da conta".
 10. `Docs/ATA-COM-IA.md`: onde escolher, opções, Padrão da conta, `.env`, modelo indisponível, o que a ata registra, ChatGPT sem seletor, e a conferência da PA-7. `Docs/PRIVACY.md`: nome do modelo guardado no PC, nada novo sai dele, e o celular com permissão pode trocar o modelo. `test_ai_docs.py`: `test_docs_describe_model_choice`.
+11. Dois testes atuais comparam dicionários inteiros. Só estas mudanças; o resto dos arquivos não muda:
+    - `test_ai_minutes_flow.py`, `test_fallback_logs_only_codes`: o dicionário esperado do log ganha `"model_unavailable": False`.
+    - `test_ai_minutes_e2e.py`: `PROVIDER_KEYS` ganha `"model"`, `"model_options"`, `"model_managed_by_env"` e `"model_unavailable"`; em `test_status_flow_for_both_providers`, o `entry` esperado ganha `"model": None, "model_options": [], "model_managed_by_env": False, "model_unavailable": None` (perfil `ready` não tem opções).
 
 ### M3: tela
 
