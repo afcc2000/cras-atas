@@ -164,17 +164,18 @@ def test_browser_that_never_opens_is_reopened_once_and_reported(
     real = harness_module._browser_process
     calls: list[list[str]] = []
 
-    @contextmanager
-    def launches(args: list[str], **kwargs: object) -> Iterator[None]:
-        calls.append(args)
-        if len(calls) == 1:
-            yield  # navegador que não chegou a pedir a página
-            return
-        with real(args, **kwargs):
-            yield
-
-    monkeypatch.setattr(harness_module, "_browser_process", launches)
     with browser_harness(browser) as harness:
+        @contextmanager
+        def launches(args: list[str], **kwargs: object) -> Iterator[None]:
+            calls.append(args)
+            if len(calls) == 1:
+                yield  # navegador que não chegou a pedir a página
+                return
+            harness.open_timeout = harness_module.OPEN_TIMEOUT_SEC
+            with real(args, **kwargs):
+                yield
+
+        monkeypatch.setattr(harness_module, "_browser_process", launches)
         harness.open_timeout = 1.0
         with pytest.warns(RuntimeWarning, match="não abriu a página do roteiro"):
             assert harness.run("return 'depois da reabertura';") == "depois da reabertura"

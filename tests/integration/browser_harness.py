@@ -243,9 +243,7 @@ def _browser_process(args: list[str],
             yield
         finally:
             process.kill()
-            # Já terminado pelo job; sob carga o Windows pode demorar a fechar o processo.
-            with suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=10)
+            process.wait(timeout=10)
         return
     kernel32 = _kernel32()
     job = kernel32.CreateJobObjectW(None, None)
