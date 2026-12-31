@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING
 from cras_atas.schemas import AIStatus
 from cras_atas.services.ai import process as _process
 from cras_atas.services.ai.contracts import (
+    CLAUDE_ALIASES,
     EXPERIMENTAL_INSTRUCTION_SHA256,
+    MODEL_NAME,
     PROVIDER_PROFILES,
     AiCancelledError,
     AIProvider,
@@ -350,6 +352,11 @@ class _CodexWatcher:
         raise ConnectorError(AIStatus.REFUSED)  # evento desconhecido
 
 
+# Textos do CLI `2.1.332` para modelo que a conta nao atende.
+MODEL_NOT_IN_PLAN_TEXT = "is not available with the Claude Pro plan"
+MODEL_ISSUE_TEXT = "There's an issue with the selected model ("
+
+
 class CliConnector:
     """`MinutesConnector` sobre o CLI oficial de um provedor.
 
@@ -379,6 +386,8 @@ class CliConnector:
         self._prefix = tuple(command_prefix) if command_prefix is not None else None
         self._work_parent = work_parent
         self._environ = environ
+        # Nome que o CLI disse ter usado na ultima chamada do Claude (ADR-0022).
+        self.reported_model: str | None = None
 
     def __repr__(self) -> str:  # sem caminho nem modelo
         return f"CliConnector(provider={self.provider!r})"
@@ -490,6 +499,7 @@ class CliConnector:
         deadline: float,
         cancelled: Callable[[], bool],
         on_stdout_line: Callable[[bytes], None] | None = None,
+        extra_env: Mapping[str, str] | None = None,
     ) -> _process.ProcessResult:
         if FORBIDDEN_ARGS.intersection(args):
             raise ConnectorError(AIStatus.UNAVAILABLE)
@@ -499,7 +509,7 @@ class CliConnector:
                 [*base, *args],
                 stdin_data=stdin_data,
                 cwd=root / _process.WORKDIR_NAME,
-                env=child_env(self.provider, self._environ),
+                env={**child_env(self.provider, self._environ), **(extra_env or {})},
                 deadline=deadline,
                 cancelled=cancelled,
                 on_stdout_line=on_stdout_line,
@@ -552,6 +562,10 @@ class CliConnector:
         deadline: float,
         cancelled: Callable[[], bool],
     ) -> str:
+        self.reported_model = None
+        model = self._model
+        if model and not MODEL_NAME.fullmatch(model):
+            raise ConnectorError(AIStatus.UNAVAILABLE, model_unavailable=model[:64])
         args = claude_call_args(
             schema_json=json.dumps(prompt.response_schema, ensure_ascii=True),
             instruction_path=prompt.instruction_path,
@@ -564,9 +578,12 @@ class CliConnector:
             stdin_data=prompt.data_json.encode("utf-8"),
             deadline=deadline,
             cancelled=cancelled,
+            # Sem isto o CLI troca de modelo por conta propria quando o pedido nao atende.
+            extra_env={"CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1"} if model else None,
         )
         payload = _json_object(result.stdout)
         if result.returncode == 0 and payload is not None and payload.get("is_error") is False:
+            self.reported_model = _used_model(model, payload.get("modelUsage"))
             structured = payload.get("structured_output")
             if structured is None:
                 raise ConnectorError(AIStatus.INVALID_OUTPUT)
@@ -575,7 +592,13 @@ class CliConnector:
             raise ConnectorError(AIStatus.INVALID_OUTPUT)
         message = payload.get("result") if payload is not None else None
         text = (message if isinstance(message, str) else "") + "\n" + _text(result.stderr)
-        raise ConnectorError(classify_message(text))
+        signal = model or "default"
+        if MODEL_NOT_IN_PLAN_TEXT in text:
+            raise ConnectorError(AIStatus.UNAVAILABLE, model_unavailable=signal)
+        code = classify_message(text)
+        if code == AIStatus.UNAVAILABLE and MODEL_ISSUE_TEXT in text:
+            raise ConnectorError(code, model_unavailable=signal)
+        raise ConnectorError(code)
 
     def _call_codex(
         self,
@@ -617,6 +640,18 @@ _ISOLATION_CODES: Mapping[str, AIStatus] = MappingProxyType(
         "stdout_too_large": AIStatus.INVALID_OUTPUT,
     }
 )
+
+
+def _used_model(model: str | None, usage: object) -> str | None:
+    """Nome em `modelUsage`, se houver um so. Apelido atendido por outra familia e recusado."""
+    used = [key for key in usage if isinstance(key, str)] if isinstance(usage, dict) else []
+    if model in CLAUDE_ALIASES:
+        family = [key for key in used if key.startswith(f"claude-{model}-")]
+        if used and not family:
+            raise ConnectorError(AIStatus.UNAVAILABLE, model_unavailable=model)
+        used = family
+    names = [key for key in used if MODEL_NAME.fullmatch(key)]
+    return names[0] if len(names) == 1 else None
 
 
 def _never() -> bool:

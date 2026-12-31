@@ -93,6 +93,7 @@ HTTP_ERRORS = {
     "ai_login_in_progress": (409, "Já há um login em andamento."),
     "ai_login_disabled": (409, "O login do Claude pelo app está desligado neste PC."),
     "ai_login_not_pending": (409, "Este login não está mais esperando um código."),
+    "ai_model_invalid": (400, "Este modelo não está na lista. Atualize a tela."),
 }
 
 BASE_MINUTES_COLUMNS = [
@@ -283,9 +284,13 @@ def _base_schema() -> str:
         and "provider_experimental" not in line
         and "minutes_skip_reason" not in line
         and "from_previous_transcript" not in line
+        and "model_requested" not in line
+        and "model_reported" not in line
+        and "model_stamp" not in line
+        and "minutes_skip_model" not in line
     ]
     # "requested_provider" tambem tira `meetings.minutes_requested_provider` (D14).
-    assert len(kept) == len(lines) - 6
+    assert len(kept) == len(lines) - 10
     base = "\n".join(kept)
     unseen = "    result_unseen INTEGER NOT NULL DEFAULT 0,\n);"
     assert unseen in base
@@ -339,6 +344,9 @@ def test_migration_is_additive_and_idempotent(tmp_path: Path) -> None:
             "fallback_reason",
             "provider_experimental",
             "from_previous_transcript",
+            "model_requested",
+            "model_reported",
+            "model_stamp",
         ]
         after = [tuple(r) for r in conn.execute("SELECT * FROM minutes").fetchall()]
         tables = {
@@ -348,7 +356,7 @@ def test_migration_is_additive_and_idempotent(tmp_path: Path) -> None:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("SELECT COUNT(*) FROM ai_settings").fetchone()[0] == 0
     assert [row[:7] for row in after] == before
-    assert [row[7:] for row in after] == [(None, None, 0, 0)]
+    assert [row[7:] for row in after] == [(None, None, 0, 0, None, None, None)]
     assert {"ai_settings", "ai_provider_status"} <= tables
     assert "ai_settings" not in TABLES and "ai_provider_status" not in TABLES
 

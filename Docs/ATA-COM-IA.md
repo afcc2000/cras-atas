@@ -107,7 +107,7 @@ Por padrão, o login do Claude pelo app fica **desligado** (`CRAS_AI_CLAUDE_LOGI
 
 1. Confira a versão no terminal com `claude --version`. O login pelo app exige exatamente o Claude Code `2.1.332`.
 2. No `.env` do PC, adicione `CRAS_AI_CLAUDE_LOGIN=true` e reinicie o app.
-3. Para usar também pelo celular pareado, ative junto as condições do [controle pelo celular pareado](#controle-pelo-celular-pareado) (`CRAS_AI_REMOTE_CONTROL=true`, pareamento, HTTPS e mesma origem).
+3. O login do Claude ligado também vale no celular pareado, nas condições do [controle pelo celular pareado](#controle-pelo-celular-pareado) (controle ativo, que é o padrão, pareamento, HTTPS e mesma origem). Para deixá-lo só no PC, use `CRAS_AI_REMOTE_CONTROL=false`.
 
 **Passo a passo até testar:**
 
@@ -141,7 +141,7 @@ O login do Claude vence de tempos em tempos e precisa ser refeito.
 Com reuniões fictícias e sem registrar conta, código, endereço ou token:
 
 1. Antes do primeiro login, no PC, rode `codex login status` e confira que o teste de isolamento do `codex app-server` (passo zero da §8.4 do plano) foi registrado.
-2. No PC, no `.env`, configure `CRAS_AI_REMOTE_CONTROL=true` e `CRAS_ACCESS_TOKEN`. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
+2. No PC, confira que o `.env` não tem `CRAS_AI_REMOTE_CONTROL=false` e que `CRAS_ACCESS_TOKEN` existe. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
 3. No ChatGPT, ative o login por código na segurança da conta.
 4. No celular real, pelo endereço `https` do PC, abra a aba "Ajustes" e toque em **Entrar no ChatGPT**. Digite o código na página oficial do ChatGPT.
 5. Espere "Conta conectada. Falta ligar." e toque em **Verificar**, **Ligar**, **Testar** e gere a ata de uma reunião fictícia.
@@ -150,19 +150,23 @@ Com reuniões fictícias e sem registrar conta, código, endereço ou token:
 
 ## Controle pelo celular pareado
 
-Por padrão, o celular pareado só vê o estado, gera atas e desliga. Para ele também **verificar**, **ligar** e **testar**, ative no `.env` do PC:
+O controle pelo celular vem ligado: o celular pareado vê o estado, gera atas, desliga e também **verifica**, **liga** e **testa**, sem ativar nada no PC, quando as condições abaixo valem.
+
+Para o celular só ver, gerar e desligar, coloque no `.env` do PC:
 
 ```
-CRAS_AI_REMOTE_CONTROL=true
+CRAS_AI_REMOTE_CONTROL=false
 ```
 
-Reinicie o app no PC. Para voltar ao padrão, use `CRAS_AI_REMOTE_CONTROL=false` no `.env` e reinicie o app; o celular volta a só ver, gerar e desligar. Sem a flag, ligar pelo celular mostra um dos motivos abaixo.
+Reinicie o app no PC. Para voltar ao padrão, apague a linha ou use `CRAS_AI_REMOTE_CONTROL=true` e reinicie o app. Linha vazia vale o padrão (ligado); qualquer outro valor que não seja `true`, `1`, `yes` ou `on` desliga. Quem já tem um `.env` com `CRAS_AI_REMOTE_CONTROL=false` (o arquivo de exemplo antigo trazia essa linha) continua desligado até mudar. Quando uma condição falta, ligar pelo celular mostra um dos motivos abaixo.
+
+**Atenção:** com um provedor liberado, quem estiver com um aparelho pareado e desbloqueado pode ligar a IA, aceitar o aviso e, se o PC não tiver uma sessão válida, entrar no ChatGPT com outra conta, para onde vão as próximas reuniões. Pareie só aparelhos seus. Se isso não serve para você, use `false`. Se perder um aparelho, veja [Celular perdido ou roubado](#celular-perdido-ou-roubado).
 
 ### As seis condições
 
 Ligar, verificar e testar pelo celular só funcionam quando as seis condições valem ao mesmo tempo:
 
-1. **Ativado no PC:** `CRAS_AI_REMOTE_CONTROL=true` no `.env` do PC e o app reiniciado.
+1. **Ativado no PC:** o controle vem ativado; só `CRAS_AI_REMOTE_CONTROL=false` (ou outro valor que não seja sim) no `.env` do PC desativa, depois de reiniciar o app.
 2. **Sessão pareada:** o celular está pareado e com sessão válida; o pareamento exige `CRAS_ACCESS_TOKEN` configurado no PC.
 3. **HTTPS:** a página é aberta pelo endereço `https` do PC (o Tailscale Serve). O HTTP da rede local não serve.
 4. **Mesma origem:** a página e a API usam o mesmo endereço, e o navegador envia `Sec-Fetch-Site: same-origin`.
@@ -205,7 +209,7 @@ Sem um motivo reconhecido, aparece o aviso antigo: `Faça isso no PC: ligar, ver
 
 Depois desta fatia, com reuniões fictícias e sem registrar endereço ou token:
 
-1. No PC, no `.env`, configure `CRAS_AI_REMOTE_CONTROL=true` e `CRAS_ACCESS_TOKEN`.
+1. No PC, confira que o `.env` não tem `CRAS_AI_REMOTE_CONTROL=false` e que `CRAS_ACCESS_TOKEN` existe (o `start-local.ps1 -ExposeTailscale` cria o token se faltar).
 2. Inicie o app no PC com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -ExposeTailscale`.
 3. No celular real, abra o endereço `https` do PC e conclua o pareamento.
 4. Na aba "Ajustes", toque em **Verificar**, **Ligar**, **Testar**, gere a ata de uma reunião fictícia e toque em **Desligar**.
@@ -255,6 +259,22 @@ As próximas reuniões ficam só com a transcrição, sem ata. As atas feitas em
 - **Não foi medido:** a qualidade das atas. Faltam as metas da D9 e a leitura às cegas pela QA.
 
 `ready` continua exigindo a avaliação completa (D9), com as três rodadas do [roteiro](#roteiro-de-avaliação-etapa-manual-do-dono-do-pc). O teste não aprova nenhum provedor.
+
+## Modelo da ata
+
+No cartão do Claude, na aba "Ajustes", dá para escolher o modelo que escreve as próximas atas. A escolha vale para o processamento de reuniões novas, para gerar de novo e para "Testar conexão", e continua valendo depois de reiniciar o app. As atas já escritas não mudam.
+
+- **Padrão da conta:** é o começo. O app não pede nenhum modelo, e quem decide é o programa oficial, conforme a sua conta.
+- **Opções:** `opus`, `sonnet` e `haiku`, somente com o [teste experimental](#teste-experimental) na versão aceita do Claude Code (`2.1.332`). Fora disso, não há lista para escolher.
+- **Quem pode trocar:** o próprio PC e o celular pareado, nas condições do [controle pelo celular pareado](#controle-pelo-celular-pareado).
+- **Arquivo de configuração:** `CRAS_AI_CLAUDE_MODEL` ou `CRAS_AI_CHATGPT_MODEL` preenchido no `.env` do PC vale no lugar da escolha, e a tela não deixa trocar. O valor não aparece em Ajustes, erro nem log; a ata gerada registra o modelo pedido. Com um desses valores preenchido, o teste experimental daquele provedor não fica disponível.
+- **ChatGPT:** O ChatGPT não tem escolha de modelo na tela.
+
+**Modelo indisponível.** Se a conta não atender o modelo pedido, a ata não é gerada: a transcrição fica salva, uma ata anterior continua como estava e o estado da conexão do provedor não muda. O app não troca de modelo sozinho nem tenta de novo; escolha outro modelo ou volte ao "Padrão da conta".
+
+**O que a ata registra:** o modelo pedido (o nome escolhido, o do `.env` ou `default`, quando é o padrão) e o nome que o programa informou ter usado, quando ele informa um só.
+
+**Conferência no PC (PA-7).** A escolha ainda não foi validada com conta real. O dono do PC confere, só com transcrição fictícia: gerar com cada opção que for usar, conferir o nome no rótulo da ata e, se a conta recusar uma opção, conferir se a mensagem é a de modelo indisponível.
 
 ## Na tela
 

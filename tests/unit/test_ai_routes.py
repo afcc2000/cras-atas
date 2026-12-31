@@ -61,6 +61,7 @@ GOOD_ANSWER = {
     "action_items": [],
 }
 PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version", "can_login"}
+PROVIDER_KEYS |= {"model", "model_options", "model_managed_by_env", "model_unavailable"}
 STATE_KEYS = {
     "active_provider",
     "managed_by_env",
@@ -432,6 +433,7 @@ MANAGE_ACTIONS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/v1/ai/chatgpt/check", None),
     ("POST", "/api/v1/ai/claude/test", None),
     ("PUT", "/api/v1/ai/active", _consent("claude")),
+    ("PUT", "/api/v1/ai/claude/model", {"model": None}),
 ]
 
 NOT_PC: list[tuple[str, str, tuple[str, int], dict[str, str]]] = [
@@ -480,7 +482,7 @@ def test_manage_actions_are_pc_only(tmp_path: Path, access_token: str) -> None:
 
 def test_paired_phone_reads_and_turns_off_but_cannot_manage(tmp_path: Path) -> None:
     token = secrets.token_hex(32)
-    app = _app(tmp_path, access_token=token)
+    app = _app(tmp_path, access_token=token, ai_remote_control=False)
     pc = TestClient(app, base_url=LOCAL_BASE, client=LOOPBACK, headers=PC_HEADER)
     assert pc.post("/api/v1/auth/pair", json={"token": token}).status_code == 200
     assert pc.put("/api/v1/ai/active", json=_consent("claude")).status_code == 200
@@ -865,7 +867,9 @@ def test_paired_phone_cannot_manage_experimental(tmp_path: Path) -> None:
     from cras_atas.services.ai.contracts import AI_EXPERIMENTAL_CONSENT_VERSION
 
     token = secrets.token_hex(32)
-    settings = _settings(tmp_path, access_token=token, ai_experimental=True)
+    settings = _settings(
+        tmp_path, access_token=token, ai_experimental=True, ai_remote_control=False
+    )
     fakes = {p: FakeConnector(p) for p in AI_PROVIDERS}
     app = create_app(
         settings,
@@ -1202,7 +1206,6 @@ def _paired(
 
 def _remote_app(tmp_path: Path, **kwargs: Any) -> tuple[FastAPI, str]:
     token = kwargs.pop("access_token", secrets.token_hex(32))
-    kwargs.setdefault("ai_remote_control", True)
     return _app(tmp_path, access_token=token, **kwargs), token
 
 
@@ -1214,10 +1217,10 @@ def _assert_untouched(app: FastAPI) -> None:
 
 @pytest.mark.parametrize(
     "flag",
-    [{}, {"ai_remote_control": False}, {"ai_remote_control": "talvez"}],
-    ids=["ausente", "false", "invalido"],
+    [{"ai_remote_control": False}, {"ai_remote_control": "talvez"}],
+    ids=["false", "invalido"],
 )
-def test_remote_control_is_closed_by_default(tmp_path: Path, flag: dict[str, Any]) -> None:
+def test_remote_control_closed_when_disabled(tmp_path: Path, flag: dict[str, Any]) -> None:
     token = secrets.token_hex(32)
     app = _app(tmp_path, access_token=token, **flag)
     phone = _paired(app, token)

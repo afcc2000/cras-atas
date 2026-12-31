@@ -69,7 +69,9 @@ from cras_atas.services.ai.contracts import (
     ExperimentalProfile,
     MinutesConnector,
     ProviderProfile,
+    model_options,
     resolve_profiles,
+    stored_model_name,
 )
 from cras_atas.services.ai.settings import (
     AIProviderOut,
@@ -78,6 +80,7 @@ from cras_atas.services.ai.settings import (
     can_login,
     expected_consent_version,
     is_usable,
+    model_fields,
     profile_availability,
     read_engine,
 )
@@ -109,6 +112,9 @@ logger = logging.getLogger(f"{LOGGER_NAME}.ai")
 
 StopReason = Literal["turned_off", "cancelled", "shutdown"]
 CallKind = Literal["generate", "check", "test", "login"]
+
+
+ModelSource = Literal["default", "app", "env"]
 
 
 class _GenerationEpoch(int):
@@ -365,6 +371,10 @@ class AiRuntime:
         if self._slot.acquire(timeout=max(0.0, end - time.monotonic())):
             self._slot.release()
 
+    def set_model_choice(self, provider: AIProvider, model: str | None) -> None:
+        """Vale para a proxima geracao; `None` volta ao padrao da conta."""
+        self._db.set_ai_model_choice(provider, model)
+
     # --- Chamadas ------------------------------------------------------------------------
 
     def generate(
@@ -476,9 +486,14 @@ class AiRuntime:
                 self._last_test = now
             try:
                 read = self._next_read()
-                code = self._run_test(
+                code, unavailable = self._run_test(
                     call, ai_provider, snapshot, deadline=now + self._test_timeout()
                 )
+                if unavailable is not None:
+                    # O modelo falhou, nao a conta: o estado salvo do provedor nao muda.
+                    return self._provider_out(
+                        ai_provider, code, snapshot, now_iso(), model_unavailable=unavailable
+                    )
                 return self._record(ai_provider, code, snapshot, read)
             finally:
                 self._slot.release()
@@ -737,10 +752,31 @@ class AiRuntime:
             raise ValueError("provedor de IA desconhecido")
         return value  # type: ignore[return-value]
 
+    def _model_for(
+        self, provider: AIProvider, profiles: Mapping[AIProvider, ProviderProfile]
+    ) -> tuple[str | None, ModelSource]:
+        """Modelo desta chamada: `.env`, escolha salva (so Claude) ou padrao da conta."""
+        raw = (
+            self._settings.ai_claude_model
+            if provider == "claude"
+            else self._settings.ai_chatgpt_model
+        )
+        if raw.strip():
+            return raw.strip(), "env"
+        if provider != "claude":
+            return None, "default"
+        choice = self._db.get_ai_model_choice(provider)
+        if choice is None:
+            return None, "default"
+        if choice not in model_options(profiles, provider):
+            raise ConnectorError(AIStatus.UNAVAILABLE, model_unavailable=choice[:64])
+        return choice, "app"
+
     def _connector(
         self,
         provider: AIProvider,
         profiles: Mapping[AIProvider, ProviderProfile],
+        app_model: str | None = None,
     ) -> MinutesConnector:
         profile = profiles.get(provider)
         if provider == "claude":
@@ -758,7 +794,7 @@ class AiRuntime:
                 return CliConnector(
                     provider,
                     cli_path=connector._cli_path,
-                    model=configured_model or connector._model,
+                    model=configured_model or app_model or connector._model,
                     profile=profile,
                     command_prefix=connector._prefix,
                     work_parent=connector._work_parent,
@@ -768,7 +804,7 @@ class AiRuntime:
         return CliConnector(
             provider,
             cli_path=cli_path,
-            model=configured_model,
+            model=configured_model or app_model,
             profile=profile,
         )
 
@@ -838,9 +874,13 @@ class AiRuntime:
         failure: ConnectorError | None = None
         result: MinutesOut | None = None
         read = self._next_read()
+        source: ModelSource = "default"
+        connector: MinutesConnector | None = None
         try:
+            name, source = self._model_for(provider, profiles)
+            connector = self._connector(provider, profiles, name if source == "app" else None)
             result = minutes_ai.generate(
-                self._connector(provider, profiles),
+                connector,
                 meeting,
                 speakers,
                 segments,
@@ -856,13 +896,23 @@ class AiRuntime:
         # Parado durante a chamada: a resposta, se veio, e descartada.
         self._raise_if_stopped(call, cancelled)
         if failure is not None:
-            self._save_status(provider, failure.code, read)
+            if failure.model_unavailable is None:
+                self._save_status(provider, failure.code, read)
+            elif source == "env":  # o valor do `.env` nunca sai
+                failure = ConnectorError(failure.code, model_unavailable="env")
             raise failure from None
         if result is None:  # conector cancelou sem pedido de parada: nao gravar
             raise AiCancelledError
         self._save_status(provider, AIStatus.CONNECTED, read)
         experimental = profile_availability(profiles, provider) == AIAvailability.EXPERIMENTAL
-        return result.model_copy(update={"provider_experimental": experimental})
+        model = getattr(connector, "_model", None)
+        return result.model_copy(
+            update={
+                "provider_experimental": experimental,
+                "model_requested": stored_model_name(model) if model else "default",
+                "model_reported": getattr(connector, "reported_model", None),
+            }
+        )
 
     def _run_test(
         self,
@@ -871,12 +921,16 @@ class AiRuntime:
         profiles: Mapping[AIProvider, ProviderProfile],
         *,
         deadline: float,
-    ) -> AIStatus:
+    ) -> tuple[AIStatus, str | None]:
+        """`(codigo, modelo indisponivel)`."""
         meeting, speakers, segments = _test_request()
         code = AIStatus.CONNECTED
+        unavailable: str | None = None
+        source: ModelSource = "default"
         try:
+            name, source = self._model_for(provider, profiles)
             minutes_ai.generate(
-                self._connector(provider, profiles),
+                self._connector(provider, profiles, name if source == "app" else None),
                 meeting,
                 speakers,
                 segments,
@@ -885,15 +939,18 @@ class AiRuntime:
             )
         except ConnectorError as exc:
             code = exc.code
+            unavailable = exc.model_unavailable
         except AiCancelledError:
             code = AIStatus.UNKNOWN
         except Exception:
             code = AIStatus.UNAVAILABLE
         if call.reason == "turned_off":
-            return AIStatus.TURNED_OFF
+            return AIStatus.TURNED_OFF, None
         if call.reason is not None:
-            return AIStatus.UNKNOWN
-        return code
+            return AIStatus.UNKNOWN, None
+        if unavailable is not None and source == "env":
+            unavailable = "env"
+        return code, unavailable
 
     def _next_read(self) -> int:
         """Numero de uma leitura da conta: antes de rodar o CLI ou no fim do login."""
@@ -958,6 +1015,17 @@ class AiRuntime:
             if old:
                 code = saved.status if saved is not None else AIStatus.UNKNOWN
         checked_at = saved.checked_at if saved is not None else now_iso()
+        return self._provider_out(provider, code, profiles, checked_at)
+
+    def _provider_out(
+        self,
+        provider: AIProvider,
+        code: AIStatus,
+        profiles: Mapping[AIProvider, ProviderProfile],
+        checked_at: str,
+        *,
+        model_unavailable: str | None = None,
+    ) -> AIProviderOut:
         return AIProviderOut(
             id=provider,
             availability=profile_availability(profiles, provider),
@@ -965,6 +1033,8 @@ class AiRuntime:
             checked_at=checked_at,
             consent_version=expected_consent_version(profiles, provider),
             can_login=can_login(self._settings, provider),
+            model_unavailable=model_unavailable,
+            **model_fields(self._settings, self._db, profiles, provider),
         )
 
 

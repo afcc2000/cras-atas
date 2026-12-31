@@ -38,6 +38,8 @@ SAFE_FIELDS = frozenset(
         "status",
         "duration_ms",
         "model",
+        "model_source",
+        "model_unavailable",
         "provider",
         "error_code",
         "count",
