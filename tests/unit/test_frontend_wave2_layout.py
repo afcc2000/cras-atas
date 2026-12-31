@@ -110,11 +110,10 @@ def test_render_meeting_main_puts_minutes_first_then_three_closed_accordions():
     _assert_in_order(main, (
         "container.append(meetingHeader(meeting, { minutes: detail.minutes }));",
         'if (meeting.status !== "completed") {',
-        "container.append(renderProcessingCard(meeting, handlers));",
+        "const processingCard = renderProcessingCard(meeting, handlers);",
+        "container.append(processingCard);",
         "return;",
-        'className: "delivery-surface"',
-        'attrs: { id: "entrega", "aria-label": "Ata da reunião" }',
-        "renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript });",
+        "renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript, health });",
         "deliveryNode,",
         'el("div", { className: "support-section" }',
         'supportCard("apoio-participantes"',
@@ -148,7 +147,7 @@ def test_advanced_options_hold_reprocess_regenerate_and_danger_footer():
     _assert_in_order(main, (
         "const advanced = [reprocessWithEngine(meeting, handlers, { health })];",
         "if (detail.minutes) {",
-        'text: "Gerar ata novamente"',
+        "text: REGENERATE_BUTTON_LABEL",
         "handlers.onRegenerate(event.currentTarget)",
         'el("div", { className: "danger-footer" }',
         'className: "btn-tertiary-danger"',
@@ -247,7 +246,8 @@ def test_export_feedback_messages_have_no_format_jargon():
         '"Compartilhamento nativo indisponível neste navegador; o texto da ata foi copiado."'
         in export
     )
-    assert "triggerMarkdownDownload(markdown, `${title}.md`);" in export
+    assert "const filename = hasMinutes ? `${title}.md` : `transcricao-${title}.md`;" in export
+    assert "triggerMarkdownDownload(markdown, filename);" in export
     assert "Arquivo .md gerado." not in APP_JS
     visible = [
         literal for literal in _string_literals(export)

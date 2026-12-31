@@ -50,7 +50,7 @@ TITLE_EXCEPTION = (
     "e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, "
     "não as da reunião."
 )
-# N9, N10, T2, T4 e T6: textos da tela, iguais nos dois provedores.
+# N9, N10, T2 e T4: textos da tela, iguais nos dois provedores.
 SCREEN = (
     "Conferi a opção de treino da minha conta",
     '"Agora não"',
@@ -58,12 +58,11 @@ SCREEN = (
     "`Gerada no PC`",
     "`, editada por você`",
     "Confira com a transcrição antes de compartilhar",
-    '"Gerar com o motor local"',
 )
 
 
 def _provider_statements(path: str, provider: dict[str, str]) -> list[str]:
-    """N1, N2 e N8 (e T1, T2, T3, T5 no guia) com o nome ou a empresa do provedor."""
+    """N1, N2 e N8 (e T1, T2, D14, T5 no guia) com o nome ou a empresa do provedor."""
     name, company = provider["name"], provider["company"]
     statements = [
         "O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC "
@@ -75,7 +74,7 @@ def _provider_statements(path: str, provider: dict[str, str]) -> list[str]:
         statements += [
             f"O texto desta reunião será enviado à {company} para escrever a ata",
             f"`Gerada por {name}`",
-            f"Gerada no PC. O {name} não respondeu: <motivo>",
+            f"A ata não foi gerada. O {name} não respondeu: <motivo>. A transcrição está salva.",
             f"Seu texto será substituído por uma ata nova do {name}. "
             "Se a IA falhar, seu texto fica como está.",
         ]
@@ -324,3 +323,21 @@ def test_docs_describe_chatgpt_login() -> None:
     readme = texts[README]
     assert "login por código" in readme
     assert "não guarda token" in readme
+
+
+def test_docs_describe_ai_only_minutes() -> None:
+    """D14 (N2; RF-18, RF-19): sem IA conectada só há transcrição, sem motor local de reserva."""
+    guide = _flat((ROOT / GUIDE).read_text(encoding="utf-8"))
+    privacy = _flat((ROOT / PRIVACY).read_text(encoding="utf-8"))
+    readme = _flat((ROOT / README).read_text(encoding="utf-8"))
+
+    assert "Gerar com o motor local" not in guide
+    assert "Sem ela, a ata é escrita no próprio PC" not in guide
+    assert "A próxima ata é escrita no PC" not in guide
+    assert "Sem ela, as reuniões ficam só com a transcrição, sem ata." in guide
+    assert "As próximas reuniões ficam só com a transcrição, sem ata." in guide
+    assert "A ata não foi gerada porque a IA foi desligada. A transcrição está salva." in guide
+    assert "Transcrição pronta. A ata só é gerada com IA, e nenhuma está conectada." in guide
+    assert "Sem IA conectada, o app gera apenas a transcrição, sem ata" in privacy
+    assert "Sem IA conectada, o app faz apenas a transcrição, sem gerar ata" in readme
+    assert "Sem IA conectada, as reuniões ficam só com a transcrição, sem ata." in readme

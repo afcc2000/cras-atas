@@ -115,7 +115,7 @@ def test_server_buttons_are_marked_and_local_ones_are_free():
         (card, 'text: "Excluir definitivamente"', 1),
         (VIEWS_JS, 'id: "btn-reprocess-confirm"', 1),
         (VIEWS_JS, 'text: "Salvar nomes"', 1),
-        (VIEWS_JS, 'text: "Gerar ata novamente"', 1),
+        (VIEWS_JS, "text: REGENERATE_BUTTON_LABEL", 1),
         (VIEWS_JS, 'text: "Excluir definitivamente"', 2),
         (VIEWS_JS, 'id: "btn-save-minutes"', 1),
         (VIEWS_JS, 'text: "Gerar ata"', 1),

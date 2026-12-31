@@ -313,7 +313,7 @@ VIEW_HINTS = {
     ),
     "speakers-offline-hint": ("function speakersForm(", 'text: "Salvar nomes"', None),
     "advanced-offline-hint": (
-        "export function renderMeetingMain(", 'text: "Gerar ata novamente"', None
+        "export function renderMeetingMain(", "text: REGENERATE_BUTTON_LABEL", None
     ),
     "editor-offline-hint": ("function minutesEditor(", 'id: "btn-save-minutes"', None),
     "delivery-offline-hint": (

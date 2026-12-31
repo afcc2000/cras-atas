@@ -110,12 +110,12 @@ Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de
 - A tela mostra "Em teste — qualidade não avaliada" e o aviso ao ligar ganha um item sobre isso. O aceite é próprio do teste: não vale para o uso oficial, nem o contrário.
 - O que sai do PC é o mesmo descrito acima, para a mesma empresa. Use só reuniões fictícias.
 - Só funcionam as versões exatas Claude Code `2.1.332` e Codex CLI `0.180.0`. Outra versão fica bloqueada.
-- Para desligar, toque em "Desligar" ou volte para `CRAS_AI_EXPERIMENTAL=false` e reinicie o app. A próxima ata é escrita no PC; as atas feitas em teste continuam no PC, com o rótulo.
+- Para desligar, toque em "Desligar" ou volte para `CRAS_AI_EXPERIMENTAL=false` e reinicie o app. As próximas reuniões ficam só com a transcrição, sem ata; as atas feitas em teste continuam no PC, com o rótulo.
 - `ready` continua exigindo a avaliação completa (D9). O teste não aprova nenhum provedor.
 
 ### Provedor de LLM opcional
 
-O gerador padrão de atas é local. Se o operador configurar um serviço LLM externo, deve habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true` e configurar o provedor. Nesse modo, texto da transcrição e contexto necessário à geração da ata podem ser enviados ao serviço escolhido. A política de privacidade, retenção, localização e segurança desse provedor é separada e deve ser avaliada pelo operador antes de habilitar a integração. Não habilite o modo externo para dados confidenciais sem autorização e avaliação adequadas. Este modo é separado da ata com IA: com `CRAS_MINUTES_PROVIDER=openai_compatible` no `.env`, é ele que vale, e a aba "Ajustes" não liga o Claude nem o ChatGPT.
+Sem IA conectada, o app gera apenas a transcrição, sem ata (e uma falha da IA não gera ata de reserva; atas antigas ficam salvas). Se o operador configurar um serviço LLM externo, deve habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true` e configurar o provedor. Nesse modo, texto da transcrição e contexto necessário à geração da ata podem ser enviados ao serviço escolhido. A política de privacidade, retenção, localização e segurança desse provedor é separada e deve ser avaliada pelo operador antes de habilitar a integração. Não habilite o modo externo para dados confidenciais sem autorização e avaliação adequadas. Este modo é separado da ata com IA: com `CRAS_MINUTES_PROVIDER=openai_compatible` no `.env`, é ele que vale, e a aba "Ajustes" não liga o Claude nem o ChatGPT.
 
 `CRAS_LLM_API_KEY` e `CRAS_ACCESS_TOKEN` são segredos de configuração local. Não os inclua em código, issues, commits, capturas de tela ou mensagens.
 
