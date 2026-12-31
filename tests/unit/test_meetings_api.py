@@ -47,6 +47,7 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 from cras_atas.services.asr import ASRError, ASRModelUnavailableError
+from cras_atas.services.minutes import LocalExtractiveMinutesGenerator
 from cras_atas.services.worker import (
     ASR_FAILED_MESSAGE,
     ASR_MODEL_UNAVAILABLE_MESSAGE,
@@ -507,7 +508,7 @@ def test_no_speech_fails_without_losing_audio_and_can_be_reprocessed_or_deleted(
             assert _db(client).get_meeting_record(meeting_id) is None
 
 
-def test_no_speech_reprocess_clears_previous_minutes_and_segments(
+def test_no_speech_reprocess_keeps_previous_minutes_and_segments(
     make_app: Callable[..., FastAPI], tone_wav: Path
 ) -> None:
     asr = FakeASR(ACTION_SEGMENTS)
@@ -522,6 +523,7 @@ def test_no_speech_reprocess_clears_previous_minutes_and_segments(
         assert record is not None
         audio_path = Path(record["audio_path"])
         original_audio = audio_path.read_bytes()
+        before = client.get(f"{API}/{meeting_id}").json()
 
         asr.segments = []
         response = client.post(f"{API}/{meeting_id}/reprocess")
@@ -531,8 +533,10 @@ def test_no_speech_reprocess_clears_previous_minutes_and_segments(
 
     assert final["status"] == "failed"
     assert final["error_code"] == "no_speech_detected"
-    assert detail["minutes"] is None
-    assert detail["segments"] == []
+    # D14.5: nada e apagado; a ata fica marcada como da transcricao anterior.
+    assert detail["minutes"]["summary"] == before["minutes"]["summary"]
+    assert detail["minutes"]["from_previous_transcript"] is True
+    assert detail["segments"] == before["segments"]
     assert audio_path.is_file()
     assert audio_path.read_bytes() == original_audio
     assert diarizer.calls == 1
@@ -621,7 +625,9 @@ def test_status_processing_failure_marks_failed_without_leaking_details(
 def test_speaker_rename_propagates_to_segments_minutes_and_export(
     make_app: Callable[..., FastAPI], tone_wav: Path
 ) -> None:
-    app = make_app(asr=FakeASR(ACTION_SEGMENTS), minutes_generator=None)
+    app = make_app(
+        asr=FakeASR(ACTION_SEGMENTS), minutes_generator=LocalExtractiveMinutesGenerator()
+    )
     with TestClient(app) as client:
         meeting_id = create_completed(client, tone_wav)
         before = client.get(f"{API}/{meeting_id}").json()

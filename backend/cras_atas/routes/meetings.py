@@ -56,11 +56,15 @@ from cras_atas.schemas import (
 )
 from cras_atas.services.ai.contracts import AiBusyError, AiCancelledError, ConnectorError
 from cras_atas.services.ai.runtime import AiRuntime
+from cras_atas.services.ai.settings import is_managed_by_env
 from cras_atas.services.audio import AudioValidationError, save_uploaded_audio
 from cras_atas.services.export import (
     render_minutes_json,
     render_minutes_markdown,
+    render_transcript_json,
+    render_transcript_markdown,
     safe_export_filename,
+    safe_transcript_filename,
 )
 from cras_atas.services.worker import MeetingWorker
 
@@ -345,65 +349,79 @@ def regenerate_minutes(
     response: Response,
     payload: Annotated[MinutesRegenerateRequest | None, Body()] = None,
 ) -> MinutesRegenerateResponse:
-    """RF-08: regenera a ata da transcricao existente; `409` se houver edicoes sem `force`.
+    """RF-08: gera a ata da transcricao existente, so com IA (D14); `409` sem IA ou se
+    houver edicoes sem `force`.
 
-    Plano 4.7 (B2): as checagens de hoje vem primeiro, na mesma ordem. Depois, nesta ordem:
-    motor e `epoch` (`engine: "active"`), impressao da ata e so entao a leitura dos dados que
-    vao para o gerador. A gravacao confere a impressao (`409 minutes_changed`) e, com IA, o
-    `epoch` (IA desligada no meio segue a linha "Falhou" com `turned_off`)."""
+    Plano 4.7 (B2): motor, checagens, impressao da ata e so entao a leitura dos dados que vao
+    para o gerador. A gravacao confere a impressao (`409 minutes_changed`) e, com IA, o
+    `epoch`. Falha com ata: ela fica (`kept`). Falha sem ata: so o motivo (`not_generated`)."""
     db = _db(request)
     worker = _worker(request)
     force = payload.force if payload is not None else False
-    engine = payload.engine if payload is not None else "active"
-    _check_regenerable(db.get_meeting_detail(meeting_id), worker, meeting_id, force)
-
     runtime = _ai_runtime(request)
-    ai = worker.ai_engine(runtime) if engine == "active" else None
+    engine = worker.minutes_engine(runtime)
+    connected = engine is not None
+    _check_regenerable(db.get_meeting_detail(meeting_id), worker, meeting_id, force, connected)
+
     fingerprint = db.get_minutes_fingerprint(meeting_id)
     if fingerprint is None:
         raise _not_found()
-    detail = _check_regenerable(db.get_meeting_detail(meeting_id), worker, meeting_id, force)
+    detail = _check_regenerable(
+        db.get_meeting_detail(meeting_id), worker, meeting_id, force, connected
+    )
+    assert engine is not None  # noqa: S101 - sem motor, a checagem acima ja respondeu 409
 
-    outcome: Literal["replaced", "kept"] = "replaced"
-    ai_error: AIStatus | None = None
-    if ai is None or runtime is None:
-        generator = worker.local_minutes_generator if engine == "local" else (
-            worker.minutes_generator
+    requested: MinutesProvider | None = None
+    result: MinutesOut | AIStatus
+    if engine.generator is None:
+        assert engine.ai is not None and runtime is not None  # noqa: S101
+        requested, epoch = engine.ai
+        result = _regenerate_with_ai(
+            db, runtime, meeting_id, detail, requested, epoch, fingerprint
         )
-        generated = generator.generate(detail.meeting, detail.speakers, detail.segments)
-        minutes = _replace_minutes(db, meeting_id, generated, fingerprint)
     else:
-        provider, epoch = ai
-        result = _regenerate_with_ai(db, runtime, meeting_id, detail, provider, epoch, fingerprint)
-        if isinstance(result, MinutesOut):
-            minutes = result
+        if is_managed_by_env(worker.settings):
+            requested = MinutesProvider.OPENAI_COMPATIBLE
+        try:
+            generated = engine.generator.generate(
+                detail.meeting, detail.speakers, detail.segments
+            )
+        except ConnectorError as exc:
+            result = exc.code
+        except Exception:
+            _log_unexpected(meeting_id, requested)
+            result = AIStatus.UNAVAILABLE
         else:
-            ai_error = result
-            current = detail.minutes
-            if current is not None and (
-                current.is_edited or current.provider != MinutesProvider.LOCAL_EXTRACTIVE
-            ):
-                # Ata de IA ou editada: a falha nao troca o texto. Nada e gravado.
-                outcome, minutes = "kept", _kept_minutes(db, meeting_id, current, fingerprint)
-            else:
-                local = worker.local_minutes_generator.generate(
-                    detail.meeting, detail.speakers, detail.segments
-                )
-                fallback = local.model_copy(
-                    update={"requested_provider": provider, "fallback_reason": ai_error}
-                )
-                minutes = _replace_minutes(db, meeting_id, fallback, fingerprint)
+            result = _replace_minutes(db, meeting_id, generated, fingerprint)
+
+    outcome: Literal["replaced", "kept", "not_generated"] = "replaced"
+    ai_error: AIStatus | None = None
+    minutes: MinutesOut | None = None
+    if isinstance(result, MinutesOut):
+        minutes = result
+    else:
+        ai_error = result
+        if detail.minutes is not None:
+            outcome, minutes = "kept", _kept_minutes(db, meeting_id, detail.minutes, fingerprint)
+        else:
+            outcome = "not_generated"
+            _save_skip(db, meeting_id, requested, ai_error, fingerprint)
+    provider = minutes.provider if minutes is not None else requested
     log_event(logger, "minutes_regenerated", meeting_id=meeting_id,
-              provider=str(minutes.provider), status=outcome,
+              provider=str(provider) if provider else None, status=outcome,
               error_code=str(ai_error) if ai_error is not None else None)
     _no_store(response)
     return MinutesRegenerateResponse(minutes=minutes, outcome=outcome, ai_error=ai_error)
 
 
 def _check_regenerable(
-    detail: MeetingDetailResponse | None, worker: MeetingWorker, meeting_id: str, force: bool
+    detail: MeetingDetailResponse | None,
+    worker: MeetingWorker,
+    meeting_id: str,
+    force: bool,
+    connected: bool,
 ) -> MeetingDetailResponse:
-    """Checagens de hoje, na mesma ordem: `404`, `already_processing`, `minutes_not_ready` e
+    """Nesta ordem: `404`, `already_processing`, `minutes_not_ready`, `ai_not_connected` e
     `minutes_edited` sem `force`."""
     if detail is None:
         raise _not_found()
@@ -411,9 +429,34 @@ def _check_regenerable(
         raise ApiError(409, ErrorCode.ALREADY_PROCESSING, ALREADY_PROCESSING_MESSAGE)
     if detail.meeting.status != MeetingStatus.COMPLETED or not detail.segments:
         raise ApiError(409, ErrorCode.MINUTES_NOT_READY, MINUTES_NOT_READY_MESSAGE)
+    if not connected:
+        status_code, message = AI_HTTP_ERRORS[ErrorCode.AI_NOT_CONNECTED]
+        raise ApiError(status_code, ErrorCode.AI_NOT_CONNECTED, message)
     if detail.minutes is not None and detail.minutes.is_edited and not force:
         raise ApiError(409, ErrorCode.MINUTES_EDITED, MINUTES_EDITED_MESSAGE)
     return detail
+
+
+def _log_unexpected(meeting_id: str, provider: MinutesProvider | None) -> None:
+    log_event(logger, "minutes_ai_unexpected_error", logging.WARNING, meeting_id=meeting_id,
+              provider=str(provider) if provider else None,
+              error_code=str(AIStatus.UNAVAILABLE))
+
+
+def _save_skip(
+    db: Database,
+    meeting_id: str,
+    requested: MinutesProvider | None,
+    reason: AIStatus,
+    fingerprint: str,
+) -> None:
+    try:
+        saved = db.set_minutes_skip(meeting_id, requested, reason, fingerprint)
+    except MinutesChangedError:
+        status_code, message = AI_HTTP_ERRORS[ErrorCode.MINUTES_CHANGED]
+        raise ApiError(status_code, ErrorCode.MINUTES_CHANGED, message) from None
+    if not saved:
+        raise _not_found()
 
 
 def _regenerate_with_ai(
@@ -446,8 +489,7 @@ def _regenerate_with_ai(
         return exc.code
     except Exception:
         # Erro inesperado da IA nunca vira 500: segue a linha "Falhou". So codigos no log.
-        log_event(logger, "minutes_ai_unexpected_error", logging.WARNING, meeting_id=meeting_id,
-                  provider=str(provider), error_code=str(AIStatus.UNAVAILABLE))
+        _log_unexpected(meeting_id, provider)
         return AIStatus.UNAVAILABLE
     try:
         return _replace_minutes(db, meeting_id, generated, fingerprint, expected_ai_epoch=epoch)
@@ -458,7 +500,7 @@ def _regenerate_with_ai(
 def _kept_minutes(
     db: Database, meeting_id: str, current: MinutesOut, fingerprint: str
 ) -> MinutesOut:
-    """Linhas `kept` (de IA, ou editada com `force`): nada e gravado, mas a resposta so traz a
+    """Linhas `kept` (falha numa reuniao com ata): nada e gravado, mas a resposta so traz a
     ata lida antes da chamada se a impressao ainda for a mesma. Reuniao excluida: `404`.
     Impressao diferente (edicao, renomeacao ou estado durante a chamada): `409 minutes_changed`,
     como nas outras linhas; a tela rele a ata em vez de guardar a versao velha."""
@@ -535,22 +577,31 @@ def export_minutes(
     export_format: Annotated[ExportFormat, Query(alias="format")] = ExportFormat.MARKDOWN,
     include_transcript: bool = False,
 ) -> Response:
-    """RF-09: Markdown limpo (ou JSON) com `Content-Disposition` sanitizado."""
+    """RF-09: Markdown limpo (ou JSON) com `Content-Disposition` sanitizado. Sem ata, exporta
+    a transcricao (D14); sem ata e sem trechos, `404`."""
     detail = _db(request).get_meeting_detail(meeting_id)
     if detail is None:
         raise _not_found()
-    if detail.minutes is None:
+    if detail.minutes is None and not detail.segments:
         raise ApiError(404, ErrorCode.MINUTES_NOT_READY, MINUTES_NOT_READY_MESSAGE)
 
-    args = (detail.meeting, detail.speakers, detail.segments, detail.minutes)
-    if export_format == ExportFormat.JSON:
-        body = render_minutes_json(*args, include_transcript=include_transcript)
-        media_type = "application/json"
-        filename = safe_export_filename(detail.meeting.title, "json")
+    as_json = export_format == ExportFormat.JSON
+    ext = "json" if as_json else "md"
+    media_type = "application/json" if as_json else "text/markdown; charset=utf-8"
+    if detail.minutes is None:
+        render = render_transcript_json if as_json else render_transcript_markdown
+        body = render(detail.meeting, detail.speakers, detail.segments)
+        filename = safe_transcript_filename(detail.meeting.title, ext)
     else:
-        body = render_minutes_markdown(*args, include_transcript=include_transcript)
-        media_type = "text/markdown; charset=utf-8"
-        filename = safe_export_filename(detail.meeting.title, "md")
+        render_minutes = render_minutes_json if as_json else render_minutes_markdown
+        body = render_minutes(
+            detail.meeting,
+            detail.speakers,
+            detail.segments,
+            detail.minutes,
+            include_transcript=include_transcript,
+        )
+        filename = safe_export_filename(detail.meeting.title, ext)
     log_event(logger, "minutes_exported", meeting_id=meeting_id)
     return Response(
         content=body.encode("utf-8"),

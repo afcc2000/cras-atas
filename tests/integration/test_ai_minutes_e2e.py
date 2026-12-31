@@ -40,7 +40,6 @@ from cras_atas.services.ai.contracts import (
 
 API = "/api/v1/meetings"
 AI = "/api/v1/ai"
-LOCAL = "local_extractive"
 PC_HEADERS = {"X-Cras-Local": "1"}
 BASE_URL = "http://127.0.0.1:8420"
 LOOPBACK = ("127.0.0.1", 50000)
@@ -359,15 +358,16 @@ def test_default_install_works_with_network_blocked(
         meeting_id = _upload(client, wav)
         assert _wait_terminal(client, meeting_id) == "completed"
         detail = client.get(f"{API}/{meeting_id}").json()
-        minutes = detail["minutes"]
-        assert minutes["provider"] == LOCAL
-        assert minutes["requested_provider"] is None
-        assert minutes["fallback_reason"] is None
-        assert minutes["summary"]
+        # D14: sem IA nao ha ata; a transcricao abre e exporta.
+        assert detail["minutes"] is None
+        assert detail["minutes_skip_reason"] == "ai_not_connected"
+        assert detail["minutes_requested_provider"] is None
+        assert detail["segments"]
 
         exported = client.get(f"{API}/{meeting_id}/export?format=json")
         assert exported.status_code == 200
-        assert exported.json()["minutes"]["provider"] == LOCAL
+        assert exported.json()["minutes"] is None
+        assert exported.json()["segments"]
 
     assert network_attempts == []
     assert all(fake.records() == [] for fake in fakes.values())
@@ -464,17 +464,16 @@ def test_turn_off_then_generate_is_local(tmp_path: Path) -> None:
 
         second = _upload(client, wav)
         assert _wait_terminal(client, second) == "completed"
-        local = client.get(f"{API}/{second}").json()["minutes"]
-        assert local["provider"] == LOCAL
-        assert local["requested_provider"] is None
-        assert local["fallback_reason"] is None
+        without = client.get(f"{API}/{second}").json()
+        assert without["minutes"] is None
+        assert without["minutes_skip_reason"] == "ai_not_connected"
+        assert without["minutes_requested_provider"] is None
         assert len(_call_records(fake)) == 1
 
         regenerated = client.post(f"{API}/{first}/minutes/regenerate", json={})
-        assert regenerated.status_code == 200, regenerated.text
-        assert regenerated.json()["outcome"] == "replaced"
-        assert regenerated.json()["minutes"]["provider"] == LOCAL
-        assert regenerated.json()["minutes"]["requested_provider"] is None
+        assert regenerated.status_code == 409, regenerated.text
+        assert regenerated.json()["error"]["code"] == "ai_not_connected"
+        assert client.get(f"{API}/{first}").json()["minutes"] == detail["minutes"]
         assert len(_call_records(fake)) == 1
 
 
@@ -577,7 +576,7 @@ def test_ai_minutes_full_cycle(tmp_path: Path) -> None:
             assert "fallback_reason" not in exported.text
 
 
-# --- CA-ATA-06: cada erro da IA vira a ata local, uma única chamada --------------------------
+# --- CA-ATA-06: cada erro da IA deixa só a transcrição, uma única chamada --------------------
 
 
 def test_meeting_completes_when_ai_fails(tmp_path: Path) -> None:
@@ -594,12 +593,11 @@ def test_meeting_completes_when_ai_fails(tmp_path: Path) -> None:
             meeting_id = _upload(client, wav)
             assert _wait_terminal(client, meeting_id) == "completed", code
             detail = client.get(f"{API}/{meeting_id}").json()
-            minutes = detail["minutes"]
             assert detail["meeting"]["status"] == "completed", code
-            assert minutes["provider"] == LOCAL, code
-            assert minutes["requested_provider"] == "claude", code
-            assert minutes["fallback_reason"] == code.value, code
-            assert minutes["summary"] and minutes["summary"] != AI_SUMMARY, code
+            assert detail["minutes"] is None, code
+            assert detail["minutes_requested_provider"] == "claude", code
+            assert detail["minutes_skip_reason"] == code.value, code
+            assert detail["segments"], code
             assert connector.calls == before + 1, code
 
 
@@ -687,12 +685,9 @@ def test_invented_answer_is_never_shown(
         responses.append(_wait_terminal(client, meeting_id))
         detail_response = client.get(f"{API}/{meeting_id}")
         responses.append(detail_response.text)
-        minutes = detail_response.json()["minutes"]
-        assert minutes["provider"] == LOCAL
-        assert minutes["requested_provider"] == "claude"
-        assert minutes["fallback_reason"] == "invalid_output"
-        assert minutes["summary"] != AI_SUMMARY
-        assert INVENTED not in minutes["summary"]
+        assert detail_response.json()["minutes"] is None
+        assert detail_response.json()["minutes_requested_provider"] == "claude"
+        assert detail_response.json()["minutes_skip_reason"] == "invalid_output"
         responses.append(client.get(f"{API}/{meeting_id}/export?format=json").text)
         responses.append(client.get(f"{API}/{meeting_id}/export?format=markdown").text)
         assert client.get("/").status_code == 200
@@ -825,9 +820,9 @@ def test_canaries_are_absent_from_api_log_db_and_page(
         assert _wait_terminal(client, meeting_id) == "completed"
         detail = client.get(f"{API}/{meeting_id}")
         responses.append(detail.text)
-        assert detail.json()["minutes"]["provider"] == LOCAL
-        assert detail.json()["minutes"]["requested_provider"] == "claude"
-        assert detail.json()["minutes"]["fallback_reason"] == "usage_limit"
+        assert detail.json()["minutes"] is None
+        assert detail.json()["minutes_requested_provider"] == "claude"
+        assert detail.json()["minutes_skip_reason"] == "usage_limit"
         responses.append(client.get(f"{API}/{meeting_id}/export?format=json").text)
         responses.append(client.get(f"{API}/{meeting_id}/export?format=markdown").text)
         assert len(_call_records(fake)) == 1
@@ -911,10 +906,10 @@ def test_real_process_leaves_no_orphan(tmp_path: Path) -> None:
             turned_off = client.delete(f"{AI}/active", headers=PC_HEADERS)
             assert turned_off.status_code == 200, turned_off.text
             assert _wait_terminal(client, meeting_id) == "completed"
-            minutes = client.get(f"{API}/{meeting_id}").json()["minutes"]
-            assert minutes["provider"] == LOCAL
-            assert minutes["requested_provider"] == "claude"
-            assert minutes["fallback_reason"] == "turned_off"
+            detail = client.get(f"{API}/{meeting_id}").json()
+            assert detail["minutes"] is None
+            assert detail["minutes_requested_provider"] == "claude"
+            assert detail["minutes_skip_reason"] == "turned_off"
             assert len(_call_records(fake)) == 1
 
             assert watch.wait_dead(8.0) == []

@@ -43,6 +43,8 @@ EXPECTED_COLUMNS = {
         "id", "title", "source_type", "audio_path", "audio_mime", "audio_bytes", "duration_sec",
         "expected_speakers", "consent_confirmed_at", "status", "progress_pct", "error_code",
         "error_message", "created_at", "updated_at", "asr_provider", "result_unseen",
+        "minutes_requested_provider",
+        "minutes_skip_reason",
     ],
     "speakers": [
         "id", "meeting_id", "speaker_key", "default_label", "display_name", "segment_count",
@@ -55,6 +57,7 @@ EXPECTED_COLUMNS = {
     "minutes": [
         "meeting_id", "provider", "summary", "topics_decisions_json", "action_items_json",
         "is_edited", "updated_at", "requested_provider", "fallback_reason", "provider_experimental",
+        "from_previous_transcript",
     ],
     "processing_jobs": [
         "id", "meeting_id", "status", "asr_model", "diarization_model", "duration_ms",
@@ -100,13 +103,12 @@ def test_init_db_is_idempotent(db: Database) -> None:
 
 
 def _legacy_mvp_schema() -> str:
-    """Esquema `v0.1.0-mvp`: o atual sem `meetings.asr_provider` (ADR-0006) nem
-    `meetings.result_unseen` (ADR-0011)."""
+    """Esquema `v0.1.0-mvp`: o atual sem `meetings.asr_provider` (ADR-0006),
+    `meetings.result_unseen` (ADR-0011) nem as duas colunas da ata só com IA (ADR-0021)."""
     lines = SCHEMA_SQL.splitlines()
-    kept = [
-        line for line in lines if "asr_provider" not in line and "result_unseen" not in line
-    ]
-    assert len(kept) == len(lines) - 2
+    dropped = ("asr_provider", "result_unseen", "minutes_requested_provider", "minutes_skip_reason")
+    kept = [line for line in lines if not any(name in line for name in dropped)]
+    assert len(kept) == len(lines) - 4
     legacy = "\n".join(kept)
     # As colunas removidas eram as ultimas de `meetings`: a anterior perde a virgula final.
     marker = "    updated_at TEXT NOT NULL,\n);"
@@ -121,7 +123,7 @@ def test_init_db_migrates_legacy_mvp_database(tmp_path: Path) -> None:
     try:
         conn.executescript(_legacy_mvp_schema())
         legacy_columns = [r[1] for r in conn.execute("PRAGMA table_info(meetings)").fetchall()]
-        assert legacy_columns == EXPECTED_COLUMNS["meetings"][:-2]
+        assert legacy_columns == EXPECTED_COLUMNS["meetings"][:-4]
         conn.execute(
             "INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,"
             " status, progress_pct, created_at, updated_at) VALUES ('legado', 'Reuniao legada',"
@@ -148,11 +150,12 @@ def test_init_db_migrates_legacy_mvp_database(tmp_path: Path) -> None:
 
 
 def _wave2_database(tmp_path: Path) -> Path:
-    """Banco da Onda 2 (`v0.2.x`): o esquema atual sem `meetings.result_unseen`, com uma
-    reuniao concluida, um job e um falante ficticios."""
+    """Banco da Onda 2 (`v0.2.x`): o esquema atual sem `meetings.result_unseen` nem as duas
+    colunas da ata só com IA, com uma reuniao concluida, um job e um falante ficticios."""
     lines = SCHEMA_SQL.splitlines()
-    kept = [line for line in lines if "result_unseen" not in line]
-    assert len(kept) == len(lines) - 1
+    dropped = ("result_unseen", "minutes_requested_provider", "minutes_skip_reason")
+    kept = [line for line in lines if not any(name in line for name in dropped)]
+    assert len(kept) == len(lines) - 3
     marker = "    asr_provider TEXT NOT NULL DEFAULT 'faster_whisper',\n);"
     wave2 = "\n".join(kept)
     assert marker in wave2
@@ -163,7 +166,7 @@ def _wave2_database(tmp_path: Path) -> Path:
     try:
         conn.executescript(wave2)
         columns = [r[1] for r in conn.execute("PRAGMA table_info(meetings)").fetchall()]
-        assert columns == EXPECTED_COLUMNS["meetings"][:-1]
+        assert columns == EXPECTED_COLUMNS["meetings"][:-3]
         conn.execute(
             "INSERT INTO meetings (id, title, source_type, audio_path, audio_mime, audio_bytes,"
             " duration_sec, status, progress_pct, created_at, updated_at, asr_provider) VALUES"

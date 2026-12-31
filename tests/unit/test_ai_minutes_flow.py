@@ -34,6 +34,7 @@ from cras_atas.schemas import (
     AlignedSegmentData,
     AlignedSpeakerData,
     ErrorCode,
+    MeetingDetailResponse,
     MeetingStatus,
     MeetingSummaryOut,
     MinutesOut,
@@ -179,6 +180,19 @@ def _minutes(db: Database, meeting_id: str) -> MinutesOut:
     assert detail is not None
     assert detail.minutes is not None
     return detail.minutes
+
+
+def _without_minutes(
+    db: Database, meeting_id: str, reason: str, requested: MinutesProvider | None = None
+) -> MeetingDetailResponse:
+    """D14: sem ata, so a transcricao e o motivo."""
+    detail = db.get_meeting_detail(meeting_id)
+    assert detail is not None
+    assert detail.minutes is None
+    assert detail.segments
+    assert detail.minutes_skip_reason == reason
+    assert detail.minutes_requested_provider == requested
+    return detail
 
 
 def _status(db: Database, meeting_id: str) -> str:
@@ -335,6 +349,7 @@ def _in_thread(target: Callable[[], Any]) -> tuple[threading.Thread, dict[str, A
 def test_default_install_uses_local_and_never_calls_connector(
     settings: Settings, db: Database, make_meeting: Callable[..., MeetingSummaryOut]
 ) -> None:
+    """De fabrica nada sai do PC. D14: tambem nao ha ata (o nome e citado no spec-kit)."""
     fakes = _fakes()
     runtime = _runtime(settings, db, fakes)
     meeting = make_meeting()
@@ -342,10 +357,7 @@ def test_default_install_uses_local_and_never_calls_connector(
     _process(_worker(settings, db), meeting.id, runtime)
 
     assert _status(db, meeting.id) == "completed"
-    minutes = _minutes(db, meeting.id)
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider is None
-    assert minutes.fallback_reason is None
+    _without_minutes(db, meeting.id, "ai_not_connected")
     assert [(f.calls, f.checks) for f in fakes.values()] == [(0, 0), (0, 0)]
 
 
@@ -358,7 +370,8 @@ def test_worker_without_runtime_keeps_todays_minutes(
 
     _process(_worker(settings, db), meeting.id, None)
 
-    assert _minutes(db, meeting.id).provider == MinutesProvider.LOCAL_EXTRACTIVE
+    assert _status(db, meeting.id) == "completed"
+    _without_minutes(db, meeting.id, "ai_not_connected")
     assert fakes["claude"].calls == 0
 
 
@@ -429,12 +442,13 @@ def test_upload_and_reprocess_pass_the_app_runtime_to_the_worker(
     assert _wait_terminal(client, meeting_id) == "completed"
     body = client.get(f"{API}/{meeting_id}").json()
     assert body["meeting"]["status"] == "completed"
-    assert body["minutes"]["provider"] == LOCAL
-    assert body["minutes"]["requested_provider"] is None
+    assert body["minutes"]["provider"] == "claude"
+    assert body["minutes"]["from_previous_transcript"] is True
+    assert body["minutes_skip_reason"] == "ai_not_connected"
     assert _fake(app).calls == 1
 
 
-# --- CA-ATA-06: cada erro vira a ata local, uma vez --------------------------------------
+# --- CA-ATA-06: cada erro deixa so a transcricao, uma chamada ---------------------
 
 
 @pytest.mark.parametrize("code", CONNECTOR_ERRORS)
@@ -453,10 +467,7 @@ def test_each_ai_error_falls_back_to_local_once(
     _process(_worker(settings, db), meeting.id, runtime)
 
     assert _status(db, meeting.id) == "completed"
-    minutes = _minutes(db, meeting.id)
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider == MinutesProvider.CLAUDE
-    assert minutes.fallback_reason == code
+    _without_minutes(db, meeting.id, code.value, MinutesProvider.CLAUDE)
     assert fakes["claude"].calls == 1
 
 
@@ -471,10 +482,8 @@ def test_invalid_ai_answer_falls_back_to_local_once(
 
     _process(_worker(settings, db), meeting.id, runtime)
 
-    minutes = _minutes(db, meeting.id)
     assert _status(db, meeting.id) == "completed"
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.fallback_reason == AIStatus.INVALID_OUTPUT
+    _without_minutes(db, meeting.id, "invalid_output", MinutesProvider.CLAUDE)
     assert fakes["claude"].calls == 1
 
 
@@ -508,10 +517,7 @@ def test_unexpected_ai_error_never_fails_the_meeting(
     _process(_worker(settings, db), meeting.id, runtime)
 
     assert _status(db, meeting.id) == "completed"
-    minutes = _minutes(db, meeting.id)
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider == MinutesProvider.CLAUDE
-    assert minutes.fallback_reason == reason
+    _without_minutes(db, meeting.id, reason.value, MinutesProvider.CLAUDE)
 
 
 def test_unreadable_engine_is_local_without_reason(
@@ -532,10 +538,8 @@ def test_unreadable_engine_is_local_without_reason(
 
     _process(_worker(settings, db), meeting.id, runtime)
 
-    minutes = _minutes(db, meeting.id)
     assert _status(db, meeting.id) == "completed"
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider is None
+    _without_minutes(db, meeting.id, "ai_not_connected")
     assert fakes["claude"].calls == 0
 
 
@@ -553,10 +557,7 @@ def test_no_call_after_turn_off(
 
     _process(_worker(settings, db), meeting.id, runtime)
 
-    minutes = _minutes(db, meeting.id)
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider is None
-    assert minutes.fallback_reason is None
+    _without_minutes(db, meeting.id, "ai_not_connected")
     assert sum(f.calls for f in fakes.values()) == 0
 
 
@@ -580,10 +581,7 @@ def test_turn_off_during_pipeline_saves_local_with_reason(
         worker.shutdown(wait=True)
 
     assert _status(db, meeting.id) == "completed"
-    minutes = _minutes(db, meeting.id)
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider == MinutesProvider.CLAUDE
-    assert minutes.fallback_reason == AIStatus.TURNED_OFF
+    _without_minutes(db, meeting.id, "turned_off", MinutesProvider.CLAUDE)
     assert fakes["claude"].calls == 1
 
 
@@ -593,7 +591,7 @@ def test_epoch_change_before_save_keeps_local_with_turned_off(
     make_meeting: Callable[..., MeetingSummaryOut],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A IA respondeu, mas foi desligada antes da gravacao: `AiEpochChangedError` -> local."""
+    """A IA respondeu, mas foi desligada antes da gravacao: `AiEpochChangedError` -> sem ata."""
     fakes = _fakes()
     runtime = _runtime(settings, db, fakes)
     runtime.turn_on("claude", AI_CONSENT_VERSION)
@@ -609,11 +607,8 @@ def test_epoch_change_before_save_keeps_local_with_turned_off(
 
     _process(_worker(settings, db), meeting.id, runtime)
 
-    minutes = _minutes(db, meeting.id)
     assert _status(db, meeting.id) == "completed"
-    assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert minutes.requested_provider == MinutesProvider.CLAUDE
-    assert minutes.fallback_reason == AIStatus.TURNED_OFF
+    _without_minutes(db, meeting.id, "turned_off", MinutesProvider.CLAUDE)
     assert fakes["claude"].calls == 1
 
 
@@ -791,6 +786,7 @@ def test_delete_before_call_registers_discards_processing(
 def test_row1_local_engine_never_calls_ai(
     ai_app: tuple[TestClient, FastAPI], settings: Settings, current: str
 ) -> None:
+    """D14: `engine: "local"` deixou de existir. Recusado, sem chamada e sem gravar."""
     client, app = ai_app
     _turn_on(app)
     meeting_id = _seed_completed(app, settings)
@@ -800,19 +796,12 @@ def test_row1_local_engine_never_calls_ai(
         _set_ai_minutes(app, meeting_id)
     elif current == "edited":
         _edit(app, meeting_id)
+    before = _raw_minutes(app, meeting_id)
 
-    body: dict[str, Any] = {"engine": "local"}
-    if current == "edited":
-        body["force"] = True
-    response = _regenerate(client, meeting_id, **body)
+    response = _regenerate(client, meeting_id, engine="local", force=True)
 
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["outcome"] == "replaced"
-    assert payload["ai_error"] is None
-    assert payload["minutes"]["provider"] == LOCAL
-    assert payload["minutes"]["is_edited"] is False
-    assert payload["minutes"]["requested_provider"] is None
+    _assert_error(response, 400, "validation_error")
+    assert _raw_minutes(app, meeting_id) == before
     assert _fake(app).calls == 0
 
 
@@ -844,24 +833,28 @@ def test_row2_local_or_none_with_working_ai_is_replaced(
 def test_row3_local_or_none_with_failed_ai_saves_local_with_reason(
     ai_app: tuple[TestClient, FastAPI], settings: Settings, current: str, code: AIStatus
 ) -> None:
+    """D14: com ata, ela fica (`kept`); sem ata, so o motivo (`not_generated`)."""
     client, app = ai_app
     _turn_on(app)
     _fake(app).error = ConnectorError(code)
     meeting_id = _seed_completed(app, settings)
     if current == "none":
         _drop_minutes(app, meeting_id)
+    before = _raw_minutes(app, meeting_id)
 
     response = _regenerate(client, meeting_id)
 
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["outcome"] == "replaced"
     assert payload["ai_error"] == code.value
-    assert payload["minutes"]["provider"] == LOCAL
-    saved = _minutes(_db(app), meeting_id)
-    assert saved.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert saved.requested_provider == MinutesProvider.CLAUDE
-    assert saved.fallback_reason == code
+    assert _raw_minutes(app, meeting_id) == before
+    if current == "none":
+        assert payload["outcome"] == "not_generated"
+        assert payload["minutes"] is None
+        _without_minutes(_db(app), meeting_id, code.value, MinutesProvider.CLAUDE)
+    else:
+        assert payload["outcome"] == "kept"
+        assert payload["minutes"]["provider"] == LOCAL
     assert _fake(app).calls == 1
 
 
@@ -874,17 +867,17 @@ def test_row3_turn_off_during_regenerate_saves_local_with_turned_off(
     fake.block = True
     meeting_id = _seed_completed(app, settings)
 
+    before = _raw_minutes(app, meeting_id)
+
     thread, box = _in_thread(lambda: _regenerate(client, meeting_id))
     assert fake.started.wait(10)
     _rt(app).turn_off()
     thread.join(10)
 
     payload = box["result"].json()
-    assert payload["outcome"] == "replaced"
+    assert payload["outcome"] == "kept"
     assert payload["ai_error"] == "turned_off"
-    saved = _minutes(_db(app), meeting_id)
-    assert saved.provider == MinutesProvider.LOCAL_EXTRACTIVE
-    assert saved.fallback_reason == AIStatus.TURNED_OFF
+    assert _raw_minutes(app, meeting_id) == before
 
 
 def test_row6_edited_without_force_is_409_for_any_engine(
@@ -896,8 +889,9 @@ def test_row6_edited_without_force_is_409_for_any_engine(
     _edit(app, meeting_id)
     before = _raw_minutes(app, meeting_id)
 
-    for body in ({}, {"engine": "active"}, {"engine": "local"}):
+    for body in ({}, {"engine": "active"}):
         _assert_error(_regenerate(client, meeting_id, **body), 409, "minutes_edited")
+    _assert_error(_regenerate(client, meeting_id, engine="local"), 400, "validation_error")
 
     assert _raw_minutes(app, meeting_id) == before
     assert _fake(app).calls == 0
@@ -1217,6 +1211,7 @@ def test_unexpected_error_on_regenerate_is_a_failed_row_not_500(
     client, app = ai_app
     _turn_on(app)
     meeting_id = _seed_completed(app, settings)
+    before = _raw_minutes(app, meeting_id)
 
     def boom(**_kwargs: Any) -> MinutesOut:
         raise RuntimeError("falha ficticia")
@@ -1227,24 +1222,23 @@ def test_unexpected_error_on_regenerate_is_a_failed_row_not_500(
 
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["outcome"] == "replaced"
+    assert payload["outcome"] == "kept"
     assert payload["ai_error"] == "unavailable"
-    assert payload["minutes"]["provider"] == LOCAL
+    assert _raw_minutes(app, meeting_id) == before
 
 
 def test_regenerate_without_ai_keeps_todays_response(
     ai_app: tuple[TestClient, FastAPI], settings: Settings
 ) -> None:
+    """D14: sem IA, `409 ai_not_connected` e nada muda."""
     client, app = ai_app
     meeting_id = _seed_completed(app, settings)
+    before = _raw_minutes(app, meeting_id)
 
     response = _regenerate(client, meeting_id)
 
-    payload = response.json()
-    assert response.status_code == 200
-    assert payload["outcome"] == "replaced"
-    assert payload["ai_error"] is None
-    assert payload["minutes"]["provider"] == LOCAL
+    _assert_error(response, 409, "ai_not_connected")
+    assert _raw_minutes(app, meeting_id) == before
     assert sum(f.calls for f in app.state.fakes.values()) == 0
 
 
@@ -1263,7 +1257,7 @@ def test_fallback_logs_only_codes(
 
     _process(_worker(settings, db), meeting.id, runtime)
 
-    events = [r for r in caplog.records if r.getMessage() == "minutes_ai_fallback"]
+    events = [r for r in caplog.records if r.getMessage() == "minutes_skipped"]
     assert len(events) == 1
     assert getattr(events[0], FIELDS_ATTR) == {
         "meeting_id": meeting.id,
@@ -1328,19 +1322,14 @@ def test_experimental_minutes_are_marked(
         assert created.status_code == 201, created.text
         meeting_id = created.json()["id"]
         assert _wait_terminal(client, meeting_id) == "completed"
-        minutes = _minutes(_db(app), meeting_id)
         if consent != "valid":
-            assert minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-            assert minutes.provider_experimental is False
-            assert minutes.requested_provider is None
-            assert minutes.fallback_reason is None
-            regenerated = _regenerate(client, meeting_id)
-            assert regenerated.status_code == 200
-            assert regenerated.json()["minutes"]["provider"] == LOCAL
-            assert regenerated.json()["minutes"]["provider_experimental"] is False
+            assert created.status_code == 201
+            _without_minutes(_db(app), meeting_id, "ai_not_connected")
+            _assert_error(_regenerate(client, meeting_id), 409, "ai_not_connected")
             assert all(fake.calls == 0 for fake in fakes.values())
             assert _rt(app).active()[0] == MinutesProvider.LOCAL_EXTRACTIVE
             return
+        minutes = _minutes(_db(app), meeting_id)
         assert resolve.call_count == 1
         assert minutes.provider == MinutesProvider(provider)
         assert minutes.provider_experimental is True
@@ -1356,17 +1345,16 @@ def test_experimental_minutes_are_marked(
         assert edited.provider_experimental is True
         assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
 
-        # 3. Regeneracao com engine="local" grava provider_experimental = False (0).
-        local_regen = _regenerate(client, meeting_id, engine="local", force=True)
-        assert local_regen.status_code == 200
-        assert local_regen.json()["minutes"]["provider"] == LOCAL
-        assert local_regen.json()["minutes"]["provider_experimental"] is False
-        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 0
+        # 3. `engine: "local"` nao existe mais (D14): recusado, a marca fica.
+        _assert_error(
+            _regenerate(client, meeting_id, engine="local", force=True), 400, "validation_error"
+        )
+        assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
         assert fakes[provider].calls == 1
 
         # 4. Regeneracao com IA experimental grava provider_experimental = True (1).
         resolve.reset_mock()
-        exp_regen = _regenerate(client, meeting_id)
+        exp_regen = _regenerate(client, meeting_id, force=True)
         assert resolve.call_count == 1
         assert exp_regen.status_code == 200
         assert exp_regen.json()["minutes"]["provider"] == provider
@@ -1383,7 +1371,7 @@ def test_experimental_minutes_are_marked(
         assert json.loads(_raw_minutes(app, meeting_id) or b"{}")["provider_experimental"] == 1
         assert fakes[provider].calls == 3
 
-        # 6. Plano B (falha no processamento e na regeneracao de ata local) grava 0 com motivo.
+        # 6. Falha no processamento e na geracao: sem ata, so o motivo (D14).
         fakes[provider].error = ConnectorError(AIStatus.TIMEOUT)
         with audio.open("rb") as fh:
             failed_upload = client.post(
@@ -1391,22 +1379,16 @@ def test_experimental_minutes_are_marked(
             )
         fb_id = failed_upload.json()["id"]
         assert _wait_terminal(client, fb_id) == "completed"
-        fb_minutes = _minutes(_db(app), fb_id)
-        assert fb_minutes.provider == MinutesProvider.LOCAL_EXTRACTIVE
-        assert fb_minutes.requested_provider == MinutesProvider(provider)
-        assert fb_minutes.fallback_reason == AIStatus.TIMEOUT
-        assert fb_minutes.provider_experimental is False
-        assert json.loads(_raw_minutes(app, fb_id) or b"{}")["provider_experimental"] == 0
+        _without_minutes(_db(app), fb_id, "timeout", MinutesProvider(provider))
         assert fakes[provider].calls == 4
 
         fakes[provider].error = ConnectorError(AIStatus.USAGE_LIMIT)
         fb_regen = _regenerate(client, fb_id)
         assert fb_regen.status_code == 200
-        assert fb_regen.json()["outcome"] == "replaced"
+        assert fb_regen.json()["outcome"] == "not_generated"
         assert fb_regen.json()["ai_error"] == "usage_limit"
-        assert fb_regen.json()["minutes"]["provider"] == LOCAL
-        assert fb_regen.json()["minutes"]["provider_experimental"] is False
-        assert json.loads(_raw_minutes(app, fb_id) or b"{}")["provider_experimental"] == 0
+        assert fb_regen.json()["minutes"] is None
+        _without_minutes(_db(app), fb_id, "usage_limit", MinutesProvider(provider))
         assert fakes[provider].calls == 5
 
     # Controle: provedor ready grava provider_experimental = False (0).

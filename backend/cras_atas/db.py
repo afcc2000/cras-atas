@@ -75,7 +75,9 @@ CREATE TABLE IF NOT EXISTS meetings (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     asr_provider TEXT NOT NULL DEFAULT 'faster_whisper',
-    result_unseen INTEGER NOT NULL DEFAULT 0
+    result_unseen INTEGER NOT NULL DEFAULT 0,
+    minutes_requested_provider TEXT,
+    minutes_skip_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS speakers (
     id TEXT PRIMARY KEY,
@@ -108,7 +110,8 @@ CREATE TABLE IF NOT EXISTS minutes (
     updated_at TEXT NOT NULL,
     requested_provider TEXT,
     fallback_reason TEXT,
-    provider_experimental INTEGER NOT NULL DEFAULT 0
+    provider_experimental INTEGER NOT NULL DEFAULT 0,
+    from_previous_transcript INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS processing_jobs (
     id TEXT PRIMARY KEY,
@@ -146,6 +149,11 @@ CREATE TABLE IF NOT EXISTS ai_provider_status (
 
 # Colunas da ata com IA, sempre as duas ultimas de `minutes` (D6).
 AI_MINUTES_COLUMNS: tuple[str, ...] = ("requested_provider", "fallback_reason")
+
+# Toda leitura de `meetings` que vira `MeetingSummaryOut` leva `has_minutes`.
+MEETING_COLUMNS = (
+    "meetings.*, EXISTS(SELECT 1 FROM minutes m WHERE m.meeting_id = meetings.id) AS has_minutes"
+)
 
 TABLES: tuple[str, ...] = ("meetings", "speakers", "segments", "minutes", "processing_jobs")
 
@@ -309,6 +317,15 @@ class Database:
                     "ALTER TABLE minutes ADD COLUMN provider_experimental "
                     "INTEGER NOT NULL DEFAULT 0"
                 )
+            # Ata so com IA (D14): motivo de nao haver ata nova e marca da ata anterior.
+            for column in ("minutes_requested_provider", "minutes_skip_reason"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE meetings ADD COLUMN {column} TEXT")
+            if "from_previous_transcript" not in minutes_columns:
+                conn.execute(
+                    "ALTER TABLE minutes ADD COLUMN from_previous_transcript "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
             conn.executescript(AI_SCHEMA_SQL)
             # Aditiva: de onde veio o aceite ("pc" ou "paired"); `NULL` vale "pc".
             ai_columns = {
@@ -340,6 +357,7 @@ class Database:
             updated_at=row["updated_at"],
             asr_provider=ASRProvider(row["asr_provider"]),
             result_unseen=bool(row["result_unseen"]) and status in _TERMINAL_STATUSES,
+            has_minutes=bool(row["has_minutes"]),
         )
 
     @staticmethod
@@ -361,6 +379,7 @@ class Database:
             provider_experimental=(
                 row["provider"] in ("claude", "chatgpt") and bool(row["provider_experimental"])
             ),
+            from_previous_transcript=bool(row["from_previous_transcript"]),
         )
 
     @staticmethod
@@ -380,7 +399,10 @@ class Database:
 
     @staticmethod
     def _meeting_row(conn: sqlite3.Connection, meeting_id: str) -> sqlite3.Row | None:
-        return conn.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+        return conn.execute(
+            f"SELECT {MEETING_COLUMNS} FROM meetings WHERE id = ?",  # noqa: S608
+            (meeting_id,),
+        ).fetchone()
 
     @staticmethod
     def _minutes_row(conn: sqlite3.Connection, meeting_id: str) -> sqlite3.Row | None:
@@ -399,8 +421,9 @@ class Database:
             """
             INSERT INTO minutes (meeting_id, provider, summary, topics_decisions_json,
                                  action_items_json, is_edited, updated_at,
-                                 requested_provider, fallback_reason, provider_experimental)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 requested_provider, fallback_reason, provider_experimental,
+                                 from_previous_transcript)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(meeting_id) DO UPDATE SET
                 provider = excluded.provider,
                 summary = excluded.summary,
@@ -410,7 +433,8 @@ class Database:
                 updated_at = excluded.updated_at,
                 requested_provider = excluded.requested_provider,
                 fallback_reason = excluded.fallback_reason,
-                provider_experimental = excluded.provider_experimental
+                provider_experimental = excluded.provider_experimental,
+                from_previous_transcript = excluded.from_previous_transcript
             """,
             (
                 meeting_id,
@@ -423,6 +447,46 @@ class Database:
                 str(minutes.requested_provider) if minutes.requested_provider else None,
                 str(minutes.fallback_reason) if minutes.fallback_reason else None,
                 int(minutes.provider_experimental),
+                int(minutes.from_previous_transcript),
+            ),
+        )
+
+    def _detach_minutes(self, conn: sqlite3.Connection, meeting_id: str) -> bool:
+        """A ata existente deixa de ser da transcricao atual (D14.5): fica marcada, sem
+        evidencias nem vinculo com falantes; `owner_label` e o texto ficam. `False` sem ata."""
+        row = self._minutes_row(conn, meeting_id)
+        if row is None:
+            return False
+        minutes = self._minutes_out(row)
+        topics = [
+            item.model_copy(update={"evidence_segment_ids": []})
+            for item in minutes.topics_and_decisions
+        ]
+        actions = [
+            item.model_copy(update={"evidence_segment_ids": [], "owner_speaker_key": None})
+            for item in minutes.action_items
+        ]
+        conn.execute(
+            "UPDATE minutes SET topics_decisions_json = ?, action_items_json = ?, "
+            "from_previous_transcript = 1 WHERE meeting_id = ?",
+            (self._dump_items(topics), self._dump_items(actions), meeting_id),
+        )
+        return True
+
+    @staticmethod
+    def _write_skip(
+        conn: sqlite3.Connection,
+        meeting_id: str,
+        requested_provider: str | None,
+        reason: str | None,
+    ) -> None:
+        conn.execute(
+            "UPDATE meetings SET minutes_requested_provider = ?, minutes_skip_reason = ? "
+            "WHERE id = ?",
+            (
+                str(requested_provider) if requested_provider else None,
+                str(reason) if reason else None,
+                meeting_id,
             ),
         )
 
@@ -528,7 +592,8 @@ class Database:
         with self.connect() as conn:
             total = conn.execute(f"SELECT COUNT(*) FROM meetings {where}", params).fetchone()[0]  # noqa: S608
             rows = conn.execute(
-                f"SELECT * FROM meetings {where} ORDER BY created_at DESC, id DESC "  # noqa: S608
+                f"SELECT {MEETING_COLUMNS} FROM meetings {where} "  # noqa: S608
+                "ORDER BY created_at DESC, id DESC "
                 "LIMIT ? OFFSET ?",
                 [*params, limit, offset],
             ).fetchall()
@@ -572,6 +637,8 @@ class Database:
             speakers=speakers,
             segments=segments,
             minutes=self._minutes_out(minutes_row) if minutes_row is not None else None,
+            minutes_skip_reason=row["minutes_skip_reason"],
+            minutes_requested_provider=row["minutes_requested_provider"],
         )
 
     def get_meeting_status(self, meeting_id: str) -> MeetingStatusOut | None:
@@ -696,12 +763,15 @@ class Database:
         return self.clear_result_unseen(meeting_id) is not None
 
     def clear_pipeline_result(self, meeting_id: str) -> bool:
-        """Remove ata, segmentos e falantes de uma reuniao existente."""
+        """Remove segmentos e falantes de uma reuniao sem ata. Com ata, nada e apagado: ela
+        fica, marcada como da transcricao anterior (D14.5)."""
         with self._transaction() as conn:
             if self._meeting_row(conn, meeting_id) is None:
                 return False
-            for table in ("minutes", "segments", "speakers"):
-                conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
+            if not self._detach_minutes(conn, meeting_id):
+                for table in ("segments", "speakers"):
+                    conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
+            self._write_skip(conn, meeting_id, None, None)
             return True
 
     # --- Resultado do pipeline -----------------------------------------------------------
@@ -711,11 +781,15 @@ class Database:
         meeting_id: str,
         speakers: list[AlignedSpeakerData],
         segments: list[AlignedSegmentData],
-        minutes: MinutesOut,
+        minutes: MinutesOut | None,
         *,
         expected_ai_epoch: int | None = None,
+        requested_provider: str | None = None,
+        skip_reason: str | None = None,
     ) -> bool:
         """Transacao unica que substitui falantes, segmentos e ata anteriores.
+
+        Sem ata nova (`minutes=None`) grava o motivo e mantem a ata anterior, marcada (D14).
 
         Com `expected_ai_epoch`, a IA precisa estar no mesmo `epoch` dentro da transacao;
         senao `AiEpochChangedError` e nada e gravado."""
@@ -723,7 +797,7 @@ class Database:
             if self._meeting_row(conn, meeting_id) is None:
                 return False
             self._check_ai_epoch(conn, expected_ai_epoch)
-            for table in ("speakers", "segments", "minutes"):
+            for table in ("speakers", "segments"):
                 conn.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))  # noqa: S608
             conn.executemany(
                 """
@@ -764,7 +838,31 @@ class Database:
                     for seg in segments
                 ],
             )
-            self._write_minutes(conn, meeting_id, minutes, is_edited=False)
+            if minutes is None:
+                self._detach_minutes(conn, meeting_id)
+                self._write_skip(conn, meeting_id, requested_provider, skip_reason)
+            else:
+                conn.execute("DELETE FROM minutes WHERE meeting_id = ?", (meeting_id,))
+                new = minutes.model_copy(update={"from_previous_transcript": False})
+                self._write_minutes(conn, meeting_id, new, is_edited=False)
+                self._write_skip(conn, meeting_id, None, None)
+            return True
+
+    def set_minutes_skip(
+        self,
+        meeting_id: str,
+        requested_provider: str | None,
+        reason: str,
+        expected_fingerprint: str,
+    ) -> bool:
+        """Regeneracao que falhou numa reuniao sem ata: grava so o motivo. `False` se a
+        reuniao nao existe; impressao diferente levanta `MinutesChangedError`."""
+        with self._transaction() as conn:
+            if self._meeting_row(conn, meeting_id) is None:
+                return False
+            if self._fingerprint(conn, meeting_id) != expected_fingerprint:
+                raise MinutesChangedError("a reuniao mudou durante a geracao")
+            self._write_skip(conn, meeting_id, requested_provider, reason)
             return True
 
     # --- Renomeacao global (RF-06) ----------------------------------------------------------
@@ -814,7 +912,10 @@ class Database:
 
             minutes_row = self._minutes_row(conn, meeting_id)
             minutes: MinutesOut | None = None
-            if minutes_row is not None:
+            if minutes_row is not None and minutes_row["from_previous_transcript"]:
+                # Ata da transcricao anterior: os nomes novos nao valem para ela (D14.5).
+                minutes = self._minutes_out(minutes_row)
+            elif minutes_row is not None:
                 old = self._minutes_out(minutes_row)
                 topics = [
                     item.model_copy(update={"text": _replace_names(item.text, mapping)})
@@ -931,7 +1032,9 @@ class Database:
                 and self._fingerprint(conn, meeting_id) != expected_fingerprint
             ):
                 raise MinutesChangedError("a reuniao mudou durante a geracao")
-            self._write_minutes(conn, meeting_id, minutes, is_edited=False)
+            new = minutes.model_copy(update={"from_previous_transcript": False})
+            self._write_minutes(conn, meeting_id, new, is_edited=False)
+            self._write_skip(conn, meeting_id, None, None)
             row = self._minutes_row(conn, meeting_id)
         return self._minutes_out(row) if row is not None else None
 
