@@ -152,7 +152,7 @@ Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados. Na aba "
 - **Áudio:** O áudio nunca sai do PC.
 - **Conta:** Uso pessoal, só neste PC e com a sua própria conta. O provedor pode limitar ou recusar este uso.
 - **Como desligar:** toque em "Desligar" na aba "Ajustes", no PC ou em um celular pareado.
-- **Celular pareado:** com `CRAS_AI_REMOTE_CONTROL=true` no `.env` do PC e o app reiniciado, o celular pareado também verifica, liga e testa pelo endereço HTTPS do PC.
+- **Celular pareado:** o controle vem ligado; pelo endereço HTTPS do PC, o celular pareado também verifica, liga e testa. Com `CRAS_AI_REMOTE_CONTROL=false` no `.env` do PC e o app reiniciado, o celular pareado só vê, gera atas e desliga.
 - **Depois de desligar:** Desligar não recolhe o que já foi enviado.
 
 ### Teste experimental
