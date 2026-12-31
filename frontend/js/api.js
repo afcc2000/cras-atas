@@ -398,6 +398,15 @@ export function testAiProvider(provider, { signal } = {}) {
   });
 }
 
+export function setAiModel(provider, model, { signal } = {}) {
+  return request(aiProviderPath(provider, "/model"), {
+    method: "PUT",
+    headers: PC_ONLY_HEADERS,
+    body: { model },
+    signal,
+  });
+}
+
 // Só depois do aviso lido e da caixa da opção de treino marcada (RF-03).
 export function turnOnAi(provider, consentVersion, { signal } = {}) {
   aiProviderPath(provider, "");

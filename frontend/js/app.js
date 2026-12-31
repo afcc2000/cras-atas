@@ -15,6 +15,7 @@ import {
   aiFailureText,
   aiHttpErrorText,
   aiMinutesProvider,
+  aiModelUnavailableText,
   aiSendNotice,
   completeReplacePrompt,
   keptMinutesText,
@@ -346,9 +347,18 @@ function meetingFailureText(action, title, error) {
   return `${failed} ${complement}`;
 }
 
-function meetingKeptText(title, code) {
+function meetingKeptText(title, code, { modelUnavailable = null, hasAppModel = false } = {}) {
   const ending = `A ata da reunião ${quotedTitle(title)} ficou como está.`;
-  return code ? `${aiFailureText(aiProvider(), code)} ${ending}` : ending;
+  if (!code) {
+    return ending;
+  }
+  if (code === "unavailable" && modelUnavailable) {
+    return `${aiModelUnavailableText(modelUnavailable)} ${ending}`;
+  }
+  if (code === "unavailable" && hasAppModel) {
+    return `${aiFailureText(aiProvider(), code)} ${AI_SETTINGS_TEXT.modelUnavailableTryAnother} ${ending}`;
+  }
+  return `${aiFailureText(aiProvider(), code)} ${ending}`;
 }
 
 function errorMessage(error, fallback = "Algo deu errado. Tente novamente.") {
@@ -1770,6 +1780,9 @@ function renderCurrentMeeting() {
   if (!detail) {
     return;
   }
+  views.setHasAppModel(aiSettings.hasModelChoice(
+    (!detail.minutes && detail.minutes_requested_provider) || minutesProviderId(),
+  ));
   views.renderMeetingMain(dom.meetingView, detail, meetingHandlers, {
     editing: state.editing,
     includeTranscript: state.includeTranscript,
@@ -2462,7 +2475,10 @@ async function handleRegenerate(button) {
       result = await callApi(() => api.regenerateMinutes(meetingId, { force: true, engine }));
     }
     if (result.outcome === "kept" && !isCurrentMeeting(meetingId)) {
-      showMeetingAlert(meetingKeptText(title, result.ai_error));
+      showMeetingAlert(meetingKeptText(title, result.ai_error, {
+        modelUnavailable: result.model_unavailable || null,
+        hasAppModel: aiSettings.hasModelChoice(minutesProviderId()),
+      }));
       return;
     }
     if (!isCurrentMeeting(meetingId) || !state.detail) {
@@ -2471,15 +2487,23 @@ async function handleRegenerate(button) {
     // F2 (§4.9): a IA falhou e a ata atual não mudou. Tratado antes de fechar o editor: aberto,
     // ele continua com o texto digitado.
     if (result.outcome === "kept") {
-      showAlert(keptMinutesText(aiProvider(), result.ai_error));
+      state.detail.model_unavailable = result.model_unavailable || null;
+      showAlert(keptMinutesText(aiProvider(), result.ai_error, {
+        modelUnavailable: result.model_unavailable || null,
+        hasAppModel: aiSettings.hasModelChoice(minutesProviderId()),
+      }));
       return;
     }
     // D14: sem ata e com falha da IA, a reunião fica só com a transcrição e o motivo.
     if (result.outcome === "not_generated") {
       state.detail.minutes_skip_reason = result.ai_error || null;
       state.detail.minutes_requested_provider = minutesProviderId();
+      state.detail.model_unavailable = result.model_unavailable || null;
       renderCurrentMeeting();
-      showAlert(minutesSkippedText(minutesProviderId(), result.ai_error));
+      showAlert(minutesSkippedText(state.detail.minutes_requested_provider, result.ai_error, {
+        modelUnavailable: result.model_unavailable || null,
+        hasAppModel: aiSettings.hasModelChoice(state.detail.minutes_requested_provider),
+      }));
       return;
     }
     // IA falhou com o editor aberto e a ata salva foi refeita no PC: o texto digitado fica.
@@ -2489,6 +2513,7 @@ async function handleRegenerate(button) {
     // Aceito pelo servidor: a edição aberta foi substituída pela ata nova.
     state.editing = false;
     state.detail.minutes = result.minutes;
+    state.detail.model_unavailable = result.model_unavailable || null;
     renderCurrentMeeting();
     announce(regeneratedText(result.minutes));
     focusMeetingTitle();

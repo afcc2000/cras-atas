@@ -104,6 +104,7 @@ export const AI_HTTP_ERROR_TEXT = Object.freeze({
   ai_login_in_progress: "Já há um login em andamento.",
   ai_login_disabled: "O login do Claude pelo app está desligado neste PC.",
   ai_login_not_pending: "Este login não está mais esperando um código.",
+  ai_model_invalid: "Este modelo não está na lista. Atualize a tela.",
   ai_not_connected: "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata.",
 });
 
@@ -201,6 +202,19 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   claudeLoginCliMissing: "Claude Code não encontrado no PC.",
   claudeLoginNetwork: "Sem conexão com a Anthropic. Tente de novo.",
   claudeLoginFailed: "Não deu para abrir o login. Entre pelo Claude Code, no PC.",
+  // M3: escolha do modelo da ata por provedor (plan.md, tabela Textos).
+  modelLabel: "Modelo",
+  modelDefault: "Padrão da conta",
+  modelHint: "Nomes publicados pelo programa oficial. Sua conta ou assinatura pode não oferecer todos. O consumo da conta muda conforme o modelo.",
+  modelReadOnly: (model) => `Modelo: ${model}`,
+  modelOptionUnavailable: (model) => `${model} (não disponível nesta versão)`,
+  modelManagedByEnv: "Definido no arquivo de configuração do PC.",
+  modelManagedByEnvExperimental: " No teste experimental, deixe a variável do modelo vazia.",
+  modelUnavailableNamed: (model) => `O modelo ${model} não está disponível para esta conta ou assinatura. Escolha outro modelo ou Padrão da conta em Ajustes.`,
+  modelUnavailableDefault: "O modelo padrão desta conta não está disponível. Escolha um modelo em Ajustes.",
+  modelUnavailableEnv: "O modelo definido no arquivo de configuração do PC não está disponível para esta conta ou assinatura.",
+  modelUnavailableTryAnother: "Se continuar, escolha outro modelo ou Padrão da conta.",
+  modelSaved: (provider, modelName) => `Modelo do ${provider.name}: ${modelName}.`,
 });
 
 export function aiStatusText(code) {
@@ -272,6 +286,35 @@ export function aiFailureText(provider, code) {
   return `${who} não respondeu: ${lowerFirst(aiStatusText(code))}`;
 }
 
+export function aiModelUnavailableText(modelUnavailable) {
+  const value = typeof modelUnavailable === "string" ? modelUnavailable.trim() : "";
+  if (!value) {
+    return "";
+  }
+  if (value === "default") {
+    return AI_SETTINGS_TEXT.modelUnavailableDefault;
+  }
+  if (value === "env") {
+    return AI_SETTINGS_TEXT.modelUnavailableEnv;
+  }
+  return AI_SETTINGS_TEXT.modelUnavailableNamed(value);
+}
+
+export function minutesModelLabel(minutes) {
+  const reported = typeof minutes.model_reported === "string" ? minutes.model_reported.trim() : "";
+  if (reported) {
+    return reported;
+  }
+  const requested = typeof minutes.model_requested === "string" ? minutes.model_requested.trim() : "";
+  if (requested === "default") {
+    return "padrão da conta";
+  }
+  if (requested) {
+    return `modelo pedido: ${requested}`;
+  }
+  return "modelo não registrado";
+}
+
 export function minutesOriginText(minutes) {
   if (!minutes) {
     return "";
@@ -279,14 +322,15 @@ export function minutesOriginText(minutes) {
   const edited = minutes.is_edited ? MINUTES_EDITED_SUFFIX : "";
   const ai = aiMinutesProvider(minutes.provider);
   if (ai) {
+    const label = minutesModelLabel(minutes);
     // Vale o registro da ata, não o estado de hoje: ata em teste guarda o rótulo (X3-A).
     if (minutes.provider_experimental === true) {
-      return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)})${edited}`;
+      return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)}) · ${label}${edited}`;
     }
-    return `Gerada por ${ai.name}${edited}`;
+    return `Gerada por ${ai.name} · ${label}${edited}`;
   }
   if (minutes.provider === "openai_compatible") {
-    return `${MINUTES_ORIGIN_EXTERNAL}${edited}`;
+    return `${MINUTES_ORIGIN_EXTERNAL} · ${minutesModelLabel(minutes)}${edited}`;
   }
   const requested = aiMinutesProvider(minutes.requested_provider);
   if (requested && minutes.fallback_reason) {
@@ -328,12 +372,18 @@ export function reprocessNoAiMessage(modeLabel, { hasEdits = false, hasMinutes =
   return `Reprocessar com ${modeLabel} refaz a transcrição e os participantes a partir do áudio guardado no PC. ${ending}`;
 }
 
-export function minutesSkippedText(provider, code) {
+export function minutesSkippedText(provider, code, { modelUnavailable = null, hasAppModel = false } = {}) {
   if (code === "turned_off") {
     return MINUTES_SKIPPED_TURNED_OFF;
   }
   if (!code || code === "ai_not_connected") {
     return NO_MINUTES_NO_AI_TEXT;
+  }
+  if (code === "unavailable" && modelUnavailable) {
+    return `A ata não foi gerada. ${aiModelUnavailableText(modelUnavailable)} A transcrição está salva.`;
+  }
+  if (code === "unavailable" && hasAppModel) {
+    return `A ata não foi gerada. ${aiFailureText(aiMinutesProvider(provider), code)} ${AI_SETTINGS_TEXT.modelUnavailableTryAnother} A transcrição está salva.`;
   }
   return `A ata não foi gerada. ${aiFailureText(aiMinutesProvider(provider), code)} A transcrição está salva.`;
 }
@@ -374,8 +424,17 @@ export function completeReplacePrompt(prompt, { type, provider = null, minutes =
 }
 
 // Resposta `kept`: a IA falhou e a ata atual (de IA ou editada) não mudou.
-export function keptMinutesText(provider, code) {
-  return code ? `${aiFailureText(provider, code)} ${KEPT_MINUTES_ENDING}` : KEPT_MINUTES_ENDING;
+export function keptMinutesText(provider, code, { modelUnavailable = null, hasAppModel = false } = {}) {
+  if (!code) {
+    return KEPT_MINUTES_ENDING;
+  }
+  if (code === "unavailable" && modelUnavailable) {
+    return `${aiModelUnavailableText(modelUnavailable)} ${KEPT_MINUTES_ENDING}`;
+  }
+  if (code === "unavailable" && hasAppModel) {
+    return `${aiFailureText(provider, code)} ${AI_SETTINGS_TEXT.modelUnavailableTryAnother} ${KEPT_MINUTES_ENDING}`;
+  }
+  return `${aiFailureText(provider, code)} ${KEPT_MINUTES_ENDING}`;
 }
 
 export function regeneratedWithEditorText(minutes) {

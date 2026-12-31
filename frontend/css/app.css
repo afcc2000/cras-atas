@@ -1403,6 +1403,27 @@ time {
   font-weight: 600;
 }
 
+.ai-model-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+}
+
+.ai-model-select {
+  width: 100%;
+  max-width: 24rem;
+  min-height: var(--target-min);
+  font-size: max(1rem, 16px);
+  box-sizing: border-box;
+}
+
+.ai-model-hint,
+.ai-model-env,
+.ai-model-readonly {
+  margin: 0 0 var(--space-2);
+}
+
 .ai-notice-path {
   display: block;
   color: var(--ink-muted-light);

@@ -437,12 +437,28 @@ def test_settings_view_is_accessible() -> None:
 
 
 def test_settings_never_shows_account_details() -> None:
-    # A frase obrigatória do aviso da D13 (plan.md §9.4) cita "assinatura" para alertar do risco.
-    warning = (
-        "A Anthropic não permite que outro app abra este login. "
-        "Sua conta pode ser bloqueada e você pode perder a assinatura."
+    # A frase obrigatória do aviso da D13 (plan.md §9.4) e os textos exatos da M3
+    # (`intent/escolher-modelo-ia/plan.md`) citam "assinatura" sem expor dados da conta.
+    allowed = (
+        (
+            "A Anthropic não permite que outro app abra este login. "
+            "Sua conta pode ser bloqueada e você pode perder a assinatura."
+        ),
+        (
+            "Nomes publicados pelo programa oficial. Sua conta ou assinatura pode não oferecer "
+            "todos. O consumo da conta muda conforme o modelo."
+        ),
+        (
+            "não está disponível para esta conta ou assinatura. Escolha outro modelo ou Padrão "
+            "da conta em Ajustes."
+        ),
+        (
+            "não está disponível para esta conta ou assinatura."
+        ),
     )
-    texts = (AI_TEXT + AI_SETTINGS).replace(warning, "")
+    texts = AI_TEXT + AI_SETTINGS
+    for phrase in allowed:
+        texts = texts.replace(phrase, "")
     for forbidden in ("senha", "token", "e-mail", "email", "assinatura", "plano "):
         assert forbidden not in texts.lower(), f"a aba não fala de {forbidden}"
 

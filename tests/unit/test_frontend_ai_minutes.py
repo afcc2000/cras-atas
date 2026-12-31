@@ -97,7 +97,8 @@ def test_engine_labels() -> None:
     assert _const("MINUTES_EDITED_SUFFIX") == ", editada por você"
     assert _const("MINUTES_CHECK_NOTICE") == "Confira com a transcrição antes de compartilhar."
     origin = _function_source(AI_TEXT, "export function minutesOriginText(minutes)")
-    assert "return `Gerada por ${ai.name}${edited}`;" in origin
+    assert "const label = minutesModelLabel(minutes);" in origin
+    assert "return `Gerada por ${ai.name} · ${label}${edited}`;" in origin
     assert "return `${MINUTES_ORIGIN_LOCAL}${edited}`;" in origin
     assert 'AI_PROVIDER_ORDER = Object.freeze(["claude", "chatgpt"])' in AI_TEXT
     assert 'claude: Object.freeze({\n    id: "claude",\n    name: "Claude",' in AI_TEXT
@@ -135,13 +136,13 @@ def test_fallback_reason_is_shown() -> None:
     assert 'return "Ata gerada novamente.";' in regenerated
     # `kept`: o motivo e a frase fixa, tratados antes de fechar o editor (§4.9).
     assert _const("KEPT_MINUTES_ENDING") == KEPT_ENDING
-    kept = _function_source(AI_TEXT, "export function keptMinutesText(provider, code)")
+    kept = _function_source(AI_TEXT, "export function keptMinutesText(provider, code,")
     assert "`${aiFailureText(provider, code)} ${KEPT_MINUTES_ENDING}`" in kept
     regenerate = _function_source(APP_JS, "async function handleRegenerate(")
     kept_at = regenerate.index('if (result.outcome === "kept") {')
     assert kept_at < regenerate.index("keepOpenEditor(result.minutes)")
     assert kept_at < regenerate.index("state.editing = false;")
-    assert "showAlert(keptMinutesText(aiProvider(), result.ai_error));" in regenerate
+    assert "showAlert(keptMinutesText(aiProvider(), result.ai_error, {" in regenerate
     # Plano B com o editor aberto: a ata nova é guardada sem redesenhar, e o texto fica.
     keep = _function_source(APP_JS, "function keepOpenEditor(minutes)")
     assert "!state.editing || !minutes || !minutes.fallback_reason" in keep
@@ -399,7 +400,8 @@ def test_experimental_origin_label_and_send_line() -> None:
     origin = _function_source(AI_TEXT, "export function minutesOriginText(minutes)")
     assert "if (minutes.provider_experimental === true) {" in origin
     assert (
-        "return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)})${edited}`;") in origin
+        "return `Gerada por ${ai.name} (${lowerFirst(AI_EXPERIMENTAL_LABEL)}) "
+        "· ${label}${edited}`;") in origin
     assert "availability" not in origin
     # Confirmação: a frase fecha a mensagem quando o provedor está em teste (D14 removeu T6).
     complete = _function_source(AI_TEXT, "export function completeReplacePrompt(")
