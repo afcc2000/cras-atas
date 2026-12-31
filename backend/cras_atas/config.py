@@ -187,13 +187,14 @@ class Settings(BaseSettings):
     # Vazio = modelo do perfil avaliado. O valor nunca sai em API, tela ou log.
     ai_experimental: bool = False
     ai_remote_control: bool = False  # CRAS_AI_REMOTE_CONTROL
+    ai_claude_login: bool = False  # CRAS_AI_CLAUDE_LOGIN (D13/ADR-0020)
     ai_claude_model: str = Field(default="", repr=False)
     ai_chatgpt_model: str = Field(default="", repr=False)
 
-    @field_validator("ai_remote_control", mode="before")
+    @field_validator("ai_remote_control", "ai_claude_login", mode="before")
     @classmethod
-    def _remote_control_fails_closed(cls, value: object) -> bool:
-        """So um "sim" explicito liga o controle pelo celular; o resto fica desligado."""
+    def _opt_in_fails_closed(cls, value: object) -> bool:
+        """So um "sim" explicito liga a opcao; o resto fica desligado."""
         if isinstance(value, bool):
             return value
         return str(value).strip().lower() in {"1", "true", "yes", "on"}

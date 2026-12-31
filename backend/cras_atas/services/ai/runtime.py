@@ -51,11 +51,17 @@ from cras_atas.schemas import (
     SpeakerOut,
 )
 from cras_atas.services.ai import minutes_ai, process
-from cras_atas.services.ai.codex_login import CodexLogin, LoginError, LoginSnapshot
+from cras_atas.services.ai.claude_login import ClaudeLogin
+from cras_atas.services.ai.codex_login import (
+    CodexLogin,
+    LoginError,
+    LoginSnapshot,
+    OnFinish,
+)
 from cras_atas.services.ai.connector import CliConnector
 from cras_atas.services.ai.contracts import (
     AI_PROVIDERS,
-    LOGIN_PROVIDERS,
+    EXPERIMENTAL_PROFILES,
     AiBusyError,
     AiCancelledError,
     AIProvider,
@@ -69,6 +75,7 @@ from cras_atas.services.ai.settings import (
     AIProviderOut,
     AIStateOut,
     build_state,
+    can_login,
     expected_consent_version,
     is_usable,
     profile_availability,
@@ -133,6 +140,10 @@ class AiAlreadyConnectedError(Exception):
 
 class AiLoginInProgressError(Exception):
     """Ja ha um login pendente (`409 ai_login_in_progress`)."""
+
+
+class AiLoginDisabledError(Exception):
+    """Login do Claude com a opcao desligada (`409 ai_login_disabled`)."""
 
 
 @dataclass(eq=False, slots=True)
@@ -252,6 +263,8 @@ class AiRuntime:
         self._last_test: float | None = None
         self.remote_limiter = RemoteActionLimiter(clock=clock)
         self.login = CodexLogin()
+        self.claude_login = ClaudeLogin()
+        self._login_gate = threading.Lock()  # um login por vez, somando os dois provedores
         self._choice = threading.Lock()  # decide e grava aceite, reserva do login e estado
         self._last_read = 0  # leituras da conta, na ordem em que comecaram
         self._saved_read: dict[AIProvider, int] = {}  # a do estado salvo (sob `_choice`)
@@ -310,7 +323,8 @@ class AiRuntime:
         """Grava a escolha (novo `epoch`) e encerra a geracao feita com o `epoch` antigo."""
         with self._choice:
             # Com o login pendente a conta pode mudar: nada de escolha nem aceite gravados.
-            if provider == "chatgpt" and self.login.snapshot().state == "pending":
+            login = self.claude_login if provider == "claude" else self.login
+            if login.snapshot().state == "pending":
                 raise AiLoginInProgressError
             epoch = self._db.turn_on_ai(provider, consent_version, consent_origin=consent_origin)
             # Ainda sob a trava: depois dela pode haver chamada de um aceite mais novo. As
@@ -347,6 +361,7 @@ class AiRuntime:
             for call in self._calls:
                 call.stop("shutdown")
         self.login.shutdown(SHUTDOWN_WAIT_SEC)
+        self.claude_login.shutdown(SHUTDOWN_WAIT_SEC)
         if self._slot.acquire(timeout=max(0.0, end - time.monotonic())):
             self._slot.release()
 
@@ -419,7 +434,7 @@ class AiRuntime:
                     code,
                     profiles,
                     read,
-                    keep_expired=ai_provider in LOGIN_PROVIDERS,
+                    keep_expired=True,
                 )
             finally:
                 self._slot.release()
@@ -470,7 +485,7 @@ class AiRuntime:
         finally:
             self._unregister(call)
 
-    # --- Login do ChatGPT (D12) ----------------------------------------------------------
+    # --- Login pelo app (D12 e D13) ------------------------------------------------------
 
     def start_login(
         self,
@@ -482,11 +497,59 @@ class AiRuntime:
         snapshot = self._snapshot_profiles() if profiles is None else profiles
         if not is_usable(snapshot, provider):
             raise AiNotAvailableError
-        login_id = self._reserve_login(provider)
+
+        def begin(login_id: str, connector: CliConnector, finished: OnFinish) -> LoginSnapshot:
+            return self.login.start(login_id, lambda: self._app_server(connector), finished)
+
+        return self._run_login(
+            provider,
+            origin,
+            self.login,
+            self.claude_login,
+            lambda: self._connector(provider, snapshot),
+            begin,
+        )
+
+    def start_claude_login(
+        self,
+        origin: str,
+        profiles: Mapping[AIProvider, ProviderProfile] | None = None,
+    ) -> LoginSnapshot:
+        """Como o `start_login`, para o Claude: so com `CRAS_AI_CLAUDE_LOGIN` (D13)."""
+        provider: AIProvider = "claude"
+        if not self._settings.ai_claude_login:
+            raise AiLoginDisabledError
+        snapshot = self._snapshot_profiles() if profiles is None else profiles
+        if not is_usable(snapshot, provider):
+            raise AiNotAvailableError
+
+        def begin(login_id: str, connector: CliConnector, finished: OnFinish) -> LoginSnapshot:
+            return self.claude_login.start(
+                login_id,
+                lambda: self._auth_login(connector),
+                finished,
+                # Sem tomar a vaga: so versao e forma de login.
+                confirm=lambda: connector.check() == AIStatus.CONNECTED,
+            )
+
+        return self._run_login(
+            provider, origin, self.claude_login, self.login, self._claude_login_connector, begin
+        )
+
+    def _run_login(
+        self,
+        provider: AIProvider,
+        origin: str,
+        login: CodexLogin,
+        other: CodexLogin,
+        make_connector: Callable[[], MinutesConnector],
+        begin: Callable[[str, CliConnector, OnFinish], LoginSnapshot],
+    ) -> LoginSnapshot:
+        login_id = self._reserve_login(provider, login, other)
         try:
             for _ in range(LOGIN_CHECKS):
-                result = self._preflight_login(provider, snapshot)
-                connector = self._authorize_login(provider, origin, login_id, *result)
+                result = self._preflight_login(provider, make_connector)
+                connector = self._authorize_login(provider, origin, login, login_id, *result)
                 if connector is not None:
                     break
             else:
@@ -509,11 +572,18 @@ class AiRuntime:
                     origin=origin,
                 )
 
-            return self.login.start(login_id, lambda: self._app_server(connector), finished)
+            return begin(login_id, connector, finished)
         finally:
-            self.login.release(login_id)  # sem efeito depois que o login comecou
+            login.release(login_id)  # sem efeito depois que o login comecou
 
-    def _reserve_login(self, provider: AIProvider) -> str:
+    def _reserve(self, target: CodexLogin, other: CodexLogin) -> str | None:
+        """`None`: um dos dois logins ja esta pendente."""
+        with self._login_gate:
+            if other.snapshot().state == "pending":
+                return None
+            return target.reserve()
+
+    def _reserve_login(self, provider: AIProvider, login: CodexLogin, other: CodexLogin) -> str:
         """Confere o estado salvo e toma o login num passo so: `turn_on` nao grava no meio."""
         with self._choice:
             if self._saved_status(provider) in HAS_ACCOUNT:
@@ -521,7 +591,7 @@ class AiRuntime:
             with self._state:
                 if self._closed:
                     raise AiCancelledError
-            login_id = self.login.reserve()
+            login_id = self._reserve(login, other)
         if login_id is None:
             raise AiLoginInProgressError
         return login_id
@@ -530,6 +600,7 @@ class AiRuntime:
         self,
         provider: AIProvider,
         origin: str,
+        login: CodexLogin,
         login_id: str,
         connector: MinutesConnector | None,
         code: AIStatus,
@@ -542,8 +613,8 @@ class AiRuntime:
         conta precisa ser verificada de novo. Pedido cancelado tambem nao grava nada.
         """
         with self._choice:
-            if not self.login.holds(login_id):
-                return self.login.snapshot()
+            if not login.holds(login_id):
+                return login.snapshot()
             saved = self._saved_status(provider)
             if self._is_old(provider, read):
                 if saved in HAS_ACCOUNT:
@@ -566,7 +637,7 @@ class AiRuntime:
             return connector
 
     def _preflight_login(
-        self, provider: AIProvider, profiles: Mapping[AIProvider, ProviderProfile]
+        self, provider: AIProvider, make_connector: Callable[[], MinutesConnector]
     ) -> tuple[MinutesConnector | None, AIStatus, int]:
         """Versao e forma de login, dentro da vaga, com o numero desta leitura."""
         call = _Call("login", provider=provider)
@@ -577,7 +648,7 @@ class AiRuntime:
                 connector = None
                 read = self._next_read()
                 try:
-                    connector = self._connector(provider, profiles)
+                    connector = make_connector()
                     code = AIStatus(connector.check())
                 except ConnectorError as exc:
                     code = exc.code
@@ -599,6 +670,37 @@ class AiRuntime:
                 yield session
             finally:
                 session.close()
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _auth_login(connector: CliConnector) -> Iterator[process.IsolatedSession]:
+        with process.call_workdir(connector._work_parent) as root:
+            session = connector.open_auth_login(root)
+            try:
+                yield session
+            finally:
+                session.close()
+
+    def _claude_login_connector(self) -> MinutesConnector:
+        """Conector do login: versao exata do perfil experimental e nenhum modelo."""
+        profile = EXPERIMENTAL_PROFILES["claude"]
+        if self._connectors is None:
+            return CliConnector(
+                "claude", cli_path=self._settings.ai_claude_cli_path, profile=profile
+            )
+        connector = self._connectors.get("claude")
+        if connector is None:
+            raise ConnectorError(AIStatus.CLI_MISSING)
+        if not isinstance(connector, CliConnector):
+            return connector
+        return CliConnector(
+            "claude",
+            cli_path=connector._cli_path,
+            profile=profile,
+            command_prefix=connector._prefix,
+            work_parent=connector._work_parent,
+            environ=connector._environ,
+        )
 
     def _forget_choice(self, provider: AIProvider, origin: str) -> None:
         """Se `provider` esta ligado: desliga, apaga o aceite e para as chamadas dele.
@@ -862,7 +964,7 @@ class AiRuntime:
             status=code,
             checked_at=checked_at,
             consent_version=expected_consent_version(profiles, provider),
-            can_login=provider in LOGIN_PROVIDERS,
+            can_login=can_login(self._settings, provider),
         )
 
 

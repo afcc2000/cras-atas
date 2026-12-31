@@ -9,6 +9,9 @@
 | `DELETE /api/v1/ai/active` | PC e celular pareado |
 | `POST /api/v1/ai/chatgpt/login` | PC; celular pareado se permitido |
 | `GET`/`DELETE /api/v1/ai/chatgpt/login` | PC e celular pareado; link e codigo so p/ quem age |
+| `POST /api/v1/ai/claude/login` | PC; celular pareado se permitido |
+| `POST /api/v1/ai/claude/login/code` | PC; celular pareado se permitido |
+| `GET`/`DELETE /api/v1/ai/claude/login` | PC e celular pareado; link so p/ quem age |
 
 Quem pode agir sai de uma funcao so (`manage_access`, plano 8.3): o PC
 (`is_direct_loopback_request` **e** `X-Cras-Local: 1`) ou o celular pareado, com
@@ -39,6 +42,7 @@ from cras_atas.config import normalize_origin
 from cras_atas.logging_utils import LOGGER_NAME, log_event
 from cras_atas.routes.meetings import ApiError
 from cras_atas.schemas import AI_HTTP_ERRORS, ErrorCode
+from cras_atas.services.ai.claude_login import valid_code
 from cras_atas.services.ai.codex_login import LoginSnapshot
 from cras_atas.services.ai.contracts import (
     AI_PROVIDERS,
@@ -50,6 +54,7 @@ from cras_atas.services.ai.contracts import (
 from cras_atas.services.ai.runtime import (
     AiAlreadyConnectedError,
     AiConsentRequiredError,
+    AiLoginDisabledError,
     AiLoginInProgressError,
     AiNotAvailableError,
     AiRuntime,
@@ -307,3 +312,87 @@ def get_chatgpt_login(request: Request) -> AILoginOut:
 def cancel_chatgpt_login(request: Request) -> AILoginOut:
     """Cancela o login pendente. Pode repetir sem erro."""
     return _login_out(_runtime(request).login.cancel(), reveal=False)
+
+
+# --- Login do Claude (D13): so com `CRAS_AI_CLAUDE_LOGIN` ----------------------------------
+
+
+@router.post("/claude/login", response_model=AILoginOut)
+def start_claude_login(request: Request) -> AILoginOut | JSONResponse:
+    """Comeca o login pelo CLI oficial. Espera o link (ou a falha)."""
+    runtime = _runtime(request)
+    origin, limited = _require_manage(request, runtime)
+    if limited is not None:
+        return limited
+    if not request.app.state.settings.ai_claude_login:
+        raise _ai_error(ErrorCode.AI_LOGIN_DISABLED)
+    if is_managed_by_env(request.app.state.settings):
+        raise _ai_error(ErrorCode.AI_MANAGED_BY_ENV)
+    try:
+        snapshot = runtime.start_claude_login(origin)
+    except AiLoginDisabledError:
+        raise _ai_error(ErrorCode.AI_LOGIN_DISABLED) from None
+    except AiNotAvailableError:
+        raise _ai_error(ErrorCode.AI_NOT_AVAILABLE) from None
+    except AiAlreadyConnectedError:
+        raise _ai_error(ErrorCode.AI_ALREADY_CONNECTED) from None
+    except AiLoginInProgressError:
+        raise _ai_error(ErrorCode.AI_LOGIN_IN_PROGRESS) from None
+    except (AiBusyError, AiCancelledError):
+        raise _ai_error(ErrorCode.AI_BUSY) from None
+    return _login_out(snapshot, reveal=True)
+
+
+def _invalid_code_body() -> ApiError:
+    # Nunca ecoa o valor enviado.
+    return ApiError(422, ErrorCode.VALIDATION_ERROR, INVALID_BODY_MESSAGE)
+
+
+async def _code_body(request: Request) -> tuple[str, str]:
+    """`(login_id, code)`, lidos a mao como o corpo do `PUT`."""
+    raw = await request.body()
+    if len(raw) > MAX_BODY_BYTES:
+        raise _invalid_code_body()
+    try:
+        value = json.loads(raw or b"null")
+    except (ValueError, RecursionError):
+        raise _invalid_code_body() from None
+    if not isinstance(value, dict):
+        raise _invalid_code_body()
+    login_id, code = value.get("login_id"), value.get("code")
+    if not isinstance(login_id, str) or not isinstance(code, str):
+        raise _invalid_code_body()
+    return login_id, code
+
+
+@router.post("/claude/login/code", response_model=AILoginOut)
+async def send_claude_login_code(request: Request) -> AILoginOut | JSONResponse:
+    """Entrega ao CLI o codigo que o dono colou. Devolve o estado atual, sem esperar o fim."""
+    runtime = _runtime(request)
+    _origin, limited = _require_manage(request, runtime)
+    if limited is not None:
+        return limited
+    if not request.app.state.settings.ai_claude_login:
+        raise _ai_error(ErrorCode.AI_LOGIN_DISABLED)
+    login_id, code = await _code_body(request)
+    if not runtime.claude_login.awaits_code(login_id):
+        raise _ai_error(ErrorCode.AI_LOGIN_NOT_PENDING)
+    if not valid_code(code):
+        raise _invalid_code_body()  # nada e escrito: o login segue esperando
+    snapshot = runtime.claude_login.submit(login_id, code)
+    if snapshot is None:
+        raise _ai_error(ErrorCode.AI_LOGIN_NOT_PENDING)
+    return _login_out(snapshot, reveal=True)
+
+
+@router.get("/claude/login", response_model=AILoginOut)
+def get_claude_login(request: Request) -> AILoginOut:
+    runtime = _runtime(request)
+    origin, _reason = manage_access(request, write=False)
+    return _login_out(runtime.claude_login.snapshot(), reveal=origin is not None)
+
+
+@router.delete("/claude/login", response_model=AILoginOut)
+def cancel_claude_login(request: Request) -> AILoginOut:
+    """Cancela o login pendente. Pode repetir sem erro."""
+    return _login_out(_runtime(request).claude_login.cancel(), reveal=False)

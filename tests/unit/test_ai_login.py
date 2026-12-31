@@ -917,12 +917,18 @@ def test_expires_at_counts_from_the_start_of_the_login(tmp_path: Path) -> None:
 
 
 def test_claude_has_no_login(tmp_path: Path) -> None:
+    """Com `CRAS_AI_CLAUDE_LOGIN` desligado, que e o padrao (D13)."""
     fake = _fake(tmp_path)
     app, claude = _login_app(tmp_path, fake)
     pc = _pc(app)
-    for method in ("POST", "GET", "DELETE"):
-        response = pc.request(method, "/api/v1/ai/claude/login")
-        assert response.status_code in (404, 405), method
+    url = "/api/v1/ai/claude/login"
+    assert _code(pc.post(url)) == "ai_login_disabled"
+    code = pc.post(f"{url}/code", json={"login_id": "x", "code": "a#b"})
+    assert (code.status_code, _code(code)) == (409, "ai_login_disabled")
+    for method in ("GET", "DELETE"):
+        response = pc.request(method, url)
+        assert response.status_code == 200, method
+        assert response.json() == dict.fromkeys(LOGIN_KEYS) | {"state": "idle"}
     providers = pc.get("/api/v1/ai").json()["providers"]
     assert [p["can_login"] for p in providers] == [False, True]
     assert pc.post("/api/v1/ai/claude/check").json()["can_login"] is False

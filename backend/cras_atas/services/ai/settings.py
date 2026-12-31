@@ -158,6 +158,11 @@ def read_engine(
         return LOCAL, 0
 
 
+def can_login(settings: Settings, provider: str) -> bool:
+    """Se a tela oferece o login deste provedor neste PC."""
+    return provider in LOGIN_PROVIDERS or (provider == "claude" and settings.ai_claude_login)
+
+
 def build_state(
     settings: Settings,
     db: Database,
@@ -187,7 +192,7 @@ def build_state(
                 status=record.status if record is not None else AIStatus.UNKNOWN,
                 checked_at=record.checked_at if record is not None else None,
                 consent_version=expected_consent_version(profiles, provider),
-                can_login=provider in LOGIN_PROVIDERS,
+                can_login=can_login(settings, provider),
             )
         )
     active: AIProvider | None = engine.value if engine.value in AI_PROVIDERS else None  # type: ignore[assignment]

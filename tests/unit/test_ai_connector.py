@@ -754,6 +754,42 @@ def test_login_and_logout_are_never_run(tmp_path: Path) -> None:
         assert needle not in source, needle
 
 
+def test_claude_login_env_and_args(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[tuple[list[str], Path, dict[str, str]]] = []
+
+    def spy(argv: list[str], *, cwd: Path, env: dict[str, str]) -> None:
+        opened.append((list(argv), cwd, dict(env)))
+
+    monkeypatch.setattr(conn._process, "open_isolated_session", spy)
+    fake = _fake(tmp_path, "claude")
+    system_root = "C:" + chr(92) + "Windows"
+    environ = {
+        "SystemRoot": system_root,
+        "ANTHROPIC_API_KEY": "isca",
+        "BROWSER": "isca",
+        "CLAUDE_CONFIG_DIR": "isca",
+    }
+    _connector(tmp_path, "claude", fake, environ=environ).open_auth_login(tmp_path)
+
+    (argv, cwd, env) = opened[0]
+    assert argv == [*fake.prefix(), "auth", "login", "--claudeai"]
+    assert cwd == tmp_path / "vazio"
+    browser = chr(92).join((system_root, "System32", "where.exe"))
+    assert env == {
+        **conn.child_env("claude", environ),
+        "BROWSER": browser,
+        "CLAUDE_CODE_FULL_SIGN_IN_LINK": "1",
+    }
+    assert "isca" not in env.values()
+
+    for provider, source in (("claude", {}), ("chatgpt", environ)):
+        with pytest.raises(ConnectorError) as refused:
+            _connector(tmp_path, provider, fake, environ=source).open_auth_login(tmp_path)
+        assert refused.value.code == AIStatus.UNAVAILABLE
+    assert len(opened) == 1
+    assert fake.records() == []
+
+
 def test_preflight_runs_inside_every_call(tmp_path: Path) -> None:
     prompt = _prompt(tmp_path)
     ok = {"stdout": _claude_result(structured_output={"resumo": "ok"})}

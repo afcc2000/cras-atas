@@ -152,6 +152,8 @@ class ErrorCode(StrEnum):
     AI_TEST_TOO_SOON = "ai_test_too_soon"
     AI_ALREADY_CONNECTED = "ai_already_connected"
     AI_LOGIN_IN_PROGRESS = "ai_login_in_progress"
+    AI_LOGIN_DISABLED = "ai_login_disabled"
+    AI_LOGIN_NOT_PENDING = "ai_login_not_pending"
 
 
 # Erros HTTP da ata com IA: codigo -> (status HTTP, texto exato do plano 4.2).
@@ -172,6 +174,8 @@ AI_HTTP_ERRORS: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.AI_TEST_TOO_SOON: (429, "Espere 30 segundos para testar de novo."),
     ErrorCode.AI_ALREADY_CONNECTED: (409, "Já há uma conta conectada. Para trocar, saia no PC."),
     ErrorCode.AI_LOGIN_IN_PROGRESS: (409, "Já há um login em andamento."),
+    ErrorCode.AI_LOGIN_DISABLED: (409, "O login do Claude pelo app está desligado neste PC."),
+    ErrorCode.AI_LOGIN_NOT_PENDING: (409, "Este login não está mais esperando um código."),
 }
 
 

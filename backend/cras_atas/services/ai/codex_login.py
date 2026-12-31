@@ -41,7 +41,12 @@ ID_INITIALIZE, ID_START, ID_CANCEL = 0, 1, 2
 
 LoginState = Literal["idle", "pending", "succeeded", "failed", "expired", "canceled"]
 LoginError = Literal[
-    "network", "login_unavailable", "unavailable", "cli_missing", "cli_unsupported"
+    "network",
+    "login_unavailable",
+    "unavailable",
+    "cli_missing",
+    "cli_unsupported",
+    "code_rejected",  # so o login do Claude
 ]
 OpenSession = Callable[[], AbstractContextManager[IsolatedSession]]
 OnFinish = Callable[[str, str | None, int], None]

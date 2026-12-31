@@ -6,7 +6,8 @@ Uso (so via `command_prefix` dos testes, com `sys._base_executable`):
 
 Registra argumentos, ambiente, diretorio e `stdin` de cada execucao (uma linha JSON em
 `record`). Falha com codigo 97 se receber `login` ou `logout` (o unico `login` aceito e o
-`login status` do Codex, que so le o estado). Pode criar um neto e travar.
+`login status` do Codex, que so le o estado, e o `auth login --claudeai` exato do login do
+Claude). Pode criar um neto e travar.
 
 Cenario (JSON), uma entrada por tipo de execucao (`version`, `status`, `call`, `app_server`):
 
@@ -14,7 +15,9 @@ Cenario (JSON), uma entrada por tipo de execucao (`version`, `status`, `call`, `
      "status": {"stdout": "...", "stderr": "...", "exit": 0},
      "call": {"lines": ["..."], "stdout": "...", "stderr": "...", "stderr_repeat": 0,
               "stdout_repeat": 0, "exit": 0, "pid_file": "...", "ready_file": "...",
-              "hang": false}}
+              "hang": false},
+     "claude_login": {"url": "...", "exit": 0, "then_status": {...}, "delay": 0,
+                      "hang_after_code": false, "pid_file": "..."}}
 """
 
 from __future__ import annotations
@@ -37,6 +40,8 @@ def _kind(args: list[str]) -> str:
         return "status"
     if args[:1] == ["app-server"]:
         return "app_server"
+    if args == ["auth", "login", "--claudeai"]:
+        return "claude_login"
     if "login" in args or "logout" in args:
         return "forbidden"
     return "call"
@@ -134,6 +139,33 @@ def _serve_app_server(record: str, spec: dict[str, object]) -> int:
     return 0
 
 
+def _serve_claude_login(scenario_path: str, record: str, spec: dict[str, object]) -> int:
+    """`claude auth login --claudeai` falso: escreve o link, le uma linha e termina."""
+    out = sys.stdout.buffer
+    if spec.get("url") is None:
+        _hang()  # nunca mostra o link
+    out.write("Opening browser to sign in\u2026\n".encode())
+    out.write(b"If the browser didn't open, visit:\n")
+    out.write(str(spec["url"]).encode("utf-8") + b"\n")
+    out.write(b"Paste code here if prompted > ")
+    out.flush()
+    line = sys.stdin.buffer.readline()
+    if not line:
+        return 1
+    with open(record, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"kind": "code", "line": line.decode("utf-8")}) + "\n")
+    time.sleep(float(spec.get("delay", 0)))  # type: ignore[arg-type]
+    if spec.get("hang_after_code"):
+        _hang()
+    code = int(spec.get("exit", 0))  # type: ignore[call-overload]
+    if code == 0 and spec.get("then_status") is not None:
+        path = Path(scenario_path)
+        scenario = json.loads(path.read_text(encoding="utf-8"))
+        scenario["status"] = spec["then_status"]
+        path.write_text(json.dumps(scenario), encoding="utf-8")
+    return code
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--grandchild"]:
         _hang()
@@ -148,6 +180,12 @@ def main(argv: list[str]) -> int:
         if spec.get("pid_file"):
             _spawn_grandchild(spec["pid_file"])
         return _serve_app_server(scenario["record"], spec)
+    if kind == "claude_login":  # antes de ler a entrada inteira: o codigo chega depois
+        _record(scenario["record"], kind, args, "")
+        spec = scenario.get(kind) or {}
+        if spec.get("pid_file"):
+            _spawn_grandchild(spec["pid_file"])
+        return _serve_claude_login(scenario_path, scenario["record"], spec)
     stdin_text = sys.stdin.buffer.read().decode("utf-8")
     _record(scenario["record"], kind, args, stdin_text)
     if kind == "forbidden":

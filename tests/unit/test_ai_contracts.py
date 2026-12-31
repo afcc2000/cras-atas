@@ -91,6 +91,8 @@ HTTP_ERRORS = {
     "ai_test_too_soon": (429, "Espere 30 segundos para testar de novo."),
     "ai_already_connected": (409, "Já há uma conta conectada. Para trocar, saia no PC."),
     "ai_login_in_progress": (409, "Já há um login em andamento."),
+    "ai_login_disabled": (409, "O login do Claude pelo app está desligado neste PC."),
+    "ai_login_not_pending": (409, "Este login não está mais esperando um código."),
 }
 
 BASE_MINUTES_COLUMNS = [
