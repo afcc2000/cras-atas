@@ -7,8 +7,11 @@
   devolve o resultado por ``POST /__test__/result``. O Python espera esse envio: nada de tempo
   virtual.
 - Edge headless e, na falta dele, Chrome, nos caminhos padrão do Windows, com perfil novo numa
-  pasta temporária. Limite de 30 s por abertura. Ao fim, encerra todos os processos daquela
-  abertura, e só eles (Job Object do Windows), e apaga a pasta.
+  pasta temporária. Limite de 30 s para a página abrir e 45 s de roteiro depois que ela abre
+  (padrão de ``run``). Se o navegador nem pedir a página do roteiro, reabre uma vez com perfil
+  novo e registra um aviso na saída; página pedida, roteiro que abriu e travou ou falhou numa
+  asserção nunca é repetido. Ao fim, encerra todos os processos daquela abertura, e só
+  eles (Job Object do Windows), e apaga a pasta.
 - Sem internet e sem banco: todos os dados são fictícios e vivem neste processo. As flags de
   ``BROWSER_FLAGS`` cortam a rede do próprio navegador; medido no Windows, com Edge e com Chrome,
   zero conexão TCP fora de ``127.0.0.1`` durante o teste inteiro. O Edge ainda **tenta** o login
@@ -31,9 +34,10 @@ import tempfile
 import threading
 import time
 import unicodedata
+import warnings
 import wave
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,7 +47,9 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
 OPEN_TIMEOUT_SEC = 30.0
+RESULT_TIMEOUT_SEC = 45.0
 HOLD_TIMEOUT_SEC = 25.0
+WAIT_FOR_TIMEOUT_MS = 20_000
 
 BROWSER_FLAGS = (
     "--headless=new",
@@ -227,16 +233,19 @@ def _end_job(kernel32: Any, job: int) -> None:
 
 
 @contextmanager
-def _browser_process(args: list[str]) -> Iterator[None]:
+def _browser_process(args: list[str],
+                     *, stderr: Any = subprocess.DEVNULL) -> Iterator[None]:
     """Abre o navegador e, na saída, encerra todos os processos dessa abertura."""
-    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": stderr}
     if sys.platform != "win32":
         process = subprocess.Popen(args, **quiet)  # noqa: S603 - navegador instalado, sem shell
         try:
             yield
         finally:
             process.kill()
-            process.wait(timeout=10)
+            # Já terminado pelo job; sob carga o Windows pode demorar a fechar o processo.
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=10)
         return
     kernel32 = _kernel32()
     job = kernel32.CreateJobObjectW(None, None)
@@ -259,7 +268,10 @@ def _browser_process(args: list[str]) -> Iterator[None]:
         finally:
             process.kill()  # cobre a falha antes de o processo entrar no job
             _end_job(kernel32, job)
-            process.wait(timeout=10)
+            # O job já foi encerrado e a conta diz zero processos ativos; sob carga o Windows
+            # pode demorar a fechar o processo inicial depois do TerminateJobObject.
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=10)
     finally:
         kernel32.CloseHandle(job)
 
@@ -271,6 +283,15 @@ def _remove_profile(path: Path) -> None:
         if not path.exists():
             return
         time.sleep(0.1)
+
+
+def _tail(path: Path, limit: int = 600) -> str:
+    """Últimas linhas do log do navegador, para explicar uma abertura que falhou."""
+    try:
+        raw = path.read_bytes()[-limit:]
+    except OSError:
+        return ""
+    return " ".join(raw.decode("utf-8", "replace").split())
 
 
 # --- Dados fictícios ----------------------------------------------------------------------------
@@ -715,7 +736,8 @@ class MockApi:
 RUNNER_HELPERS = r"""
 const frame = document.getElementById("app");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(check, label, timeout = 8000) {
+// Padrão de 20 s (antes 8 s): a tela da reunião já estourou os 8 s antigos no CI.
+async function waitFor(check, label, timeout = __WAIT_FOR_TIMEOUT_MS__) {
   const start = performance.now();
   for (;;) {
     let value = false;
@@ -774,7 +796,7 @@ const appWindow = () => frame.contentWindow;
 const appDocument = () => frame.contentDocument;
 """
 
-RUNNER_PAGE = """<!doctype html>
+RUNNER_PAGE = r"""<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Roteiro de teste</title></head>
 <body style="margin:0">
 <iframe id="app" title="app" style="border:0;display:block"></iframe>
@@ -792,6 +814,8 @@ window.addEventListener("error", (event) => {
 </script>
 <script type="module">
 __HELPERS__
+// Sinal automático de vida: o Python só reabre o navegador se este POST não chegar.
+await postJson("/__test__/started", {}).catch(() => {});
 async function report(payload) {
   await fetch("/__test__/result", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
@@ -803,7 +827,17 @@ __SCRIPT__
   })();
   await report({ ok: true, result });
 } catch (error) {
-  await report({ ok: false, error: String((error && error.stack) || error) });
+  let extra = "";
+  try {
+    const doc = frame.contentDocument;
+    const main = doc && doc.getElementById("conteudo");
+    if (main) {
+      const text = main.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
+      extra = `\n[harness] app=${doc.location.href} pronto=${doc.readyState} `
+        + `texto=${JSON.stringify(text)}`;
+    }
+  } catch {}
+  await report({ ok: false, error: String((error && error.stack) || error) + extra });
 }
 </script>
 </body></html>
@@ -880,9 +914,15 @@ class _Handler(BaseHTTPRequestHandler):
     def _test_route(self, method: str, name: str, body: Any) -> None:
         harness = self.server.harness
         if method == "GET" and name == "page":
-            page = RUNNER_PAGE.replace("__HELPERS__", RUNNER_HELPERS).replace(
+            harness.page_requests += 1
+            helpers = RUNNER_HELPERS.replace(
+                "__WAIT_FOR_TIMEOUT_MS__", str(WAIT_FOR_TIMEOUT_MS))
+            page = RUNNER_PAGE.replace("__HELPERS__", helpers).replace(
                 "__SCRIPT__", harness.script)
             self._send(200, page.encode("utf-8"), CONTENT_TYPES[".html"])
+        elif method == "POST" and name == "started":
+            harness.started.set()
+            self._json(204, None)
         elif method == "GET" and name == "requests":
             self._json(200, harness.api.snapshot())
         elif method == "POST" and name == "configure":
@@ -973,6 +1013,9 @@ class BrowserHarness:
         self.result: Any = None
         self.steps: list[str] = []
         self.done = threading.Event()
+        self.started = threading.Event()
+        self.page_requests = 0
+        self.open_timeout = OPEN_TIMEOUT_SEC
         self.server = _Server(("127.0.0.1", 0), _Handler)
         self.server.harness = self
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -991,27 +1034,73 @@ class BrowserHarness:
         self.server.server_close()
         self.thread.join(timeout=5)
 
-    def run(self, script: str, *, timeout: float = OPEN_TIMEOUT_SEC,
+    def run(self, script: str, *, timeout: float = RESULT_TIMEOUT_SEC,
             extra_flags: tuple[str, ...] = ()) -> Any:
         """Executa ``script`` (corpo de uma função JS ``async``) e devolve o ``return`` dele.
 
+        ``timeout``: prazo do roteiro depois que a página abriu (padrão 45 s); a abertura tem
+        prazo próprio, ``self.open_timeout`` (padrão 30 s). Se o navegador nem pedir a página
+        do roteiro, reabre uma vez com perfil novo e emite aviso; página pedida, falha ou
+        travamento depois de a página abrir nunca é repetido.
         ``extra_flags``: opções do navegador só desta abertura, depois de ``BROWSER_FLAGS``."""
         self.script = script
-        self.result = None
-        self.steps: list[str] = []
-        self.done.clear()
-        profile = Path(tempfile.mkdtemp(prefix="cras-atas-browser-"))
-        args = [str(self.browser), *BROWSER_FLAGS, *extra_flags, f"--user-data-dir={profile}",
-                f"{self.origin}/__test__/page"]
-        try:
-            with _browser_process(args):
-                finished = self.done.wait(timeout)
-        finally:
-            _remove_profile(profile)
-        if not finished:
-            last = " > ".join(self.steps[-6:]) or "nenhum passo (a página não abriu)"
-            raise AssertionError(
-                f"O navegador não devolveu o resultado em {timeout:.0f} s. Últimos passos: {last}")
+        logs: list[str] = []
+        for attempt in (1, 2):
+            self.result = None
+            self.steps: list[str] = []
+            self.done.clear()
+            self.started.clear()
+            self.page_requests = 0
+            profile = Path(tempfile.mkdtemp(prefix="cras-atas-browser-"))
+            log_path = profile / "browser.log"
+            args = [str(self.browser), *BROWSER_FLAGS, *extra_flags,
+                    f"--user-data-dir={profile}", f"{self.origin}/__test__/page"]
+            try:
+                with open(log_path, "wb") as log, _browser_process(args, stderr=log):
+                    deadline = time.monotonic() + self.open_timeout
+                    while (not self.started.is_set() and not self.done.is_set()
+                           and time.monotonic() < deadline):
+                        self.started.wait(0.05)
+                    runner_alive = (self.started.is_set() or self.done.is_set()
+                                    or bool(self.steps) or self.result is not None)
+                    page_requested = self.page_requests > 0
+                    finished = self.done.is_set()
+                    if runner_alive and not finished:
+                        finished = self.done.wait(timeout)
+                tail = "" if finished else _tail(log_path)
+            finally:
+                _remove_profile(profile)
+            if tail:
+                logs.append(tail)
+            if finished:
+                break
+            if not page_requested and not runner_alive:
+                if attempt == 1:
+                    warnings.warn(
+                        f"O navegador não abriu a página do roteiro em {self.open_timeout:g} s "
+                        f"(tentativa 1 de 2; pedidos da página: {self.page_requests}; o roteiro "
+                        "não começou; nenhum passo rodou). Reabrindo o navegador uma vez, com "
+                        "perfil novo.", RuntimeWarning, stacklevel=2)
+                    continue
+                message = (
+                    f"O navegador não abriu a página do roteiro em 2 tentativas de "
+                    f"{self.open_timeout:g} s cada (pedidos da página: {self.page_requests}; "
+                    "o roteiro não começou; nenhum passo rodou).")
+            elif not runner_alive:
+                message = (
+                    f"A página do roteiro foi pedida ao navegador, mas o roteiro não começou "
+                    f"em {self.open_timeout:g} s (pedidos da página: {self.page_requests}; "
+                    "nenhum passo rodou).")
+            else:
+                last = " > ".join(self.steps[-6:]) or (
+                    "nenhum passo registrado pelo roteiro (ele não usa step())")
+                message = (
+                    f"O roteiro não devolveu o resultado em {timeout:g} s: a página abriu e o "
+                    f"roteiro começou, mas não terminou (passos: {len(self.steps)}; pedidos da "
+                    f"página: {self.page_requests}). Últimos passos: {last}")
+            if logs:
+                message += "\nÚltimas linhas do navegador: " + " | ".join(logs)
+            raise AssertionError(message)
         payload = self.result or {}
         if not payload.get("ok"):
             raise AssertionError(f"O roteiro falhou no navegador:\n{payload.get('error')}")

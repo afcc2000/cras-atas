@@ -11,9 +11,13 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+import tests.integration.browser_harness as harness_module
 from tests.integration.browser_harness import browser_harness, find_browser
 
 SYSTEM32 = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32"
@@ -134,4 +138,99 @@ def test_closing_one_run_keeps_the_parallel_one(browser: Path, profiles: list[st
 
     assert alive, "fechar a segunda execução encerrou o navegador da primeira"
     assert outcome == ["primeira"]
+    assert [leftovers(name) for name in profiles] == [[], []]
+
+
+def test_timeout_after_page_opened_is_not_reopened(
+    browser: Path, profiles: list[str],
+) -> None:
+    """Roteiro sem ``step()`` que abriu e travou: não reabre e diz que a página abriu."""
+    with browser_harness(browser) as harness, pytest.raises(
+        AssertionError, match="não devolveu o resultado",
+    ) as caught:
+        harness.run("await new Promise(() => {});", timeout=1)
+
+    message = str(caught.value)
+    assert "a página abriu" in message
+    assert "página não abriu" not in message
+    assert len(profiles) == 1, "página aberta não pode reabrir o navegador"
+    assert not leftovers(profiles[0])
+
+
+def test_browser_that_never_opens_is_reopened_once_and_reported(
+    browser: Path, profiles: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sem a página abrir (nenhum sinal do roteiro), reabre uma vez e avisa na saída."""
+    real = harness_module._browser_process
+    calls: list[list[str]] = []
+
+    @contextmanager
+    def launches(args: list[str], **kwargs: object) -> Iterator[None]:
+        calls.append(args)
+        if len(calls) == 1:
+            yield  # navegador que não chegou a pedir a página
+            return
+        with real(args, **kwargs):
+            yield
+
+    monkeypatch.setattr(harness_module, "_browser_process", launches)
+    with browser_harness(browser) as harness:
+        harness.open_timeout = 1.0
+        with pytest.warns(RuntimeWarning, match="não abriu a página do roteiro"):
+            assert harness.run("return 'depois da reabertura';") == "depois da reabertura"
+
+    assert len(calls) == 2
+    assert len(profiles) == 2
+    assert [leftovers(name) for name in profiles] == [[], []]
+
+
+def test_page_requested_without_runner_start_is_not_reopened(
+    browser: Path, profiles: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O navegador pediu a página e parou antes do roteiro: não reabre."""
+    monkeypatch.setattr(harness_module, "RUNNER_PAGE", "<html><body>parado</body></html>")
+    calls: list[int] = []
+
+    @contextmanager
+    def fetches_page(args: list[str], **kwargs: object) -> Iterator[None]:
+        calls.append(1)
+        with urllib.request.urlopen(args[-1], timeout=5) as response:  # noqa: S310
+            assert response.status == 200
+        yield
+
+    monkeypatch.setattr(harness_module, "_browser_process", fetches_page)
+    with browser_harness(browser) as harness:
+        harness.open_timeout = 0.2
+        with pytest.raises(AssertionError, match="roteiro não começou") as caught:
+            harness.run("return 1;")
+
+    assert "página do roteiro foi pedida" in str(caught.value)
+    assert len(calls) == 1
+    assert len(profiles) == 1
+    assert not leftovers(profiles[0])
+
+
+def test_browser_that_never_opens_fails_after_one_retry(
+    browser: Path, profiles: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Duas aberturas sem a página abrir: desiste com erro claro, sem terceira tentativa."""
+    calls: list[int] = []
+
+    @contextmanager
+    def launches(args: list[str], **kwargs: object) -> Iterator[None]:
+        calls.append(1)
+        yield
+
+    monkeypatch.setattr(harness_module, "_browser_process", launches)
+    with browser_harness(browser) as harness:
+        harness.open_timeout = 0.2
+        with pytest.warns(RuntimeWarning, match="não abriu a página do roteiro"), \
+                pytest.raises(AssertionError) as caught:
+            harness.run("await step('não pode rodar'); return 1;")
+
+    message = str(caught.value)
+    assert "não abriu a página do roteiro" in message
+    assert "2 tentativas" in message
+    assert len(calls) == 2
+    assert len(profiles) == 2
     assert [leftovers(name) for name in profiles] == [[], []]
