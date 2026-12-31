@@ -2,6 +2,7 @@
 
 - **Status:** Proposto (Gate G2 — emenda de `ata-ia-assinatura`)
 - **Data:** 2026-12-29
+- **Revista em parte (31/12/2026):** a [ADR-0023](0023-controle-pelo-celular-ligado-por-padrao.md) muda o padrão de `CRAS_AI_REMOTE_CONTROL` para `true`, por decisão do dono. As demais condições continuam.
 - **Número:** nasceu como 0016 neste PR; renumerada porque 0016 e 0017 já estão em uso na frente `primeiro-uso`
 - **Contexto:** `intent/ata-ia-assinatura/spec.md` (D11) · Issue [#105](https://github.com/afcc2000/cras-atas/issues/105) · **Revê em parte a ADR-0015** (item 4, "ligar, verificar e testar continuam só no PC") · Relacionadas: ADR-0004 e ADR-0007
 
