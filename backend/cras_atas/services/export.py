@@ -185,6 +185,8 @@ def render_minutes_json(
             "fallback_reason",
             "provider_experimental",
             "from_previous_transcript",
+            "model_requested",
+            "model_reported",
         },
     )
     if include_transcript:

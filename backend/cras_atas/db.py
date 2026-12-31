@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS meetings (
     asr_provider TEXT NOT NULL DEFAULT 'faster_whisper',
     result_unseen INTEGER NOT NULL DEFAULT 0,
     minutes_requested_provider TEXT,
-    minutes_skip_reason TEXT
+    minutes_skip_reason TEXT,
+    minutes_skip_model TEXT
 );
 CREATE TABLE IF NOT EXISTS speakers (
     id TEXT PRIMARY KEY,
@@ -111,7 +112,10 @@ CREATE TABLE IF NOT EXISTS minutes (
     requested_provider TEXT,
     fallback_reason TEXT,
     provider_experimental INTEGER NOT NULL DEFAULT 0,
-    from_previous_transcript INTEGER NOT NULL DEFAULT 0
+    from_previous_transcript INTEGER NOT NULL DEFAULT 0,
+    model_requested TEXT,
+    model_reported TEXT,
+    model_stamp TEXT
 );
 CREATE TABLE IF NOT EXISTS processing_jobs (
     id TEXT PRIMARY KEY,
@@ -144,6 +148,11 @@ CREATE TABLE IF NOT EXISTS ai_provider_status (
   provider TEXT PRIMARY KEY,
   status TEXT NOT NULL,
   checked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_model_choice (
+  provider TEXT PRIMARY KEY,
+  model TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 """
 
@@ -326,6 +335,12 @@ class Database:
                     "ALTER TABLE minutes ADD COLUMN from_previous_transcript "
                     "INTEGER NOT NULL DEFAULT 0"
                 )
+            # Modelo da ata (ADR-0022): colunas nulas no fim, depois de todas as anteriores.
+            for column in ("model_requested", "model_reported", "model_stamp"):
+                if column not in minutes_columns:
+                    conn.execute(f"ALTER TABLE minutes ADD COLUMN {column} TEXT")
+            if "minutes_skip_model" not in columns:
+                conn.execute("ALTER TABLE meetings ADD COLUMN minutes_skip_model TEXT")
             conn.executescript(AI_SCHEMA_SQL)
             # Aditiva: de onde veio o aceite ("pc" ou "paired"); `NULL` vale "pc".
             ai_columns = {
@@ -362,6 +377,8 @@ class Database:
 
     @staticmethod
     def _minutes_out(row: sqlite3.Row) -> MinutesOut:
+        # Outra versao do app regrava a ata sem o selo: o registro do modelo deixa de valer.
+        stamped = row["model_stamp"] is not None and row["model_stamp"] == row["updated_at"]
         return MinutesOut(
             provider=row["provider"],
             summary=row["summary"],
@@ -380,6 +397,8 @@ class Database:
                 row["provider"] in ("claude", "chatgpt") and bool(row["provider_experimental"])
             ),
             from_previous_transcript=bool(row["from_previous_transcript"]),
+            model_requested=row["model_requested"] if stamped else None,
+            model_reported=row["model_reported"] if stamped else None,
         )
 
     @staticmethod
@@ -417,13 +436,15 @@ class Database:
     def _write_minutes(
         self, conn: sqlite3.Connection, meeting_id: str, minutes: MinutesOut, *, is_edited: bool
     ) -> None:
+        ts = now_iso()
         conn.execute(
             """
             INSERT INTO minutes (meeting_id, provider, summary, topics_decisions_json,
                                  action_items_json, is_edited, updated_at,
                                  requested_provider, fallback_reason, provider_experimental,
-                                 from_previous_transcript)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 from_previous_transcript, model_requested,
+                                 model_reported, model_stamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(meeting_id) DO UPDATE SET
                 provider = excluded.provider,
                 summary = excluded.summary,
@@ -434,7 +455,10 @@ class Database:
                 requested_provider = excluded.requested_provider,
                 fallback_reason = excluded.fallback_reason,
                 provider_experimental = excluded.provider_experimental,
-                from_previous_transcript = excluded.from_previous_transcript
+                from_previous_transcript = excluded.from_previous_transcript,
+                model_requested = excluded.model_requested,
+                model_reported = excluded.model_reported,
+                model_stamp = excluded.model_stamp
             """,
             (
                 meeting_id,
@@ -443,11 +467,14 @@ class Database:
                 self._dump_items(minutes.topics_and_decisions),
                 self._dump_items(minutes.action_items),
                 int(is_edited),
-                now_iso(),
+                ts,
                 str(minutes.requested_provider) if minutes.requested_provider else None,
                 str(minutes.fallback_reason) if minutes.fallback_reason else None,
                 int(minutes.provider_experimental),
                 int(minutes.from_previous_transcript),
+                minutes.model_requested,
+                minutes.model_reported,
+                ts,
             ),
         )
 
@@ -479,13 +506,15 @@ class Database:
         meeting_id: str,
         requested_provider: str | None,
         reason: str | None,
+        model: str | None = None,
     ) -> None:
         conn.execute(
-            "UPDATE meetings SET minutes_requested_provider = ?, minutes_skip_reason = ? "
-            "WHERE id = ?",
+            "UPDATE meetings SET minutes_requested_provider = ?, minutes_skip_reason = ?, "
+            "minutes_skip_model = ? WHERE id = ?",
             (
                 str(requested_provider) if requested_provider else None,
                 str(reason) if reason else None,
+                model,
                 meeting_id,
             ),
         )
@@ -639,6 +668,9 @@ class Database:
             minutes=self._minutes_out(minutes_row) if minutes_row is not None else None,
             minutes_skip_reason=row["minutes_skip_reason"],
             minutes_requested_provider=row["minutes_requested_provider"],
+            model_unavailable=(
+                row["minutes_skip_model"] if row["minutes_skip_reason"] == "unavailable" else None
+            ),
         )
 
     def get_meeting_status(self, meeting_id: str) -> MeetingStatusOut | None:
@@ -786,6 +818,7 @@ class Database:
         expected_ai_epoch: int | None = None,
         requested_provider: str | None = None,
         skip_reason: str | None = None,
+        skip_model: str | None = None,
     ) -> bool:
         """Transacao unica que substitui falantes, segmentos e ata anteriores.
 
@@ -840,7 +873,7 @@ class Database:
             )
             if minutes is None:
                 self._detach_minutes(conn, meeting_id)
-                self._write_skip(conn, meeting_id, requested_provider, skip_reason)
+                self._write_skip(conn, meeting_id, requested_provider, skip_reason, skip_model)
             else:
                 conn.execute("DELETE FROM minutes WHERE meeting_id = ?", (meeting_id,))
                 new = minutes.model_copy(update={"from_previous_transcript": False})
@@ -854,6 +887,8 @@ class Database:
         requested_provider: str | None,
         reason: str,
         expected_fingerprint: str,
+        *,
+        skip_model: str | None = None,
     ) -> bool:
         """Regeneracao que falhou numa reuniao sem ata: grava so o motivo. `False` se a
         reuniao nao existe; impressao diferente levanta `MinutesChangedError`."""
@@ -862,7 +897,7 @@ class Database:
                 return False
             if self._fingerprint(conn, meeting_id) != expected_fingerprint:
                 raise MinutesChangedError("a reuniao mudou durante a geracao")
-            self._write_skip(conn, meeting_id, requested_provider, reason)
+            self._write_skip(conn, meeting_id, requested_provider, reason, skip_model)
             return True
 
     # --- Renomeacao global (RF-06) ----------------------------------------------------------
@@ -931,13 +966,15 @@ class Database:
                     """
                     UPDATE minutes
                        SET summary = ?, topics_decisions_json = ?, action_items_json = ?,
-                           updated_at = ?
+                           updated_at = ?,
+                           model_stamp = CASE WHEN model_stamp = updated_at THEN ? ELSE NULL END
                      WHERE meeting_id = ?
                     """,
                     (
                         _replace_names(old.summary, mapping),
                         self._dump_items(topics),
                         self._dump_items(actions),
+                        ts,
                         ts,
                         meeting_id,
                     ),
@@ -1156,6 +1193,31 @@ class Database:
                     checked_at = excluded.checked_at
                 """,
                 (provider, code, now_iso()),
+            )
+
+    def get_ai_model_choice(self, provider: str) -> str | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT model FROM ai_model_choice WHERE provider = ?", (provider,)
+            ).fetchone()
+        return str(row["model"]) if row is not None else None
+
+    def set_ai_model_choice(self, provider: str, model: str | None) -> None:
+        """`None` apaga a escolha (volta ao padrao)."""
+        if provider not in AI_PROVIDERS:
+            raise ValueError("provedor de IA desconhecido")
+        with self._transaction() as conn:
+            if model is None:
+                conn.execute("DELETE FROM ai_model_choice WHERE provider = ?", (provider,))
+                return
+            conn.execute(
+                """
+                INSERT INTO ai_model_choice (provider, model, updated_at) VALUES (?, ?, ?)
+                ON CONFLICT(provider) DO UPDATE SET
+                    model = excluded.model,
+                    updated_at = excluded.updated_at
+                """,
+                (provider, model, now_iso()),
             )
 
     # --- Jobs e recovery (RF-04) ----------------------------------------------------------
