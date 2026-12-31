@@ -473,7 +473,12 @@ def test_failed_regenerate_without_minutes_is_not_generated(
     response = _regenerate(client, meeting_id)
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"minutes": None, "outcome": "not_generated", "ai_error": reason}
+    assert response.json() == {
+        "minutes": None,
+        "outcome": "not_generated",
+        "ai_error": reason,
+        "model_unavailable": None,
+    }
     _assert_transcript_only(db, meeting_id, reason, "claude")
     assert fakes["claude"].calls == 1
 
@@ -573,8 +578,8 @@ def test_old_database_migrates_without_changing_minutes(tmp_path: Path) -> None:
     with database.connect() as conn:
         after = tuple(conn.execute("SELECT * FROM minutes").fetchone())
         meeting = tuple(conn.execute("SELECT * FROM meetings").fetchone())
-    assert after == (*before, 0)
-    assert meeting[-2:] == (None, None)
+    assert after == (*before, 0, None, None, None)
+    assert meeting[-3:] == (None, None, None)
     detail = _detail(database, "antiga")
     assert detail.minutes.from_previous_transcript is False
     assert detail.meeting.has_minutes is True
