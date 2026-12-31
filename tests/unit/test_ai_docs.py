@@ -341,3 +341,36 @@ def test_docs_describe_ai_only_minutes() -> None:
     assert "Sem IA conectada, o app gera apenas a transcrição, sem ata" in privacy
     assert "Sem IA conectada, o app faz apenas a transcrição, sem gerar ata" in readme
     assert "Sem IA conectada, as reuniões ficam só com a transcrição, sem ata." in readme
+
+
+def test_docs_describe_claude_login_and_risk() -> None:
+    """D13 (C2; RF-16, RF-17): chave, risco, versão e repasse sem guarda nos documentos."""
+    guide = _flat((ROOT / GUIDE).read_text(encoding="utf-8"))
+    privacy = _flat((ROOT / PRIVACY).read_text(encoding="utf-8"))
+    readme = _flat((ROOT / README).read_text(encoding="utf-8"))
+
+    for statement in (
+        "Entrar no Claude pelo app (desligado, com risco)",
+        "CRAS_AI_CLAUDE_LOGIN=true",
+        "CRAS_AI_CLAUDE_LOGIN=false",
+        "A Anthropic não permite que outro app abra este login. "
+        "Sua conta pode ser bloqueada e você pode perder a assinatura.",
+        "2.1.332",
+        "login real do Claude pelo app ainda não foi testado",
+        "Se continuar dizendo que a sessão expirou depois de entrar, "
+        "toque em **Ligar** e depois em **Testar**",
+        "Use só o link que o app mostrar. Não envie o código a ninguém.",
+        "Cole aqui o código que a página mostrar",
+        "Abrir a página da Anthropic",
+        "Claude por acesso remoto (não testado)",
+    ):
+        assert statement in guide, statement
+
+    assert "CRAS_AI_CLAUDE_LOGIN=false" in privacy
+    assert "repassa o código de uso único, sem guardar" in privacy
+    assert "não vê nem guarda token" in privacy
+    assert "não foi testado" in privacy
+
+    assert "CRAS_AI_CLAUDE_LOGIN=true" in readme
+    assert "a Anthropic não permite e a conta pode ser bloqueada" in readme
+    assert "não testado com conta real" in readme

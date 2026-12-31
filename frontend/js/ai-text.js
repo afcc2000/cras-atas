@@ -102,6 +102,8 @@ export const AI_HTTP_ERROR_TEXT = Object.freeze({
   rate_limited: "Muitas ações seguidas. Espere um minuto e tente de novo.",
   ai_already_connected: "Já há uma conta conectada. Para trocar, saia no PC.",
   ai_login_in_progress: "Já há um login em andamento.",
+  ai_login_disabled: "O login do Claude pelo app está desligado neste PC.",
+  ai_login_not_pending: "Este login não está mais esperando um código.",
   ai_not_connected: "Nenhuma IA está conectada. Conecte uma em Ajustes para gerar a ata.",
 });
 
@@ -183,6 +185,22 @@ export const AI_SETTINGS_TEXT = Object.freeze({
   loginExpired: "O código expirou. Toque em Entrar no ChatGPT para começar de novo.",
   loginCanceled: "Login cancelado.",
   loginUnavailable: "Não deu para abrir o login. Confira se o login por código está ativado na segurança do ChatGPT.",
+  // D13: login do Claude pelo CLI oficial (RF-16, RF-17, CA-ATA-33 a CA-ATA-39).
+  claudeLoginWarning: "A Anthropic não permite que outro app abra este login. Sua conta pode ser bloqueada e você pode perder a assinatura.",
+  claudeLoginLinkText: "Abrir a página da Anthropic",
+  claudeLoginCodeLabel: "Cole aqui o código que a página mostrar",
+  claudeLoginSubmit: "Enviar",
+  claudeLoginSubmitLabel: "Enviar o código do Claude",
+  claudeLoginChecking: "Conferindo o código…",
+  claudeLoginInvalidCode: "Confira o código: cole inteiro, como aparece na página.",
+  claudeLoginCodeWarning: "Use só o link que o app mostrar. Não envie o código a ninguém.",
+  claudeLoginWaiting: "Aguardando o link do login no Claude…",
+  claudeLoginExpired: "O prazo acabou. Toque em Entrar de novo.",
+  claudeLoginCodeRejected: "O código não foi aceito. Toque em Entrar e tente de novo.",
+  claudeLoginCliUnsupported: "Para entrar pelo app, o PC precisa do Claude Code 2.1.332.",
+  claudeLoginCliMissing: "Claude Code não encontrado no PC.",
+  claudeLoginNetwork: "Sem conexão com a Anthropic. Tente de novo.",
+  claudeLoginFailed: "Não deu para abrir o login. Entre pelo Claude Code, no PC.",
 });
 
 export function aiStatusText(code) {
@@ -202,6 +220,23 @@ export function aiLoginErrorText(code) {
     return AI_STATUS_TEXT[code];
   }
   return AI_SETTINGS_TEXT.loginFailed;
+}
+
+// D13: textos específicos do fim sem sucesso no login do Claude (plan.md §9.4).
+export function aiClaudeLoginErrorText(code) {
+  if (code === "code_rejected") {
+    return AI_SETTINGS_TEXT.claudeLoginCodeRejected;
+  }
+  if (code === "cli_unsupported") {
+    return AI_SETTINGS_TEXT.claudeLoginCliUnsupported;
+  }
+  if (code === "cli_missing") {
+    return AI_SETTINGS_TEXT.claudeLoginCliMissing;
+  }
+  if (code === "network") {
+    return AI_SETTINGS_TEXT.claudeLoginNetwork;
+  }
+  return AI_SETTINGS_TEXT.claudeLoginFailed;
 }
 
 // --- Tela da ata (F2, §4.9: T1 a T6) ----------------------------------------------------------

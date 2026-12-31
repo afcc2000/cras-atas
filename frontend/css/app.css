@@ -1385,6 +1385,24 @@ time {
   color: var(--ink-dark);
 }
 
+.ai-login-code-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.ai-login-code-input {
+  width: 100%;
+  min-height: var(--target-min);
+  font-size: max(1rem, 16px);
+  box-sizing: border-box;
+}
+
+.ai-login-warning {
+  font-weight: 600;
+}
+
 .ai-notice-path {
   display: block;
   color: var(--ink-muted-light);
