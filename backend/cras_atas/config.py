@@ -186,7 +186,7 @@ class Settings(BaseSettings):
     ai_codex_cli_path: str = ""
     # Vazio = modelo do perfil avaliado. O valor nunca sai em API, tela ou log.
     ai_experimental: bool = False
-    ai_remote_control: bool = False  # CRAS_AI_REMOTE_CONTROL
+    ai_remote_control: bool = True  # CRAS_AI_REMOTE_CONTROL
     ai_claude_login: bool = False  # CRAS_AI_CLAUDE_LOGIN (D13/ADR-0020)
     ai_claude_model: str = Field(default="", repr=False)
     ai_chatgpt_model: str = Field(default="", repr=False)
@@ -194,7 +194,7 @@ class Settings(BaseSettings):
     @field_validator("ai_remote_control", "ai_claude_login", mode="before")
     @classmethod
     def _opt_in_fails_closed(cls, value: object) -> bool:
-        """So um "sim" explicito liga a opcao; o resto fica desligado."""
+        """Valor escrito: so um "sim" explicito liga. Ausente ou vazio: padrao do campo."""
         if isinstance(value, bool):
             return value
         return str(value).strip().lower() in {"1", "true", "yes", "on"}

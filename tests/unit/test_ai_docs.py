@@ -374,3 +374,16 @@ def test_docs_describe_claude_login_and_risk() -> None:
     assert "CRAS_AI_CLAUDE_LOGIN=true" in readme
     assert "a Anthropic não permite e a conta pode ser bloqueada" in readme
     assert "não testado com conta real" in readme
+
+
+def test_docs_say_phone_control_is_on_by_default() -> None:
+    """D11, emenda de 31/12 (R3; CA-ATA-51): o padrao ligado e como desligar."""
+    texts = {
+        path: _flat((ROOT / path).read_text(encoding="utf-8"))
+        for path in (GUIDE, ACCESS, PRIVACY, README)
+    }
+    for path, text in texts.items():
+        assert "vem ligado" in text, path
+        assert "CRAS_AI_REMOTE_CONTROL=false" in text, path
+    assert "continua desligado até mudar" in texts[GUIDE]
+    assert "Por padrão, o celular pareado só vê o estado" not in texts[GUIDE]
