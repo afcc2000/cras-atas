@@ -172,5 +172,11 @@ def test_unavailable_texts_wired_in_views_and_app() -> None:
     assert "state.detail.minutes_skip_model_unavailable" not in regenerate
     assert "state.detail.model_unavailable = result.model_unavailable || null;" in regenerate
     assert "aiSettings.hasModelChoice(minutesProviderId())" in regenerate
+    assert "aiSettings.hasModelChoice(state.detail.minutes_requested_provider)" in regenerate
+
+    render_meeting = _function_body(APP_JS, "function renderCurrentMeeting()")
+    assert "(!detail.minutes && detail.minutes_requested_provider) || minutesProviderId()" in (
+        render_meeting
+    )
 
     assert re.search(r'const CACHE_NAME = "cras-atas-shell-v43";', SW_JS)

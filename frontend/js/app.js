@@ -1780,7 +1780,9 @@ function renderCurrentMeeting() {
   if (!detail) {
     return;
   }
-  views.setHasAppModel(aiSettings.hasModelChoice(minutesProviderId()));
+  views.setHasAppModel(aiSettings.hasModelChoice(
+    (!detail.minutes && detail.minutes_requested_provider) || minutesProviderId(),
+  ));
   views.renderMeetingMain(dom.meetingView, detail, meetingHandlers, {
     editing: state.editing,
     includeTranscript: state.includeTranscript,
@@ -2498,9 +2500,9 @@ async function handleRegenerate(button) {
       state.detail.minutes_requested_provider = minutesProviderId();
       state.detail.model_unavailable = result.model_unavailable || null;
       renderCurrentMeeting();
-      showAlert(minutesSkippedText(minutesProviderId(), result.ai_error, {
+      showAlert(minutesSkippedText(state.detail.minutes_requested_provider, result.ai_error, {
         modelUnavailable: result.model_unavailable || null,
-        hasAppModel: aiSettings.hasModelChoice(minutesProviderId()),
+        hasAppModel: aiSettings.hasModelChoice(state.detail.minutes_requested_provider),
       }));
       return;
     }

@@ -1763,6 +1763,11 @@ def test_failed_reprocess_with_minutes_keeps_minutes_without_regenerate(browser:
 class ModelMockApi(ExperimentalAiMockApi):
     """``ExperimentalAiMockApi`` com suporte a ``PUT /api/v1/ai/{provider}/model``."""
 
+    def _route(self, method: str, path: str, body: Any) -> tuple[int, Any]:
+        if method == "POST" and path == "/auth/logout":
+            return 200, {"paired": False}
+        return super()._route(method, path, body)
+
     def _ai_route(self, method: str, action: str, body: Any) -> tuple[int, Any]:
         parts = action.strip("/").split("/")
         if method == "PUT" and len(parts) == 2 and parts[1] == "model":
@@ -2063,3 +2068,327 @@ def test_model_selector_and_minutes_origin_in_browser(browser: Path) -> None:
         assert got["before"]["claude"][expected_key] == expected_text, (viewport, got)
         assert got["before"]["chatgpt"]["selectValue"] is None
         assert got["before"]["overflow"] is False, (viewport, got)
+
+
+MODEL_FOCUS_HOLD_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp("#/configuracoes", SPEC.viewport);
+const doc = appDocument();
+win.focus();
+await waitFor(() => doc.querySelector("#ai-settings .ai-provider-list"), "lista de provedores");
+await quiet();
+
+const select0 = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+select0.focus();
+select0.value = "opus";
+select0.dispatchEvent(new win.Event("change", { bubbles: true }));
+await waitFor(
+  async () => (await apiRequests()).some(
+    (r) => r.method === "PUT" && r.path === "/ai/claude/model",
+  ),
+  "PUT /ai/claude/model retido",
+);
+await sleep(80);
+const selectDuring = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+const during = {
+  disabled: selectDuring.disabled,
+  ariaDisabled: selectDuring.getAttribute("aria-disabled"),
+  focusedOnSelect: doc.activeElement === selectDuring,
+  activeTag: doc.activeElement?.tagName,
+  activeId: doc.activeElement?.id,
+  value: selectDuring.value,
+};
+
+// Troca durante o PUT não dispara segunda chamada e devolve o valor real da tela.
+selectDuring.value = "sonnet";
+selectDuring.dispatchEvent(new win.Event("change", { bubbles: true }));
+await sleep(80);
+const selectAfterSecond = doc.querySelector(
+  'select[data-ai-action="model"][data-ai-provider="claude"]',
+);
+const putCountDuring = (await apiRequests()).filter(
+  (r) => r.method === "PUT" && r.path === "/ai/claude/model",
+).length;
+const blocked = {
+  putCount: putCountDuring,
+  value: selectAfterSecond.value,
+  ariaDisabled: selectAfterSecond.getAttribute("aria-disabled"),
+  focusedOnSelect: doc.activeElement === selectAfterSecond,
+};
+
+await release("/ai/claude/model");
+await waitFor(
+  () => {
+    const s = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+    return s && !s.getAttribute("aria-disabled") && !s.disabled && s.value === "opus";
+  },
+  "PUT concluído",
+);
+const selectAfter = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+return {
+  during,
+  blocked,
+  after: {
+    disabled: selectAfter.disabled,
+    ariaDisabled: selectAfter.getAttribute("aria-disabled"),
+    value: selectAfter.value,
+    focusedOnSelect: doc.activeElement === selectAfter,
+    activeId: doc.activeElement?.id,
+  },
+};
+"""
+
+
+MODEL_ERROR_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp("#/configuracoes", SPEC.viewport);
+const doc = appDocument();
+win.focus();
+await waitFor(() => doc.querySelector("#ai-settings .ai-provider-list"), "lista de provedores");
+await quiet();
+
+const select0 = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+select0.focus();
+select0.value = SPEC.pickModel;
+select0.dispatchEvent(new win.Event("change", { bubbles: true }));
+await waitFor(
+  () => {
+    const err = doc.getElementById("ai-settings-error");
+    return err && !err.hidden && err.textContent.trim().length > 0;
+  },
+  "mensagem de erro",
+);
+await quiet();
+const selectAfter = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+return {
+  error: doc.getElementById("ai-settings-error").textContent.trim(),
+  value: selectAfter?.value ?? null,
+  focusedOnSelect: doc.activeElement === selectAfter,
+  activeId: doc.activeElement?.id,
+  getCount: (await apiRequests()).filter((r) => r.method === "GET" && r.path === "/ai").length,
+};
+"""
+
+
+MODEL_RESET_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp("#/configuracoes", SPEC.viewport);
+const doc = appDocument();
+win.focus();
+await waitFor(() => doc.querySelector("#ai-settings .ai-provider-list"), "lista de provedores");
+await quiet();
+
+const select0 = doc.querySelector('select[data-ai-action="model"][data-ai-provider="claude"]');
+select0.focus();
+select0.value = "opus";
+select0.dispatchEvent(new win.Event("change", { bubbles: true }));
+await waitFor(
+  async () => (await apiRequests()).some(
+    (r) => r.method === "PUT" && r.path === "/ai/claude/model",
+  ),
+  "PUT retido antes do reset",
+);
+const logout = doc.getElementById("btn-logout");
+logout.click();
+await waitFor(() => !doc.querySelector("#ai-settings .ai-provider-list"), "painel limpo");
+await release("/ai/claude/model");
+await sleep(200);
+await quiet();
+return {
+  hasList: Boolean(doc.querySelector("#ai-settings .ai-provider-list")),
+  status: doc.getElementById("ai-settings-status").textContent.trim(),
+  error: doc.getElementById("ai-settings-error").textContent.trim(),
+};
+"""
+
+
+MODEL_SKIPPED_PROVIDER_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const winCfg = await openApp("#/configuracoes", SPEC.viewport);
+const docCfg = appDocument();
+winCfg.focus();
+await waitFor(() => docCfg.querySelector("#ai-settings .ai-provider-list"), "lista carregada");
+await quiet();
+
+const winM = winCfg;
+const docM = docCfg;
+winM.location.hash = `#/reuniao/${SPEC.meetingId}`;
+await waitFor(() => docM.querySelector("#entrega p"), "entrega da reunião");
+await quiet();
+return {
+  delivery: docM.querySelector("#entrega p")?.textContent ?? "",
+};
+"""
+
+
+def test_model_selector_focus_blocks_during_put_and_restores(browser: Path) -> None:
+    """Nit 1/2 (M3): select usa aria-disabled no PUT, bloqueia 2ª troca e mantém foco."""
+    with browser_harness(browser) as harness:
+        harness.api = ModelMockApi()
+        spec = {
+            "config": {
+                "health": ai_health("claude"),
+                "meetings": [],
+                "ai": _model_ai_state(can_manage=True, claude_model=None),
+                "hold": ["/ai/claude/model"],
+            },
+            "viewport": {"width": 1280, "height": 800},
+        }
+        got = harness.run(
+            MODEL_FOCUS_HOLD_JS
+            .replace("__VIEWPORT__", _viewport(1280, 800))
+            .replace("__SPEC__", json.dumps(spec)),
+            timeout=45,
+        )
+    assert got["during"]["disabled"] is False, got
+    assert got["during"]["ariaDisabled"] == "true", got
+    assert got["during"]["focusedOnSelect"] is True, got
+    assert got["blocked"]["putCount"] == 1, got
+    assert got["blocked"]["value"] == "", got
+    assert got["blocked"]["focusedOnSelect"] is True, got
+    assert got["after"]["disabled"] is False, got
+    assert got["after"]["ariaDisabled"] is None, got
+    assert got["after"]["value"] == "opus", got
+    assert got["after"]["focusedOnSelect"] is True, got
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "expected_error", "expect_reload"),
+    [
+        (400, "ai_model_invalid", "Este modelo não está na lista. Atualize a tela.", False),
+        (409, "ai_managed_by_env", "Definido no arquivo de configuração do PC.", True),
+    ],
+)
+def test_model_selector_error_reverts_and_keeps_focus(
+    browser: Path,
+    status: int,
+    code: str,
+    expected_error: str,
+    expect_reload: bool,
+) -> None:
+    """Nit 2 (M3): erro 400/409 mostra a mensagem e mantém o valor anterior."""
+    with browser_harness(browser) as harness:
+        harness.api = ModelMockApi()
+        spec = {
+            "config": {
+                "health": ai_health("claude"),
+                "meetings": [],
+                "ai": _model_ai_state(can_manage=True, claude_model="opus"),
+                "failures": [{
+                    "method": "PUT",
+                    "path": "/ai/claude/model",
+                    "status": status,
+                    "code": code,
+                    "message": code,
+                }],
+            },
+            "viewport": {"width": 1280, "height": 800},
+            "pickModel": "sonnet",
+        }
+        got = harness.run(
+            MODEL_ERROR_JS
+            .replace("__VIEWPORT__", _viewport(1280, 800))
+            .replace("__SPEC__", json.dumps(spec)),
+            timeout=45,
+        )
+    assert got["error"] == expected_error, got
+    assert got["value"] == "opus", got
+    assert got["focusedOnSelect"] is True, got
+    if expect_reload:
+        assert got["getCount"] >= 2, got
+
+
+def test_model_selector_discards_response_after_reset(browser: Path) -> None:
+    """Nit 2 (M3): resposta tardia do PUT é descartada depois de desconectar (reset)."""
+    with browser_harness(browser) as harness:
+        harness.api = ModelMockApi()
+        spec = {
+            "config": {
+                "health": ai_health("claude"),
+                "meetings": [],
+                "ai": _model_ai_state(can_manage=True, claude_model=None),
+                "hold": ["/ai/claude/model"],
+            },
+            "viewport": {"width": 1280, "height": 800},
+        }
+        got = harness.run(
+            MODEL_RESET_JS
+            .replace("__VIEWPORT__", _viewport(1280, 800))
+            .replace("__SPEC__", json.dumps(spec)),
+            timeout=45,
+        )
+    assert got["hasList"] is False, got
+    assert got["status"] == "", got
+    assert got["error"] == "", got
+
+
+def test_model_selector_mobile_can_manage_saves_model(browser: Path) -> None:
+    """Nit 2 (M3): troca bem-sucedida em largura de celular (390 px) com can_manage=true."""
+    with browser_harness(browser) as harness:
+        harness.api = ModelMockApi()
+        spec = {
+            "config": {
+                "health": ai_health("claude"),
+                "meetings": [],
+                "ai": _model_ai_state(can_manage=True, claude_model=None),
+            },
+            "viewport": {"width": 390, "height": 844},
+            "pickModel": "opus",
+        }
+        got = harness.run(
+            MODEL_SELECTOR_JS
+            .replace("__VIEWPORT__", _viewport(390, 844))
+            .replace("__SPEC__", json.dumps(spec)),
+            timeout=45,
+        )
+    assert got["before"]["claude"]["selectValue"] == ""
+    assert got["afterReload"]["claude"]["selectValue"] == "opus"
+    assert got["before"]["overflow"] is False
+    assert got["afterReload"]["overflow"] is False
+
+
+@pytest.mark.parametrize(
+    ("active_provider", "failed_provider", "claude_model", "expect_hint"),
+    [
+        ("chatgpt", "claude", "opus", True),
+        ("claude", "chatgpt", "opus", False),
+    ],
+)
+def test_skipped_meeting_has_app_model_uses_failed_provider(
+    browser: Path,
+    active_provider: str,
+    failed_provider: str,
+    claude_model: str | None,
+    expect_hint: bool,
+) -> None:
+    """Nit 4 (M3): reunião sem ata checa hasAppModel no provedor da falha."""
+    meeting = meeting_detail("m-skip-provider")
+    meeting.update(
+        minutes=None,
+        minutes_skip_reason="unavailable",
+        minutes_requested_provider=failed_provider,
+        model_unavailable=None,
+    )
+    hint = "Se continuar, escolha outro modelo ou Padrão da conta."
+    with browser_harness(browser) as harness:
+        harness.api = ModelMockApi()
+        spec = {
+            "config": {
+                "health": ai_health(active_provider),
+                "meetings": [meeting],
+                "ai": _model_ai_state(can_manage=True, claude_model=claude_model),
+            },
+            "viewport": {"width": 1280, "height": 800},
+            "meetingId": meeting["meeting"]["id"],
+        }
+        got = harness.run(
+            MODEL_SKIPPED_PROVIDER_JS
+            .replace("__VIEWPORT__", _viewport(1280, 800))
+            .replace("__SPEC__", json.dumps(spec)),
+            timeout=45,
+        )
+    assert (hint in got["delivery"]) is expect_hint, got

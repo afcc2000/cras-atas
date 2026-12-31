@@ -574,7 +574,10 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
           on: { change: (event) => changeModel(item.id, event.target.value || null) },
         }, options);
         select.value = item.model || "";
-        if (state.modelSaving !== null || isLocked("model")) {
+        if (state.modelSaving === item.id) {
+          // Continua focável: o foco não cai no nome do provedor enquanto o PUT corre.
+          select.setAttribute("aria-disabled", "true");
+        } else if (state.modelSaving !== null || isLocked("model")) {
           select.disabled = true;
         }
         lines.push(el("div", { className: "ai-model-field" }, [
