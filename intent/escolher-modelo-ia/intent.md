@@ -102,7 +102,7 @@ Quem sente o problema: o dono do PC que usa a própria assinatura e quer decidir
 
 ## Referências
 
-- Issue: [#263](https://github.com/afcc2000/cras-atas/issues/263) (`feat: escolher-modelo-ia`). PR do G1: [#-](https://github.com/afcc2000/cras-atas/pull/-).
+- Issue: [#263](https://github.com/afcc2000/cras-atas/issues/263) (`feat: escolher-modelo-ia`). PR do G1: [#264](https://github.com/afcc2000/cras-atas/pull/264).
 - Feature relacionada: [#105](https://github.com/afcc2000/cras-atas/issues/105) (`ata-ia-assinatura`). Base: `sandbox/visual-liquid-glass` @ `224e409b8edb9d1f96e1104a6c3513530deffe8d`.
 - Código citado: `backend/cras_atas/config.py:187-192`; `backend/cras_atas/services/ai/connector.py:231-298,664-678`; `contracts.py:37,44-51,79-84`; `runtime.py:750-752`; `routes/ai.py:115-150`; `backend/cras_atas/db.py:103-113`; `schemas.py:332-344`; `frontend/js/ai-text.js:275-289`; `frontend/index.html:285-291`; `Docs/ATA-COM-IA.md:67,231,242,268`; `Docs/PRIVACY.md:106`.
 
