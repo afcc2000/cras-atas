@@ -1,0 +1,265 @@
+schema_version: 1
+spec_version: 1
+slug: escolher-modelo-ia
+title: "Escolher o modelo de IA da ata (etapa 1: Claude)"
+issue: "https://github.com/afcc2000/cras-atas/issues/263"
+related_issues: [105]
+out_of_scope_issues: []
+scope_cut_notes:
+  - "So a etapa 1 (Claude). A etapa 2 (seletor do ChatGPT) depende da PA-1 e nao tem plano nem spec-kit."
+  - "O caminho do ChatGPT nao muda; a unica novidade e o registro local do que o app pediu em cada ata."
+  - "Fora: texto livre de modelo, fable, best, opusplan, [1m] nas opcoes, subir a versao fixada do CLI, avaliacao de qualidade por modelo."
+  - "Q1 a Q5 sao premissas reversiveis, sem resposta de @afcc2000."
+repository: "afcc2000/cras-atas"
+repository_visibility: "public"
+base_branch: "sandbox/visual-liquid-glass"
+base_sha: "789de9e84fdbe25f73d367d3817cfd6dd32e96ea"
+spec_merge_sha: null
+spec_note: "spec e plano no mesmo PR (PA-8): o plano so vale se a spec for aceita como esta"
+risk: alto
+effort: 3
+wsjf: 3.00
+locked_at: "2026-12-31T13:10:57-03:00"
+
+artifacts:
+  intent: "intent/escolher-modelo-ia/intent.md"
+  spec: "intent/escolher-modelo-ia/spec.md"
+  plan: "intent/escolher-modelo-ia/plan.md"
+  adrs:
+    - "Docs/adr/0022-modelo-da-ata-escolhido-pelo-app.md"
+
+environment:
+  os: "windows-11-x64"
+  shell: "Windows PowerShell 5.1"
+  locked_runtime_deps_unchanged:
+    pyproject_toml_unchanged: true
+    uv_lock_unchanged: true
+  forbidden_runtimes: ["node"]
+
+isolation_rules:
+  forbidden_target_branches: ["main", "dev"]
+  target_branch: "sandbox/visual-liquid-glass"
+  branch_pattern: "feat/escolher-modelo-<fatia>"
+  merge_method: "merge commit; squash, rebase e force push proibidos"
+  human_gate_g5_owner: "@afcc2000"
+  agents_never:
+    - "chamar provedor com conta real, fazer login ou logout, ou ler arquivo de credencial"
+    - "editar codex_call_args, _call_codex, _CodexWatcher, classify_message, MESSAGE_TABLE, o login ou o app-server"
+    - "publicar dado sobre a conta, o plano ou o consumo do dono"
+
+contracts:
+  model_name_fullmatch: "[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\\[1m\\])?"
+  model_options:
+    - { provider: claude, exact_cli_version: "2.1.332", options: [opus, sonnet, haiku] }
+  child_env_when_model_chosen: { CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1" }
+  unavailable_signals:
+    - { text: "is not available with the Claude Pro plan", precedence: "antes de classify_message" }
+    - { text: "There's an issue with the selected model (", precedence: "so quando classify_message da unavailable" }
+  api:
+    - "providers[]: model, model_options, model_managed_by_env, model_unavailable (ChatGPT: null, [], false, null)"
+    - "PUT /api/v1/ai/{provider}/model {\"model\": string|null} -> AIStateOut"
+    - "MinutesOut: model_requested, model_reported"
+    - "MeetingDetailResponse e MinutesRegenerateResponse: model_unavailable"
+  put_refusal_order: ["403 ai_pc_only", "429", "400 validacao", "409 ai_managed_by_env", "409 ai_not_available (so para nome)", "400 ai_model_invalid"]
+  sqlite_schema:
+    - "CREATE TABLE IF NOT EXISTS ai_model_choice (provider TEXT PRIMARY KEY, model TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    - "ALTER TABLE minutes ADD COLUMN model_requested TEXT"
+    - "ALTER TABLE minutes ADD COLUMN model_reported TEXT"
+    - "ALTER TABLE minutes ADD COLUMN model_stamp TEXT"
+    - "ALTER TABLE meetings ADD COLUMN minutes_skip_model TEXT"
+  log: { new_safe_fields: [model_source, model_unavailable], never_log: "nome de modelo" }
+
+waves:
+  - { wave: 1, slices: [M1, M3], merge_condition: "plano aprovado no G3; M1 integra primeiro; M3 so integra depois da M2; CI verde" }
+  - { wave: 2, slices: [M2], merge_condition: "M1 integrada e R3 da #105 integrada; CI verde" }
+max_parallel_slices: 3
+
+standard_test_commands: &std
+  - "uv run ruff check backend tests"
+  - "uv run pytest tests/unit -m \"not ml_e2e\" -q"
+  - "uv run pytest tests/integration -m \"not ml_e2e\" -q"
+  - "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1"
+
+slices:
+  - id: M1
+    name: "Banco e contratos"
+    wave: 1
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: []
+    branch: "feat/escolher-modelo-m1"
+    files:
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado }
+      - { path: "backend/cras_atas/schemas.py", action: alterado }
+      - { path: "backend/cras_atas/db.py", action: alterado }
+      - { path: "backend/cras_atas/services/export.py", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_db_and_lgpd.py", action: alterado }
+      - { path: "tests/unit/test_ai_model_db.py", action: novo }
+    covers_rfs: [RF-02, RF-04, RF-05, RF-11]
+    shares_files_with_105_r3: []
+    test_commands: *std
+    rollback: { requires_reverted_first: [M2, M3], command: "git revert -m 1 --no-edit <merge>", data: "colunas e tabela ficam; sem DROP" }
+
+  - id: M2
+    name: "Chamada, API e documentos"
+    wave: 2
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [M1, "#105 R3"]
+    branch: "feat/escolher-modelo-m2"
+    files:
+      - { path: "backend/cras_atas/services/ai/connector.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "backend/cras_atas/routes/ai.py", action: alterado }
+      - { path: "backend/cras_atas/routes/meetings.py", action: alterado }
+      - { path: "backend/cras_atas/services/worker.py", action: alterado }
+      - { path: "backend/cras_atas/services/minutes.py", action: alterado }
+      - { path: "backend/cras_atas/logging_utils.py", action: alterado }
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "tests/unit/test_ai_model_choice.py", action: novo }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+    covers_rfs: [RF-01, RF-03, RF-04, RF-05, RF-07, RF-08, RF-09, RF-10, RF-12, RF-13]
+    shares_files_with_105_r3:
+      - "backend/cras_atas/config.py"
+      - ".env.example"
+      - "Docs/ATA-COM-IA.md"
+      - "Docs/PRIVACY.md"
+      - "tests/unit/test_ai_routes.py"
+      - "tests/unit/test_ai_docs.py"
+    test_commands: *std
+    rollback: { requires_reverted_first: [M3], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; a escolha salva fica ignorada" }
+
+  - id: M3
+    name: "Tela"
+    wave: 1
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: medio
+    depends_on: []
+    merge_after: [M2]
+    branch: "feat/escolher-modelo-m3"
+    files:
+      - { path: "frontend/js/api.js", action: alterado }
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/js/views.js", action: alterado }
+      - { path: "frontend/js/app.js", action: alterado }
+      - { path: "frontend/css/app.css", action: alterado, optional: true }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_model.py", action: novo }
+      - { path: "tests/unit/test_frontend_ai_minutes.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado, optional: true }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/integration/test_frontend_ai_minutes_browser.py", action: alterado }
+      - { path: "tests/integration/test_frontend_visual_browser.py", action: alterado, optional: true }
+    covers_rfs: [RF-06, RF-07, RF-09, RF-10]
+    shares_files_with_105_r3: []
+    test_commands: *std
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "subir CACHE_NAME para numero nunca usado" }
+
+manual_step:
+  owner: "@afcc2000"
+  when: "depois do G4"
+  rule: "so transcricao ficticia: gerar com cada opcao que for usar, conferir o nome no rotulo e o texto de uma recusa (PA-7)"
+
+rollback:
+  fastest: "voltar o seletor para Padrao da conta"
+  command: "git revert -m 1 --no-edit <M3> <M2> <M1>"
+  order: [M3, M2, M1]
+  branch: "sandbox/visual-liquid-glass"
+  data: "sem DROP; colunas e tabela ficam e o codigo anterior as ignora; subir CACHE_NAME para numero nunca usado (nunca v42)"
+
+acceptance_criteria:
+  - id: AC-MOD-01
+    rf: [RF-01, RF-05]
+    ca: [CA-MOD-01]
+    description: "Sem escolha, a chamada e a de hoje (sem --model) e a ata registra o padrao da conta. So Claude na etapa 1."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_default_choice_sends_no_model_flag"
+      - "tests/unit/test_ai_model_choice.py::test_minutes_record_requested_and_reported"
+      - "tests/unit/test_ai_model_db.py::test_model_options_pinned_to_exact_version"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py tests/unit/test_ai_model_db.py -v"
+    expected: "Exit 0; argv igual ao de hoje."
+
+  - id: AC-MOD-02
+    rf: [RF-01, RF-03]
+    ca: [CA-MOD-02]
+    description: "Escolha do Claude persiste, vale para as proximas geracoes e volta ao padrao remove --model."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_chosen_alias_sends_model_and_disables_fallback"
+      - "tests/unit/test_ai_model_choice.py::test_choice_survives_restart_and_applies_to_next"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0."
+
+  - id: AC-MOD-03
+    rf: [RF-05, RF-06]
+    ca: [CA-MOD-03]
+    description: "Cada ata mostra provedor e modelo; edicao, renomeacao e troca da escolha nao mudam o registro."
+    tests:
+      - "tests/unit/test_ai_model_db.py::test_model_survives_edit_rename_and_detach"
+      - "tests/unit/test_ai_model_choice.py::test_external_generator_records_requested_model"
+      - "tests/unit/test_frontend_ai_model.py::test_minutes_origin_shows_model_or_not_recorded"
+    command: "uv run pytest tests/unit/test_ai_model_db.py tests/unit/test_ai_model_choice.py tests/unit/test_frontend_ai_model.py -v"
+    expected: "Exit 0; quatro formas de rotulo."
+
+  - id: AC-MOD-04
+    rf: [RF-07, RF-08]
+    ca: [CA-MOD-04]
+    description: "Modelo indisponivel: mensagem propria, transcricao salva, ata anterior intacta, uma chamada, escolha e status mantidos."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_model_unavailable_signals"
+      - "tests/unit/test_ai_model_choice.py::test_login_limit_network_keep_their_codes"
+      - "tests/unit/test_ai_model_choice.py::test_other_family_answer_is_discarded_once"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0."
+
+  - id: AC-MOD-05
+    rf: [RF-06, RF-11]
+    ca: [CA-MOD-05]
+    description: "Banco anterior abre sem perda e mostra modelo nao registrado, inclusive apos regravacao pela versao anterior."
+    tests:
+      - "tests/unit/test_ai_model_db.py::test_migration_is_additive_and_old_write_hides_model"
+      - "tests/unit/test_ai_contracts.py::test_migration_is_additive_and_idempotent"
+    command: "uv run pytest tests/unit/test_ai_model_db.py tests/unit/test_ai_contracts.py -v"
+    expected: "Exit 0; conteudo antigo identico."
+
+  - id: AC-MOD-06
+    rf: [RF-09]
+    ca: [CA-MOD-06]
+    description: "So quem pode gerenciar a IA troca o modelo; o celular sem permissao so le."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_put_model_permission_matrix"
+      - "tests/unit/test_ai_model_choice.py::test_meeting_routes_refuse_model_field"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0."
+
+  - id: AC-MOD-07
+    rf: [RF-10]
+    ca: [CA-MOD-07]
+    description: "Modelo do .env prevalece, a tela informa sem mostrar o valor e a escolha nao muda a disponibilidade."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_env_model_wins_and_put_is_refused"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0."
+
+  - id: AC-MOD-08
+    rf: [RF-02, RF-04, RF-11, RF-12, RF-13]
+    ca: [CA-MOD-08]
+    description: "So nomes da lista, nome hostil recusado, log sem modelo, ChatGPT identico, exportacao e suites verdes, guia atualizado."
+    tests:
+      - "tests/unit/test_ai_model_db.py::test_model_options_pinned_to_exact_version"
+      - "tests/unit/test_ai_model_db.py::test_model_name_format_rejects_hostile_values"
+      - "tests/unit/test_ai_model_choice.py::test_put_model_refusals_in_order_without_echo"
+      - "tests/unit/test_ai_model_choice.py::test_logs_have_no_model_name"
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_argv_and_env_unchanged_with_choice_row"
+      - "tests/unit/test_ai_docs.py::test_docs_describe_model_choice"
+    command: "uv run pytest tests/unit tests/integration -m \"not ml_e2e\" -v"
+    expected: "Exit 0."
