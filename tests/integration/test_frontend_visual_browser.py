@@ -3254,7 +3254,7 @@ const count = async (method, test) => (await apiRequests())
   .filter((item) => item.method === method && test(item.path)).length;
 const out = {};
 for (const width of [375, 1265]) {
-  await configure({meetings: [MEETING]});
+  await configure({meetings: [MEETING], health: __HEALTH__});
   await openApp(`#/reuniao/${ID}`, {width, height: 812});
   const doc = appDocument();
   const dialog = doc.getElementById("confirm-dialog");
@@ -3322,7 +3322,9 @@ RESET_STATE = {"open": False, "danger": False, "primary": True, "icon": "#i-ok",
 
 def test_delete_confirmation_is_red_safe_and_resets(browser: Path) -> None:
     """DC-19: só a exclusão é vermelha com a lixeira; Enter e Esc cancelam; tudo volta ao fechar."""
+    health = {**default_health(), "minutes_provider": "claude", "external_llm_active": True}
     script = (DELETE_JS.replace("__MEETING__", json.dumps(visual_data.curta()))
+              .replace("__HEALTH__", json.dumps(health))
               .replace("__KEY_STEP__", KEY_STEP))
     port = _free_port()
     with browser_harness(browser) as harness:
@@ -5744,7 +5746,7 @@ const ordered = order.slice(1).every((node,i) =>
   node && (order[i].compareDocumentPosition(node) & 4));
 const row = dialog.querySelector(".dialog-actions > .btn-row");
 const hintAfterRow = checkHint.previousElementSibling === row;
-await waitFor(() => byId("consent-ai-notice").checkVisibility() === __AI__, "linha IA");
+await waitFor(() => byId("consent-ai-notice").checkVisibility() === true, "linha IA");
 const hint = start.getAttribute("aria-describedby");
 const focused = doc.activeElement === check;
 const enter = new Promise(resolve => doc.addEventListener("keyup", e => resolve(e.isTrusted),
@@ -5794,7 +5796,8 @@ return result;
     assert result["arrowClosed"]["transform"] == "none", result["arrowClosed"]
     assert result["arrowOpened"]["transform"] in (ROTATED, "matrix(0, 1, -1, 0, 0, 0)"), result
     if not ai:
-        assert result["height"] <= 480, result
+        # D14.6: linha "Sem IA conectada..." também aparece sem IA (538px < 812px).
+        assert result["height"] <= 560, result
     assert result["locked"] and result["mic"] == 0, result
     assert "consent-check-hint" in result["hint"].split()
 
@@ -6507,7 +6510,7 @@ return result;
         assert engine not in row["visibleText"] and "Gerador da ata" not in row["visibleText"]
         assert rows["Espaço livre no PC"] == "366 GB livres"
         if mode == "local_extractive":
-            assert engine == "Local extrativo (sem internet)"
+            assert engine == "Nenhum (sem IA conectada)"
             assert rows["Processamento"] == "100% local no seu PC"
             assert "nenhum áudio, transcrição ou ata é enviado" in text and "vai para" not in text
         else:
@@ -6592,6 +6595,8 @@ function footerTarget(doc, link) {
 }
 async function end(doc) {
   await doc.fonts.ready;
+  doc.defaultView.scrollTo(0,doc.documentElement.scrollHeight);
+  await settle(doc);
   doc.defaultView.scrollTo(0,doc.documentElement.scrollHeight);
   await settle(doc);
 }

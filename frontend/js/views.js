@@ -3,11 +3,21 @@
 // createElement + textContent/append; nenhuma string vira marcação.
 
 import {
-  AI_LOCAL_ENGINE_LABEL,
+  CONNECT_AI_LABEL,
   MINUTES_CHECK_NOTICE,
+  MINUTES_FROM_PREVIOUS_TRANSCRIPT,
+  NO_MINUTES_AFTER_CONNECT_HINT,
+  NO_MINUTES_NO_AI_TEXT,
+  NO_MINUTES_WITH_AI_TEXT,
+  REGENERATE_BUTTON_LABEL,
+  REGENERATE_DESCRIPTION_NO_AI,
+  REGENERATE_DESCRIPTION_WITH_AI,
+  REPROCESS_DESCRIPTION_NO_AI,
+  REPROCESS_DESCRIPTION_WITH_AI,
   aiMinutesProvider,
   isAiWrittenMinutes,
   minutesOriginText,
+  minutesSkippedText,
 } from "./ai-text.js";
 
 export const EMPTY_SECTION_PLACEHOLDER = "Nenhuma registrada na transcrição";
@@ -259,7 +269,7 @@ export function asrProviderHint(provider, health) {
 
 function statusLabel(meeting) {
   if (meeting.status === "completed") {
-    return "Ata pronta";
+    return meeting.has_minutes === false ? "Transcrição pronta" : "Ata pronta";
   }
   if (meeting.status === "failed" && meeting.error_code === "no_speech_detected") {
     return "Nenhuma fala detectada";
@@ -337,7 +347,7 @@ function minutesEngineRuntimeText(health) {
     return `${ai.name}, com a sua conta, ligado na aba Ajustes`;
   }
   return health.minutes_provider === "local_extractive"
-    ? "Local extrativo (sem internet)"
+    ? "Nenhum (sem IA conectada)"
     : "Serviço compatível com OpenAI configurado no PC";
 }
 
@@ -401,7 +411,7 @@ export function unseenBadgeText(meeting) {
     return "";
   }
   if (meeting.status === "completed") {
-    return "Ata pronta · nova";
+    return meeting.has_minutes === false ? "Transcrição pronta · nova" : "Ata pronta · nova";
   }
   return meeting.status === "failed" ? "Falhou · nova" : "";
 }
@@ -538,7 +548,9 @@ export function etaText(eta) {
 // Texto do aviso do sistema (RF-07, CA-31.3): data e hora locais de `created_at`, nunca o
 // título, que apareceria na tela de bloqueio.
 export function finishNotificationText(meeting) {
-  const prefix = meeting.status === "completed" ? "Ata pronta" : "Falha no processamento";
+  const prefix = meeting.status === "completed"
+    ? (meeting.has_minutes === false ? "Transcrição pronta" : "Ata pronta")
+    : "Falha no processamento";
   const created = new Date(meeting.created_at || "");
   if (Number.isNaN(created.getTime())) {
     return `${prefix}: reunião sem data`;
@@ -640,6 +652,7 @@ export function renderProcessingCard(
       }),
       el("p", {
         className: "field-hint",
+        dataset: { processingExitHint: "" },
         text: "Você pode fechar esta tela; o processamento continua no PC e a ata aparece no Histórico.",
       }),
     );
@@ -779,6 +792,11 @@ function meetingHeader(meeting, { minutes = null } = {}) {
       className: "meeting-ready-badge",
       text: minutes.is_edited ? "Ata pronta · editada" : "Ata pronta",
     }));
+  } else if (meeting.status === "completed") {
+    header.append(statusTag("ready", {
+      className: "meeting-ready-badge",
+      text: "Transcrição pronta",
+    }));
   }
   header.append(el("p", { className: "meeting-meta-compact" }, [
     el("time", { attrs: { datetime: meeting.created_at }, text: formatDateTime(meeting.created_at) }),
@@ -840,9 +858,12 @@ function reprocessWithEngine(meeting, { onReprocess }, { health = null } = {}) {
     asrProvider: select.value,
   }));
   sync();
+  const connected = health ? health.minutes_provider !== "local_extractive" : null;
   return el("section", { attrs: { id: "reprocessar-motor", "aria-labelledby": "reprocess-heading" } }, [
     el("h3", { text: "Reprocessar a reunião", attrs: { id: "reprocess-heading" } }),
-    el("p", { text: "Refaz a transcrição, a separação de vozes e a ata a partir do áudio guardado no PC. A ata atual é substituída." }),
+    el("p", {
+      text: connected === false ? REPROCESS_DESCRIPTION_NO_AI : REPROCESS_DESCRIPTION_WITH_AI,
+    }),
     el("label", { attrs: { for: "reprocess-asr-provider" }, text: "Modo de transcrição" }),
     select,
     hint,
@@ -1026,16 +1047,29 @@ export function renderMeetingMain(
   clear(container);
   const { meeting } = detail;
   container.append(meetingHeader(meeting, { minutes: detail.minutes }));
-  if (meeting.status !== "completed") {
-    container.append(renderProcessingCard(meeting, handlers));
-    return;
-  }
-
   const deliveryNode = el("section", {
     className: "delivery-surface",
     attrs: { id: "entrega", "aria-label": "Ata da reunião" },
   });
-  renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript });
+  const connected = health ? health.minutes_provider !== "local_extractive" : null;
+  if (meeting.status !== "completed") {
+    const processingCard = renderProcessingCard(meeting, handlers);
+    if (connected === false) {
+      const exitHint = processingCard.querySelector("[data-processing-exit-hint]");
+      if (exitHint) {
+        exitHint.textContent = "Você pode fechar esta tela; o processamento continua no PC e a transcrição aparece no Histórico.";
+      }
+    }
+    container.append(processingCard);
+    // D14.5: se o reprocessamento falhou mas já havia ata, mostra também a ata (sem gerar).
+    if (meeting.status === "failed" && detail.minutes) {
+      renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript, health });
+      container.append(deliveryNode);
+    }
+    return;
+  }
+
+  renderDelivery(deliveryNode, detail, handlers, { editing, includeTranscript, health });
 
   const speakerCount = detail.speakers.length;
   const segmentCount = detail.segments.length;
@@ -1045,21 +1079,22 @@ export function renderMeetingMain(
   if (detail.minutes) {
     advanced.push(el("section", { attrs: { "aria-labelledby": "regenerate-heading" } }, [
       el("h3", { text: "Gerar a ata de novo", attrs: { id: "regenerate-heading" } }),
-      el("p", { text: "Cria uma nova ata a partir da transcrição atual, sem refazer a transcrição." }),
+      el("p", {
+        text: connected === false ? REGENERATE_DESCRIPTION_NO_AI : REGENERATE_DESCRIPTION_WITH_AI,
+      }),
       el("div", { className: "btn-row" }, [
-        el("button", {
-          text: "Gerar ata novamente",
-          attrs: { type: "button" },
-          dataset: { requiresServer: "" },
-          on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
-        }),
-        // T6 (§4.9): só com a IA ligada; app.js mostra depois de saber o motor (`/health`).
-        el("button", {
-          text: AI_LOCAL_ENGINE_LABEL,
-          attrs: { type: "button", hidden: true },
-          dataset: { requiresServer: "", aiLocalEngine: "" },
-          on: { click: (event) => handlers.onRegenerate(event.currentTarget, { engine: "local" }) },
-        }),
+        connected === false
+          ? el("a", {
+            className: "button-link",
+            attrs: { href: "#/configuracoes" },
+            text: CONNECT_AI_LABEL,
+          })
+          : el("button", {
+            text: REGENERATE_BUTTON_LABEL,
+            attrs: { type: "button" },
+            dataset: { requiresServer: "" },
+            on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
+          }),
       ]),
     ]));
   }
@@ -1176,6 +1211,9 @@ function minutesArticle(detail) {
   article.append(el("h2", { className: "print-only", text: meeting.title || "Ata de reunião", attrs: { id: "minutes-heading" } }));
   if (minutes.is_edited) {
     article.append(el("p", { className: "edited-flag print-only", text: "Ata editada manualmente." }));
+  }
+  if (minutes.from_previous_transcript) {
+    article.append(el("p", { className: "notice minutes-previous-transcript", text: MINUTES_FROM_PREVIOUS_TRANSCRIPT }));
   }
   // T2/T3 e T4 (§4.9): de onde veio a ata e, se veio de IA, o lembrete de conferir.
   if (isAiWrittenMinutes(minutes)) {
@@ -1446,23 +1484,66 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   ]);
 }
 
-function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false } = {}) {
+function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false, health = null } = {}) {
   clear(container);
-  const { minutes } = detail;
+  const { minutes, segments } = detail;
   if (!minutes) {
-    container.append(
-      el("h2", { text: "Ata indisponível" }),
-      el("p", { text: "A transcrição está pronta, mas a ata ainda não foi gerada." }),
-      el("div", { className: "btn-row screen-only" }, el("button", {
+    const connected = health ? health.minutes_provider !== "local_extractive" : null;
+    const skipReason = detail.minutes_skip_reason;
+    const requestedProvider = detail.minutes_requested_provider;
+    const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
+    const message = skipReason && skipReason !== "ai_not_connected"
+      ? minutesSkippedText(requestedProvider, skipReason)
+      : (connected === false ? NO_MINUTES_NO_AI_TEXT : NO_MINUTES_WITH_AI_TEXT);
+    const buttons = [];
+    if (connected === false) {
+      buttons.push(el("a", {
+        className: "btn-primary button-link",
+        attrs: { href: "#/configuracoes" },
+        text: CONNECT_AI_LABEL,
+      }));
+    } else {
+      buttons.push(el("button", {
         className: "btn-primary",
         text: "Gerar ata",
         attrs: { type: "button" },
         dataset: { requiresServer: "" },
         on: { click: (event) => handlers.onRegenerate(event.currentTarget) },
-      })),
+      }));
+    }
+    if (Array.isArray(segments) && segments.length > 0) {
+      buttons.push(
+        el("button", {
+          text: "Copiar transcrição",
+          icon: "copiar",
+          attrs: { type: "button", "data-export-action": "copy" },
+          dataset: { requiresServer: "" },
+          on: { click: (event) => handlers.onExport("copy", { status, button: event.currentTarget }) },
+        }),
+        el("button", {
+          text: "Exportar transcrição",
+          attrs: { type: "button", "data-export-action": "download" },
+          dataset: { requiresServer: "" },
+          on: { click: (event) => handlers.onExport("download", { status, button: event.currentTarget }) },
+        }),
+      );
+    }
+    const deliveryChildren = [
+      el("h2", { text: "Transcrição pronta" }),
+      el("p", { text: message }),
+      el("div", { className: "btn-row screen-only" }, buttons),
+    ];
+    if (connected === false) {
+      deliveryChildren.push(
+        el("p", { className: "field-hint", text: NO_MINUTES_AFTER_CONNECT_HINT }),
+      );
+    }
+    deliveryChildren.push(
       aiSendNoticeLine("ai-send-notice-delivery"),
       offlineHint("minutes-offline-hint"),
+      status,
     );
+    container.append(...deliveryChildren);
     return;
   }
   if (editing) {

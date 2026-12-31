@@ -489,6 +489,19 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     }
     nodes.push(el("ul", { className: "ai-provider-list" },
       data.providers.map((item) => providerItem(data, item))));
+    // D14.6: quando nenhum provedor pode ser ligado, mostra os três passos de "Como conectar".
+    const canTurnOnAny = data.providers.some(
+      (item) => item.availability === "ready" || item.availability === "experimental",
+    );
+    if (!data.managedByEnv && !data.active && !canTurnOnAny) {
+      nodes.push(el("section", {
+        className: "ai-how-to-connect",
+        attrs: { "aria-labelledby": "ai-how-to-connect-heading" },
+      }, [
+        el("h4", { attrs: { id: "ai-how-to-connect-heading" }, text: T.howToConnectTitle }),
+        el("ol", {}, T.howToConnectSteps.map((step) => el("li", { text: step }))),
+      ]));
+    }
     dom.panel.replaceChildren(...nodes);
     // F2 (review do PR #131): com o `.env` valendo, a IA da aba não é usada; o convite some.
     dom.intro.hidden = data.managedByEnv;

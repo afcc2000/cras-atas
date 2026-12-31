@@ -144,7 +144,7 @@ Veja a [Política de privacidade](Docs/PRIVACY.md) para detalhes sobre o ticket 
 
 ## Ata com IA (opcional)
 
-Se você quiser, a ata pode ser escrita pelo Claude ou pelo ChatGPT, com a sua própria conta. O envio é opcional e vem desligado. No ChatGPT, o app inicia o login por código e não guarda token; no Claude, a entrada é pelo programa oficial, no terminal do PC.
+Se você quiser, a ata pode ser escrita pelo Claude ou pelo ChatGPT, com a sua própria conta. O envio é opcional e vem desligado. Sem IA conectada, as reuniões ficam só com a transcrição, sem ata. No ChatGPT, o app inicia o login por código e não guarda token; no Claude, a entrada é pelo programa oficial, no terminal do PC.
 
 Em 23 de dezembro de 2026, Claude e ChatGPT ainda não foram avaliados. Na aba "Ajustes" eles aparecem como "Ainda não disponível" e não há promessa de que serão liberados.
 
@@ -192,7 +192,7 @@ O teste `ml_e2e` pode demorar e consome CPU. As verificações não devem ser ex
 
 Áudios, banco SQLite, transcrições, atas e logs de execução pertencem à instância local e ficam em `.\data\`, ignorada pelo Git. Não adicione esses arquivos a commits. O Service Worker deve armazenar somente os arquivos estáticos do app, nunca respostas da API ou reuniões.
 
-Antes de iniciar uma gravação, informe os participantes e obtenha confirmação explícita conforme `RF-01`. O padrão do gerador de atas é local (`local_extractive`). O texto da reunião só sai do computador se alguém ligar a [ata com IA](#ata-com-ia-opcional) ou configurar um provedor LLM externo. Esse provedor só pode ser habilitado por configuração explícita, incluindo `CRAS_ALLOW_EXTERNAL_LLM=true`; nesse caso, conteúdo textual necessário à geração da ata pode sair do computador para o provedor configurado. Consulte [`Docs/PRIVACY.md`](Docs/PRIVACY.md) antes de usar dados pessoais.
+Antes de iniciar uma gravação, informe os participantes e obtenha confirmação explícita conforme `RF-01`. Sem IA conectada, o app faz apenas a transcrição, sem gerar ata (e falha da IA não gera ata de reserva; atas antigas continuam salvas). O texto da reunião só sai do computador se alguém ligar a [ata com IA](#ata-com-ia-opcional) ou configurar um provedor LLM externo. Esse provedor só pode ser habilitado por configuração explícita, incluindo `CRAS_ALLOW_EXTERNAL_LLM=true`; nesse caso, conteúdo textual necessário à geração da ata pode sair do computador para o provedor configurado. Consulte [`Docs/PRIVACY.md`](Docs/PRIVACY.md) antes de usar dados pessoais.
 
 Para excluir uma reunião pelo app, use a ação de exclusão e confirme (`RF-10`). Ela remove o áudio gerenciado e registros relacionados do SQLite, que é configurado com `secure_delete=ON`. Isso não substitui a exclusão de cópias que o usuário tenha exportado, backups do Windows ou arquivos fora da pasta de dados do aplicativo, e não apaga o texto que já foi enviado à IA.
 
