@@ -252,6 +252,16 @@ def test_migration_is_additive_and_old_write_hides_model(tmp_path: Path) -> None
             " action_items_json, is_edited, updated_at) VALUES ('base-1', 'claude',"
             " 'Resumo ficticio.', '[]', '[]', 1, '2026-12-01T10:06:00-03:00')"
         )
+        conn.execute(
+            "INSERT INTO speakers (id, meeting_id, speaker_key, default_label, display_name,"
+            " segment_count, talk_time_sec) VALUES ('falante-1', 'base-1', 'SPEAKER_01',"
+            " 'Falante 1', 'Falante 1', 1, 3.0)"
+        )
+        conn.execute(
+            "INSERT INTO segments (id, meeting_id, seq_index, start_sec, end_sec, speaker_key,"
+            " text, confidence) VALUES ('trecho-1', 'base-1', 0, 0.0, 3.0, 'SPEAKER_01',"
+            " 'Fala ficticia.', 0.9)"
+        )
         conn.commit()
     finally:
         conn.close()
@@ -270,6 +280,8 @@ def test_migration_is_additive_and_old_write_hides_model(tmp_path: Path) -> None
         assert [row[: len(row) - extra] for row in after[table]][: len(before[table])] == [
             row[: len(before[table][0])] for row in before[table]
         ]
+    for table in ("speakers", "segments"):
+        assert len(before[table]) == 1 and after[table] == before[table]
     assert after["meetings"][0][-1:] == (None,)
     assert after["minutes"][0][-3:] == (None, None, None)
 
