@@ -12,6 +12,7 @@ scope_cut_notes:
   - "Emenda G3 (2026-12-29, login do Claude): D13 nas fatias C1 e C2. Onde divergir das fatias anteriores, vale a plan.md secao 9."
   - "Emenda G3 (2026-12-29, celular e login): D11 e D12 nas fatias R1, R2, L1 e L2. Onde divergir das fatias anteriores, vale a plan.md secao 8."
   - "Emenda G2 e G3 (2026-12-30, ata so com IA): D14 nas fatias N1 e N2. Onde divergir das fatias, dos contratos e dos criterios anteriores, vale a plan.md secao 10."
+  - "Emenda G2 e G3 (2026-12-31, controle pelo celular ligado por padrao): fatia R3. Onde divergir das fatias, contratos e criterios anteriores, vale a plan.md secao 11."
   - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
 repository: "afcc2000/cras-atas"
@@ -85,10 +86,24 @@ amendment_g3_ai_only:
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
   gate: "G2 da D14 antes do G3, mesmo os dois vindo no mesmo PR; N1 e N2 so entram na sandbox depois da L2 e de @afcc2000 confirmar na #105 que conectou uma IA pelo app e gerou uma ata"
+amendment_g3_remote_default:
+  date: "2026-12-31"
+  applies_to: [R3]
+  plan_section: "plan.md secao 11"
+  decisions: [D11]
+  adr: "Docs/adr/0023-controle-pelo-celular-ligado-por-padrao.md"
+  owner_decision: "@afcc2000, 31/12/2026 12:19: 'Pode deixar sempre ligado, sempre por padrao'"
+  spec_changed: true
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "576cc1a11c8dcf997922f9caf62b74bffbade42c"
+  target_branch: "sandbox/visual-liquid-glass"
+  in_main: false
+  merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
+  unchanged: "CRAS_AI_CLAUDE_LOGIN e CRAS_AI_EXPERIMENTAL continuam com padrao false; PA-1 e PR #265 fora"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-30T18:40:00-03:00"
+locked_at: "2026-12-31T12:31:00-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -102,6 +117,7 @@ artifacts:
     - "Docs/adr/0019-login-da-assinatura-pelo-app-so-chatgpt.md"
     - "Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md"
     - "Docs/adr/0021-a-ata-so-e-gerada-com-ia.md"
+    - "Docs/adr/0023-controle-pelo-celular-ligado-por-padrao.md"
 
 environment:
   os: "windows-11-x64"
@@ -155,11 +171,13 @@ waves:
   - { wave: "C-2", slices: [C2], merge_condition: "C1 e N2 mergeadas; CRAS_AI_CLAUDE_LOGIN so e ligada depois desta" }
   - { wave: "N-1", slices: [N1], merge_condition: "G2 e G3 da D14; L1 mergeada; anda junto da R-3; so integra com a N2 verde, depois da L2 e da confirmacao de @afcc2000 na #105" }
   - { wave: "N-2", slices: [N2], merge_condition: "N1 e L2 prontas; anda junto da C-1; integrada no mesmo dia da N1" }
+  - { wave: "R-4", slices: [R3], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
 experimental_path: [X1, X2, X3]
 remote_path: [R1, L1, L2]
 claude_login_path: [C1, C2]
 ai_only_path: [N1, N2]
+remote_default_path: [R3]
 max_parallel_slices: 3
 
 # ---------------------------------------------------------------------------
@@ -849,7 +867,7 @@ security_and_lgpd_rules:
   - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
   - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento." }
   - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp dado no app (no PC, ou no pareado pela D11), versao exata do CLI e hash de ata.md; nunca vira ready." }
-  - { id: SEC-11, rule: "Pareado so controla com: CRAS_AI_REMOTE_CONTROL=true (padrao false, invalido e false), CRAS_ACCESS_TOKEN e sessao, scheme https visto pelo servidor, Origin igual a https://Host e Sec-Fetch-Site same-origin quando houver, X-Cras-Local: 1 e sem Tailscale-Funnel-Request; limite de 10 acoes remotas por 60 s." }
+  - { id: SEC-11, rule: "Pareado so controla com: CRAS_AI_REMOTE_CONTROL ligado (padrao true desde 31/12; ausente ou vazio e ligado; valor escrito que nao seja true, 1, yes ou on desliga), CRAS_ACCESS_TOKEN e sessao, scheme https visto pelo servidor, Origin igual a https://Host e Sec-Fetch-Site same-origin quando houver, X-Cras-Local: 1 e sem Tailscale-Funnel-Request; limite de 10 acoes remotas por 60 s." }
   - { id: SEC-12, rule: "Login do ChatGPT: link e codigo so em memoria e nas respostas a quem controla; nunca em log, banco, disco, excecao ou armazenamento do navegador; link exibido so se for exatamente https://auth.openai.com/codex/device; 15 min; um login por vez no app inteiro (ChatGPT ou Claude)." }
   - { id: SEC-13, rule: "Login do Claude so com CRAS_AI_CLAUDE_LOGIN=true no .env (padrao false, invalido e false) e Claude Code 2.1.332; link so https em claude.ai/oauth/authorize ou claude.com/cai/oauth/authorize com o redirect_uri oficial; codigo colado so em memoria e na entrada do CLI, nunca em log, banco, disco, argumento, ambiente, resposta ou erro; mesmas condicoes da SEC-11; aviso de risco antes do botao." }
   - { id: LGPD-01, rule: "Audio nunca sai do PC; saem so texto, titulo e nomes ou rotulos, depois do aceite." }
@@ -871,7 +889,8 @@ testable_invariants:
   - "No CI so ha dubles, respostas gravadas ficticias e o motor local: nenhuma chave, login ou rede."
   - "Com CRAS_AI_EXPERIMENTAL false, nenhum provedor not_evaluated e ligado e nenhuma chamada sai, mesmo com aceite 2026-12-exp salvo."
   - "A flag experimental nunca produz ready."
-  - "Com CRAS_AI_REMOTE_CONTROL ausente, false ou invalida, nenhum pedido que nao seja do PC liga, verifica, testa ou inicia login."
+  - "Com CRAS_AI_REMOTE_CONTROL desligado (valor escrito que nao seja true, 1, yes ou on), nenhum pedido que nao seja do PC liga, verifica, testa ou inicia login."
+  - "Com CRAS_AI_REMOTE_CONTROL ausente ou vazia, o controle fica ligado e as demais condicoes da SEC-11 continuam exigidas."
   - "Com CRAS_AI_CLAUDE_LOGIN ausente, false ou invalida, nenhum pedido inicia o login do Claude."
   - "Com o login de um provedor pendente, ele nao pode ser ligado e nenhum aceite vale para ele."
   - "O unico login como argumento de CLI e claude auth login --claudeai, so com a opcao ligada (antes da C1, nenhum); logout e setup-token nunca."
@@ -1916,6 +1935,52 @@ slices:
     test_commands: *std
     rollback: { requires_reverted_first: [C2], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; cache com numero nunca usado" }
 
+  - id: R3
+    name: "Controle pelo celular ligado por padrao (D11, emenda de 31/12)"
+    wave: "R-4"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [R2, L2, C2]
+    branch: "feat/ata-ia-r3"
+    files:
+      - { path: "backend/cras_atas/config.py", action: alterado }
+      - { path: ".env.example", action: alterado }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/ACESSO-MOBILE.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "README.md", action: alterado }
+      - { path: "tests/unit/test_auth_and_config.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_auth_and_config.py"
+        exhaustive: true
+        rule: "so o padrao novo"
+        changes:
+          - { test: "PLAN_DEFAULTS", action: ajustar, from: "CRAS_AI_REMOTE_CONTROL false", to: "true" }
+          - { test: "test_ai_remote_control_fails_closed", action: ajustar, from: "ausente e vazio dao False", to: "ausente e vazio dao True; entram FALSE, no e off como False" }
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: true
+        rule: "os testes remotos passam a provar o padrao; quem quer o controle desligado passa False"
+        changes:
+          - { test: "_remote_app", action: ajustar, from: "setdefault de ai_remote_control True", to: "sem a linha" }
+          - { test: "test_remote_control_is_closed_by_default", action: renomear, from: "casos ausente, false e invalido", to: "test_remote_control_closed_when_disabled, so false e invalido" }
+          - { test: "test_paired_phone_reads_and_turns_off_but_cannot_manage", action: ajustar, from: "sem a flag", to: "ai_remote_control False" }
+          - { test: "test_paired_phone_cannot_manage_experimental", action: ajustar, from: "sem a flag", to: "ai_remote_control False" }
+      - path: "tests/unit/test_ai_docs.py"
+        exhaustive: true
+        rule: "nenhum teste existente muda"
+        changes:
+          - { test: "test_docs_say_phone_control_is_on_by_default", action: acrescentar, from: "nao existe", to: "codigo em plan.md 11.6" }
+    covers_rfs: [RF-11, RF-13, RF-14]
+    covers_cas: [CA-ATA-20, CA-ATA-51]
+    regression_proofs: "plan.md 11.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_auth_and_config.py tests/unit/test_ai_routes.py tests/unit/test_ai_docs.py tests/unit/test_ai_login.py tests/unit/test_ai_claude_login.py tests/integration/test_ai_remote_control_e2e.py -v"
+    test_commands: *std
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; .env criado do exemplo novo tem true escrito e precisa ser editado" }
+
 rollback:
   fastest: "desligar a IA na aba Ajustes"
   for_everyone: "git revert -m 1 --no-edit <M1>"
@@ -2249,10 +2314,10 @@ acceptance_criteria:
   - id: AC-ATA-20
     rf: [RF-11]
     ca: [CA-ATA-20]
-    description: "Controle pelo celular nasce desligado e o banco antigo mantem a escolha."
+    description: "Controle pelo celular desligado de proposito recusa, e o banco antigo mantem a escolha."
     tests:
       - "tests/unit/test_auth_and_config.py::test_ai_remote_control_fails_closed"
-      - "tests/unit/test_ai_routes.py::test_remote_control_is_closed_by_default"
+      - "tests/unit/test_ai_routes.py::test_remote_control_closed_when_disabled"
       - "tests/unit/test_ai_contracts.py::test_consent_origin_is_added_and_keeps_choice"
     command: "uv run pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_auth_and_config.py -v"
     expected: "Exit 0; 403 ai_pc_only, remote_disabled, zero chamadas e coluna nova sem perder a escolha."
@@ -2574,6 +2639,21 @@ acceptance_criteria:
     manual: "plan.md 10.7; conectar e gerar bloqueia o merge de N1 e N2; o resto bloqueia main"
     command: "gh issue view 105 --repo afcc2000/cras-atas --comments"
     expected: "Registro de @afcc2000 na #105, sem conta, codigo, endereco nem token."
+
+  - id: AC-ATA-51
+    rf: [RF-11]
+    ca: [CA-ATA-51]
+    description: "Controle pelo celular ligado por padrao, com todas as outras barreiras iguais."
+    tests:
+      - "tests/unit/test_auth_and_config.py::test_ai_remote_control_fails_closed"
+      - "tests/unit/test_auth_and_config.py::test_env_example_matches_settings_without_secrets"
+      - "tests/unit/test_auth_and_config.py::test_ai_claude_login_fails_closed"
+      - "tests/unit/test_ai_routes.py::test_paired_https_phone_manages_like_pc"
+      - "tests/unit/test_ai_routes.py::test_remote_control_refuses_each_missing_condition"
+      - "tests/unit/test_ai_routes.py::test_remote_control_needs_session"
+      - "tests/unit/test_ai_docs.py::test_docs_say_phone_control_is_on_by_default"
+    command: "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_ai_routes.py tests/unit/test_ai_docs.py -v"
+    expected: "Exit 0; sem a flag o pareado por HTTPS controla, e cada condicao ausente recusa."
 
   - id: AC-CI
     rf: []

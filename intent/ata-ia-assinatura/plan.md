@@ -15,8 +15,9 @@
 - **Emenda G3 (30/12/2026, ata só com IA):** ver a §10 (D14, ADR-0021, CA-ATA-41 a 50; fatias `N1` e `N2`). **Onde divergir das §1 a §9, vale a §10**, inclusive na regra de que sem IA o app gera a ata no PC. Só vale depois do G2 da D14 e tem aprovação em um novo G3.
 - **Correção da emenda D14 (30/12/2026, testes da `N1`):** a `N1` ganha `tests/unit/test_db_and_lgpd.py` e a regeneração de `Docs/avaliacoes/ata-ia/local.json`, e ficam explícitas duas liberações em testes que já estavam na lista (§10.5). Sem mudar RF, CA, contrato ou desenho. Origem: Dev-1, durante a `N1`
 - **Correção da emenda D13 (30/12/2026, testes da `C1`):** a `C1` ganha uma liberação em `tests/unit/test_auth_and_config.py`, que já estava na lista dela: a linha `"CRAS_AI_CLAUDE_LOGIN": "false"` em `PLAN_DEFAULTS` (§9.5). Arquivos, contratos, RF e CA iguais.
+- **Emenda G3 (31/12/2026, controle pelo celular ligado por padrão):** ver a §11 (D11 emendada, ADR-0023, CA-ATA-20 e 51; uma fatia, `R3`). **Onde divergir das §1 a §10, vale a §11**, inclusive no padrão de `CRAS_AI_REMOTE_CONTROL` mostrado na §8. Tem aprovação em um novo G3.
 
-> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9.
+> **Uso deste plano:** quem implementa precisa só deste arquivo, da `spec.md`, do `spec-kit.yaml` e da fatia que recebeu. Contratos em §4, testes em §5, rollback em §7. Se algo aqui não bater com o código, pare e devolva ao Maestro: o G3 roda de novo. **Quem recebeu `X1`, `X2` ou `X3`** lê §3.1, §4.12, §5.4 ("Teste experimental do dono") e §7.4. **Quem recebeu `C1` ou `C2`** lê §8.3, §8.4 e §9. **Quem recebeu `R3`** lê só a §11.
 
 ### Números
 
@@ -2254,3 +2255,207 @@ No PC dele, com dados fictícios: (1) sem IA, gravar e ver só a transcrição e
 - **Código, em um comando** (na sandbox): `git revert -m 1 --no-edit <N2> <N1>`. Se `C1` ou `C2` já entraram, reverter antes: `git revert -m 1 --no-edit <C2> <C1>`.
 - **Banco:** as três colunas ficam e o código anterior as ignora. Sem `DROP`. Reunião sem ata volta a oferecer **Gerar ata** com o motor local.
 - **Cache:** subir `CACHE_NAME` para um número nunca usado.
+
+## 11. Emenda G3 (31/12/2026): controle pelo celular ligado por padrão
+
+Decisão de `@afcc2000`, 31/12/2026, 12:19: "Pode deixar sempre ligado, sempre por padrao". Spec: D11, "Emenda de 31/12/2026"; [ADR-0023](../../Docs/adr/0023-controle-pelo-celular-ligado-por-padrao.md). `risk:high`.
+
+### 11.1 Base e o que não muda
+
+- **Base e destino:** `sandbox/visual-liquid-glass` @ `576cc1a11c8dcf997922f9caf62b74bffbade42c`. Uma fatia: `R3`, branch `feat/ata-ia-r3`, merge commit.
+- **Não mudam:** `routes/ai.py`, `auth.py`, `main.py`, `db.py`, `logging_utils.py`, `services/**`, `frontend/**` (inclusive `sw.js` e o número do cache), `scripts/start-local.ps1`, `pyproject.toml`, `uv.lock`, `CRAS_AI_CLAUDE_LOGIN`, `CRAS_AI_EXPERIMENTAL`, contratos de API e banco. Zero dependência nova.
+- **Não entra:** a PA-1 e o PR #265.
+- **Nome no código:** a §8.3 chama o validador de `_remote_control_fails_closed`. Na base ele é `_opt_in_fails_closed` e serve também a `ai_claude_login`. A lógica dele não muda.
+
+### 11.2 Arquivos que mudam
+
+| Arquivo | Ação |
+| --- | --- |
+| `backend/cras_atas/config.py` | alterado |
+| `.env.example` | alterado |
+| `Docs/ATA-COM-IA.md` | alterado |
+| `Docs/ACESSO-MOBILE.md` | alterado |
+| `Docs/PRIVACY.md` | alterado |
+| `README.md` | alterado |
+| `tests/unit/test_auth_and_config.py` | alterado |
+| `tests/unit/test_ai_routes.py` | alterado |
+| `tests/unit/test_ai_docs.py` | alterado |
+
+**Fora da lista = não mexe.**
+
+### 11.3 Ordem do trabalho
+
+1. Testes da §11.6 (falham).
+2. `config.py` e `.env.example` (§11.4).
+3. Documentos (§11.5).
+4. Comandos da §11.7.
+
+### 11.4 Contrato
+
+`backend/cras_atas/config.py`, duas linhas:
+
+```python
+    ai_remote_control: bool = True  # CRAS_AI_REMOTE_CONTROL
+```
+
+```python
+        """Valor escrito: so um "sim" explicito liga. Ausente ou vazio: padrao do campo."""
+```
+
+A primeira troca o `False` do campo; `ai_claude_login` continua `False`. A segunda é a docstring de `_opt_in_fails_closed`.
+
+`.env.example`, no lugar do bloco de `CRAS_AI_REMOTE_CONTROL`:
+
+```
+# Celular pareado, por HTTPS e na mesma origem do app, verifica, testa e liga a IA.
+# Vem ligado. "false" desliga; ausente ou vazio vale ligado; qualquer outro valor que nao
+# seja "true", "1", "yes" ou "on" desliga. Exige CRAS_ACCESS_TOKEN (pareamento).
+CRAS_AI_REMOTE_CONTROL=true
+```
+
+| `CRAS_AI_REMOTE_CONTROL` | `ai_remote_control` |
+| --- | --- |
+| ausente ou vazio (`env_ignore_empty=True`) | `True` |
+| `true`, `1`, `yes`, `on`, `" TRUE "` | `True` |
+| `false`, `FALSE`, `0`, `no`, `off`, `talvez`, `verdadeiro` | `False`, sem erro na partida |
+
+### 11.5 Textos (copiar como estão)
+
+**`Docs/ATA-COM-IA.md`**, seção "Controle pelo celular pareado": o primeiro bloco (de "Por padrão, o celular pareado só vê o estado" até "mostra um dos motivos abaixo.") vira:
+
+````markdown
+O controle pelo celular vem ligado: o celular pareado vê o estado, gera atas, desliga e também **verifica**, **liga** e **testa**, sem ativar nada no PC, quando as condições abaixo valem.
+
+Para o celular só ver, gerar e desligar, coloque no `.env` do PC:
+
+```
+CRAS_AI_REMOTE_CONTROL=false
+```
+
+Reinicie o app no PC. Para voltar ao padrão, apague a linha ou use `CRAS_AI_REMOTE_CONTROL=true` e reinicie o app. Linha vazia vale o padrão (ligado); qualquer outro valor que não seja `true`, `1`, `yes` ou `on` desliga. Quem já tem um `.env` com `CRAS_AI_REMOTE_CONTROL=false` (o arquivo de exemplo antigo trazia essa linha) continua desligado até mudar. Quando uma condição falta, ligar pelo celular mostra um dos motivos abaixo.
+
+**Atenção:** com um provedor liberado, quem estiver com um aparelho pareado e desbloqueado pode ligar a IA, aceitar o aviso e, se o PC não tiver uma sessão válida, entrar no ChatGPT com outra conta, para onde vão as próximas reuniões. Pareie só aparelhos seus. Se isso não serve para você, use `false`. Se perder um aparelho, veja [Celular perdido ou roubado](#celular-perdido-ou-roubado).
+````
+
+No mesmo arquivo, quatro trocas de linha. Cada linha é achada pelo começo que ela tem hoje.
+
+Condição 1 (`1. **Ativado no PC:**`), a linha inteira:
+
+```markdown
+1. **Ativado no PC:** o controle vem ativado; só `CRAS_AI_REMOTE_CONTROL=false` (ou outro valor que não seja sim) no `.env` do PC desativa, depois de reiniciar o app.
+```
+
+Login do Claude, "Como ligar" (`3. Para usar também pelo celular pareado`), a linha inteira:
+
+```markdown
+3. O login do Claude ligado também vale no celular pareado, nas condições do [controle pelo celular pareado](#controle-pelo-celular-pareado) (controle ativo, que é o padrão, pareamento, HTTPS e mesma origem). Para deixá-lo só no PC, use `CRAS_AI_REMOTE_CONTROL=false`.
+```
+
+Roteiro do login (`2. No PC, no `.env`, configure`), só a primeira frase; o resto da linha, a partir de "Inicie o app", fica:
+
+```markdown
+2. No PC, confira que o `.env` não tem `CRAS_AI_REMOTE_CONTROL=false` e que `CRAS_ACCESS_TOKEN` existe.
+```
+
+Roteiro no celular real, CA-ATA-27 (`1. No PC, no `.env`, configure`), a linha inteira:
+
+```markdown
+1. No PC, confira que o `.env` não tem `CRAS_AI_REMOTE_CONTROL=false` e que `CRAS_ACCESS_TOKEN` existe (o `start-local.ps1 -ExposeTailscale` cria o token se faltar).
+```
+
+**`Docs/ACESSO-MOBILE.md`**, "Controle da ata com IA pelo celular": a última frase (`No PC, o dono ativa o controle com…`) passa a começar assim, e o link do guia no fim dela fica:
+
+```markdown
+O controle vem ligado; para desligar, o dono usa `CRAS_AI_REMOTE_CONTROL=false` no `.env` do PC e reinicia o app; veja o
+```
+
+**`Docs/PRIVACY.md`**, a primeira frase do parágrafo "Controle pelo celular pareado" vira (o resto do parágrafo fica):
+
+```markdown
+**Controle pelo celular pareado:** vem ligado (o mesmo que `CRAS_AI_REMOTE_CONTROL=true`). O celular pareado verifica, liga e testa pelo endereço HTTPS do PC e na mesma origem. Com um provedor liberado, quem estiver com um aparelho pareado pode ligar a IA e aceitar o aviso sem nenhum passo no PC; para impedir, use `CRAS_AI_REMOTE_CONTROL=false` no `.env` do PC e reinicie o app.
+```
+
+**`README.md`**, o item "Celular pareado" vira (o nome da variável aparece uma vez só no arquivo):
+
+```markdown
+- **Celular pareado:** o controle vem ligado; pelo endereço HTTPS do PC, o celular pareado também verifica, liga e testa. Com `CRAS_AI_REMOTE_CONTROL=false` no `.env` do PC e o app reiniciado, o celular pareado só vê, gera atas e desliga.
+```
+
+A frase da tela para `remote_disabled` (`ai-text.js`) continua valendo e não muda.
+
+### 11.6 Testes que provam
+
+**Mudanças em testes existentes, lista fechada:**
+
+| Arquivo | Teste | Mudança |
+| --- | --- | --- |
+| `test_auth_and_config.py` | `PLAN_DEFAULTS` | `"CRAS_AI_REMOTE_CONTROL": "true"` |
+| `test_auth_and_config.py` | `test_ai_remote_control_fails_closed` | `(None, True)` e `("", True)`; acrescentar `("FALSE", False)`, `("no", False)` e `("off", False)`; os demais casos ficam |
+| `test_ai_routes.py` | `_remote_app` | Apagar a linha `kwargs.setdefault("ai_remote_control", True)`: todos os testes remotos passam a provar o padrão |
+| `test_ai_routes.py` | `test_remote_control_is_closed_by_default` | Renomear para `test_remote_control_closed_when_disabled`; sai o caso `{}` (`ausente`) |
+| `test_ai_routes.py` | `test_paired_phone_reads_and_turns_off_but_cannot_manage` | `_app(..., ai_remote_control=False)` |
+| `test_ai_routes.py` | `test_paired_phone_cannot_manage_experimental` | `_settings(..., ai_remote_control=False)` |
+| `test_ai_docs.py` | (só acrescenta) | O teste abaixo |
+
+```python
+def test_docs_say_phone_control_is_on_by_default() -> None:
+    """D11, emenda de 31/12 (R3; CA-ATA-51): o padrao ligado e como desligar."""
+    texts = {
+        path: _flat((ROOT / path).read_text(encoding="utf-8"))
+        for path in (GUIDE, ACCESS, PRIVACY, README)
+    }
+    for path, text in texts.items():
+        assert "vem ligado" in text, path
+        assert "CRAS_AI_REMOTE_CONTROL=false" in text, path
+    assert "continua desligado até mudar" in texts[GUIDE]
+    assert "Por padrão, o celular pareado só vê o estado" not in texts[GUIDE]
+```
+
+**Por requisito:**
+
+| RF / CA | Prova | Esperado |
+| --- | --- | --- |
+| RF-11, CA-ATA-51 (padrão) | `test_auth_and_config.py`: `test_ai_remote_control_fails_closed`, `test_settings_defaults_match_plan`, `test_env_example_matches_settings_without_secrets` | ausente e vazio dão `True`; o exemplo traz `true` |
+| RF-11, RF-14, CA-ATA-21 e 51 (caminho feliz) | `test_ai_routes.py::test_paired_https_phone_manages_like_pc` | sem a flag: verifica, liga com aceite (`paired`), testa e desliga |
+| CA-ATA-22 e 51 (barreiras) | `test_ai_routes.py`: `test_remote_control_refuses_each_missing_condition`, `test_remote_control_needs_session` | `403 ai_pc_only` ou `401`, zero chamadas, motivo certo |
+| CA-ATA-20 (desligado de propósito) | `test_ai_routes.py::test_remote_control_closed_when_disabled` | `false` e inválido: `403`, `remote_disabled` |
+| CA-ATA-51 (login do Claude intocado) | `test_auth_and_config.py::test_ai_claude_login_fails_closed` | padrão continua `False` |
+| RF-13 (textos) | `test_ai_docs.py` | exit 0 |
+
+### 11.7 Comandos
+
+- Da fatia: `uv run --locked pytest tests/unit/test_auth_and_config.py tests/unit/test_ai_routes.py tests/unit/test_ai_docs.py tests/unit/test_ai_login.py tests/unit/test_ai_claude_login.py tests/integration/test_ai_remote_control_e2e.py -v`
+- Antes do PR: `uv run --locked pytest tests/unit tests/integration -m "not ml_e2e"`, `uv run ruff check backend tests` e `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1`. Esperado: exit 0.
+
+**Conferência manual** (só `@afcc2000`, não bloqueia o merge na sandbox): no PC dele, apagar a linha `CRAS_AI_REMOTE_CONTROL=false` do `.env`, reiniciar, abrir pelo endereço HTTPS no celular e ver **Verificar**, **Ligar** e **Testar**; com `false`, ver o motivo `remote_disabled`. Sem registrar endereço ou token.
+
+### 11.8 Fatia
+
+| fatia | arquivos | depende de | risco | perfil do Dev |
+| --- | --- | --- | --- | --- |
+| `R3` controle pelo celular ligado por padrão | §11.2 | base `576cc1a` (contém `R1`, `R2`, `C1` e `C2`) | alto | sênior |
+
+É pequena, e vai como sênior porque muda o padrão de uma barreira de autorização.
+
+### 11.9 Riscos e alternativas
+
+**Passo mais arriscado:** o próprio padrão novo, que abre o controle em toda instalação com pareamento e HTTPS. O risco e quem é alcançado estão na ADR-0023 e nos pontos 35 a 38 da spec.
+
+| Risco | Mitigação |
+| --- | --- |
+| Alguém ganha o controle sem ter escolhido | `false` no `.env`; aviso no guia e em `PRIVACY.md`; as demais barreiras iguais |
+| Um `false` escrito deixar de valer | O validador não muda; `test_remote_control_closed_when_disabled` e os casos de config |
+| Um teste passar a flag à mão e não provar o padrão | `_remote_app` deixa de passar a flag |
+| O dono achar que a mudança não funcionou porque o `.env` dele tem `false` | Frase no guia e conferência manual |
+
+| Alternativa não escolhida | Por quê |
+| --- | --- |
+| Manter o padrão `false` | O dono decidiu o contrário |
+| Script gravar `true` ao parear | Dois lugares definindo o padrão |
+| Trocar `false` já escrito | Apaga uma recusa |
+
+### 11.10 Rollback
+
+- **Numa instalação, sem mexer no código:** `CRAS_AI_REMOTE_CONTROL=false` no `.env` e reiniciar.
+- **Código, em um comando** (na sandbox): `git revert -m 1 --no-edit <merge da R3>`. O padrão volta a `false`, mas um `.env` criado com o exemplo novo tem `true` escrito e continua ligado até ser editado.
+- Sem banco, frontend ou cache para desfazer.
