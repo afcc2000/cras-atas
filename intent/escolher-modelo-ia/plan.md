@@ -66,6 +66,7 @@ class ConnectorError(Exception):
 | Primeira opção | `Padrão da conta` |
 | Sob o seletor | `Nomes publicados pelo programa oficial. Sua conta ou assinatura pode não oferecer todos. O consumo da conta muda conforme o modelo.` |
 | Sem permissão de gerenciar | `Modelo: {nome ou Padrão da conta}` |
+| Aviso depois de salvar a escolha | `Modelo do {provedor}: {nome ou Padrão da conta}.` |
 | Salvo fora da lista (opção) | `{nome} (não disponível nesta versão)` |
 | `.env` (`model_managed_by_env`) | `Definido no arquivo de configuração do PC.` e, se `availability != "ready"`, ` No teste experimental, deixe a variável do modelo vazia.` |
 | Indisponível, nome | `O modelo {modelo} não está disponível para esta conta ou assinatura. Escolha outro modelo ou Padrão da conta em Ajustes.` |
