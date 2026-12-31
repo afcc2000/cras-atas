@@ -6,6 +6,8 @@
 - **Data:** 2026-12-31 · **Autor:** Arquiteto
 
 > Este plano foi escrito no mesmo PR da spec (PA-8). **Só vale se a spec for aceita como está.** A etapa 2 (ChatGPT) não tem plano: depende da PA-1.
+>
+> **Emenda 1 (2026-12-31):** a M1 ganha `test_ai_only_minutes.py` e `local.json` (passos 8 e 9), que faltavam na lista: 4 testes existentes comparam resposta, colunas e relatório inteiros. Conferido no código em `feat/escolher-modelo-m1` @ `fa13c52`. Spec, contratos e critérios não mudam.
 
 ## Regras que valem em todas as fatias
 
@@ -15,6 +17,7 @@
 4. Só CLI falso (`tests/fixtures/fake_ai_cli.py`) e dados fictícios. Nenhuma chamada a provedor real.
 5. Log sem nome de modelo. O valor do `.env` não aparece em Ajustes, erro nem log.
 6. Não mudar `AIStatus`, o texto do aviso de consentimento nem `CRAS_AI_CLAUDE_LOGIN`.
+7. `Docs/STATE.md` pode receber a nota de andamento da fatia, fora da lista e da contagem de arquivos (a M1 e a M3 já a anotam). No conflito, merge da base e manter as duas notas.
 
 ## Contratos (valem para M1, M2 e M3)
 
@@ -87,6 +90,8 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 | `tests/unit/test_ai_contracts.py` | alterado | M1 |
 | `tests/unit/test_db_and_lgpd.py` | alterado | M1 |
 | `tests/unit/test_ai_model_db.py` | novo | M1 |
+| `tests/unit/test_ai_only_minutes.py` | alterado, só as 3 trocas do passo 8 | M1 |
+| `Docs/avaliacoes/ata-ia/local.json` | alterado, só por regeneração (passo 9) | M1 |
 | `frontend/js/api.js` | alterado | M3 |
 | `frontend/js/ai-settings.js` | alterado | M3 |
 | `frontend/js/ai-text.js` | alterado | M3 |
@@ -128,7 +133,7 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 
 | Fatia | Arquivos | Depende de | Risco | Perfil do Dev | Testes da fatia |
 | --- | --- | --- | --- | --- | --- |
-| **M1** banco e contratos | os 7 marcados M1 | nada | alto (migração) | sênior (Dev-1) | RF-02, RF-04, RF-05, RF-11 |
+| **M1** banco e contratos | os 9 marcados M1 | nada | alto (migração) | sênior (Dev-1) | RF-02, RF-04, RF-05, RF-11 |
 | **M2** chamada, API e docs | os 15 marcados M2 | M1 integrada **e** R3 da #105 integrada | alto (argv, permissão) | sênior (Dev-1) | RF-01, RF-03 a RF-05, RF-07 a RF-10, RF-12, RF-13 |
 | **M3** tela | os 13 marcados M3 | contratos acima; integra depois da M2 | médio | padrão (Dev-2) | RF-06, RF-07, RF-09, RF-10 |
 
@@ -155,6 +160,17 @@ Na tela da reunião, o texto de indisponível vem entre `A ata não foi gerada.`
 5. `test_ai_contracts.py`: `_base_schema()` passa a filtrar também as quatro colunas novas (a contagem vai de 6 para 10 linhas); o teste de migração espera as três colunas novas no fim de `minutes` e o fim da linha antiga vira `(None, None, 0, 0, None, None, None)`; `test_http_errors_match_plan` ganha o código novo.
 6. `test_db_and_lgpd.py`: `EXPECTED_COLUMNS` (`minutes_skip_model` no fim de `meetings`; as três no fim de `minutes`). Em `_legacy_mvp_schema` e `_wave2_database`, incluir `minutes_skip_model` na lista de linhas retiradas: a contagem passa a `-5` e `-4`, e as fatias da lista a `[:-5]` e `[:-4]`.
 7. `test_ai_model_db.py`: `now_iso()` tem precisão de segundo. Para imitar a versão anterior regravando a ata, o teste põe um `updated_at` diferente à mão.
+8. `test_ai_only_minutes.py`: só estas três trocas; o resto do arquivo, `OLD_SCHEMA` incluído, não muda.
+   - `test_failed_regenerate_without_minutes_is_not_generated`: o dicionário esperado da resposta ganha `"model_unavailable": None`.
+   - `test_old_database_migrates_without_changing_minutes`: `assert after == (*before, 0)` vira `assert after == (*before, 0, None, None, None)`.
+   - No mesmo teste, `assert meeting[-2:] == (None, None)` vira `assert meeting[-3:] == (None, None, None)`. Esta **não falha sozinha** e é obrigatória: com a coluna nova no fim, o `[-2:]` deixaria de conferir `minutes_requested_provider`.
+9. `Docs/avaliacoes/ata-ia/local.json`: só regravando, nunca à mão, depois dos passos 1 a 4:
+
+   ```powershell
+   uv run --locked python -c "from tests.unit.test_minutes_eval import write_local_report as w; w()"
+   ```
+
+   Diferença permitida: cada uma das 10 `por_caso[].saida` ganha `"model_requested": null` e `"model_reported": null` (`git diff --numstat`: `30 10`). Textos, métricas e `folha_cega` (da QA) ficam iguais. Com qualquer outra diferença, parar e devolver ao Arquiteto. `test_minutes_eval.py` não muda.
 
 ### M2: chamada, API e docs
 
