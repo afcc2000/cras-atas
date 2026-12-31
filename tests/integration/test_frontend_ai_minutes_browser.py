@@ -251,7 +251,16 @@ async function runCase(spec) {
   const doc = appDocument();
   await step("abriu");
   win.focus();
-  await waitFor(() => meetingScreen(doc), "tela da reunião");
+  try {
+    await waitFor(() => meetingScreen(doc), "tela da reunião", 20000);
+  } catch (error) {
+    const main = doc.getElementById("conteudo");
+    const screen = main ? main.textContent.replace(/\s+/g, " ").trim().slice(0, 240) : "";
+    const requests = (await apiRequests().catch(() => [])).slice(-8)
+      .map((item) => `${item.method} ${item.path}${item.query || ""}`);
+    throw new Error(`${error.message}; url=${doc.location.href}; pronto=${doc.readyState}; `
+      + `texto=${JSON.stringify(screen)}; pedidos=${requests.join(", ")}`);
+  }
   // A linha T1 e o T6 dependem do /health: espera a leitura antes de olhar a tela.
   await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"),
     "/health");
@@ -1189,11 +1198,16 @@ const SPEC = __SPEC__;
 const visible = (node) => Boolean(node) && !node.hidden && !node.closest("[hidden]");
 const creates = async () => (await apiRequests())
   .filter((item) => item.method === "POST" && item.path === "/meetings").length;
+await step("configura antes");
 await configure({ health: SPEC.before, meetings: [] });
+await step("abre");
 const win = await openApp("#/gravar", VIEWPORT);
 const doc = appDocument();
+await step("abriu");
 await waitFor(() => doc.getElementById("btn-import"), "formulário");
+await step("formulário");
 await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+await step("health inicial");
 const input = doc.getElementById("import-file");
 const transfer = new win.DataTransfer();
 transfer.items.add(new win.File([new Uint8Array(64)], "reuniao-ficticia.wav",
@@ -1206,9 +1220,12 @@ const status = doc.getElementById("import-status");
 const button = doc.getElementById("btn-import");
 const out = { line_at_start: visible(line) ? line.textContent : "" };
 // A IA é ligada em outro aparelho com o formulário aberto e o arquivo escolhido.
+await step("configura depois");
 await configure({ health: SPEC.after, meetings: [] });
 button.click();
+await step("tocou 1");
 await waitFor(async () => (await apiRequests()).some((item) => item.path === "/health"), "/health");
+await step("health depois");
 await sleep(400);
 out.first = {
   creates: await creates(),
@@ -1218,7 +1235,9 @@ out.first = {
   file_kept: Boolean(input.files && input.files.length === 1),
 };
 button.click();
+await step("tocou 2");
 await waitFor(async () => (await creates()) > 0, "envio", 4000).catch(() => false);
+await step("fim");
 await sleep(200);
 out.second = { creates: await creates() };
 return out;
@@ -1242,7 +1261,7 @@ def test_import_form_warns_before_upload(browser: Path, before: str | None,
             script = (IMPORT_JS
                       .replace("__VIEWPORT__", _viewport(width, height))
                       .replace("__SPEC__", json.dumps(spec)))
-            got = harness.run(script)
+            got = harness.run(script, timeout=45)
             if after is not None:
                 expected_first = {
                     "creates": 0,

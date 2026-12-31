@@ -181,13 +181,30 @@ function walkRules(doc, visit) {
   [...doc.styleSheets].forEach(walk);
 }
 
-// Espera dois quadros e o fim das transições: o app põe transição de 0,01 ms em tudo com
-// movimento reduzido, e o valor computado só muda no quadro seguinte.
+// Espera o fim das transições: o app põe transição de 0,01 ms em tudo com movimento
+// reduzido. A transição só nasce no recálculo de estilo depois da mudança, então forçamos o
+// recálculo antes de perguntar por animações; senão `getAnimations()` volta vazio e a leitura
+// seguinte ainda pega o valor inicial.
 async function settle(doc) {
   const win = doc.defaultView;
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  const moving = doc.getAnimations().filter((item) => item instanceof win.CSSTransition);
-  await Promise.allSettled(moving.map((item) => item.finished));
+  const flush = () => {
+    win.getComputedStyle(doc.documentElement).backgroundColor;
+    void doc.documentElement.getBoundingClientRect();
+  };
+  const hasTransition = () => doc.getAnimations()
+    .some((item) => item instanceof win.CSSTransition);
+  const deadline = performance.now() + 8000;
+  for (;;) {
+    flush();
+    if (!hasTransition()) {
+      await new Promise((resolve) => win.requestAnimationFrame(resolve));
+      flush();
+      if (!hasTransition()) return;
+    } else {
+      await new Promise((resolve) => win.requestAnimationFrame(resolve));
+    }
+    if (performance.now() > deadline) throw new Error("Transições CSS não terminaram");
+  }
 }
 
 // Liga as regras de um `@media` (ex.: preferência do sistema) trocando a condição por `all`.
