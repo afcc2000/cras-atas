@@ -1036,6 +1036,12 @@ function supportCard(id, summary, content, { className = "card support-card scre
   return card;
 }
 
+let currentHasAppModel = false;
+
+export function setHasAppModel(value) {
+  currentHasAppModel = Boolean(value);
+}
+
 // Tela da reunião em ordem real de DOM (RF-01, #38): cabeçalho compacto → ata (#entrega) →
 // apoio com 3 acordeões fechados. Sem `order` em CSS: foco de teclado = ordem visual.
 export function renderMeetingMain(
@@ -1484,7 +1490,7 @@ function deliveryActionsBar(detail, { includeTranscript }, handlers) {
   ]);
 }
 
-function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false, health = null } = {}) {
+function renderDelivery(container, detail, handlers, { editing = false, includeTranscript = false, health = null, hasAppModel = currentHasAppModel } = {}) {
   clear(container);
   const { minutes, segments } = detail;
   if (!minutes) {
@@ -1493,7 +1499,10 @@ function renderDelivery(container, detail, handlers, { editing = false, includeT
     const requestedProvider = detail.minutes_requested_provider;
     const status = el("p", { className: "field-hint", attrs: { role: "status", "aria-live": "polite" } });
     const message = skipReason && skipReason !== "ai_not_connected"
-      ? minutesSkippedText(requestedProvider, skipReason)
+      ? minutesSkippedText(requestedProvider, skipReason, {
+        modelUnavailable: detail.model_unavailable || null,
+        hasAppModel,
+      })
       : (connected === false ? NO_MINUTES_NO_AI_TEXT : NO_MINUTES_WITH_AI_TEXT);
     const buttons = [];
     if (connected === false) {

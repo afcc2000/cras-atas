@@ -19,6 +19,7 @@ import {
   aiExperimentalNoticeItems,
   aiHttpErrorText,
   aiLoginErrorText,
+  aiModelUnavailableText,
   aiNoticeItems,
   aiNoticeTitle,
   aiStatusText,
@@ -84,6 +85,14 @@ function normalizeProvider(id, raw, fallbackVersion) {
     status: typeof item.status === "string" ? item.status : "unknown",
     checkedAt: typeof item.checked_at === "string" ? item.checked_at : null,
     canLogin: item.can_login === true,
+    model: typeof item.model === "string" && item.model ? item.model : null,
+    modelOptions: Array.isArray(item.model_options)
+      ? item.model_options.filter((value) => typeof value === "string" && value !== "")
+      : [],
+    modelManagedByEnv: item.model_managed_by_env === true,
+    modelUnavailable: typeof item.model_unavailable === "string" && item.model_unavailable
+      ? item.model_unavailable
+      : null,
   };
 }
 
@@ -267,6 +276,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     working: null,
     turningOff: null, // provedor do DELETE em andamento
     turningOn: null, // provedor do PUT em andamento, também depois de desistir
+    modelSaving: null, // provedor do PUT /model em andamento
     focusKey: null,
     consent: null,
     // D12: último estado do login do ChatGPT, só em memória; link e código nunca são salvos.
@@ -488,7 +498,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     if (action === "off") {
       return state.turningOff !== null;
     }
-    return state.working !== null || state.turningOff !== null || state.turningOn !== null;
+    return state.working !== null || state.turningOff !== null
+      || state.turningOn !== null || state.modelSaving !== null;
   }
 
   function providerItem(data, item) {
@@ -534,6 +545,48 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       const pairedAt = formatPairedConsent(data.consentAt);
       if (pairedAt) {
         lines.push(el("p", { className: "ai-consent-origin", text: T.pairedConsent(pairedAt) }));
+      }
+    }
+    const showModel = !data.managedByEnv
+      && (item.modelManagedByEnv || item.modelOptions.length > 0 || item.model !== null);
+    if (showModel) {
+      if (item.modelManagedByEnv) {
+        const envText = item.availability === "ready"
+          ? T.modelManagedByEnv
+          : `${T.modelManagedByEnv}${T.modelManagedByEnvExperimental}`;
+        lines.push(el("p", { className: "field-hint ai-model-env", text: envText }));
+      } else if (data.canManage) {
+        const selectId = `ai-model-${item.id}`;
+        const options = [el("option", { attrs: { value: "" }, text: T.modelDefault })];
+        for (const optionName of item.modelOptions) {
+          options.push(el("option", { attrs: { value: optionName }, text: optionName }));
+        }
+        if (item.model !== null && !item.modelOptions.includes(item.model)) {
+          options.push(el("option", {
+            attrs: { value: item.model },
+            text: T.modelOptionUnavailable(item.model),
+          }));
+        }
+        const select = el("select", {
+          className: "ai-model-select",
+          attrs: { id: selectId, "data-requires-server": true },
+          dataset: { aiAction: "model", aiProvider: item.id },
+          on: { change: (event) => changeModel(item.id, event.target.value || null) },
+        }, options);
+        select.value = item.model || "";
+        if (state.modelSaving !== null || isLocked("model")) {
+          select.disabled = true;
+        }
+        lines.push(el("div", { className: "ai-model-field" }, [
+          el("label", { className: "field-label", attrs: { for: selectId }, text: T.modelLabel }),
+          select,
+          el("p", { className: "field-hint ai-model-hint", text: T.modelHint }),
+        ]));
+      } else {
+        lines.push(el("p", {
+          className: "ai-model-readonly",
+          text: T.modelReadOnly(item.model || T.modelDefault),
+        }));
       }
     }
 
@@ -625,7 +678,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     dom.panel.replaceChildren(...nodes);
     // F2 (review do PR #131): com o `.env` valendo, a IA da aba não é usada; o convite some.
     dom.intro.hidden = data.managedByEnv;
-    if (state.working || state.turningOff || state.turningOn
+    if (state.working || state.turningOff || state.turningOn || state.modelSaving
       || state.claudeLoginStarting || state.claudeLoginCanceling || state.claudeLoginSubmitting
       || state.loginStarting || state.loginCanceling) {
       dom.panel.setAttribute("aria-busy", "true");
@@ -656,7 +709,8 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     }
     const button = key.action
       ? dom.panel.querySelector(
-        `button[data-ai-action="${key.action}"][data-ai-provider="${key.provider}"]`,
+        `button[data-ai-action="${key.action}"][data-ai-provider="${key.provider}"], `
+        + `select[data-ai-action="${key.action}"][data-ai-provider="${key.provider}"]`,
       )
       : null;
     const target = button && !button.disabled
@@ -1124,6 +1178,50 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     }
   }
 
+  async function changeModel(providerId, model) {
+    if (!state.data || state.modelSaving !== null || isLocked("model")) {
+      render();
+      return;
+    }
+    const session = state.session;
+    state.modelSaving = providerId;
+    state.focusKey = { action: "model", provider: providerId };
+    clearMessages();
+    showStatus(T.working);
+    render();
+    let reload = false;
+    try {
+      const raw = await callApi(() => api.setAiModel(providerId, model));
+      if (session !== state.session) {
+        return;
+      }
+      applyState(raw);
+      showStatus(T.modelSaved(AI_PROVIDERS[providerId], model || T.modelDefault));
+    } catch (error) {
+      if (session !== state.session) {
+        return;
+      }
+      showError(errorText(error));
+      reload = refusedByServer(error);
+    } finally {
+      if (session === state.session) {
+        state.modelSaving = null;
+        render();
+      }
+    }
+    if (reload) {
+      await reloadState();
+    }
+  }
+
+  function hasModelChoice(providerId) {
+    if (!state.data || !providerId) {
+      return false;
+    }
+    const item = state.data.providers.find(({ id }) => id === providerId);
+    return Boolean(item && item.model);
+  }
+
   async function checkOrTest(action, providerId) {
     const provider = AI_PROVIDERS[providerId];
     const session = state.session;
@@ -1147,7 +1245,9 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
       state.data.providers = state.data.providers.map(
         (item) => (item.id === providerId ? result : item),
       );
-      const text = aiStatusText(result.status);
+      const text = result.modelUnavailable && result.status !== "connected"
+        ? aiModelUnavailableText(result.modelUnavailable)
+        : aiStatusText(result.status);
       if (action === "check") {
         showStatus(T.checkResult(provider, text));
       } else if (result.status === "connected") {
@@ -1407,6 +1507,7 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
     state.working = null;
     state.turningOff = null;
     state.turningOn = null;
+    state.modelSaving = null;
     state.login = null;
     state.loginStarting = false;
     state.loginCanceling = false;
@@ -1425,5 +1526,5 @@ export function createAiSettings({ dom, callApi, isOffline, isNetworkError, appl
   }
 
   bind();
-  return { load, leave, reset, syncConnectivity };
+  return { load, leave, reset, syncConnectivity, hasModelChoice };
 }

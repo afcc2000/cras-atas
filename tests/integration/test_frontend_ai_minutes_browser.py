@@ -161,14 +161,16 @@ def six_cases(provider: str) -> list[dict[str, Any]]:
     return [
         case("C1 ata local sem edição, confirma", scenario(provider), REGENERATE_BUTTON,
              mode="touch", answers=["confirm"], dialogs=[simple], replace=[False],
-             engines=["active"], origin=f"Gerada por {name}", check=True,
+             engines=["active"], origin=f"Gerada por {name} · modelo não registrado", check=True,
              announced=f"Ata gerada novamente pelo {name}.", notice=False, t6=False),
         case("C2 ata de IA sem edição, confirma", scenario(provider, minutes_by=provider),
              REGENERATE_BUTTON, mode="keyboard", answers=["confirm"], dialogs=[simple_ai],
-             replace=[False], engines=["active"], origin=f"Gerada por {name}", check=True),
+             replace=[False], engines=["active"],
+             origin=f"Gerada por {name} · modelo não registrado", check=True),
         case("C3 ata editada, confirma", scenario(provider, minutes_by=provider, edited=True),
              REGENERATE_BUTTON, mode="keyboard", answers=["confirm"], dialogs=[strong],
-             replace=[True], engines=["active"], origin=f"Gerada por {name}"),
+             replace=[True], engines=["active"],
+             origin=f"Gerada por {name} · modelo não registrado"),
         case("C6 reprocessar com ata de IA, confirma", scenario(provider, minutes_by=provider),
              REPROCESS_BUTTON, mode="touch", answers=["confirm"],
              dialogs=[dialog(reprocess, f"{reprocess['message']} {t1}")], replace=["reprocess"]),
@@ -183,7 +185,7 @@ def six_cases(provider: str) -> list[dict[str, Any]]:
         case("C9 409 de outro aparelho, confirma", scenario(provider, conflicts=1),
              REGENERATE_BUTTON, mode="keyboard", answers=["confirm", "confirm"],
              dialogs=[simple, strong], replace=[False, True], engines=["active", "active"],
-             origin=f"Gerada por {name}"),
+             origin=f"Gerada por {name} · modelo não registrado"),
         case("C11 falha sem ata, Processar novamente",
              scenario(provider, status="failed", minutes=False), {"text": "Processar novamente"},
              mode="touch", answers=[], dialogs=[], replace=["reprocess"], notice=True),
@@ -213,7 +215,8 @@ def kept_cases(provider: str) -> list[dict[str, Any]]:
              scenario(provider, minutes_by=provider,
                       ai={"outcome": "kept", "ai_error": "usage_limit"}),
              REGENERATE_BUTTON, mode="touch", answers=["confirm"], dialogs=[simple_ai],
-             replace=[False], unchanged=True, origin=f"Gerada por {name}", check=True,
+             replace=[False], unchanged=True,
+             origin=f"Gerada por {name} · modelo não registrado", check=True,
              alert=f"{limit} A ata atual ficou como está."),
         case("K3 plano B com o editor aberto",
              scenario(provider, ai={"outcome": "fallback", "ai_error": "timeout"}),
@@ -228,7 +231,7 @@ def kept_cases(provider: str) -> list[dict[str, Any]]:
              announced=f"Ata gerada novamente no PC. {refused}", alert=""),
         case("K5 conexão cai durante a geração", scenario(provider), REGENERATE_BUTTON,
              mode="touch", answers=["confirm"], dialogs=[simple], replace=[False], drop=True,
-             origin=f"Gerada por {name}", check=True,
+             origin=f"Gerada por {name} · modelo não registrado", check=True,
              announced=f"Ata gerada novamente pelo {name}.", alert=""),
     ]
 
@@ -1483,9 +1486,11 @@ def _experimental_expected(provider: str, *, pc: bool) -> dict[str, Any]:
         "origin_local": "Gerada no PC",
         "reprocess": f"{simple_all(DEFAULT_MODE)['message']} {line}",
         "regenerate": f"{SIMPLE_MINUTES['message']} {line}",
-        "origin": f"Gerada por {name} (em teste — qualidade não avaliada)",
-        "origin_edited": (f"Gerada por {name} (em teste — qualidade não avaliada), "
-                          "editada por você"),
+        "origin": f"Gerada por {name} (em teste — qualidade não avaliada) · modelo não registrado",
+        "origin_edited": (
+            f"Gerada por {name} (em teste — qualidade não avaliada) · modelo não registrado, "
+            "editada por você"
+        ),
         "strong": (f"Seu texto será substituído por uma ata nova do {name}. Se a IA falhar, seu "
                    f"texto fica como está. {line}"),
         "active": active,
@@ -1616,7 +1621,7 @@ def test_experimental_state_source(browser: Path, mode: str, in_test: bool | Non
     line = f"{send_notice(provider)} {TEST_LABEL}." if in_test else send_notice(provider)
     assert got == {
         "line": line if ai_on else NO_AI_NOTICE,
-        "origin": "Gerada por Claude (em teste — qualidade não avaliada)",
+        "origin": "Gerada por Claude (em teste — qualidade não avaliada) · modelo não registrado",
         "asked": ai_on,
         "offline": False,
         "can_turn_on": can_turn_on,
@@ -1750,3 +1755,311 @@ def test_failed_reprocess_with_minutes_keeps_minutes_without_regenerate(browser:
     assert got["has_export"] is True
     assert got["has_regenerate"] is False
     assert got["overflow"] is False, got
+
+
+# --- M3: seletor de modelo e rótulo do modelo na ata (RF-06, RF-07, RF-09, RF-10) ---------------
+
+
+class ModelMockApi(ExperimentalAiMockApi):
+    """``ExperimentalAiMockApi`` com suporte a ``PUT /api/v1/ai/{provider}/model``."""
+
+    def _ai_route(self, method: str, action: str, body: Any) -> tuple[int, Any]:
+        parts = action.strip("/").split("/")
+        if method == "PUT" and len(parts) == 2 and parts[1] == "model":
+            provider = parts[0]
+            if not self.ai:
+                return 404, {"error": {"code": "not_found", "message": "not found"}}
+            if not self.ai.get("can_manage"):
+                return 403, {"error": {"code": "ai_pc_only", "message": "pc only"}}
+            model = body.get("model") if isinstance(body, dict) else None
+            for item in self.ai.get("providers", []):
+                if item.get("id") == provider:
+                    if item.get("model_managed_by_env"):
+                        return 409, {
+                            "error": {"code": "ai_managed_by_env", "message": "env"},
+                        }
+                    options = item.get("model_options") or []
+                    if model is not None and not options:
+                        return 409, {
+                            "error": {"code": "ai_not_available", "message": "no options"},
+                        }
+                    if model is not None and model not in options:
+                        return 400, {
+                            "error": {"code": "ai_model_invalid", "message": "invalid"},
+                        }
+                    item["model"] = model
+                    return 200, copy.deepcopy(self.ai)
+            return 400, {"error": {"code": "invalid_provider", "message": "bad"}}
+        return super()._ai_route(method, action, body)
+
+
+MODEL_SELECTOR_JS = COMMON_JS + r"""
+const SPEC = __SPEC__;
+await configure(SPEC.config);
+const win = await openApp("#/configuracoes", SPEC.viewport);
+const doc = appDocument();
+win.focus();
+await waitFor(() => doc.querySelector("#ai-settings .ai-provider-list"), "lista de provedores");
+await quiet();
+
+const claudeCard = doc.querySelector('[aria-labelledby="ai-provider-claude-name"]');
+const chatgptCard = doc.querySelector('[aria-labelledby="ai-provider-chatgpt-name"]');
+const readCard = (card) => ({
+  selectValue: card?.querySelector('select[data-ai-action="model"]')?.value ?? null,
+  optionTexts: [...(card?.querySelectorAll('select[data-ai-action="model"] option') || [])]
+    .map((o) => o.textContent),
+  label: card?.querySelector("label.field-label")?.textContent ?? null,
+  hint: card?.querySelector(".ai-model-hint")?.textContent ?? null,
+  readonly: card?.querySelector(".ai-model-readonly")?.textContent ?? null,
+  env: card?.querySelector(".ai-model-env")?.textContent ?? null,
+});
+
+const before = {
+  claude: readCard(claudeCard),
+  chatgpt: readCard(chatgptCard),
+  overflow: doc.documentElement.scrollWidth > doc.documentElement.clientWidth,
+};
+
+let afterReload = null;
+if (SPEC.pickModel) {
+  const select = claudeCard.querySelector('select[data-ai-action="model"]');
+  select.value = SPEC.pickModel;
+  select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await waitFor(
+    async () => (await apiRequests()).some(
+      (r) => r.method === "PUT" && r.path === "/ai/claude/model",
+    ),
+    "PUT /ai/claude/model",
+  );
+  await quiet();
+  const win2 = await openApp("#/configuracoes", SPEC.viewport);
+  const doc2 = appDocument();
+  win2.focus();
+  await waitFor(() => doc2.querySelector("#ai-settings .ai-provider-list"), "lista recarregada");
+  await quiet();
+  afterReload = {
+    claude: readCard(doc2.querySelector('[aria-labelledby="ai-provider-claude-name"]')),
+    chatgpt: readCard(doc2.querySelector('[aria-labelledby="ai-provider-chatgpt-name"]')),
+    overflow: doc2.documentElement.scrollWidth > doc2.documentElement.clientWidth,
+  };
+}
+
+let origins = null;
+if (SPEC.meetingIds) {
+  origins = {};
+  for (const id of SPEC.meetingIds) {
+    const winM = await openApp(`#/reuniao/${id}`, SPEC.viewport);
+    const docM = appDocument();
+    winM.focus();
+    await waitFor(
+      () => docM.querySelector(".minutes-origin, #entrega p"),
+      `origem ou entrega ${id}`,
+    );
+    await quiet();
+    origins[id] = {
+      origin: docM.querySelector(".minutes-origin")?.textContent ?? null,
+      delivery: docM.querySelector("#entrega p")?.textContent ?? null,
+      overflow: docM.documentElement.scrollWidth > docM.documentElement.clientWidth,
+    };
+  }
+}
+
+return { before, afterReload, origins };
+"""
+
+
+def _model_ai_state(
+    *,
+    can_manage: bool = True,
+    claude_model: str | None = None,
+    claude_options: list[str] | None = None,
+    claude_env: bool = False,
+    availability: str = "experimental",
+    include_model_fields: bool = True,
+) -> dict[str, Any]:
+    base = ai_state("claude", availability, active=True, can_manage=can_manage)
+    for item in base["providers"]:
+        if not include_model_fields:
+            continue
+        if item["id"] == "claude":
+            item["model"] = claude_model
+            item["model_options"] = (
+                ["opus", "sonnet", "haiku"] if claude_options is None else claude_options
+            )
+            item["model_managed_by_env"] = claude_env
+            item["model_unavailable"] = None
+        else:
+            item["model"] = None
+            item["model_options"] = []
+            item["model_managed_by_env"] = False
+            item["model_unavailable"] = None
+    return base
+
+
+def test_model_selector_and_minutes_origin_in_browser(browser: Path) -> None:
+    """M3: seletor persiste no reload, ChatGPT sem seletor, celular só lê, .env e 4 sufixos."""
+    # 1) PC escolhe `opus`, recarrega e vê a escolha; ChatGPT sem seletor; 4 sufixos + local.
+    m_reported = meeting_detail("m-reported")
+    m_reported["minutes"].update(
+        provider="claude",
+        provider_experimental=True,
+        model_requested="opus",
+        model_reported="claude-opus-5-5",
+    )
+    m_default = meeting_detail("m-default")
+    m_default["minutes"].update(
+        provider="chatgpt",
+        provider_experimental=False,
+        model_requested="default",
+        model_reported=None,
+    )
+    m_requested = meeting_detail("m-requested")
+    m_requested["minutes"].update(
+        provider="openai_compatible",
+        provider_experimental=False,
+        model_requested="modelo-ficticio-a",
+        model_reported=None,
+    )
+    m_missing = meeting_detail("m-missing")
+    m_missing["minutes"].update(provider="claude", provider_experimental=False)
+    m_local = meeting_detail("m-local")
+    m_local["minutes"].update(provider="local_extractive", provider_experimental=False)
+    m_unavail_named = meeting_detail("m-unavail-named")
+    m_unavail_named.update(
+        minutes=None,
+        minutes_skip_reason="unavailable",
+        minutes_requested_provider="claude",
+        model_unavailable="opus",
+    )
+    m_unavail_default = meeting_detail("m-unavail-default")
+    m_unavail_default.update(
+        minutes=None,
+        minutes_skip_reason="unavailable",
+        minutes_requested_provider="claude",
+        model_unavailable="default",
+    )
+    m_unavail_env = meeting_detail("m-unavail-env")
+    m_unavail_env.update(
+        minutes=None,
+        minutes_skip_reason="unavailable",
+        minutes_requested_provider="claude",
+        model_unavailable="env",
+    )
+    meetings = [
+        m_reported,
+        m_default,
+        m_requested,
+        m_missing,
+        m_local,
+        m_unavail_named,
+        m_unavail_default,
+        m_unavail_env,
+    ]
+    with browser_harness(browser) as harness:
+        harness.api = ModelMockApi()
+        spec = {
+            "config": {
+                "health": ai_health("claude"),
+                "meetings": meetings,
+                "ai": _model_ai_state(can_manage=True),
+            },
+            "viewport": {"width": 1280, "height": 800},
+            "pickModel": "opus",
+            "meetingIds": [m["meeting"]["id"] for m in meetings],
+        }
+        got = harness.run(
+            MODEL_SELECTOR_JS
+            .replace("__VIEWPORT__", _viewport(1280, 800))
+            .replace("__SPEC__", json.dumps(spec)),
+            timeout=60,
+        )
+    assert got["before"]["claude"]["label"] == "Modelo"
+    assert got["before"]["claude"]["selectValue"] == ""
+    assert got["before"]["claude"]["optionTexts"] == [
+        "Padrão da conta", "opus", "sonnet", "haiku",
+    ]
+    assert got["before"]["claude"]["hint"] == (
+        "Nomes publicados pelo programa oficial. Sua conta ou assinatura pode não oferecer todos. "
+        "O consumo da conta muda conforme o modelo."
+    )
+    assert got["before"]["chatgpt"]["selectValue"] is None
+    assert got["before"]["chatgpt"]["readonly"] is None
+    assert got["before"]["overflow"] is False
+    assert got["afterReload"]["claude"]["selectValue"] == "opus"
+    assert got["afterReload"]["chatgpt"]["selectValue"] is None
+    assert got["origins"]["m-reported"]["origin"] == (
+        "Gerada por Claude (em teste — qualidade não avaliada) · claude-opus-5-5"
+    )
+    assert got["origins"]["m-default"]["origin"] == "Gerada por ChatGPT · padrão da conta"
+    assert got["origins"]["m-requested"]["origin"] == (
+        "Gerada por um serviço externo configurado no PC · modelo pedido: modelo-ficticio-a"
+    )
+    assert got["origins"]["m-missing"]["origin"] == "Gerada por Claude · modelo não registrado"
+    assert got["origins"]["m-local"]["origin"] == "Gerada no PC"
+    assert got["origins"]["m-unavail-named"]["delivery"] == (
+        "A ata não foi gerada. O modelo opus não está disponível para esta conta ou assinatura. "
+        "Escolha outro modelo ou Padrão da conta em Ajustes. A transcrição está salva."
+    )
+    assert got["origins"]["m-unavail-default"]["delivery"] == (
+        "A ata não foi gerada. O modelo padrão desta conta não está disponível. "
+        "Escolha um modelo em Ajustes. A transcrição está salva."
+    )
+    assert got["origins"]["m-unavail-env"]["delivery"] == (
+        "A ata não foi gerada. O modelo definido no arquivo de configuração do PC não está "
+        "disponível para esta conta ou assinatura. A transcrição está salva."
+    )
+
+    # 2) Celular sem permissão só lê; .env mostra aviso; API antiga não quebra.
+    for viewport, state_kwargs, expected_key, expected_text in (
+        (
+            (390, 844),
+            {"can_manage": False, "claude_model": "opus"},
+            "readonly",
+            "Modelo: opus",
+        ),
+        (
+            (360, 800),
+            {"can_manage": False, "claude_model": None},
+            "readonly",
+            "Modelo: Padrão da conta",
+        ),
+        (
+            (430, 932),
+            {"can_manage": True, "claude_env": True, "availability": "experimental"},
+            "env",
+            "Definido no arquivo de configuração do PC. "
+            "No teste experimental, deixe a variável do modelo vazia.",
+        ),
+        (
+            (1280, 800),
+            {"can_manage": True, "claude_env": True, "availability": "ready"},
+            "env",
+            "Definido no arquivo de configuração do PC.",
+        ),
+        (
+            (390, 844),
+            {"can_manage": True, "include_model_fields": False},
+            "selectValue",
+            None,
+        ),
+    ):
+        width, height = viewport
+        with browser_harness(browser) as harness:
+            harness.api = ModelMockApi()
+            spec = {
+                "config": {
+                    "health": ai_health("claude"),
+                    "meetings": [],
+                    "ai": _model_ai_state(**state_kwargs),
+                },
+                "viewport": {"width": width, "height": height},
+            }
+            got = harness.run(
+                MODEL_SELECTOR_JS
+                .replace("__VIEWPORT__", _viewport(width, height))
+                .replace("__SPEC__", json.dumps(spec)),
+                timeout=45,
+            )
+        assert got["before"]["claude"][expected_key] == expected_text, (viewport, got)
+        assert got["before"]["chatgpt"]["selectValue"] is None
+        assert got["before"]["overflow"] is False, (viewport, got)
