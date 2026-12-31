@@ -387,3 +387,26 @@ def test_docs_say_phone_control_is_on_by_default() -> None:
         assert "CRAS_AI_REMOTE_CONTROL=false" in text, path
     assert "continua desligado até mudar" in texts[GUIDE]
     assert "Por padrão, o celular pareado só vê o estado" not in texts[GUIDE]
+
+
+def test_docs_describe_model_choice() -> None:
+    """ADR-0022 (#263): onde escolher o modelo, o que fica gravado e o que não muda (RF-13)."""
+    guide = _flat((ROOT / GUIDE).read_text(encoding="utf-8"))
+    for phrase in (
+        "## Modelo da ata",
+        "Padrão da conta",
+        "`opus`, `sonnet` e `haiku`",
+        "CRAS_AI_CLAUDE_MODEL",
+        "CRAS_AI_CHATGPT_MODEL",
+        "O valor não aparece em Ajustes, erro nem log; a ata gerada registra o modelo pedido.",
+        "O ChatGPT não tem escolha de modelo na tela.",
+        "O app não troca de modelo sozinho",
+        "Conferência no PC (PA-7)",
+    ):
+        assert phrase in guide, phrase
+    privacy = _flat((ROOT / PRIVACY).read_text(encoding="utf-8"))
+    for phrase in (
+        "O nome do modelo fica guardado no banco local do PC",
+        "o celular pareado com permissão de controle pode trocar o modelo",
+    ):
+        assert phrase in privacy, phrase

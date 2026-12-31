@@ -612,12 +612,13 @@ class MeetingWorker:
         ai_epoch: int | None = None
         requested: MinutesProvider | None = None
         reason: AIStatus | Literal["ai_not_connected"] | None = AI_NOT_CONNECTED
+        unavailable: str | None = None
         if engine is not None:
             self._advance(meeting_id, MeetingStatus.GENERATING_MINUTES)
             detail = self.db.get_meeting_detail(meeting_id)
             if detail is None:
                 raise _StopProcessing
-            minutes, ai_epoch, requested, reason = self._generate_minutes(
+            minutes, ai_epoch, requested, reason, unavailable = self._generate_minutes(
                 meeting_id,
                 detail.meeting,
                 speakers_for_generation(speakers),
@@ -636,10 +637,11 @@ class MeetingWorker:
                 expected_ai_epoch=ai_epoch,
                 requested_provider=requested,
                 skip_reason=reason,
+                skip_model=unavailable,
             )
         except AiEpochChangedError:
             # IA desligada ou trocada antes da gravacao: fica so a transcricao.
-            minutes, reason = None, AIStatus.TURNED_OFF
+            minutes, reason, unavailable = None, AIStatus.TURNED_OFF, None
             self._checkpoint(meeting_id)
             saved = self.db.save_pipeline_result(
                 meeting_id, speakers, segments, None,
@@ -649,7 +651,8 @@ class MeetingWorker:
             raise _StopProcessing
         if minutes is None:
             log_event(logger, "minutes_skipped", logging.WARNING, meeting_id=meeting_id,
-                      provider=str(requested) if requested else None, error_code=str(reason))
+                      provider=str(requested) if requested else None, error_code=str(reason),
+                      model_unavailable=unavailable is not None)
         self._release(meeting_id)
         self._advance(meeting_id, MeetingStatus.COMPLETED)
         duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)
@@ -678,8 +681,11 @@ class MeetingWorker:
         segments: list[SegmentOut],
         engine: MinutesEngine,
         ai_runtime: AiRuntime | None,
-    ) -> tuple[MinutesOut | None, int | None, MinutesProvider | None, AIStatus | None]:
-        """`(ata, epoch a conferir na gravacao, provedor pedido, motivo de nao haver ata)`.
+    ) -> tuple[
+        MinutesOut | None, int | None, MinutesProvider | None, AIStatus | None, str | None
+    ]:
+        """`(ata, epoch a conferir na gravacao, provedor pedido, motivo de nao haver ata,
+        modelo indisponivel)`.
 
         Plano 4.7: com a IA da conta, o relogio pausa e `generate(wait=True)` e chamado uma
         vez. `AiCancelledError` passa pelo `_checkpoint`: reuniao cancelada ou excluida, ou
@@ -691,6 +697,7 @@ class MeetingWorker:
         elif is_managed_by_env(self.settings):
             requested = MinutesProvider.OPENAI_COMPATIBLE
         reason: AIStatus
+        unavailable: str | None = None
         if engine.ai is not None:
             self._set_paused(meeting_id, True)
         try:
@@ -707,9 +714,10 @@ class MeetingWorker:
                     cancelled=lambda: self._should_stop(meeting_id),
                     wait=True,
                 )
-            return minutes, epoch, requested, None
+            return minutes, epoch, requested, None, None
         except ConnectorError as exc:
             reason = exc.code
+            unavailable = exc.model_unavailable
         except AiCancelledError:
             self._checkpoint(meeting_id)
             # Parada pedida pelo runtime (app encerrando), nao pela reuniao.
@@ -720,7 +728,7 @@ class MeetingWorker:
         finally:
             if engine.ai is not None:
                 self._set_paused(meeting_id, False)
-        return None, None, requested, reason
+        return None, None, requested, reason, unavailable
 
     def _handle_stop(self, meeting_id: str, job_id: str | None, started: float) -> None:
         duration_ms, processing_ms = self._elapsed_ms(meeting_id, started)

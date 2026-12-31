@@ -61,6 +61,7 @@ GOOD_ANSWER = {
     "action_items": [],
 }
 PROVIDER_KEYS = {"id", "availability", "status", "checked_at", "consent_version", "can_login"}
+PROVIDER_KEYS |= {"model", "model_options", "model_managed_by_env", "model_unavailable"}
 STATE_KEYS = {
     "active_provider",
     "managed_by_env",
@@ -432,6 +433,7 @@ MANAGE_ACTIONS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/v1/ai/chatgpt/check", None),
     ("POST", "/api/v1/ai/claude/test", None),
     ("PUT", "/api/v1/ai/active", _consent("claude")),
+    ("PUT", "/api/v1/ai/claude/model", {"model": None}),
 ]
 
 NOT_PC: list[tuple[str, str, tuple[str, int], dict[str, str]]] = [

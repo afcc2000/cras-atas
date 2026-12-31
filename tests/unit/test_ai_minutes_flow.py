@@ -1263,6 +1263,7 @@ def test_fallback_logs_only_codes(
         "meeting_id": meeting.id,
         "provider": "claude",
         "error_code": "session_expired",
+        "model_unavailable": False,
     }
     assert not events[0].exc_info
     assert "Titulo ficticio sigiloso" not in caplog.text
