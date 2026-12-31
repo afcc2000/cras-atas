@@ -260,6 +260,22 @@ As próximas reuniões ficam só com a transcrição, sem ata. As atas feitas em
 
 `ready` continua exigindo a avaliação completa (D9), com as três rodadas do [roteiro](#roteiro-de-avaliação-etapa-manual-do-dono-do-pc). O teste não aprova nenhum provedor.
 
+## Modelo da ata
+
+No cartão do Claude, na aba "Ajustes", dá para escolher o modelo que escreve as próximas atas. A escolha vale para o processamento de reuniões novas, para gerar de novo e para "Testar conexão", e continua valendo depois de reiniciar o app. As atas já escritas não mudam.
+
+- **Padrão da conta:** é o começo. O app não pede nenhum modelo, e quem decide é o programa oficial, conforme a sua conta.
+- **Opções:** `opus`, `sonnet` e `haiku`, somente com o [teste experimental](#teste-experimental) na versão aceita do Claude Code (`2.1.332`). Fora disso, não há lista para escolher.
+- **Quem pode trocar:** o próprio PC e o celular pareado, nas condições do [controle pelo celular pareado](#controle-pelo-celular-pareado).
+- **Arquivo de configuração:** `CRAS_AI_CLAUDE_MODEL` ou `CRAS_AI_CHATGPT_MODEL` preenchido no `.env` do PC vale no lugar da escolha, e a tela não deixa trocar. O valor não aparece em Ajustes, erro nem log; a ata gerada registra o modelo pedido. Com um desses valores preenchido, o teste experimental daquele provedor não fica disponível.
+- **ChatGPT:** O ChatGPT não tem escolha de modelo na tela.
+
+**Modelo indisponível.** Se a conta não atender o modelo pedido, a ata não é gerada: a transcrição fica salva, uma ata anterior continua como estava e o estado da conexão do provedor não muda. O app não troca de modelo sozinho nem tenta de novo; escolha outro modelo ou volte ao "Padrão da conta".
+
+**O que a ata registra:** o modelo pedido (o nome escolhido, o do `.env` ou `default`, quando é o padrão) e o nome que o programa informou ter usado, quando ele informa um só.
+
+**Conferência no PC (PA-7).** A escolha ainda não foi validada com conta real. O dono do PC confere, só com transcrição fictícia: gerar com cada opção que for usar, conferir o nome no rótulo da ata e, se a conta recusar uma opção, conferir se a mensagem é a de modelo indisponível.
+
 ## Na tela
 
 **Linha de envio**, ao gravar, ao importar um áudio, ao gerar a ata de novo e ao reprocessar. Com a IA ligada, o texto de um áudio importado também é enviado, e a linha de envio aparece também no formulário de importar, antes de enviar o arquivo.

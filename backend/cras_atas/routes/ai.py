@@ -50,6 +50,7 @@ from cras_atas.services.ai.contracts import (
     AiCancelledError,
     AIProvider,
     ProviderProfile,
+    model_options,
 )
 from cras_atas.services.ai.runtime import (
     AiAlreadyConnectedError,
@@ -62,6 +63,7 @@ from cras_atas.services.ai.runtime import (
 )
 from cras_atas.services.ai.settings import (
     AILoginOut,
+    AIModelRequest,
     AIProviderOut,
     AIStateOut,
     AITurnOnRequest,
@@ -264,6 +266,47 @@ def turn_off(request: Request) -> AIStateOut:
         origin = "pc" if is_direct_loopback_request(request.scope) else "paired"
         log_event(logger, "ai_disabled", provider=previous, origin=origin)
     return _state(request, runtime)
+
+
+async def _model_body(request: Request) -> AIModelRequest:
+    raw = await request.body()
+    if len(raw) > MAX_BODY_BYTES:
+        raise ApiError(400, ErrorCode.VALIDATION_ERROR, INVALID_BODY_MESSAGE)
+    try:
+        return AIModelRequest.model_validate(json.loads(raw or b"null"))
+    except (ValueError, ValidationError, RecursionError):
+        # Nunca ecoa o valor enviado.
+        raise ApiError(400, ErrorCode.VALIDATION_ERROR, INVALID_BODY_MESSAGE) from None
+
+
+@router.put("/{provider}/model", response_model=AIStateOut)
+async def set_model(provider: str, request: Request) -> AIStateOut | JSONResponse:
+    """Modelo das proximas atas (ADR-0022). So nomes da lista do perfil; `null` e o padrao."""
+    runtime = _runtime(request)
+    origin, limited = _require_manage(request, runtime)
+    if limited is not None:
+        return limited
+    name = _provider(provider)
+    body = await _model_body(request)
+    settings = request.app.state.settings
+    if is_managed_by_env(settings) or (name == "claude" and settings.ai_claude_model.strip()):
+        raise _ai_error(ErrorCode.AI_MANAGED_BY_ENV)
+    profiles = await run_in_threadpool(lambda: runtime.profiles)
+    if body.model is not None:
+        options = model_options(profiles, name)  # type: ignore[arg-type]
+        if not options:
+            raise _ai_error(ErrorCode.AI_NOT_AVAILABLE)
+        if body.model not in options:
+            raise _ai_error(ErrorCode.AI_MODEL_INVALID)
+    await run_in_threadpool(runtime.set_model_choice, name, body.model)
+    log_event(
+        logger,
+        "ai_model_changed",
+        provider=name,
+        origin=origin,
+        model_source="default" if body.model is None else "app",
+    )
+    return await run_in_threadpool(_state, request, runtime, profiles)
 
 
 def _login_out(snapshot: LoginSnapshot, *, reveal: bool) -> AILoginOut:

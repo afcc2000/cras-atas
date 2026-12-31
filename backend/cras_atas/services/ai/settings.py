@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 
 from cras_atas.config import Settings
 from cras_atas.db import AISettings, Database, DatabaseError
@@ -26,6 +26,7 @@ from cras_atas.services.ai.contracts import (
     LOGIN_PROVIDERS,
     AIProvider,
     ProviderProfile,
+    model_options,
 )
 
 LOCAL = MinutesProvider.LOCAL_EXTRACTIVE
@@ -52,6 +53,11 @@ class AIProviderOut(_Model):
     checked_at: str | None = None
     consent_version: str = AI_CONSENT_VERSION
     can_login: bool = False
+    # Modelo da ata (ADR-0022). O valor do `.env` nunca sai.
+    model: str | None = None
+    model_options: list[str] = Field(default_factory=list)
+    model_managed_by_env: bool = False
+    model_unavailable: str | None = None
 
 
 class AILoginOut(_Model):
@@ -97,6 +103,12 @@ class AITurnOnRequest(_Model):
             and self.training_setting_checked is True
             and self.consent_version == expected
         )
+
+
+class AIModelRequest(_Model):
+    """Corpo de `PUT /ai/{provider}/model`. `null` volta ao padrao; a chave e obrigatoria."""
+
+    model: str | None
 
 
 def is_managed_by_env(settings: Settings) -> bool:
@@ -163,6 +175,27 @@ def can_login(settings: Settings, provider: str) -> bool:
     return provider in LOGIN_PROVIDERS or (provider == "claude" and settings.ai_claude_login)
 
 
+def model_fields(
+    settings: Settings,
+    db: Database,
+    profiles: Mapping[AIProvider, ProviderProfile],
+    provider: AIProvider,
+) -> dict[str, Any]:
+    """`model`, `model_options` e `model_managed_by_env`. Na etapa 1, so o Claude escolhe."""
+    if provider != "claude":
+        return {"model": None, "model_options": [], "model_managed_by_env": False}
+    try:
+        choice = db.get_ai_model_choice(provider)
+    except _READ_ERRORS:
+        choice = None
+    options = () if is_managed_by_env(settings) else model_options(profiles, provider)
+    return {
+        "model": choice,
+        "model_options": list(options),
+        "model_managed_by_env": bool(settings.ai_claude_model.strip()),
+    }
+
+
 def build_state(
     settings: Settings,
     db: Database,
@@ -193,6 +226,7 @@ def build_state(
                 checked_at=record.checked_at if record is not None else None,
                 consent_version=expected_consent_version(profiles, provider),
                 can_login=can_login(settings, provider),
+                **model_fields(settings, db, profiles, provider),
             )
         )
     active: AIProvider | None = engine.value if engine.value in AI_PROVIDERS else None  # type: ignore[assignment]

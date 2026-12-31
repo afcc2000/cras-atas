@@ -184,7 +184,7 @@ class Settings(BaseSettings):
     ai_timeout_sec: int = Field(default=180, ge=30, le=600)
     ai_claude_cli_path: str = ""
     ai_codex_cli_path: str = ""
-    # Vazio = modelo do perfil avaliado. O valor nunca sai em API, tela ou log.
+    # O valor nao aparece em Ajustes, erro nem log; a ata gerada registra o modelo pedido.
     ai_experimental: bool = False
     ai_remote_control: bool = True  # CRAS_AI_REMOTE_CONTROL
     ai_claude_login: bool = False  # CRAS_AI_CLAUDE_LOGIN (D13/ADR-0020)

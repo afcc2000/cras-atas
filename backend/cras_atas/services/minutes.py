@@ -22,7 +22,7 @@ from cras_atas.schemas import (
     SpeakerOut,
     TopicDecisionItem,
 )
-from cras_atas.services.ai.contracts import ConnectorError
+from cras_atas.services.ai.contracts import ConnectorError, stored_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -672,7 +672,9 @@ class OpenAICompatibleMinutesGenerator:
                 evidence_id not in valid_segment_ids for evidence_id in evidence_ids
             ):
                 raise ValueError("A ata contém evidência ausente ou desconhecida")
-        return minutes
+        return minutes.model_copy(
+            update={"model_requested": stored_model_name(self.settings.llm_model)}
+        )
 
     def generate(
         self,

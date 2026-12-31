@@ -373,10 +373,11 @@ def regenerate_minutes(
 
     requested: MinutesProvider | None = None
     result: MinutesOut | AIStatus
+    unavailable: str | None = None
     if engine.generator is None:
         assert engine.ai is not None and runtime is not None  # noqa: S101
         requested, epoch = engine.ai
-        result = _regenerate_with_ai(
+        result, unavailable = _regenerate_with_ai(
             db, runtime, meeting_id, detail, requested, epoch, fingerprint
         )
     else:
@@ -405,13 +406,15 @@ def regenerate_minutes(
             outcome, minutes = "kept", _kept_minutes(db, meeting_id, detail.minutes, fingerprint)
         else:
             outcome = "not_generated"
-            _save_skip(db, meeting_id, requested, ai_error, fingerprint)
+            _save_skip(db, meeting_id, requested, ai_error, fingerprint, unavailable)
     provider = minutes.provider if minutes is not None else requested
     log_event(logger, "minutes_regenerated", meeting_id=meeting_id,
               provider=str(provider) if provider else None, status=outcome,
               error_code=str(ai_error) if ai_error is not None else None)
     _no_store(response)
-    return MinutesRegenerateResponse(minutes=minutes, outcome=outcome, ai_error=ai_error)
+    return MinutesRegenerateResponse(
+        minutes=minutes, outcome=outcome, ai_error=ai_error, model_unavailable=unavailable
+    )
 
 
 def _check_regenerable(
@@ -449,9 +452,12 @@ def _save_skip(
     requested: MinutesProvider | None,
     reason: AIStatus,
     fingerprint: str,
+    skip_model: str | None,
 ) -> None:
     try:
-        saved = db.set_minutes_skip(meeting_id, requested, reason, fingerprint)
+        saved = db.set_minutes_skip(
+            meeting_id, requested, reason, fingerprint, skip_model=skip_model
+        )
     except MinutesChangedError:
         status_code, message = AI_HTTP_ERRORS[ErrorCode.MINUTES_CHANGED]
         raise ApiError(status_code, ErrorCode.MINUTES_CHANGED, message) from None
@@ -467,8 +473,9 @@ def _regenerate_with_ai(
     provider: MinutesProvider,
     epoch: int,
     fingerprint: str,
-) -> MinutesOut | AIStatus:
-    """Uma chamada a IA, sem esperar a vaga. Devolve a ata gravada ou o codigo da falha.
+) -> tuple[MinutesOut | AIStatus, str | None]:
+    """Uma chamada a IA, sem esperar a vaga. Devolve a ata gravada ou o codigo da falha, e o
+    modelo indisponivel, se foi o motivo.
     Ocupada: `409 ai_busy`. Reuniao excluida: `404`, sem gravar nada."""
     try:
         generated = runtime.generate(
@@ -486,15 +493,16 @@ def _regenerate_with_ai(
     except AiCancelledError:
         raise _not_found() from None
     except ConnectorError as exc:
-        return exc.code
+        return exc.code, exc.model_unavailable
     except Exception:
         # Erro inesperado da IA nunca vira 500: segue a linha "Falhou". So codigos no log.
         _log_unexpected(meeting_id, provider)
-        return AIStatus.UNAVAILABLE
+        return AIStatus.UNAVAILABLE, None
     try:
-        return _replace_minutes(db, meeting_id, generated, fingerprint, expected_ai_epoch=epoch)
+        saved = _replace_minutes(db, meeting_id, generated, fingerprint, expected_ai_epoch=epoch)
     except AiEpochChangedError:
-        return AIStatus.TURNED_OFF
+        return AIStatus.TURNED_OFF, None
+    return saved, None
 
 
 def _kept_minutes(
