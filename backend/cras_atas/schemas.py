@@ -154,6 +154,7 @@ class ErrorCode(StrEnum):
     AI_LOGIN_IN_PROGRESS = "ai_login_in_progress"
     AI_LOGIN_DISABLED = "ai_login_disabled"
     AI_LOGIN_NOT_PENDING = "ai_login_not_pending"
+    AI_MODEL_INVALID = "ai_model_invalid"
 
 
 # Erros HTTP da ata com IA: codigo -> (status HTTP, texto exato do plano 4.2).
@@ -176,6 +177,7 @@ AI_HTTP_ERRORS: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.AI_LOGIN_IN_PROGRESS: (409, "Já há um login em andamento."),
     ErrorCode.AI_LOGIN_DISABLED: (409, "O login do Claude pelo app está desligado neste PC."),
     ErrorCode.AI_LOGIN_NOT_PENDING: (409, "Este login não está mais esperando um código."),
+    ErrorCode.AI_MODEL_INVALID: (400, "Este modelo não está na lista. Atualize a tela."),
 }
 
 
@@ -343,6 +345,9 @@ class MinutesOut(_Model):
     provider_experimental: bool = False
     # A transcricao foi refeita depois desta ata: sem evidencias e sem renomear o texto (D14).
     from_previous_transcript: bool = False
+    # Modelo pedido e o que o CLI informou (ADR-0022). Ficam fora da exportacao JSON.
+    model_requested: str | None = None
+    model_reported: str | None = None
 
 
 class MeetingSummaryOut(_Model):
@@ -383,6 +388,8 @@ class MeetingDetailResponse(_Model):
     # Por que a ultima tentativa nao gerou ata, e o provedor pedido (nulos quando ha ata nova).
     minutes_skip_reason: AIStatus | Literal["ai_not_connected"] | None = None
     minutes_requested_provider: MinutesProvider | None = None
+    # Modelo recusado na ultima tentativa (so com `minutes_skip_reason` "unavailable").
+    model_unavailable: str | None = None
 
 
 class EtaState(StrEnum):
@@ -496,6 +503,7 @@ class MinutesRegenerateResponse(_Model):
     # `not_generated`: a IA falhou e a reuniao continua sem ata.
     outcome: Literal["replaced", "kept", "not_generated"] = "replaced"
     ai_error: AIStatus | None = None
+    model_unavailable: str | None = None
 
 
 class PairRequest(_Model):
