@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,6 +85,35 @@ def resolve_profiles(
     return MappingProxyType(result)
 
 
+# Modelo da ata escolhido pelo app (ADR-0022). Usar `MODEL_NAME.fullmatch`, nunca `match`.
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\[1m\])?")
+CLAUDE_ALIASES: Final = ("opus", "sonnet", "haiku")
+MODEL_OPTIONS: Final[Mapping[tuple[AIProvider, str], tuple[str, ...]]] = MappingProxyType(
+    {("claude", "2.1.332"): CLAUDE_ALIASES}
+)
+
+
+def model_options(
+    profiles: Mapping[AIProvider, ProviderProfile], provider: AIProvider
+) -> tuple[str, ...]:
+    """Modelos que a tela oferece: so no perfil experimental da versao exata da tabela."""
+    profile = profiles.get(provider)
+    if not isinstance(profile, ExperimentalProfile):
+        return ()
+    return MODEL_OPTIONS.get((provider, profile.exact_version), ())
+
+
+def stored_model_name(value: str | None) -> str | None:
+    """Nome de modelo que pode ser gravado; `None` se vazio, longo ou com cara de caminho."""
+    if not value or len(value) > 128:
+        return None
+    if any(char.isspace() or not char.isprintable() for char in value):
+        return None
+    if "\\" in value or value.startswith(("/", "~", ".")) or re.match(r"[A-Za-z]:", value):
+        return None
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class MinutesPrompt:
     instruction_path: Path  # arquivo do pacote, nunca texto da reuniao
@@ -92,12 +122,14 @@ class MinutesPrompt:
 
 
 class ConnectorError(Exception):
-    """Carrega so o codigo. Levantar com `from None` para nao arrastar texto do CLI."""
+    """Carrega o codigo (e o modelo recusado). Levantar com `from None`, sem texto do CLI."""
 
     code: AIStatus
 
-    def __init__(self, code: AIStatus) -> None:
+    def __init__(self, code: AIStatus, *, model_unavailable: str | None = None) -> None:
         self.code = AIStatus(code)
+        # Modelo pedido que o CLI recusou; fica fora de `args`.
+        self.model_unavailable = model_unavailable
         super().__init__(self.code.value)
 
 
