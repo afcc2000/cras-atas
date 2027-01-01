@@ -1231,7 +1231,7 @@ Experimentos feitos só em pasta temporária, com dado fictício e sem conta: ba
 | Risco | Mitigação |
 | --- | --- |
 | As opções dos CLIs não funcionam juntas ou com o ambiente reduzido, e isso só aparece na `M1` | Provedor continua `not_evaluated`, sem efeito para o usuário. **Opção para o Maestro:** antecipar os passos 1, 2, 4 e 5 do roteiro para depois da `E1`, o que pouparia retrabalho nas levas 4 e 5. O plano mantém a `M1` no fim, como pedido |
-| Codex lê o disco apesar das chaves | Vigia de eventos, diretório vazio e teste de isca. Falhou: ChatGPT não é oferecido |
+| Codex lê o disco apesar das chaves | Vigia de eventos, diretório vazio e teste de isca. Falhou: ChatGPT não é oferecido. Desde 01/01/2027 o Codex `0.180.0` recebe ferramentas e fica na sandbox por risco aceito ([ADR-0024](../../Docs/adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md)) |
 | CLI se atualiza sozinho e sai da faixa testada | `cli_unsupported`, ata local, e nova verificação por PR pequeno em `PROVIDER_PROFILES` |
 | Política do provedor muda ou a conta é limitada | Risco aceito pelo dono da conta em 23/12/2026. A troca fica restrita ao conector. O app nunca diz que o uso é permitido |
 | `A2b` muda o que passa e o que não passa na validação | Exemplos dos dois lados viram teste. Entra antes da `Q2` e da `M1`, que medem já com ela. Responsável como "Equipe 2" passa a reprovar: a instrução pede "A definir" |

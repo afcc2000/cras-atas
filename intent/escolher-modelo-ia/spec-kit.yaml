@@ -6,7 +6,7 @@ issue: "https://github.com/afcc2000/cras-atas/issues/263"
 related_issues: [105]
 out_of_scope_issues: []
 scope_cut_notes:
-  - "So a etapa 1 (Claude). A etapa 2 (seletor do ChatGPT) depende da PA-1 e nao tem plano nem spec-kit."
+  - "So a etapa 1 (Claude). A etapa 2 (seletor do ChatGPT) fica fechada ate a correcao do isolamento (PA-1 decidida em 01/01/2027, ADR-0024) e nao tem plano nem spec-kit."
   - "O caminho do ChatGPT nao muda; a unica novidade e o registro local do que o app pediu em cada ata."
   - "Fora: texto livre de modelo, fable, best, opusplan, [1m] nas opcoes, subir a versao fixada do CLI, avaliacao de qualidade por modelo."
   - "Q1 a Q5 sao premissas reversiveis, sem resposta de @afcc2000."

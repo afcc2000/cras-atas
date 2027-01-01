@@ -865,7 +865,7 @@ security_and_lgpd_rules:
   - { id: SEC-06, rule: "Processo dentro de Job Object; zero processo sobrando apos timeout, cancelamento, desligar ou queda do app." }
   - { id: SEC-07, rule: "Qualquer evento de ferramenta do Codex encerra o processo com refused." }
   - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
-  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento." }
+  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento (isolamento incompleto aceito pelo dono so na sandbox, com Codex 0.180.0: ADR-0024)." }
   - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp dado no app (no PC, ou no pareado pela D11), versao exata do CLI e hash de ata.md; nunca vira ready." }
   - { id: SEC-11, rule: "Pareado so controla com: CRAS_AI_REMOTE_CONTROL ligado (padrao true desde 31/12; ausente ou vazio e ligado; valor escrito que nao seja true, 1, yes ou on desliga), CRAS_ACCESS_TOKEN e sessao, scheme https visto pelo servidor, Origin igual a https://Host e Sec-Fetch-Site same-origin quando houver, X-Cras-Local: 1 e sem Tailscale-Funnel-Request; limite de 10 acoes remotas por 60 s." }
   - { id: SEC-12, rule: "Login do ChatGPT: link e codigo so em memoria e nas respostas a quem controla; nunca em log, banco, disco, excecao ou armazenamento do navegador; link exibido so se for exatamente https://auth.openai.com/codex/device; 15 min; um login por vez no app inteiro (ChatGPT ou Claude)." }

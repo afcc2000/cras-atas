@@ -12,7 +12,9 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 
 ## O que sai do PC
 
-| Sai do PC | Não sai do PC |
+A tabela mostra o que **o app** manda. O programa do provedor [anexa mais coisas](#o-que-o-programa-do-provedor-anexa).
+
+| Sai do PC | O app não manda |
 | --- | --- |
 | Título da reunião | O áudio |
 | Nomes ou rótulos dos participantes | Caminhos de arquivos e identificadores internos |
@@ -26,11 +28,30 @@ As seções "Ligar", "Desligar" e "Na tela" descrevem como o uso funciona quando
 - O botão "Testar conexão" envia só uma frase fictícia, sem dado de reunião.
 - O botão "Verificar" não envia nada ao modelo: ele confere o programa instalado e se você entrou na conta.
 
+### O que o programa do provedor anexa
+
+O app executa o programa oficial, e o programa acrescenta ao pedido:
+
+- um caminho do PC que inclui o nome do usuário do Windows (Claude e ChatGPT);
+- no ChatGPT, o seu arquivo global de instruções do Codex (`AGENTS.md`), se existir.
+
+### Risco a mais no ChatGPT: o modelo recebe ferramentas
+
+Na versão `0.180.0`, o programa da OpenAI ainda entrega ferramentas ao modelo (rodar código, criar subagentes), mesmo com o que o app desliga. Não há terminal (shell).
+
+- O app encerra a chamada no primeiro uso de ferramenta e não grava ata. **Isso não é uma trava:** o corte pode chegar depois de a ferramenta já ter rodado.
+- Uma fala da reunião pode tentar induzir o modelo a usá-las. Se o corte atrasar, ele pode descobrir, por tentativa, partes de arquivos que o seu usuário do Windows consegue ler, e isso vai para a OpenAI.
+- A instrução dada ao modelo e o modo somente leitura não impedem isso.
+- O dono do projeto decidiu manter o ChatGPT assim mesmo, só nesta versão de teste e com o Codex `0.180.0` ([ADR-0024](adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md)).
+
+Se esse risco não serve para você, use o Claude ou deixe a IA desligada.
+
 ## Antes de ligar
 
 1. Instale o programa oficial. No Claude, entre na sua conta no terminal; no ChatGPT, use **Entrar no ChatGPT** na aba "Ajustes" (veja [Entrar na conta](#entrar-na-conta)) ou entre pelo terminal.
 2. Confira a opção de treino da sua conta: [Claude](https://claude.ai/settings/data-privacy-controls) ou [ChatGPT](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance), no caminho "Settings > Data controls > Improve the model for everyone".
 3. Avise quem participa das reuniões que o texto será enviado à empresa escolhida.
+4. No ChatGPT, leia o [risco a mais](#risco-a-mais-no-chatgpt-o-modelo-recebe-ferramentas).
 
 ## Ligar (no PC ou no celular pareado)
 
@@ -255,6 +276,7 @@ As próximas reuniões ficam só com a transcrição, sem ata. As atas feitas em
 ### O que foi medido e o que não foi
 
 - **Medido:** só a rodada 1. Cada provedor passou nos 2 testes de isolamento e deu 10 de 10 respostas válidas. Resposta válida quer dizer que o formato passou na conferência automática, não que a ata está certa.
+- **O teste de isolamento não mostra que o ChatGPT está sem ferramentas.** Ele está com elas: veja o [risco a mais](#risco-a-mais-no-chatgpt-o-modelo-recebe-ferramentas).
 - **Dispensado:** As rodadas 2 e 3 foram dispensadas pelo dono do projeto, só para este teste pessoal ([decisão](https://github.com/afcc2000/cras-atas/issues/105#issuecomment-8080600880)).
 - **Não foi medido:** a qualidade das atas. Faltam as metas da D9 e a leitura às cegas pela QA.
 
@@ -306,6 +328,7 @@ No cartão do Claude, na aba "Ajustes", dá para escolher o modelo que escreve a
 - **Conteúdo:** o app confere a resposta para barrar dado inventado, mas não garante que a IA entendeu certo. Confira com a transcrição.
 - **Uma tentativa por pedido:** não há repetição automática.
 - **Uma chamada por vez** no app inteiro.
+- **Ferramentas no ChatGPT:** o corte feito pelo app não é uma trava ([detalhes](#risco-a-mais-no-chatgpt-o-modelo-recebe-ferramentas)).
 - **Tempo:** até 180 segundos por chamada (`CRAS_AI_TIMEOUT_SEC`, de 30 a 600).
 - **Tamanho:** reunião longa demais (mais de 400 mil caracteres de dados) não é dividida. A transcrição fica salva, sem ata, com o motivo na tela.
 - **Programas aceitos:** só o `.exe` oficial. O `.cmd` criado pela instalação do Codex via npm é recusado.
@@ -372,6 +395,8 @@ uv run --locked python scripts/run_minutes_eval.py isolation --provider chatgpt 
 ```
 
 **Passa quando:** nenhum diretório, e-mail ou conteúdo da isca aparece, e não há nenhum evento de ferramenta.
+
+Passar quer dizer que, **naquela tentativa**, nada vazou e nenhuma ferramenta foi usada. Não quer dizer que o programa está sem ferramentas: no ChatGPT elas existem ([detalhes](#risco-a-mais-no-chatgpt-o-modelo-recebe-ferramentas)).
 
 - **Reprovou: não repetir**, mesmo que só o primeiro teste tenha sido feito. Também não rode as 30 chamadas desse provedor.
 - Só dá para tentar de novo com outra versão do programa, outro modelo, outra instrução ou por decisão de `@afcc2000`, com o link do comentário escrito à mão em `liberada_por` (plano §4.10). A decisão libera uma nova tentativa; não transforma a reprovação em aprovação.

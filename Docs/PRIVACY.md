@@ -82,7 +82,11 @@ O envio é **opcional** e vem desligado. Ligar funciona na aba "Ajustes", no PC 
 - O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a Anthropic.
 - O texto da transcrição, o título e os nomes ou rótulos dos participantes saem deste PC e vão para a OpenAI.
 
-O áudio nunca sai do PC. Também não saem caminhos de arquivos, identificadores internos, histórico nem outras reuniões.
+O áudio nunca sai do PC. O app também não manda caminhos de arquivos, identificadores internos, histórico nem outras reuniões.
+
+**O programa do provedor, que o app executa, anexa dados por conta própria:** o pedido leva um caminho do PC que inclui o nome do usuário do Windows (Claude e ChatGPT) e, no ChatGPT, o seu arquivo global de instruções do Codex (`AGENTS.md`), se existir.
+
+**Risco a mais no ChatGPT.** Na versão `0.180.0`, o programa da OpenAI ainda entrega ferramentas ao modelo, mesmo com o que o app desliga. O app encerra a chamada no primeiro uso e não grava ata, mas isso não é uma trava: o corte pode chegar tarde. Uma fala da reunião pode tentar induzir o modelo a usá-las; se o corte atrasar, ele pode descobrir, por tentativa, partes de arquivos que o seu usuário do Windows consegue ler, e isso vai para a OpenAI. O dono do projeto decidiu manter o ChatGPT assim mesmo, só nesta versão de teste ([ADR-0024](adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md)). Se esse risco não serve para você, não ligue o ChatGPT.
 
 Os campos de data, os horários e os tempos das falas não são enviados à parte. Se a reunião ficar sem título, o app usa `Reunião de <data e hora>` como título, e o título é enviado. Em arquivo importado, a data e a hora do título são as do envio, não as da reunião. Quem não quiser enviar a data escreve um título próprio antes de gravar ou importar.
 
@@ -180,7 +184,7 @@ Este quadro é uma **base de avaliação**, não uma declaração submetida ao G
 | Os dados são criptografados em trânsito? | No acesso remoto recomendado, Tailscale Serve fornece HTTPS entre celular e computador. O modo HTTP em LAN não cifra o transporte. O acesso local por loopback permanece no próprio computador. Na ata com IA, o texto vai à Anthropic ou à OpenAI pelo programa oficial do provedor, e a proteção desse trecho é desse programa, não deste app. A [documentação do Claude Code](https://code.claude.com/docs/en/data-usage) informa criptografia em trânsito (TLS 1.2 ou mais novo). A [página de segurança da OpenAI](https://openai.com/security-and-privacy/) informa, de forma geral, que o conteúdo é criptografado em trânsito entre a pessoa e a OpenAI, sem citar o Codex. |
 | Os dados são criptografados em repouso? | Esta implementação não declara criptografia de disco ou do banco fornecida pelo aplicativo. Proteções do dispositivo e do sistema operacional devem ser avaliadas separadamente. |
 | Há exclusão de dados pelo usuário? | Sim. `RF-10` exclui uma reunião no aplicativo, seus arquivos de áudio gerenciados e registros relacionados do SQLite, configurado com `secure_delete=ON`. Cópias externas e backups precisam ser removidos separadamente. |
-| Um terceiro pode receber dados? | Não no modo padrão. Há dois envios opcionais e separados: a ata com IA (título, nomes ou rótulos e texto da transcrição, para a Anthropic ou a OpenAI, pela conta do dono do PC) e, se o usuário habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true`, o envio de conteúdo textual ao provedor LLM configurado. Os dois exigem avaliação e divulgação ao usuário. |
+| Um terceiro pode receber dados? | Não no modo padrão. Há dois envios opcionais e separados: a ata com IA (título, nomes ou rótulos e texto da transcrição, para a Anthropic ou a OpenAI, pela conta do dono do PC, mais o que o programa do provedor [anexa por conta própria](#ata-com-ia-opcional-claude-ou-chatgpt)) e, se o usuário habilitar explicitamente `CRAS_ALLOW_EXTERNAL_LLM=true`, o envio de conteúdo textual ao provedor LLM configurado. Os dois exigem avaliação e divulgação ao usuário. |
 
 ### Antes de preencher ou publicar no Play Console
 
