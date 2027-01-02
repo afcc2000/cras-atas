@@ -15,7 +15,7 @@ Em 23/12/2026, `@afcc2000` escolheu o login no CLI oficial, fora do app, para os
 1. O backend Python fala com o provedor por um **conector** próprio, em processo, com duas operações: verificar o estado e completar um pedido.
 2. Não há bridge, porta nova, segredo interno nem Node.
 3. O conector é o **único** módulo que conhece o CLI e o estado do login. Montagem do pedido, validação, fallback, banco e tela não dependem dele.
-4. O conector executa o CLI oficial: subprocesso sem shell, executável `.exe` em caminho absoluto, pedido por `stdin`, diretório vazio e descartável, ambiente por lista de permitidos, ferramentas e MCP desligados e Windows Job Object para encerrar a árvore de processos.
+4. O conector executa o CLI oficial: subprocesso sem shell, executável `.exe` em caminho absoluto, pedido por `stdin`, diretório vazio e descartável, ambiente por lista de permitidos, ferramentas e MCP desligados (no Codex, **não todas** as ferramentas: [ADR-0024](0024-chatgpt-mantido-com-ferramentas-e-aborto.md)) e Windows Job Object para encerrar a árvore de processos.
 5. O app nunca lê arquivo de credencial dos CLIs nem inicia login ou logout.
 
 ## Alternativas descartadas
@@ -32,4 +32,4 @@ Em 23/12/2026, `@afcc2000` escolheu o login no CLI oficial, fora do app, para os
 - **Positivas:** ADR-0001 preservada, nenhuma dependência nova, menor superfície de ataque e detalhes do CLI restritos a um módulo.
 - **Negativas:** o app depende do formato de saída e das opções de programas que mudam com frequência; é preciso manter uma faixa de versões testadas.
 - **Risco aceito pelo dono:** o provedor pode limitar ou suspender a conta. Mudança de regra reabre a decisão.
-- **Limite conhecido:** o Codex CLI não tem uma opção única que desligue todas as ferramentas. A vigia de eventos encerra a chamada, e o provedor só é oferecido se o teste de isolamento passar.
+- **Limite conhecido:** o Codex CLI não tem uma opção única que desligue todas as ferramentas. A vigia de eventos encerra a chamada, e o provedor só é oferecido se o teste de isolamento passar. **Revisto em 01/01/2027:** o Codex `0.180.0` recebe ferramentas, e o dono manteve o ChatGPT na sandbox com esse risco ([ADR-0024](0024-chatgpt-mantido-com-ferramentas-e-aborto.md)).

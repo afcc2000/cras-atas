@@ -5,7 +5,7 @@
 - **Base lida:** `sandbox/visual-liquid-glass` @ `789de9e84fdbe25f73d367d3817cfd6dd32e96ea`. Números de linha e nomes abaixo são dessa base.
 - **Data:** 2026-12-31 · **Autor:** Arquiteto
 
-> Este plano foi escrito no mesmo PR da spec (PA-8). **Só vale se a spec for aceita como está.** A etapa 2 (ChatGPT) não tem plano: depende da PA-1.
+> Este plano foi escrito no mesmo PR da spec (PA-8). **Só vale se a spec for aceita como está.** A etapa 2 (ChatGPT) não tem plano: fica fechada até a correção do isolamento (PA-1 decidida em 01/01/2027, [ADR-0024](../../Docs/adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md)).
 >
 > **Emenda 1 (2026-12-31):** entram na lista arquivos que comparam resposta, colunas, log ou relatório inteiros. **M1:** `test_ai_only_minutes.py` e `local.json` (passos 8 e 9), conferidos em `feat/escolher-modelo-m1` @ `fa13c52`. **M2:** `test_ai_minutes_flow.py` e `test_ai_minutes_e2e.py` (passo 11), achados com um protótipo descartável da M2. Também entra na tabela Textos o aviso de escolha salva (M3). Spec, contratos e critérios não mudam.
 

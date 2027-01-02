@@ -11,25 +11,27 @@
 > **Só documento:** nenhum provedor real foi chamado e `auth.json` não foi lido. O que foi observado vem dos binários fixados (Claude Code `2.1.332`, Codex `0.180.0`), rodados com os argumentos do app contra um servidor local falso, com pasta de configuração temporária, credencial fictícia e o resto da rede bloqueado. A única exceção é a comparação com conta logada: ela saiu do cache de modelos que o CLI guarda no PC.
 >
 > **Correção:** a primeira versão desta spec dizia que só um modelo do Codex recebia ferramenta. Estava errado: a sonda olhava só o campo `tools` do pedido. Ver [PA-1](#pontos-de-atenção).
+>
+> **Emenda de 2027-01-01:** o dono decidiu a PA-1 (manter o ChatGPT com a barreira de abortar, [ADR-0024](../../Docs/adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md)). A etapa 2 continua fechada até o isolamento ser corrigido.
 
 ## Etapas
 
 | Etapa | O que entrega | Situação |
 | --- | --- | --- |
 | **1. Claude** | Seletor **Padrão da conta**, `opus`, `sonnet`, `haiku`; registro e rótulo do modelo em cada ata, dos dois provedores e do serviço externo | Segue para o G3: `plan.md` e `spec-kit.yaml` |
-| **2. ChatGPT** | Seletor do ChatGPT | **Bloqueada pela [PA-1](#pontos-de-atenção).** Sem plano, sem `spec-kit.yaml`, sem código |
+| **2. ChatGPT** | Seletor do ChatGPT | **Fechada** até a correção do isolamento ([PA-1](#pontos-de-atenção)). Sem plano, sem `spec-kit.yaml`, sem código |
 
 - A etapa 1 **não muda nada no caminho do ChatGPT**: argumentos, ambiente, leitor de eventos, classificação de erro, mensagens e cartão ficam como estão. O cartão não ganha seletor.
 - A única novidade numa ata do ChatGPT é o registro local do que o app pediu, gravado depois da chamada.
 - A etapa 1 não depende da PA-1 nem a decide.
-- A etapa 2 só abre com a decisão do André na PA-1, uma emenda desta spec e plano e G3 próprios. Aprovar este G2 não aprova a [etapa 2](#etapa-2-chatgpt-bloqueada).
+- A etapa 2 só abre depois de corrigido o isolamento do Codex, com uma emenda desta spec e plano e G3 próprios. A decisão de manter o ChatGPT não a abre. Aprovar este G2 não aprova a [etapa 2](#etapa-2-chatgpt-bloqueada).
 
 ## Resumo
 
 - Em Ajustes, o cartão do Claude ganha um seletor: **Padrão da conta** (inicial, comportamento de hoje) ou um apelido de uma lista curta, presa à versão do CLI.
 - Cada ata nova de IA guarda o modelo **pedido** e, só no Claude, o nome que o CLI diz ter **enviado**. O `codex exec` não informa o modelo, e a tela não afirma nenhum.
 - Modelo do Claude indisponível: mensagem própria, transcrição salva, nenhuma ata com outro modelo, escolha mantida.
-- **Achado que pede decisão e já vale para a #105:** no Codex `0.180.0`, **todo** modelo embutido recebe ferramentas com os argumentos do app, inclusive o padrão offline. O que segura é o app abortar a geração na primeira chamada ([PA-1](#pontos-de-atenção)).
+- **Achado que já vale para a #105:** no Codex `0.180.0`, **todo** modelo embutido recebe ferramentas com os argumentos do app, inclusive o padrão offline. O que segura é o app abortar a geração na primeira chamada. O dono decidiu manter assim na sandbox ([PA-1](#pontos-de-atenção)).
 
 ## Requisitos funcionais
 
@@ -231,7 +233,7 @@ O serviço externo usa o mesmo sufixo depois do texto de hoje. Ata antiga local,
 
 ## Etapa 2: ChatGPT (bloqueada)
 
-Material para a emenda que abrir a etapa. **Nada daqui está aprovado nem vai para código.** Tudo precisa ser conferido de novo contra a versão do CLI e o isolamento que a PA-1 definir.
+Material para a emenda que abrir a etapa. **Nada daqui está aprovado nem vai para código.** Tudo precisa ser conferido de novo contra a versão do CLI e o isolamento corrigido.
 
 - **Lista candidata** (catálogo do binário `0.180.0`: `codex debug models --bundled` e `model/list` do `app-server`; [App server](https://learn.chatgpt.com/docs/app-server)): `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`. Ficam fora `gpt-5.5` e `gpt-5.6-luna`, que recebem ferramenta que os outros não recebem.
 - **Lista fixa × lista da conta.** Uma conta logada pode oferecer lista diferente da embutida (cache de modelos do CLI, lido no PC sem chamar modelo), e a [documentação da OpenAI](https://learn.chatgpt.com/docs/models) (lida só em resumo) diz que os modelos visíveis dependem de plano, workspace e liberação.
@@ -252,7 +254,7 @@ As decisões de arquitetura estão na [ADR-0022](../../Docs/adr/0022-modelo-da-a
 
 | Decisão | Alternativas descartadas |
 | --- | --- |
-| Duas etapas, Claude primeiro | Entregar os dois juntos (o Claude ficaria preso à PA-1); oferecer o ChatGPT já (decidiria a PA-1) |
+| Duas etapas, Claude primeiro | Entregar os dois juntos (o Claude ficaria preso à PA-1); oferecer o seletor do ChatGPT já (dependia da PA-1) |
 | Registrar o modelo também nas atas do ChatGPT já na etapa 1 | Só nas do Claude: atas geradas nesse intervalo ficariam sem registro para sempre |
 | Claude por apelido | Nomes completos fixados (catálogo próprio); `fable`, `best`, `opusplan`, `[1m]` (PA-3) |
 | Sem texto livre | Campo livre: entrada arbitrária para a linha de comando |
@@ -277,7 +279,8 @@ Tudo com CLI falso e dados fictícios.
 
 ## Pontos de atenção
 
-- **PA-1. No Codex `0.180.0`, todo modelo recebe ferramentas (afeta a #105, hoje). Aberta, sem decisão. Bloqueia a etapa 2.**
+- **PA-1. No Codex `0.180.0`, todo modelo recebe ferramentas (afeta a #105, hoje). Decidida em 01/01/2027: opção (a). A etapa 2 continua fechada.**
+  - **Decisão de `@afcc2000`:** "Manter e colocar no backlog os testes reais para eu fazer com uma conta real" (19:22, no chat com o Maestro). Vale só na sandbox e no Codex `0.180.0`; trocar a versão ou ir para `main` pede nova decisão. Risco que sobra e limites na [ADR-0024](../../Docs/adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md). Testes com conta real na [#273](https://github.com/afcc2000/cras-atas/issues/273).
   - **Política.** A spec da #105 diz "sem ferramentas, sem MCP, sem disco" (D4) e que, se o teste mostrar que o modelo ainda alcança leitura de disco, o ChatGPT **não é oferecido** (D2, CA-ATA-10).
   - **Observado**, com os argumentos do app e um modelo falso pedindo as ferramentas:
     - Os 12 modelos embutidos e o padrão offline recebem ferramentas. Na maioria: `exec` (roda JavaScript que chama, entre outras, `apply_patch` e a leitura de recursos MCP), subagentes, mensagens e espera. Não há shell.
@@ -286,9 +289,9 @@ Tudo com CLI falso e dados fictícios.
     - **Leitura parcial de disco:** o erro do `apply_patch` distingue, fora do diretório da chamada, arquivo que não existe, linha que não está nele e linha que está. Quem controlar o modelo testa palpites sobre arquivos do usuário.
     - **Barreira do app:** toda chamada testada gerou item de ferramenta, que o vigia recusa. No caminho de geração do conector (mesmos argumentos, vigia e encerramento), 10 de 10 gerações via `exec` terminaram em `refused` e o resultado da ferramenta **não** chegou a sair para o servidor. É uma corrida entre o CLI e o encerramento do processo, não uma garantia. Parte das chamadas só gera o evento depois de executada.
     - A ata de uma geração abortada é descartada: quem falou na reunião não recebe o resultado.
-  - **Opção (c) investigada** ([comentário no PR #265](https://github.com/afcc2000/cras-atas/pull/265#issuecomment-8257730325)): dois caminhos zeraram as ferramentas na sonda. Falta a decisão, o desenho e o teste com conta real. O comentário registra ainda dois achados que valem hoje para a #105.
-  - **Opções** (decisão do André; o Arquiteto não afrouxa a regra sozinho): (a) aceitar a barreira de abortar, com o resíduo acima escrito numa ADR e a D4 da #105 corrigida; (b) aplicar a D2 ao pé da letra e não oferecer o ChatGPT até tirar as ferramentas; (c) tirar as ferramentas por um dos caminhos investigados. Recomendo (b) enquanto (c) não passar no G4.
-  - **Nesta feature:** a etapa 2 espera. A etapa 1 não toca no caminho do ChatGPT e não decide nada sobre ele.
+  - **Opção (c) investigada** ([comentário no PR #265](https://github.com/afcc2000/cras-atas/pull/265#issuecomment-8257730325)): dois caminhos zeraram as ferramentas na sonda. São melhoria futura, sem início aprovado; faltam o desenho e o teste com conta real. O comentário registra ainda dois achados que valem hoje para a #105.
+  - **Opções apresentadas** (o Arquiteto não afrouxa a regra sozinho): (a) aceitar a barreira de abortar, com o resíduo acima escrito numa ADR e a D4 da #105 corrigida; (b) aplicar a D2 ao pé da letra e não oferecer o ChatGPT até tirar as ferramentas; (c) tirar as ferramentas por um dos caminhos investigados. A recomendação do Arquiteto e do Maestro era (b) enquanto (c) não passasse no G4; o dono escolheu (a).
+  - **Nesta feature:** a etapa 2 espera a correção do isolamento. A etapa 1 não toca no caminho do ChatGPT.
 - **PA-2. `.env` com modelo desliga o teste experimental.** O CA-MOD-07 diz que o valor "prevalece"; a D10 torna o provedor indisponível com a variável preenchida. Premissa: manter a D10 e avisar na tela. Alternativa: aceitar o modelo do `.env` no experimental, o que amplia o que a D10 liberou.
 - **PA-3. `fable` pode cobrar créditos sem perguntar.** A documentação diz que, com `-p`, um pedido Fable que cairia em créditos é cobrado sem pergunta. Fica fora até o André pedir.
 - **PA-4. "O valor nunca sai em tela" × "mostrar o modelo usado".** `config.py` e `.env.example` prometem não mostrar o modelo do `.env`; o CA-MOD-03 manda mostrar o modelo de cada ata, que pode ser o mesmo. Premissa: a ata mostra; Ajustes, erro e log não mostram; os dois comentários são ajustados. Alternativa: mostrar "definido no PC" na ata, com perda de rastreabilidade.
@@ -313,7 +316,7 @@ Tudo com CLI falso e dados fictícios.
 
 ## Risco
 
-**Alto.** Migração no banco local, escrita liberada ao celular pareado, escolha do usuário que vira argumento de processo e mudança no caminho que chama o provedor com dado de reunião. Esta feature não manda dado novo para fora do PC. O isolamento do Codex, que já existe na #105, é mais fraco do que o escrito (PA-1).
+**Alto.** Migração no banco local, escrita liberada ao celular pareado, escolha do usuário que vira argumento de processo e mudança no caminho que chama o provedor com dado de reunião. Esta feature não manda dado novo para fora do PC. O isolamento do Codex, que já existe na #105, é mais fraco do que o pedido; o dono aceitou o risco na sandbox (PA-1, ADR-0024).
 
 ## Esforço
 

@@ -13,12 +13,12 @@ Fatos conferidos nos binários fixados sem chamar provedor real:
 - Não há comando do Claude Code que liste modelos; o Codex tem um catálogo embutido, que não prova o que a assinatura libera.
 - O Claude Code informa em `modelUsage` o nome que enviou; o `codex exec` não informa modelo.
 - Com os argumentos do app, os apelidos `opus`, `sonnet` e `haiku` recebem as mesmas ferramentas do padrão.
-- No Codex `0.180.0`, todo modelo embutido recebe ferramentas mesmo com os argumentos de isolamento do app. O isolamento depende de o app abortar na primeira chamada. Se isso basta não é decidido aqui (PA-1 da spec), e a decisão está pendente.
+- No Codex `0.180.0`, todo modelo embutido recebe ferramentas mesmo com os argumentos de isolamento do app. O isolamento depende de o app abortar na primeira chamada. Se isso basta não é decidido aqui (PA-1 da spec). Em 01/01/2027 o dono decidiu manter o ChatGPT assim na sandbox ([ADR-0024](0024-chatgpt-mantido-com-ferramentas-e-aborto.md)).
 - Uma conta logada pode oferecer lista diferente da embutida no CLI.
 
 ## Decisão
 
-1. **Duas etapas.** A primeira entrega o seletor do Claude e o registro do modelo em toda ata de IA, sem mudar o caminho do ChatGPT. O seletor do ChatGPT só sai depois da decisão da PA-1, por emenda da spec.
+1. **Duas etapas.** A primeira entrega o seletor do Claude e o registro do modelo em toda ata de IA, sem mudar o caminho do ChatGPT. O seletor do ChatGPT só sai depois de corrigido o isolamento (ADR-0024), por emenda da spec.
 2. **Padrão da conta** (sem `--model`) é o valor inicial e continua sempre disponível.
 3. As demais opções são uma constante do código, presa à versão exata do CLI, só com nomes publicados por ele (Claude `2.1.332`: `opus`, `sonnet`, `haiku`). Só entra modelo cujo pedido, na sonda, não ganha ferramenta que o padrão não tenha. A lista não é cruzada com a da conta. Sem texto livre; o nome passa por validação de formato antes de virar argumento.
 4. A escolha é por provedor, salva no SQLite e nunca altera a disponibilidade do provedor. O `.env` preenchido prevalece; no teste experimental continua deixando o provedor indisponível. No teste experimental, a escolha feita no app pode passar `--model`.
@@ -40,5 +40,5 @@ Fatos conferidos nos binários fixados sem chamar provedor real:
 
 - **Positivas:** a ata diz o que foi pedido; escolha sem editar `.env`; nenhuma chamada nova para montar a tela; o Claude não espera a PA-1.
 - **Negativas:** até a etapa 2 o ChatGPT não tem seletor; a lista só muda com código novo; modelos mais novos que o CLI fixado não aparecem; no ChatGPT, Padrão da conta continua sem nome; o nome do Claude é o enviado, não o confirmado pelo servidor.
-- **Segurança:** cada atualização de CLI exige repetir a sonda de ferramentas por modelo, lendo o pedido inteiro (ferramentas também chegam fora do campo `tools`). Esta decisão não resolve o isolamento do Codex, que vale também para o Padrão da conta (PA-1).
+- **Segurança:** cada atualização de CLI exige repetir a sonda de ferramentas por modelo, lendo o pedido inteiro (ferramentas também chegam fora do campo `tools`). Esta decisão não resolve o isolamento do Codex, que vale também para o Padrão da conta (PA-1; risco aceito na sandbox pela ADR-0024).
 - **Volta de versão:** o app anterior ignora tabela e colunas novas; ata editada nele passa a mostrar "modelo não registrado".
