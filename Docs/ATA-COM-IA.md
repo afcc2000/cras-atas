@@ -94,7 +94,7 @@ Se o arquivo de configuração do PC (`.env`) usa `CRAS_MINUTES_PROVIDER=openai_
 1. Abra a aba "Ajustes", no PC ou em um celular pareado.
 2. Toque em "Desligar".
 
-- As atas novas voltam a ser escritas no PC.
+- O app deixa de escrever atas novas: sem IA ligada, fica só a transcrição.
 - Uma geração em andamento é encerrada.
 - Desligar não recolhe o que já foi enviado. O provedor guarda e usa esse texto conforme a política dele e as opções da sua conta.
 - As atas que a IA já escreveu continuam no seu PC.

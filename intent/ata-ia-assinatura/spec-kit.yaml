@@ -13,6 +13,7 @@ scope_cut_notes:
   - "Emenda G3 (2026-12-29, celular e login): D11 e D12 nas fatias R1, R2, L1 e L2. Onde divergir das fatias anteriores, vale a plan.md secao 8."
   - "Emenda G2 e G3 (2026-12-30, ata so com IA): D14 nas fatias N1 e N2. Onde divergir das fatias, dos contratos e dos criterios anteriores, vale a plan.md secao 10."
   - "Emenda G2 e G3 (2026-12-31, controle pelo celular ligado por padrao): fatia R3. Onde divergir das fatias, contratos e criterios anteriores, vale a plan.md secao 11."
+  - "Emenda G2 e G3 (2027-01-02, ChatGPT sem ferramentas e escolha de modelo): D15 nas fatias I1 a I4. Onde divergir das fatias, contratos e criterios anteriores sobre o ChatGPT, vale a plan.md secao 12. So comeca depois que @afcc2000 confirmar o login novo do ChatGPT (spec, ponto 40)."
   - "Onda 4 (issue #101) nao e dependencia; sync feito no PR #152 (merge 4696773e). A F2 parte dele."
   - "A aba aparece na tela como Ajustes (decisao de @afcc2000 na #105, 2026-12-23); rota configuracoes e ids nao mudam."
 repository: "afcc2000/cras-atas"
@@ -100,10 +101,26 @@ amendment_g3_remote_default:
   in_main: false
   merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
   unchanged: "CRAS_AI_CLAUDE_LOGIN e CRAS_AI_EXPERIMENTAL continuam com padrao false; PA-1 e PR #265 fora"
+amendment_g3_chatgpt_isolation:
+  date: "2027-01-02"
+  applies_to: [I1, I2, I3, I4]
+  plan_section: "plan.md secao 12"
+  decisions: [D15]
+  adr: "Docs/adr/0025-chatgpt-em-thread-isolada-do-app-server.md"
+  owner_decision: "@afcc2000, 02/01/2027 11:32: 'Pode' para o ChatGPT sem ferramentas, depois a lista Modelo, e o aviso atualizado; o login novo do ChatGPT ainda nao foi perguntado (spec, ponto 40)"
+  blocked_until: "@afcc2000 confirmar o login novo do ChatGPT em pasta propria do app"
+  spec_changed: true
+  base_branch: "sandbox/visual-liquid-glass"
+  base_sha: "304d07daafb21dccae0276f5ab4a8f95acc8e1b1"
+  target_branch: "sandbox/visual-liquid-glass"
+  in_main: false
+  merge_owner: "o mesmo de amendment_g3; main e G5 so com @afcc2000"
+  gate: "G2 da D15 antes do G3, mesmo os dois no mesmo PR; I4 so depois de I1, I2 e I3 integradas"
+  unchanged: "caminho do Claude (so o aviso), D7, D14, banco, CRAS_AI_EXPERIMENTAL padrao false, PROVIDER_PROFILES"
 risk: alto
 effort: 4
 wsjf: 2.75
-locked_at: "2026-12-31T12:31:00-03:00"
+locked_at: "2027-01-02T12:53:00-03:00"
 
 artifacts:
   intent: "intent/ata-ia-assinatura/intent.md"
@@ -118,6 +135,8 @@ artifacts:
     - "Docs/adr/0020-login-do-claude-pelo-app-com-risco-aceito.md"
     - "Docs/adr/0021-a-ata-so-e-gerada-com-ia.md"
     - "Docs/adr/0023-controle-pelo-celular-ligado-por-padrao.md"
+    - "Docs/adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md"
+    - "Docs/adr/0025-chatgpt-em-thread-isolada-do-app-server.md"
 
 environment:
   os: "windows-11-x64"
@@ -172,12 +191,16 @@ waves:
   - { wave: "N-1", slices: [N1], merge_condition: "G2 e G3 da D14; L1 mergeada; anda junto da R-3; so integra com a N2 verde, depois da L2 e da confirmacao de @afcc2000 na #105" }
   - { wave: "N-2", slices: [N2], merge_condition: "N1 e L2 prontas; anda junto da C-1; integrada no mesmo dia da N1" }
   - { wave: "R-4", slices: [R3], merge_condition: "plano da emenda aprovado no G3; CI verde no ultimo commit" }
+  - { wave: "I-1", slices: [I1], merge_condition: "G2 e G3 da D15 aprovados; login novo confirmado por @afcc2000; CI verde e roteiro do G4 saindo 0" }
+  - { wave: "I-2", slices: [I2, I3], merge_condition: "I1 mergeada; I2 e I3 sem arquivo em comum" }
+  - { wave: "I-3", slices: [I4], merge_condition: "I1, I2 e I3 mergeadas; CI completo e roteiro do G4 com os 12 modelos saindo 0" }
 critical_path: [C0, K1, A1, B1, B2, Q2, M1]
 experimental_path: [X1, X2, X3]
 remote_path: [R1, L1, L2]
 claude_login_path: [C1, C2]
 ai_only_path: [N1, N2]
 remote_default_path: [R3]
+chatgpt_isolation_path: [I1, I2, I3, I4]
 max_parallel_slices: 3
 
 # ---------------------------------------------------------------------------
@@ -863,14 +886,15 @@ security_and_lgpd_rules:
   - { id: SEC-04, rule: "Conector devolve so codigo; prompt, resposta e stderr nunca sao logados." }
   - { id: SEC-05, rule: "Ligar, trocar, verificar, testar, iniciar login e enviar o codigo do Claude: no PC (loopback direto e X-Cras-Local: 1) ou no pareado com as seis condicoes da SEC-11; desligar e cancelar login em qualquer aparelho pareado." }
   - { id: SEC-06, rule: "Processo dentro de Job Object; zero processo sobrando apos timeout, cancelamento, desligar ou queda do app." }
-  - { id: SEC-07, rule: "Qualquer evento de ferramenta do Codex encerra o processo com refused." }
+  - { id: SEC-07, rule: "Na thread do app-server, so passam as notificacoes e os tipos de item da lista fechada (plan.md 12.4.2); ferramenta, evento desconhecido ou pedido do servidor encerram o processo com refused." }
   - { id: SEC-08, rule: "CSP em toda resposta fora de /api/, sem script embutido." }
-  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento (isolamento incompleto aceito pelo dono so na sandbox, com Codex 0.180.0: ADR-0024)." }
+  - { id: SEC-09, rule: "Provedor sem relatorio aprovado nao pode ser ligado (excecao unica: SEC-10); o ChatGPT so e oferecido se passar no isolamento (D15, ADR-0025; o aceite de ferramentas da ADR-0024 deixa de valer quando a I1 entrar)." }
   - { id: SEC-10, rule: "Teste experimental so com CRAS_AI_EXPERIMENTAL=true no .env do PC, aceite 2026-12-exp dado no app (no PC, ou no pareado pela D11), versao exata do CLI e hash de ata.md; nunca vira ready." }
   - { id: SEC-11, rule: "Pareado so controla com: CRAS_AI_REMOTE_CONTROL ligado (padrao true desde 31/12; ausente ou vazio e ligado; valor escrito que nao seja true, 1, yes ou on desliga), CRAS_ACCESS_TOKEN e sessao, scheme https visto pelo servidor, Origin igual a https://Host e Sec-Fetch-Site same-origin quando houver, X-Cras-Local: 1 e sem Tailscale-Funnel-Request; limite de 10 acoes remotas por 60 s." }
   - { id: SEC-12, rule: "Login do ChatGPT: link e codigo so em memoria e nas respostas a quem controla; nunca em log, banco, disco, excecao ou armazenamento do navegador; link exibido so se for exatamente https://auth.openai.com/codex/device; 15 min; um login por vez no app inteiro (ChatGPT ou Claude)." }
   - { id: SEC-13, rule: "Login do Claude so com CRAS_AI_CLAUDE_LOGIN=true no .env (padrao false, invalido e false) e Claude Code 2.1.332; link so https em claude.ai/oauth/authorize ou claude.com/cai/oauth/authorize com o redirect_uri oficial; codigo colado so em memoria e na entrada do CLI, nunca em log, banco, disco, argumento, ambiente, resposta ou erro; mesmas condicoes da SEC-11; aviso de risco antes do botao." }
-  - { id: LGPD-01, rule: "Audio nunca sai do PC; saem so texto, titulo e nomes ou rotulos, depois do aceite." }
+  - { id: SEC-14, rule: "ChatGPT: so Codex 0.180.0 exato; CODEX_HOME = pasta propria do app em toda chamada; turn/start so depois de confirmar o isolamento; nunca codex exec; sem confirmacao, cli_unsupported e nada e enviado." }
+  - { id: LGPD-01, rule: "Audio nunca sai do PC; do app saem so texto, titulo e nomes ou rotulos, depois do aceite; o que o programa de cada provedor anexa sozinho esta no aviso (D15.7)." }
   - { id: LGPD-02, rule: "Aceite versionado e conferencia da opcao de treino obrigatorios por provedor; texto novo do aviso desliga a IA ate novo aceite." }
   - { id: LGPD-03, rule: "A copia do banco no rollback tem reuniao real, fica fora do Git e e apagada depois de conferir." }
   - { id: LGPD-04, rule: "O app nunca afirma que o uso da assinatura e permitido pelo provedor." }
@@ -898,6 +922,8 @@ testable_invariants:
   - "Em R1, R2, L1 e L2 nao mudam: main.py, auth.py, security_headers.py, services/worker.py, routes/meetings.py, ata.md, services/ai/{minutes_ai,fidelity}.py e PROVIDER_PROFILES."
   - "Perfil experimental so envia com a versao exata do CLI e o hash de ata.md fixado."
   - "Em X1 a X3 nao mudam: services/worker.py, routes/meetings.py, routes/health.py, main.py, services/ai/{minutes_ai,fidelity,process}.py, ata.md, frontend/js/api.js, scripts/run_minutes_eval.py, test_run_minutes_eval.py e browser_harness.py."
+  - "Em I1 a I4 nao mudam: db.py, services/worker.py, routes/meetings.py, routes/health.py, ata.md, services/ai/{minutes_ai,fidelity,process,codex_login}.py e o caminho de chamada do Claude (D15)."
+  - "Nenhuma chamada do ChatGPT usa codex exec; sem isolamento confirmado nao sai turn/start (D15)."
 
 ai_only_contract:
   slices: [N1, N2]
@@ -912,6 +938,18 @@ ai_only_contract:
   skip_reason: "AIStatus ou ai_not_connected, com requested_provider"
   new_columns: ["meetings.minutes_requested_provider", "meetings.minutes_skip_reason", "minutes.from_previous_transcript"]
   untouched: "main.py, auth.py, security_headers.py, services/ai/*, routes/ai.py, ata.md, PROVIDER_PROFILES, texto do aceite e AI_CONSENT_VERSION"
+
+chatgpt_isolation_contract:
+  slices: [I1, I2, I3, I4]
+  decision: "D15 (ADR-0025): ChatGPT em thread isolada do app-server, login em pasta propria do app, versao exata, falha fechada"
+  overrides: "caminho codex exec (codex_call_args, _CodexWatcher) e, na SEC-09, o aceite da ADR-0024"
+  codex_home: "%LOCALAPPDATA%\\cras-atas\\chatgpt-codex-home"
+  version: "codex-cli 0.180.0, exata, mesmo com perfil ready ou allow_untested_version"
+  confirm: "isolatedDynamicTools true, instructionSources vazio, modelProvider openai, approvalPolicy never, sandbox readOnly sem rede, thread.id"
+  fail_code: cli_unsupported
+  consent_versions: { normal: "2027-01", experimental: "2027-01-exp" }
+  new_state_field: "consent_renewal: claude, chatgpt ou null"
+  untouched: "Claude (so o aviso), banco, health, contratos de API fora consent_renewal"
 
 standard_test_commands: &std
   - "uv run ruff check backend tests"
@@ -1981,6 +2019,274 @@ slices:
     test_commands: *std
     rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "nenhum; .env criado do exemplo novo tem true escrito e precisa ser editado" }
 
+  - id: I1
+    name: "ChatGPT sem ferramentas: thread isolada do app-server, pasta e login proprios, falha fechada (D15, emenda de 02/01)"
+    wave: "I-1"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [R3]
+    branch: "feat/ata-ia-i1"
+    files:
+      - { path: "backend/cras_atas/services/ai/codex_home.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/codex_thread.py", action: novo }
+      - { path: "backend/cras_atas/services/ai/connector.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/main.py", action: alterado }
+      - { path: "scripts/run_minutes_eval.py", action: alterado }
+      - { path: "scripts/verify_chatgpt_isolation.py", action: novo }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/fixtures/fake_ai_cli.py", action: alterado }
+      - { path: "tests/conftest.py", action: alterado }
+      - { path: "tests/integration/browser_harness.py", action: alterado }
+      - { path: "tests/unit/test_ai_chatgpt_isolation.py", action: novo }
+      - { path: "tests/unit/test_ai_connector.py", action: alterado }
+      - { path: "tests/unit/test_ai_login.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_model_choice.py", action: alterado }
+      - { path: "tests/unit/test_run_minutes_eval.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_only.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/fixtures/fake_ai_cli.py"
+        exhaustive: false
+        rule: "duble da thread, plan.md 12.6; os testes de login continuam vendo so os 4 metodos"
+        changes:
+          - { test: "FakeCli", action: acrescentar, from: "sem thread", to: "tipo app_thread, cenario thread, thread_messages, thread_ok e thread_failed" }
+      - path: "tests/conftest.py"
+        exhaustive: true
+        rule: "isolar o login do ChatGPT em todo teste"
+        changes:
+          - { test: "_isolated_env", action: ajustar, from: "so CRAS_ e cwd", to: "LOCALAPPDATA e PROGRAMDATA em tmp_path, com cras-atas/chatgpt-codex-home criada" }
+      - path: "tests/integration/browser_harness.py"
+        exhaustive: true
+        rule: "o navegador continua sendo achado"
+        changes:
+          - { test: "caminho do navegador", action: ajustar, from: "le LOCALAPPDATA na hora", to: "le o LOCALAPPDATA real na importacao" }
+      - path: "tests/unit/test_ai_connector.py"
+        exhaustive: true
+        rule: "o ChatGPT passa ao protocolo da thread; nenhum assert do Claude muda"
+        changes:
+          - { test: "_codex_lines, _agent_message, _codex_expected, import codex_call_args", action: remover, from: "saida do exec", to: "thread_ok e thread_failed" }
+          - { test: "_fake", action: ajustar, from: "codex-cli 0.200.0 e cenario call", to: "codex-cli 0.180.0 e cenario thread" }
+          - { test: "test_saved_cli_messages_map_to_codes", action: ajustar, from: "eventos e stderr do exec", to: "error_turn, evento error ou eof; resposta vazia da invalid_output" }
+          - { test: "test_success_returns_only_the_answer", action: ajustar, from: "cenario call", to: "cenario thread" }
+          - { test: "test_answer_with_nonzero_exit_is_not_success", action: ajustar, from: "ChatGPT com exit 1", to: "ChatGPT com eof sem turn/completed, unavailable" }
+          - { test: "test_connector_error_has_no_payload", action: ajustar, from: "cenario call", to: "cenario thread; isca da reuniao conferida no stdin do call" }
+          - { test: "test_codex_command_is_exact", action: remover, from: "argv do exec", to: "substituido por test_server_args_and_thread_params_are_the_closed_list" }
+          - { test: "test_input_goes_only_by_stdin", action: ajustar, from: "cenario call", to: "cenario thread" }
+          - { test: "test_child_env_is_allow_list", action: ajustar, from: "ChatGPT sem CODEX_HOME", to: "ChatGPT com CODEX_HOME na pasta propria; FIXED_ENV continua vazio" }
+          - { test: "test_codex_tool_event_kills_process", action: ajustar, from: "eventos do exec", to: "events da thread" }
+          - { test: "test_cancel_and_timeout_win_over_partial_codex_line", action: ajustar, from: "eventos do exec", to: "events da thread" }
+          - { test: "test_login_and_logout_are_never_run", action: ajustar, from: "cenario call", to: "cenario thread" }
+          - { test: "test_preflight_runs_inside_every_call", action: ajustar, from: "cenario call", to: "cenario thread" }
+          - { test: "test_untested_version_is_unsupported", action: ajustar, from: "ChatGPT passa com allow_untested_version", to: "ChatGPT fora de 0.180.0 e cli_unsupported mesmo assim" }
+          - { test: "test_check_returns_codes", action: ajustar, from: "ChatGPT com versao e login", to: "versao, login e thread" }
+          - { test: "test_experimental_version_must_match_exactly", action: ajustar, from: "ChatGPT com cenario call", to: "cenario thread" }
+          - { test: "test_instruction_change_after_preflight_blocks_send", action: ajustar, from: "ChatGPT com cenario call", to: "cenario thread, se preciso" }
+      - path: "tests/unit/test_ai_login.py"
+        exhaustive: true
+        rule: "so o duble da chamada ao modelo"
+        changes:
+          - { test: "_codex_call, GOOD_CALL, LIMITED_CALL", action: ajustar, from: "linhas do exec", to: "thread_ok e thread_failed" }
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: true
+        rule: "so o duble do Codex"
+        changes:
+          - { test: "test_other_cli_version_makes_zero_model_calls", action: ajustar, from: "cenario call do Codex", to: "cenario thread" }
+      - path: "tests/unit/test_ai_model_choice.py"
+        exhaustive: true
+        rule: "a escolha do ChatGPT continua sem efeito na I1"
+        changes:
+          - { test: "_codex_ok e _fake", action: ajustar, from: "cenario call", to: "cenario thread" }
+          - { test: "test_chatgpt_argv_and_env_unchanged_with_choice_row", action: ajustar, from: "codex_call_args", to: "SERVER_ARGS e ambiente com CODEX_HOME; sem model no thread/start" }
+      - path: "tests/integration/test_ai_minutes_e2e.py"
+        exhaustive: true
+        rule: "so o duble do Codex e os tipos registrados"
+        changes:
+          - { test: "_codex_lines, _fake_cli, _connector", action: ajustar, from: "exec e versao antiga", to: "thread e 0.180.0" }
+          - { test: "test_status_flow_for_both_providers", action: ajustar, from: "version e status", to: "entra app_thread quando o login vale" }
+          - { test: "teste que confere os tipos do chatgpt_fake (l.821)", action: ajustar, from: "version e status", to: "igual, ou com app_thread se o login valer" }
+      - path: "tests/unit/test_run_minutes_eval.py"
+        exhaustive: true
+        rule: "versao exata"
+        changes:
+          - { test: "test_system_environment_reads_version_and_status_without_login", action: ajustar, from: "version e status; 0.200.0 aceito com opcao", to: "entra app_thread; 0.180.0 CONNECTED; 0.200.0 CLI_UNSUPPORTED, EXIT_ERROR e texto novo" }
+      - path: "tests/unit/test_frontend_ai_only.py"
+        exhaustive: true
+        rule: "so o passo 2"
+        changes:
+          - { test: "test_how_to_connect", action: ajustar, from: "passo 2 atual", to: "passo 2 da plan.md 12.5" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: true
+        rule: "nenhum assert existente muda"
+        changes:
+          - { test: "textos do ChatGPT e nota do login", action: acrescentar, from: "nao existe", to: "plan.md 12.5" }
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        rule: "so o nome do cache"
+        changes:
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "v43", to: "v44" }
+    covers_rfs: [RF-23, RF-24, RF-25]
+    covers_cas: [CA-ATA-52, CA-ATA-53, CA-ATA-54, CA-ATA-55, CA-ATA-56]
+    regression_proofs: "plan.md 12.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_chatgpt_isolation.py tests/unit/test_ai_connector.py tests/unit/test_ai_login.py tests/unit/test_ai_routes.py tests/unit/test_ai_model_choice.py tests/unit/test_run_minutes_eval.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_only.py tests/unit/test_frontend_shell_cache.py tests/integration/test_ai_minutes_e2e.py -v"
+      - "uv run --locked python scripts/verify_chatgpt_isolation.py"
+    test_commands: *std
+    rollback: { requires_reverted_first: [I4, I3, I2], command: "git revert -m 1 --no-edit <merge>", data: "volta o risco da ADR-0024 e o login do Codex do usuario; a pasta propria fica ate ser apagada" }
+
+  - id: I2
+    name: "Aviso fiel e novo aceite 2027-01 (D15.7)"
+    wave: "I-2"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [I1]
+    branch: "feat/ata-ia-i2"
+    files:
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "frontend/js/ai-text.js", action: alterado }
+      - { path: "frontend/js/ai-settings.js", action: alterado }
+      - { path: "frontend/sw.js", action: alterado }
+      - { path: "tests/unit/test_ai_contracts.py", action: alterado }
+      - { path: "tests/unit/test_ai_routes.py", action: alterado }
+      - { path: "tests/unit/test_ai_runtime.py", action: alterado }
+      - { path: "tests/unit/test_ai_minutes_flow.py", action: alterado }
+      - { path: "tests/unit/test_ai_model_choice.py", action: alterado }
+      - { path: "tests/unit/test_ai_only_minutes.py", action: alterado }
+      - { path: "tests/unit/test_frontend_ai_settings.py", action: alterado }
+      - { path: "tests/unit/test_frontend_shell_cache.py", action: alterado }
+      - { path: "tests/integration/browser_harness.py", action: alterado }
+      - { path: "tests/integration/test_ai_minutes_e2e.py", action: alterado }
+      - { path: "tests/integration/test_ai_remote_control_e2e.py", action: alterado }
+      - { path: "tests/integration/test_frontend_ai_login_browser.py", action: alterado }
+      - { path: "tests/integration/test_frontend_ai_minutes_browser.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/**"
+        exhaustive: true
+        rule: "nos arquivos da I2: trocar os literais 2026-12 e 2026-12-exp por 2027-01 e 2027-01-exp, menos nos testes que provam a recusa da versao antiga; nenhum assert enfraquece"
+        changes:
+          - { test: "literais de versao do aceite", action: ajustar, from: "2026-12 e 2026-12-exp", to: "2027-01 e 2027-01-exp" }
+      - path: "tests/unit/test_ai_routes.py"
+        exhaustive: true
+        rule: "estado ganha um campo"
+        changes:
+          - { test: "STATE_KEYS", action: ajustar, from: "sem consent_renewal", to: "com consent_renewal" }
+          - { test: "test_old_notice_is_refused_after_the_new_one", action: acrescentar, from: "nao existe", to: "PUT com 2026-12 e 2026-12-exp da 409 ai_consent_required" }
+          - { test: "test_saved_old_consent_turns_off_and_asks_renewal", action: acrescentar, from: "nao existe", to: "IA desligada, zero chamadas, consent_renewal do provedor" }
+      - path: "tests/integration/test_ai_minutes_e2e.py"
+        exhaustive: true
+        rule: "chaves do estado"
+        changes:
+          - { test: "chaves de GET /ai (l.393-401)", action: ajustar, from: "sem consent_renewal", to: "com consent_renewal" }
+      - path: "tests/unit/test_frontend_ai_settings.py"
+        exhaustive: true
+        rule: "os hashes antigos ficam; so entram os novos"
+        changes:
+          - { test: "itens do aviso", action: ajustar, from: "N1, N2...", to: "N1, N1a, N1b (so ChatGPT), N2..." }
+          - { test: "test_notice_text_is_tied_to_consent_version e test_experimental_notice_is_tied_to_its_own_version", action: ajustar, from: "hashes 2026-12", to: "acrescentar os hashes 2027-01 e 2027-01-exp" }
+          - { test: "test_consent_renewal_message", action: acrescentar, from: "nao existe", to: "mensagem de consentRenewal em Ajustes" }
+      - path: "tests/unit/test_frontend_shell_cache.py"
+        exhaustive: true
+        rule: "so o nome do cache"
+        changes:
+          - { test: "EXPECTED_CACHE_NAME", action: ajustar, from: "v44", to: "v45" }
+    covers_rfs: [RF-26]
+    covers_cas: [CA-ATA-57]
+    regression_proofs: "plan.md 12.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_model_choice.py tests/unit/test_ai_only_minutes.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/integration -m \"not ml_e2e\" -v"
+    test_commands: *std
+    rollback: { requires_reverted_first: [I4], command: "git revert -m 1 --no-edit <merge>", data: "volta a versao anterior do aceite; quem aceitou a nova aceita de novo" }
+
+  - id: I3
+    name: "Guias: ChatGPT sem ferramentas, dados anexados e como desligar (D15)"
+    wave: "I-2"
+    dev_profile: padrao
+    suggested_dev: Dev-2
+    risk: baixo
+    depends_on: [I1]
+    branch: "feat/ata-ia-i3"
+    files:
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "README.md", action: alterado, only_if: "ficar falso" }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_docs.py"
+        exhaustive: true
+        rule: "so acrescenta frases obrigatorias; nenhuma das de hoje sai"
+        changes:
+          - { test: "test_docs_describe_isolated_chatgpt", action: acrescentar, from: "nao existe", to: "frases de plan.md 12.5 (I3)" }
+    covers_rfs: [RF-12]
+    covers_cas: []
+    supports_cas: [CA-ATA-57, CA-ATA-58]
+    regression_proofs: "plan.md 12.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_docs.py -v"
+    test_commands: *std
+    rollback: { requires_reverted_first: [I4], command: "git revert -m 1 --no-edit <merge>", data: "nenhum" }
+
+  - id: I4
+    name: "Lista de modelos do ChatGPT (etapa 2 de escolher-modelo-ia)"
+    wave: "I-3"
+    dev_profile: senior
+    suggested_dev: Dev-1
+    risk: alto
+    depends_on: [I1, I2, I3]
+    branch: "feat/ata-ia-i4"
+    files:
+      - { path: "backend/cras_atas/services/ai/contracts.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/settings.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/runtime.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/codex_thread.py", action: alterado }
+      - { path: "backend/cras_atas/services/ai/connector.py", action: alterado }
+      - { path: "backend/cras_atas/routes/ai.py", action: alterado }
+      - { path: "Docs/ATA-COM-IA.md", action: alterado }
+      - { path: "Docs/PRIVACY.md", action: alterado }
+      - { path: "tests/unit/test_ai_chatgpt_isolation.py", action: alterado }
+      - { path: "tests/unit/test_ai_model_choice.py", action: alterado }
+      - { path: "tests/unit/test_ai_model_db.py", action: alterado }
+      - { path: "tests/unit/test_ai_docs.py", action: alterado }
+      - { path: "tests/fixtures/fake_ai_cli.py", action: alterado }
+    allowed_test_changes:
+      - path: "tests/unit/test_ai_model_db.py"
+        exhaustive: true
+        rule: "a lista do ChatGPT passa a existir"
+        changes:
+          - { test: "test_model_options_pinned_to_exact_version", action: ajustar, from: "chatgpt com lista vazia", to: "os 12 nomes da spec em 0.180.0" }
+      - path: "tests/unit/test_ai_model_choice.py"
+        exhaustive: true
+        rule: "testes novos da etapa 2 a vontade; nos existentes so o listado"
+        changes:
+          - { test: "test_chatgpt_argv_and_env_unchanged_with_choice_row", action: ajustar, from: "escolha 'opus' ignorada e PUT 409 ai_not_available", to: "nome da lista em model no thread/start e PUT 'opus' 400 ai_model_invalid" }
+          - { test: "test_put_model_refusals_in_order_without_echo", action: ajustar, from: "chatgpt 409 ai_not_available", to: "400 ai_model_invalid" }
+      - path: "tests/unit/test_ai_docs.py"
+        exhaustive: true
+        rule: "so acrescenta"
+        changes:
+          - { test: "test_docs_describe_model_choice", action: ajustar, from: "escolha so no Claude", to: "acrescentar as frases do ChatGPT; se uma frase obrigatoria ficar falsa, trocar por equivalente e citar no PR" }
+      - path: "tests/fixtures/fake_ai_cli.py"
+        exhaustive: false
+        rule: "so o preciso para os sinais de modelo"
+        changes:
+          - { test: "FakeCli", action: ajustar, from: "sem modelo pedido", to: "permite warning e model/rerouted nos events" }
+    covers_spec: "intent/escolher-modelo-ia/spec.md"
+    covers_rfs: [RF-01, RF-02, RF-03, RF-04, RF-05, RF-07, RF-08, RF-09, RF-10, RF-14]
+    covers_cas: [CA-MOD-01, CA-MOD-02, CA-MOD-04, CA-MOD-06, CA-MOD-07, CA-MOD-08]
+    regression_proofs: "plan.md 12.6"
+    focused_commands:
+      - "uv run --locked pytest tests/unit/test_ai_chatgpt_isolation.py tests/unit/test_ai_model_choice.py tests/unit/test_ai_model_db.py tests/unit/test_ai_docs.py -v"
+      - "uv run --locked python scripts/verify_chatgpt_isolation.py"
+    test_commands: *std
+    rollback: { requires_reverted_first: [], command: "git revert -m 1 --no-edit <merge>", data: "a escolha salva fica no banco e e ignorada; isolamento continua" }
+
 rollback:
   fastest: "desligar a IA na aba Ajustes"
   for_everyone: "git revert -m 1 --no-edit <M1>"
@@ -2008,6 +2314,13 @@ rollback:
     branch: "sandbox/visual-liquid-glass"
     before_experimental_rollback: "reverter estas antes de X3, X2 e X1"
     data: "a coluna consent_origin fica e o codigo anterior a ignora; sem DROP; subir CACHE_NAME para numero nunca usado"
+  chatgpt_isolation:
+    fastest: "desligar a IA em Ajustes, ou CRAS_AI_EXPERIMENTAL=false no .env do PC e reiniciar"
+    command: "git revert -m 1 --no-edit <I4> <I3> <I2> <I1>"
+    order: [I4, I3, I2, I1]
+    branch: "sandbox/visual-liquid-glass"
+    before_remote_or_claude_rollback: "reverter estas antes de C2, C1, L2 e L1"
+    data: 'sem banco; pasta do login: Remove-Item -Recurse -Force "$env:LOCALAPPDATA\cras-atas\chatgpt-codex-home"; reverter a I1 volta o risco da ADR-0024 e o login do Codex do usuario; codex logout nao desconecta a pasta propria'
   claude_login:
     fastest: "CRAS_AI_CLAUDE_LOGIN=false no .env do PC e reiniciar; o login do Claude pelo app some, o resto continua"
     command: "git revert -m 1 --no-edit <C2> <C1>"
@@ -2654,6 +2967,128 @@ acceptance_criteria:
       - "tests/unit/test_ai_docs.py::test_docs_say_phone_control_is_on_by_default"
     command: "uv run pytest tests/unit/test_auth_and_config.py tests/unit/test_ai_routes.py tests/unit/test_ai_docs.py -v"
     expected: "Exit 0; sem a flag o pareado por HTTPS controla, e cada condicao ausente recusa."
+
+  - id: AC-ATA-52
+    rf: [RF-23]
+    ca: [CA-ATA-52]
+    description: "Isolamento medido com o Codex 0.180.0 de verdade e servidor falso, no padrao e em cada modelo oferecido."
+    tests: []
+    manual: "plan.md 12.6, roteiro do G4; rodado pela QA no G4 (ou pelo Dev-1 com a saida no PR)"
+    command: "uv run --locked python scripts/verify_chatgpt_isolation.py"
+    expected: "Exit 0; 1 pedido por modelo, zero ferramentas, sem marcas, sem caminho e sem nome de usuario."
+
+  - id: AC-ATA-53
+    rf: [RF-23, RF-25]
+    ca: [CA-ATA-53]
+    description: "Lista fechada de argumentos e parametros; CODEX_HOME = pasta propria em toda chamada; nunca exec."
+    tests:
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_server_args_and_thread_params_are_the_closed_list"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_every_call_uses_the_app_folder"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_no_call_uses_exec"
+    command: "uv run pytest tests/unit/test_ai_chatgpt_isolation.py -v"
+    expected: "Exit 0; o duble recebe so os 4 metodos."
+
+  - id: AC-ATA-54
+    rf: [RF-24]
+    ca: [CA-ATA-54]
+    description: "Falha fechada: sem confirmar o isolamento, nada e enviado e o motivo aparece."
+    tests:
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_fail_closed_when_not_confirmed"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_fail_closed_on_other_version"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_fail_closed_on_config_files"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_fail_closed_without_localappdata"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_meeting_keeps_transcript_when_not_isolated"
+    command: "uv run pytest tests/unit/test_ai_chatgpt_isolation.py -v"
+    expected: "Exit 0; nenhum turn/start; cli_unsupported; transcricao salva."
+
+  - id: AC-ATA-55
+    rf: [RF-23]
+    ca: [CA-ATA-55]
+    description: "Tudo fora da lista encerra o processo; prazo, cancelamento e limite nao travam."
+    tests:
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_anything_off_the_allow_list_is_refused"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_deadline_when_child_stops_reading"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_cancel_during_turn"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_output_over_limit"
+    command: "uv run pytest tests/unit/test_ai_chatgpt_isolation.py -v"
+    expected: "Exit 0; refused ou o codigo certo; nenhum processo vivo."
+
+  - id: AC-ATA-56
+    rf: [RF-25]
+    ca: [CA-ATA-56]
+    description: "Login na pasta propria; o ~/.codex do usuario nao muda; estado antigo vira not_logged_in."
+    tests:
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_stale_login_becomes_not_logged_in"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_login_uses_the_app_folder"
+      - "tests/unit/test_ai_chatgpt_isolation.py::test_fictitious_user_codex_is_untouched"
+    command: "uv run pytest tests/unit/test_ai_chatgpt_isolation.py -v"
+    expected: "Exit 0; ~/.codex ficticio igual byte a byte."
+
+  - id: AC-ATA-57
+    rf: [RF-26]
+    ca: [CA-ATA-57]
+    description: "Aviso fiel nas versoes 2027-01; aceite antigo desliga a IA e mostra o motivo."
+    tests:
+      - "tests/unit/test_frontend_ai_settings.py::test_consent_notice_has_every_required_item"
+      - "tests/unit/test_frontend_ai_settings.py::test_notice_text_is_tied_to_consent_version"
+      - "tests/unit/test_frontend_ai_settings.py::test_experimental_notice_is_tied_to_its_own_version"
+      - "tests/unit/test_frontend_ai_settings.py::test_consent_renewal_message"
+      - "tests/unit/test_ai_routes.py::test_old_notice_is_refused_after_the_new_one"
+      - "tests/unit/test_ai_routes.py::test_saved_old_consent_turns_off_and_asks_renewal"
+    command: "uv run pytest tests/unit/test_frontend_ai_settings.py tests/unit/test_ai_routes.py -v"
+    expected: "Exit 0; 409 ai_consent_required; zero chamadas."
+
+  - id: AC-ATA-58
+    rf: [RF-23, RF-25]
+    ca: [CA-ATA-58]
+    description: "Conferencia com conta real por @afcc2000, depois de I1 a I3 no app em uso."
+    tests: []
+    manual: "plan.md 12.7, conferencia manual; bloqueia main, nao os merges na sandbox"
+    command: "gh issue view 273 --repo afcc2000/cras-atas --comments"
+    expected: "Registro de @afcc2000 na #273, sem conta, codigo, token nem lista de modelos."
+
+  - id: AC-MOD2-01
+    spec: "intent/escolher-modelo-ia/spec.md"
+    rf: [RF-01, RF-03, RF-05, RF-14]
+    ca: [CA-MOD-01, CA-MOD-02]
+    description: "ChatGPT: padrao sem model; cada modelo da lista no thread/start, nunca no argv; ata grava pedido e usado."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_default_sends_no_model"
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_chosen_model_goes_in_thread_start"
+      - "tests/unit/test_ai_model_db.py::test_model_options_pinned_to_exact_version"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py tests/unit/test_ai_model_db.py -v"
+    expected: "Exit 0."
+
+  - id: AC-MOD2-02
+    spec: "intent/escolher-modelo-ia/spec.md"
+    rf: [RF-02, RF-04]
+    ca: [CA-MOD-08]
+    description: "Nome fora da lista, hostil ou fora da versao exata e recusado."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_hostile_and_unknown_names_are_refused"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0; lista vazia fora de 0.180.0."
+
+  - id: AC-MOD2-03
+    spec: "intent/escolher-modelo-ia/spec.md"
+    rf: [RF-07, RF-08]
+    ca: [CA-MOD-04]
+    description: "Modelo indisponivel ou trocado: mensagem propria, transcricao salva, uma chamada, escolha mantida."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_model_unavailable_signals"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0."
+
+  - id: AC-MOD2-04
+    spec: "intent/escolher-modelo-ia/spec.md"
+    rf: [RF-09, RF-10]
+    ca: [CA-MOD-06, CA-MOD-07]
+    description: "PC ou celular pareado trocam o modelo como no Claude; CRAS_AI_CHATGPT_MODEL prevalece."
+    tests:
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_put_model_permission_matrix"
+      - "tests/unit/test_ai_model_choice.py::test_chatgpt_env_model_wins_and_put_is_refused"
+    command: "uv run pytest tests/unit/test_ai_model_choice.py -v"
+    expected: "Exit 0."
 
   - id: AC-CI
     rf: []
