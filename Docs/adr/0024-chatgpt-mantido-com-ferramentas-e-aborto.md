@@ -1,6 +1,7 @@
 # ADR-0024: ChatGPT mantido mesmo recebendo ferramentas, com o aborto como barreira (risco aceito pelo dono, só na sandbox)
 
 - **Status:** Proposto (registra a decisão do dono de 01/01/2027; vale com o merge por `@afcc2000`)
+- **Correção planejada (02/01/2027):** a [ADR-0025](0025-chatgpt-em-thread-isolada-do-app-server.md) tira as ferramentas e depois abre a escolha de modelo. Este aceite continua valendo **até a correção ser integrada**.
 - **Data:** 2027-01-01
 - **Contexto:** PA-1 de `intent/escolher-modelo-ia/spec.md` · Issues [#105](https://github.com/afcc2000/cras-atas/issues/105) e [#263](https://github.com/afcc2000/cras-atas/issues/263) · **Revê**, só no ChatGPT, a D2, a D4 e o CA-ATA-10 de `ata-ia-assinatura` e o isolamento descrito na [ADR-0012](0012-conector-de-ia-chamado-do-python-sem-bridge-node.md) · Relacionadas: ADR-0015 e ADR-0022
 

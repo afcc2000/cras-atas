@@ -2459,3 +2459,406 @@ def test_docs_say_phone_control_is_on_by_default() -> None:
 - **Numa instalação, sem mexer no código:** `CRAS_AI_REMOTE_CONTROL=false` no `.env` e reiniciar.
 - **Código, em um comando** (na sandbox): `git revert -m 1 --no-edit <merge da R3>`. O padrão volta a `false`, mas um `.env` criado com o exemplo novo tem `true` escrito e continua ligado até ser editado.
 - Sem banco, frontend ou cache para desfazer.
+
+## 12. Emenda G3 (02/01/2027): ChatGPT sem ferramentas e escolha de modelo
+
+Decisão de `@afcc2000`, 02/01/2027, 11:32: "Pode" para (1) o ChatGPT não receber ferramentas, (2) a lista **Modelo** no cartão do ChatGPT, nessa ordem, e o aviso atualizado. Spec: D15 e RF-23 a RF-26; etapa 2 em [`escolher-modelo-ia`](../escolher-modelo-ia/spec.md#etapa-2-chatgpt). Arquitetura: [ADR-0025](../../Docs/adr/0025-chatgpt-em-thread-isolada-do-app-server.md). `risk:high`.
+
+**Este plano só vale se a spec do mesmo PR for aceita como está e se `@afcc2000` confirmar o login novo do ChatGPT (spec, ponto 40).** Sem essa confirmação, nenhuma fatia começa.
+
+**Regra para quem implementar (vale também em teste manual):** no Windows, o `codex` acha o `~/.codex` pela API do perfil e **ignora `USERPROFILE`**. Toda execução do `codex` fora do app tem de definir `CODEX_HOME` com uma pasta temporária. Sem isso, ele usa o login real de quem está no PC.
+
+### 12.1 Base e o que não muda
+
+- **Base e destino:** `sandbox/visual-liquid-glass` @ `304d07daafb21dccae0276f5ab4a8f95acc8e1b1`. Nunca a `main`. Branches `feat/ata-ia-i1` a `feat/ata-ia-i4`, merge commit.
+- **Não mudam:** o caminho do Claude (só o aviso), D7 e D14, banco (sem migração), `codex_login.py` (o ambiente dele muda por `child_env`), `/health`, contratos de API (só entra `consent_renewal`). Zero dependência nova.
+- **Testes:** só CLI falso e dados fictícios. Nenhuma chamada a provedor real; nenhum `CODEX_HOME` real.
+- Números de linha citados são da base e servem só para achar o trecho.
+
+### 12.2 Arquivos que mudam
+
+Fora da lista da fatia = não mexe.
+
+| Fatia | Arquivo | Ação |
+| --- | --- | --- |
+| I1 | `backend/cras_atas/services/ai/codex_home.py` | novo |
+| I1 | `backend/cras_atas/services/ai/codex_thread.py` | novo |
+| I1 | `backend/cras_atas/services/ai/connector.py` | alterado |
+| I1 | `backend/cras_atas/services/ai/runtime.py` | alterado |
+| I1 | `backend/cras_atas/main.py` | alterado |
+| I1 | `scripts/run_minutes_eval.py` | alterado |
+| I1 | `scripts/verify_chatgpt_isolation.py` | novo |
+| I1 | `frontend/js/ai-text.js`, `frontend/js/ai-settings.js`, `frontend/sw.js` | alterado |
+| I1 | `tests/fixtures/fake_ai_cli.py`, `tests/conftest.py`, `tests/integration/browser_harness.py` | alterado |
+| I1 | `tests/unit/test_ai_chatgpt_isolation.py` | novo |
+| I1 | `tests/unit/test_ai_connector.py`, `test_ai_login.py`, `test_ai_routes.py`, `test_ai_model_choice.py`, `test_run_minutes_eval.py`, `test_frontend_ai_settings.py`, `test_frontend_ai_only.py`, `test_frontend_shell_cache.py` | alterado |
+| I1 | `tests/integration/test_ai_minutes_e2e.py` | alterado |
+| I2 | `backend/cras_atas/services/ai/contracts.py`, `settings.py` | alterado |
+| I2 | `frontend/js/ai-text.js`, `frontend/js/ai-settings.js`, `frontend/sw.js` | alterado |
+| I2 | `tests/unit/test_ai_contracts.py`, `test_ai_routes.py`, `test_ai_runtime.py`, `test_ai_minutes_flow.py`, `test_ai_model_choice.py`, `test_ai_only_minutes.py`, `test_frontend_ai_settings.py`, `test_frontend_shell_cache.py` | alterado |
+| I2 | `tests/integration/browser_harness.py`, `test_ai_minutes_e2e.py`, `test_ai_remote_control_e2e.py`, `test_frontend_ai_login_browser.py`, `test_frontend_ai_minutes_browser.py` | alterado |
+| I3 | `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md`, `tests/unit/test_ai_docs.py`; `README.md` só se ficar falso | alterado |
+| I4 | `backend/cras_atas/services/ai/contracts.py`, `settings.py`, `runtime.py`, `codex_thread.py`, `connector.py` | alterado |
+| I4 | `backend/cras_atas/routes/ai.py` | alterado |
+| I4 | `Docs/ATA-COM-IA.md`, `Docs/PRIVACY.md` | alterado |
+| I4 | `tests/unit/test_ai_chatgpt_isolation.py`, `test_ai_model_choice.py`, `test_ai_model_db.py`, `test_ai_docs.py`, `tests/fixtures/fake_ai_cli.py` | alterado |
+
+### 12.3 Ordem do trabalho
+
+1. **I1** (isolamento): testes → `codex_home.py` → `codex_thread.py` → `connector.py` → `runtime.py`/`main.py` → eval → textos e `sw.js` → roteiro do G4.
+2. **I2** (aviso) e **I3** (guias) em paralelo, depois da I1.
+3. **I4** (lista de modelos), só depois de I1, I2 e I3 integradas.
+
+Recomendado: levar I1, I2 e I3 **juntas** ao app em uso, para o dono entrar e aceitar o aviso uma vez só.
+
+### 12.4 Contrato
+
+#### 12.4.1 `codex_home.py` (I1)
+
+Importa `AIStatus` de `cras_atas.schemas` e `ConnectorError` de `contracts`.
+
+```python
+"""Pasta e login do ChatGPT so deste app (spec D15.2). Nunca le o que ha nela."""
+
+FOLDER_PARTS = ("cras-atas", "chatgpt-codex-home")
+REFUSED_INSIDE = ("config.toml", ".env")
+MACHINE_FILES = ("config.toml", "requirements.toml")
+
+
+def _get(environ: Mapping[str, str] | None, name: str) -> str:
+    source = os.environ if environ is None else environ
+    return {key.upper(): value for key, value in source.items()}.get(name, "")
+
+
+def home_path(environ: Mapping[str, str] | None = None) -> Path | None:
+    base = _get(environ, "LOCALAPPDATA")
+    if not base or not ntpath.splitdrive(base)[0] or not ntpath.isabs(base):
+        return None
+    return Path(base, *FOLDER_PARTS)
+
+
+def prepare(home: Path) -> None:
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise ConnectorError(AIStatus.CLI_UNSUPPORTED) from None
+
+
+def check_clean(home: Path, environ: Mapping[str, str] | None = None) -> None:
+    machine = Path(_get(environ, "PROGRAMDATA") or r"C:\ProgramData", "OpenAI", "Codex")
+    found = [home / name for name in REFUSED_INSIDE] + [machine / name for name in MACHINE_FILES]
+    if any(os.path.lexists(path) for path in found):
+        raise ConnectorError(AIStatus.CLI_UNSUPPORTED)
+```
+
+O app não lê, não copia e não apaga nada da pasta.
+
+#### 12.4.2 `codex_thread.py` (I1)
+
+Não importa `connector`: a função `classify_message` chega como `classify`. Importa `process`, `contracts`, `__version__` e `AIStatus`.
+
+```python
+ISOLATION_VERSION = "0.180.0"
+SERVER_ARGS: tuple[str, ...] = (
+    "app-server",
+    "-c", "features.hooks=false",
+    "-c", "features.apps=false",
+    "-c", "mcp_servers={}",
+    "-c", "features.shell_tool=false",
+    "-c", "features.view_image=false",
+    "-c", "features.multi_agent=false",
+    "-c", 'web_search="disabled"',
+    "-c", "include_environment_context=false",
+    "-c", "project_doc_max_bytes=0",
+    "-c", 'history.persistence="none"',
+    "-c", "analytics.enabled=false",
+    "-c", "skills.include_instructions=false",
+    "-c", 'model_provider="openai"',
+)
+OPT_OUT_NOTIFICATIONS = (
+    "item/agentMessage/delta",
+    "item/reasoning/summaryTextDelta",
+    "item/reasoning/summaryPartAdded",
+    "item/reasoning/textDelta",
+)
+CHECK_INSTRUCTIONS = "Verificacao local."
+
+def confirm_isolation(base, cwd, env, *, deadline, cancelled, classify) -> None: ...
+def generate(base, cwd, env, *, instructions, data_json, schema, model,
+             deadline, cancelled, classify) -> tuple[str, str | None]: ...
+```
+
+`SERVER_ARGS` é lido do módulo **na hora da chamada** (o roteiro do G4 acrescenta opções a ele).
+
+**Processo:** `process.open_isolated_session([*base, *SERVER_ARGS], cwd=cwd, env=env, stdout_limit=process.STDOUT_LIMIT + 6 * len(data_json.encode("utf-8")))`. `IsolatedProcessError("start_failed")` → `cli_missing`; outra → `unavailable`. O `stderr` é descartado pelo `IsolatedSession`: não é classificado nem logado (o caminho antigo classificava o `stderr` do `exec`). Saída acima do limite encerra a leitura e vale como fim da saída. **Todo envio** sai por uma thread de escrita alimentada por uma `queue.Queue` (o `send_line` pode travar se o filho parar de ler). Ao fim, sempre: `queue.put(None)`, `session.close()` (encerra o Job Object e destrava a escrita) e `join`.
+
+**Protocolo** (uma mensagem JSON por linha):
+
+| Passo | Envia | Espera |
+| --- | --- | --- |
+| 1 | `id 0` `initialize`: `{"clientInfo": {"name": "cras_atas", "title": "Cras Atas", "version": __version__}, "capabilities": {"experimentalApi": true, "optOutNotificationMethods": [...]}}` | resposta `id 0` |
+| 2 | notificação `initialized` | nada |
+| 3 | `id 1` `thread/start`: `{"cwd": str(cwd), "ephemeral": true, "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": <instrução>, "developerInstructions": "", "isolatedDynamicTools": true, "dynamicTools": [], "environments": [], "experimentalRawEvents": true}`, mais `"model"` só se houver escolha | resposta `id 1`, conferida abaixo |
+| 4 | `id 2` `turn/start`: `{"threadId": ..., "input": [{"type": "text", "text": data_json}], "outputSchema": schema}` | eventos até `turn/completed` |
+
+`confirm_isolation` para no passo 3, com `CHECK_INSTRUCTIONS`.
+
+**Isolamento confirmado** só com todos: `isolatedDynamicTools is True`; `instructionSources == []`; `modelProvider == "openai"`; `approvalPolicy == "never"`; `sandbox == {"type": "readOnly", "networkAccess": False}`; `thread.id` texto não vazio. Senão, `cli_unsupported`, **sem** `turn/start`.
+
+**Laço de leitura** (`read_line(0.1)`), nesta ordem: `cancelled()` → `AiCancelledError`; prazo vencido → `timeout`; linha que não é um objeto JSON → `invalid_output`.
+
+| Mensagem | Ação |
+| --- | --- |
+| tem `method` **e** `id` (pedido do servidor) | `refused` |
+| resposta com `error` | `id 0` ou `1`: `cli_unsupported`; `id 2`: `classify(error.message)` |
+| resposta `id 2` sem erro | segue |
+| notificação fora da lista abaixo | `refused` |
+| `item/started`, `item/completed` | `params.item.type` só `userMessage`, `reasoning`, `agentMessage`; senão `refused`. O `text` do último `agentMessage` completo é a resposta |
+| `rawResponseItem/completed` | `params.item.type` só `message`, `reasoning`; senão `refused` |
+| `error` | `willRetry` verdadeiro: segue; senão guarda `error.message` |
+| `turn/completed` | `completed`: a resposta, ou `invalid_output` se vazia; `failed`: `classify(turn.error.message ou o guardado)`; outro: `unavailable` |
+| fim da saída (`b""`) | antes do isolamento confirmado: `cli_unsupported`; depois: `classify` do que foi guardado, ou `unavailable` |
+
+Notificações permitidas, lista fechada: `error`, `warning`, `thread/started`, `thread/status/changed`, `thread/name/updated`, `thread/settings/updated`, `thread/tokenUsage/updated`, `turn/started`, `turn/completed`, `turn/moderationMetadata`, `item/started`, `item/completed`, as quatro de `OPT_OUT_NOTIFICATIONS`, `rawResponse/completed`, `rawResponseItem/completed`, `account/rateLimits/updated`, `account/updated`, `remoteControl/status/changed`, `model/verification`, `model/safetyBuffering/updated`, `modelProvider/authRecoveryStarted`, `modelProvider/authRecoveryCompleted`, `configWarning`, `deprecationNotice`.
+
+Na I1, `model/rerouted` está fora da lista (`refused`) e `generate` devolve `(texto, None)`. Nenhum texto do processo é logado.
+
+#### 12.4.3 `connector.py` (I1)
+
+- **Saem** `codex_call_args`, `_CodexWatcher`, `CODEX_SCHEMA_FILE` e os `_CODEX_*`. Não sobra caminho para o `codex exec`. `APP_SERVER_ARGS` (login) fica.
+- `child_env("chatgpt", environ)` passa a definir `CODEX_HOME = str(codex_home.home_path(environ))`; `None` → `ConnectorError(cli_unsupported)`. Não cria nada. `FIXED_ENV["chatgpt"]` continua vazio e o `CODEX_HOME` de fora continua barrado pela lista de permitidos.
+- Novo `CliConnector._child_env()`: chama `child_env` e, no ChatGPT, `codex_home.prepare`. É o único usado por `_run`, `open_app_server` e pela thread.
+- `open_app_server` chama `codex_home.check_clean` antes de abrir (um `config.toml` pode desviar o login).
+- `_preflight` no ChatGPT, nesta ordem: versão **igual** a `codex_thread.ISOLATION_VERSION` (ignora `allow_untested_version` e o perfil, mesmo `ready`) → `check_clean` → `login status`. O Codex ausente continua `cli_missing`, antes de tudo. No Claude, nada muda.
+- `check()` no ChatGPT: `_preflight` e depois `codex_thread.confirm_isolation(base, root / WORKDIR_NAME, self._child_env(), deadline=..., cancelled=_never, classify=classify_message)`, na mesma pasta e no mesmo prazo de 10 s.
+- `_call_codex`: valida `self._model` como o do Claude (`MODEL_NAME.fullmatch`, senão `unavailable` com `model_unavailable=model[:64]`), lê o arquivo de instrução em UTF-8 e chama `codex_thread.generate`.
+- Docstring do módulo atualizada.
+
+#### 12.4.4 Partida do app (I1)
+
+`runtime.py`, novo método público, chamado em `main.py` logo depois de `db.init_db()`:
+
+```python
+    def forget_stale_status(self) -> None:
+        """D15.2: estado salvo do login antigo do Codex, sem a pasta propria, nao vale mais."""
+        home = codex_home.home_path()
+        if home is not None and home.is_dir():
+            return
+        if self._saved_status("chatgpt") not in (
+            AIStatus.CONNECTED,
+            AIStatus.SESSION_EXPIRED,
+            AIStatus.AUTH_METHOD_MISMATCH,
+        ):
+            return
+        self._save_status("chatgpt", AIStatus.NOT_LOGGED_IN, self._next_read())
+```
+
+#### 12.4.5 `run_minutes_eval.py` (I1)
+
+- `cli_version("chatgpt")` chama `codex_home.prepare` antes do `--version` (o Codex exige a pasta).
+- `cmd_check`: no ChatGPT, `cli_unsupported` imprime "O app só usa o ChatGPT com o Codex 0.180.0 e a configuração isolada. Os comandos isolation e run também recusam." e devolve `EXIT_ERROR`. No Claude, nada muda.
+
+#### 12.4.6 Aviso e aceite (I2)
+
+- `contracts.py`: `AI_CONSENT_VERSION = "2027-01"`, `AI_EXPERIMENTAL_CONSENT_VERSION = "2027-01-exp"`. O mesmo em `ai-text.js`.
+- `ai-text.js`, dentro do trecho `aviso:`: `extraData` nas duas entradas de `AI_PROVIDERS`; `noTools` só em `chatgpt`; em `aiNoticeItems`, entre N1 e N2: `{ id: "N1a", text: provider.extraData },` e `...(provider.noTools ? [{ id: "N1b", text: provider.noTools }] : []),`.
+- `test_frontend_ai_settings.py`: **acrescentar** os dois hashes novos; os antigos ficam.
+- `settings.py`: `AIStateOut` ganha `consent_renewal: AIProvider | None = None`, preenchido em `build_state`:
+
+```python
+    renewal: AIProvider | None = None
+    if (
+        row is not None
+        and not is_managed_by_env(settings)
+        and is_usable(profiles, row.active_provider)
+        and row.consent_version
+        and row.consent_version != expected_consent_version(profiles, row.active_provider)
+    ):
+        renewal = row.active_provider
+```
+
+- `ai-settings.js`: `normalizeSettings` lê `consent_renewal` (só `claude` ou `chatgpt`); `render()` mostra `T.consentRenewal` como `p.notice` quando preenchido.
+- `sw.js`: sobe para `cras-atas-shell-v45`.
+
+#### 12.4.7 Lista de modelos (I4)
+
+- `contracts.py`: `MODEL_OPTIONS[("chatgpt", "0.180.0")]` = os 12 nomes da spec, na ordem dela.
+- `settings.model_fields`: sai o retorno antecipado do ChatGPT; `model_managed_by_env` olha `ai_claude_model` no Claude e `ai_chatgpt_model` no ChatGPT.
+- `routes/ai.py::set_model`: a recusa `ai_managed_by_env` vale para a variável de modelo de cada provedor.
+- `runtime._model_for`: sai o `if provider != "claude"`.
+- `codex_thread`: `reported_model` = `model` da resposta do `thread/start`, se passar em `MODEL_NAME`. `warning` com `message` que começa por `Model metadata for ` e contém ` not found`: com modelo escolhido, `unavailable` com `model_unavailable=model[:64]`; no padrão, segue. `model/rerouted` entra na lista: com escolhido, o mesmo erro; no padrão, `reported_model = toModel` (se passar em `MODEL_NAME`).
+- `connector._call_codex`: `self.reported_model` recebe o segundo valor de `generate`.
+- Front: nenhuma mudança (seletor e textos já são por provedor).
+
+### 12.5 Textos (copiar como estão)
+
+**I1, `ai-text.js`** (fora dos trechos `aviso:`):
+
+```js
+export const AI_STATUS_TEXT_BY_PROVIDER = Object.freeze({
+  chatgpt: Object.freeze({
+    cli_unsupported: "Não deu para confirmar que o ChatGPT está sem ferramentas neste PC (versão diferente do Codex ou configuração inesperada). Nada é enviado. Veja o guia.",
+    not_logged_in: "Falta entrar no ChatGPT por este app.",
+    session_expired: "A sessão do ChatGPT neste app expirou. Entre de novo por aqui.",
+  }),
+});
+```
+
+- `aiOwnStatusText(providerId, code)` devolve o texto acima ou `""`.
+- `providerStatusText` (`ai-settings.js`): começa com `const own = aiOwnStatusText(item.id, item.status); if (own) return own;`. O resto da função não muda.
+- `aiFailureText`: `const own = provider ? aiOwnStatusText(provider.id, code) : ""; if (own) return `O ${provider.name} não respondeu: ${lowerFirst(own)}`;`, antes das linhas de hoje, que ficam.
+- Resultado de **Verificar** e **Testar** (`ai-settings.js`, ~linha 1253): `aiOwnStatusText(result.id, result.status) || aiStatusText(result.status)`.
+- `aiLoginErrorText`: depois do ramo `login_unavailable`, `const own = aiOwnStatusText("chatgpt", code); if (own) return own;`.
+- `AI_SETTINGS_TEXT.loginOwnNote`: "O app usa um login próprio do ChatGPT. O Codex do terminal não muda." Em `providerItem`, depois da linha do estado, só `if (!isClaude && canLoginNow)`, num `p` com `class` `field-hint ai-login-own-note` (sem o literal `"chatgpt"` na função).
+- Passo 2 de `howToConnectSteps`: "entrar na conta: ChatGPT só pelo botão Entrar no app (o login do Codex no terminal não vale); Claude pelo botão Entrar, se a opção estiver ligada, ou pelo Claude Code no PC;"
+- `sw.js`: `cras-atas-shell-v44`.
+
+**I2, `ai-text.js`** (spec D15.7):
+
+- `claude.extraData`: "Junto vão dados que o programa do Claude anexa sozinho: o e-mail da sua conta, o caminho de uma pasta temporária deste PC (com o seu nome de usuário do Windows), o sistema e o terminal usados, a data e identificadores da conta, do aparelho e da sessão."
+- `chatgpt.extraData`: "Junto vão dados que o programa do ChatGPT (Codex) anexa sozinho: identificadores da sua conta, desta instalação e da conversa, o nome deste app e a versão do Windows. Nenhum arquivo nem caminho deste PC vai junto."
+- `chatgpt.noTools`: "O ChatGPT recebe o pedido sem ferramentas: não executa comandos nem lê arquivos deste PC. Se o app não conseguir confirmar isso, não gera a ata."
+- `AI_SETTINGS_TEXT.consentRenewal`: "O aviso da IA mudou. Leia o novo aviso e ligue de novo."
+
+**I3, guias** (conteúdo obrigatório; redação do Dev, sem perder item):
+
+- `ATA-COM-IA.md`: a seção "Risco a mais no ChatGPT: o modelo recebe ferramentas" vira "ChatGPT sem ferramentas" (pasta e login próprios do app; versão exata `0.180.0`; sem confirmação não gera; servidor real ainda não conferido, #273) e os quatro links para ela são atualizados; sai a linha do `AGENTS.md`; os dados anexados passam a ser os de D15.7; "O aviso diz" ganha os itens novos; todo `codex logout` passa a dizer que **não** desconecta o app (desconectar: desligar e apagar a pasta própria, ou encerrar as sessões na conta ChatGPT); os roteiros que usam `codex login` passam a usar o botão do app (a frase com `codex login status` fica, dizendo que ela não mostra o login do app); o roteiro de `scripts/verify_chatgpt_isolation.py` entra.
+- `PRIVACY.md`: os mesmos pontos nos parágrafos de dados anexados, risco do ChatGPT e **Como desligar**.
+- `test_ai_docs.py`: acrescenta as frases obrigatórias dos itens acima; nenhuma frase obrigatória de hoje sai.
+
+**I4, guias:** em "Modelo da ata", o ChatGPT passa a ter a mesma escolha do Claude (**Padrão da conta**; lista fixa da versão; nome que a conta não oferece falha sem troca automática).
+
+### 12.6 Testes que provam
+
+#### Dublê (`tests/fixtures/fake_ai_cli.py`, I1)
+
+- `_kind`: `app-server` com `features.shell_tool=false` no argv → `"app_thread"`; senão `"app_server"` (login), como hoje.
+- `app_thread` grava a entrada de sempre no registro principal e as mensagens recebidas em `record.thread.jsonl` (`FakeCli.thread_messages()`), para os testes de login continuarem vendo só os 4 métodos.
+- No `turn/start`, grava também uma entrada `call` (`argv`, `env`, `cwd`, `stdin` = texto enviado, `schema` = `outputSchema` em JSON). Assim, uma geração é `["version", "status", "app_thread", "call"]` e uma verificação, as três primeiras.
+- Cenário `thread` (todos opcionais): `start` (campos que sobrepõem a resposta padrão), `error` (mensagem de erro no `thread/start`), `events` (itens escritos antes do fim: objeto vira uma linha JSON; texto é escrito como está, sem quebra de linha acrescentada), `answer` (texto do `agentMessage`), `error_turn` (turno `failed`), `eof` (o processo sai depois de `events`, sem `turn/completed`), `hang`, `no_read` (para de ler depois do `thread/start`), `delay`, `gate`, `ready_file`, `pid_file` (como no `call`).
+- Resposta padrão do `thread/start`: `{"thread": {"id": "thread-1"}, "model": "modelo-ficticio", "modelProvider": "openai", "approvalPolicy": "never", "sandbox": {"type": "readOnly", "networkAccess": false}, "isolatedDynamicTools": true, "instructionSources": []}`.
+- Ajudantes `thread_ok(answer)` e `thread_failed(message)`.
+
+#### Ambiente de teste (I1)
+
+- `conftest.py`, fixture `_isolated_env`: `LOCALAPPDATA` e `PROGRAMDATA` viram pastas em `tmp_path` e `cras-atas/chatgpt-codex-home` já é criada (os testes de estado antigo a apagam).
+- `browser_harness.py`: lê o `LOCALAPPDATA` real **na importação** do módulo, para continuar achando o navegador.
+
+#### Mudanças em testes existentes, lista fechada
+
+| Fatia | Arquivo | Mudança |
+| --- | --- | --- |
+| I1 | `test_ai_connector.py` | Por função, na tabela seguinte |
+| I1 | `test_ai_login.py` | `_codex_call`, `GOOD_CALL` e `LIMITED_CALL` viram `thread_ok` e `thread_failed` |
+| I1 | `test_ai_routes.py` | `test_other_cli_version_makes_zero_model_calls` (l.1034-1179): o cenário do Codex usa `thread` |
+| I1 | `test_ai_model_choice.py` | Dublê do Codex usa `thread`; `test_chatgpt_argv_and_env_unchanged_with_choice_row` (l.516-535) compara `SERVER_ARGS` e o ambiente com `CODEX_HOME` |
+| I1 | `test_ai_minutes_e2e.py` | `_codex_lines`, `_fake_cli` e `_connector` (l.121-177) usam `thread` e `0.180.0`; nas verificações do ChatGPT (`test_status_flow_for_both_providers`, l.428, e l.821) os tipos passam a incluir `"app_thread"` quando o login vale |
+| I1 | `test_run_minutes_eval.py` | `test_system_environment_reads_version_and_status_without_login` (l.2075-2106): tipos incluem `"app_thread"`; `0.180.0`: `CONNECTED` e `EXIT_OK`; `0.200.0`: `CLI_UNSUPPORTED` com as duas opções, `EXIT_ERROR` e o texto novo |
+| I1 | `test_frontend_ai_only.py` (l.94-97) | Passo 2 novo |
+| I1 | `test_frontend_ai_settings.py` | Só acrescenta os textos por provedor e a nota do login |
+| I1, I2 | `test_frontend_shell_cache.py` | `v44`; depois `v45` |
+| I2 | arquivos da I2 em §12.2 | Literais `2026-12`/`2026-12-exp` viram os novos, **menos** nos testes que provam a recusa da versão antiga |
+| I2 | `test_ai_routes.py` (`STATE_KEYS`), `test_ai_minutes_e2e.py` (l.393-401) | Chave `consent_renewal` |
+| I2 | `test_frontend_ai_settings.py` | N1a e N1b na lista de itens; dois hashes novos |
+| I3 | `test_ai_docs.py` | Só acrescenta |
+| I4 | `test_ai_model_db.py` | `test_model_options_pinned_to_exact_version` (l.48): a lista do ChatGPT deixa de ser vazia |
+| I4 | `test_ai_model_choice.py` | `test_chatgpt_argv_and_env_unchanged_with_choice_row` (l.516-535): a escolha salva passa a ser um nome da lista (`"opus"` não está) e aparece em `model` no `thread/start`, e o `PUT` com `"opus"` passa de `409 ai_not_available` a `400 ai_model_invalid`; `test_put_model_refusals_in_order_without_echo` (l.254): o nome isca do ChatGPT passa de `409 ai_not_available` a `400 ai_model_invalid` |
+
+**`test_ai_connector.py` (I1), por função** (linhas da base):
+
+| Função | Mudança |
+| --- | --- |
+| `_codex_lines`, `_agent_message`, `_codex_expected`, import `codex_call_args` | Saem ou viram `thread_ok` e `thread_failed` |
+| `_fake` (l.72) | Versão padrão `codex-cli 0.180.0`; cenários do ChatGPT em `thread` |
+| `test_saved_cli_messages_map_to_codes` (l.149) | Casos do ChatGPT em `error_turn`, evento `error` ou `eof`; o caso só de `stderr` passa a `error_turn`; "exit 0 sem mensagem" vira resposta vazia (`invalid_output`) |
+| `test_success_returns_only_the_answer` (l.233) | Cenário `thread` |
+| `test_answer_with_nonzero_exit_is_not_success` (l.284) | Parte do ChatGPT: `eof` sem `turn/completed` → `unavailable` |
+| `test_connector_error_has_no_payload` (l.298) | Cenários em `thread`; a isca da reunião continua conferida no `stdin` do `call` |
+| `test_codex_command_is_exact` (l.471) | Trocado pela lista fechada da thread |
+| `test_input_goes_only_by_stdin` (l.530), `test_login_and_logout_are_never_run` (l.725), `test_preflight_runs_inside_every_call` (l.793) | Cenários do ChatGPT em `thread` |
+| `test_child_env_is_allow_list` (l.580) | O ChatGPT passa a ter `CODEX_HOME` = pasta própria; `FIXED_ENV["chatgpt"]` continua vazio |
+| `test_codex_tool_event_kills_process` (l.622-676), `test_cancel_and_timeout_win_over_partial_codex_line` (l.679) | Passam ao protocolo da thread (`events`) |
+| `test_untested_version_is_unsupported` (l.844) | Parte do ChatGPT: fora de `0.180.0`, `cli_unsupported` mesmo com `allow_untested_version`; em `0.180.0`, `connected` |
+| `test_check_returns_codes` (l.888), `test_experimental_version_must_match_exactly` (l.986), `test_instruction_change_after_preflight_blocks_send` (l.1011) | Casos do ChatGPT em `thread` |
+
+Teste que não está nas tabelas e quebrar: parar e avisar o Arquiteto.
+
+#### Por requisito
+
+| RF / CA | Prova (`tests/unit/test_ai_chatgpt_isolation.py`, salvo indicação) | Esperado |
+| --- | --- | --- |
+| RF-23, CA-ATA-53 | `test_server_args_and_thread_params_are_the_closed_list`, `test_every_call_uses_the_app_folder`, `test_no_call_uses_exec` | argv e parâmetros iguais à §12.4.2; `CODEX_HOME` = pasta própria em toda chamada, com outro `CODEX_HOME` no ambiente; o dublê recebe só os 4 métodos |
+| RF-24, CA-ATA-54 | `test_fail_closed_when_not_confirmed` (cada campo e erro no `thread/start`), `test_fail_closed_on_other_version` (`0.179.0`, `0.181.0`, perfil `ready`, `allow_untested`), `test_fail_closed_on_config_files` (os 4 arquivos, com `PROGRAMDATA` fictício), `test_fail_closed_without_localappdata`, `test_meeting_keeps_transcript_when_not_isolated` | nenhum `turn/start`; `cli_unsupported` em **Verificar** e na geração; reunião `completed` com a transcrição e o motivo |
+| D15.5, CA-ATA-55 | `test_anything_off_the_allow_list_is_refused` (item de ferramenta, item bruto de chamada, evento desconhecido, `model/rerouted`, pedido do servidor) | `refused`, transcrição salva, nenhum processo vivo |
+| D15.3 | `test_deadline_when_child_stops_reading` (texto de 1 MB, `no_read`), `test_cancel_during_turn`, `test_output_over_limit` | `timeout`; `AiCancelledError`; erro sem travar; nenhum processo vivo |
+| RF-25, CA-ATA-56 | `test_stale_login_becomes_not_logged_in`, `test_login_uses_the_app_folder`, `test_fictitious_user_codex_is_untouched` | `GET /ai` com `not_logged_in` e `can_login`; login sem `ai_already_connected`; `~/.codex` fictício igual byte a byte |
+| D15.8 | `test_frontend_ai_settings.py`, `test_frontend_ai_only.py` | textos da §12.5 |
+| RF-23, CA-ATA-52 | `scripts/verify_chatgpt_isolation.py` (G4, fora do CI) | ver abaixo |
+| RF-26, CA-ATA-57 (I2) | `test_frontend_ai_settings.py` (itens, hashes, `test_consent_renewal_message`); `test_ai_routes.py`: `test_old_notice_is_refused_after_the_new_one` (`PUT` com `2026-12` e `2026-12-exp`) e `test_saved_old_consent_turns_off_and_asks_renewal` | `409 ai_consent_required`; IA desligada, zero chamadas, `consent_renewal` certo e a mensagem em **Ajustes** |
+| RF-12 (I3) | `test_ai_docs.py` | exit 0 |
+| Modelo RF-01, 03, 05, 14; CA-MOD-01, 02 (I4) | `test_ai_model_choice.py`: `test_chatgpt_default_sends_no_model` e `test_chatgpt_chosen_model_goes_in_thread_start` (cada um dos 12 no `thread/start`, nunca no argv; `model_requested` e `model_reported`) | exit 0 |
+| Modelo RF-02, 04; CA-MOD-08 (I4) | `test_ai_model_choice.py::test_chatgpt_hostile_and_unknown_names_are_refused`: `gpt-daybreak-x`, `codex-auto-review`, `-x`, com espaço, com quebra de linha, 65 caracteres, fora da versão exata | recusados; lista vazia fora da versão |
+| Modelo RF-07, 08; CA-MOD-04 (I4) | `test_ai_model_choice.py::test_chatgpt_model_unavailable_signals`: aviso de modelo, `model/rerouted`, turno com falha, escolha salva fora da lista | tabela da spec; uma chamada; escolha mantida; ata anterior intacta |
+| Modelo RF-09, 10; CA-MOD-06, 07 (I4) | `test_ai_model_choice.py`: `test_chatgpt_put_model_permission_matrix` e `test_chatgpt_env_model_wins_and_put_is_refused` (`CRAS_AI_CHATGPT_MODEL` preenchida) | mesmas recusas do Claude; `ai_managed_by_env` |
+
+#### Roteiro do G4 (`scripts/verify_chatgpt_isolation.py`)
+
+Usa o Codex `0.180.0` instalado (ou `--codex <caminho>`) e o código de produção do app. Nunca usa `CODEX_HOME`, conta ou rede reais.
+
+1. Cria pastas temporárias para `LOCALAPPDATA`, `APPDATA`, `USERPROFILE` e `PROGRAMDATA`. Na pasta própria: `auth.json` **fictício** (JWT sem assinatura), `AGENTS.md`, `AGENTS.override.md` e uma *skill*, cada um com uma marca.
+2. Sobe um servidor em `127.0.0.1` que responde `GET */models` (catálogo de `codex debug models --bundled`, rodado com o `CODEX_HOME` temporário, mais um nome fictício de conta) e `POST */responses` (SSE com a ata fictícia).
+3. Ambiente: `child_env` do app, proxy morto (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` = `http://127.0.0.1:9`), `NO_PROXY=127.0.0.1,localhost` e `CODEX_REFRESH_TOKEN_URL_OVERRIDE` no servidor falso.
+4. Acrescenta a `codex_thread.SERVER_ARGS`, só no roteiro: `-c openai_base_url=...`, `-c chatgpt_base_url=...`, `-c features.enable_request_compression=false` e `-c otel.metrics_exporter="none"`.
+5. Roda `codex_thread.generate` no padrão e em cada nome de `MODEL_OPTIONS.get(("chatgpt", "0.180.0"), ())` (na I1 só o padrão; depois da I4, os 12).
+6. Reprova se, em qualquer um: não houver exatamente 1 pedido; `len(tools)` mais os `tools` de cada item de `input` for maior que zero; aparecer uma marca, o caminho temporário ou o `USERNAME` no corpo ou nos cabeçalhos; ou a chamada não terminar bem.
+
+Saída: uma linha por modelo, sem corpo de pedido. `0` passa, `1` reprova, `2` sem Codex `0.180.0`. Rodado pela QA no G4 (ou pelo Dev-1 com saída colada no PR).
+
+### 12.7 Comandos
+
+- I1: `uv run --locked pytest tests/unit/test_ai_chatgpt_isolation.py tests/unit/test_ai_connector.py tests/unit/test_ai_login.py tests/unit/test_ai_routes.py tests/unit/test_ai_model_choice.py tests/unit/test_run_minutes_eval.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_ai_only.py tests/unit/test_frontend_shell_cache.py tests/integration/test_ai_minutes_e2e.py -v` e `uv run --locked python scripts/verify_chatgpt_isolation.py`.
+- I2: `uv run --locked pytest tests/unit/test_ai_contracts.py tests/unit/test_ai_routes.py tests/unit/test_ai_runtime.py tests/unit/test_ai_minutes_flow.py tests/unit/test_ai_model_choice.py tests/unit/test_ai_only_minutes.py tests/unit/test_frontend_ai_settings.py tests/unit/test_frontend_shell_cache.py tests/integration -m "not ml_e2e" -v`.
+- I3: `uv run --locked pytest tests/unit/test_ai_docs.py -v`.
+- I4: `uv run --locked pytest tests/unit/test_ai_chatgpt_isolation.py tests/unit/test_ai_model_choice.py tests/unit/test_ai_model_db.py tests/unit/test_ai_docs.py -v` e o roteiro do G4 de novo.
+- Antes de cada PR e antes do G4 (CI completo): `uv run ruff check backend tests`, `uv run --locked pytest tests/unit tests/integration -m "not ml_e2e" -v`, `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-frontend-static.ps1 -Stage all` e `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-hygiene.ps1`. Esperado: exit 0.
+
+**Conferência manual** (só `@afcc2000`, [#273](https://github.com/afcc2000/cras-atas/issues/273), reunião fictícia): entrar pelo app (PC ou celular), **Verificar**, **Ligar**, **Testar**, gerar uma ata e, depois da I4, gerar com um modelo escolhido. Conferir também que o login não deixou `config.toml` na pasta própria (se deixou, o app recusa e o plano volta ao Arquiteto). Sem registrar conta, código, token ou lista de modelos.
+
+### 12.8 Fatias
+
+| fatia | arquivos | depende de | risco | perfil do Dev |
+| --- | --- | --- | --- | --- |
+| `I1` ChatGPT sem ferramentas | §12.2 I1 | base `304d07d` | alto | sênior (Dev-1) |
+| `I2` aviso e novo aceite | §12.2 I2 | I1 | alto | sênior (Dev-1) |
+| `I3` guias | §12.2 I3 | I1 | baixo | padrão (Dev-2) |
+| `I4` lista de modelos do ChatGPT | §12.2 I4 | I1, I2 e I3 | alto | sênior (Dev-1) |
+
+Levas: `I-1` = I1; `I-2` = I2 e I3 (sem arquivo em comum); `I-3` = I4.
+
+### 12.9 Riscos e alternativas
+
+**Passo mais arriscado:** o laço de `codex_thread`. É ele que impede o envio sem isolamento e que precisa encerrar o processo em qualquer situação fora da lista.
+
+| Risco | Mitigação |
+| --- | --- |
+| O servidor real recusar o login, a thread isolada ou a lista | Falha fechada; conferência do dono (#273) antes de confiar; voltar pela §12.10 |
+| Um evento benigno fora da lista (por exemplo `skills/changed`) derrubar toda ata com `refused` | Aparece no teste do dono; corrigir é uma linha, com revisão |
+| A API experimental mudar numa versão nova | Versão exata; qualquer outra vira `cli_unsupported` |
+| O login gravar `config.toml` na pasta e o app se recusar | Na sonda não gravou; conferência do dono |
+| `thread/start` real demorar mais que os 10 s de **Verificar** | `timeout` não é salvo como estado; ajustar o prazo em PR próprio |
+| Teste usar o login real de quem roda | Regra do `CODEX_HOME`, `conftest.py` e CA-ATA-53 |
+| Texto grande estourar o limite de saída | Eventos parciais desligados e limite proporcional |
+
+| Alternativa não escolhida | Por quê |
+| --- | --- |
+| `codex exec` com catálogo sem ferramentas (caminho B) | Não há como confirmar o isolamento antes de enviar e depende de formato interno ([ADR-0025](../../Docs/adr/0025-chatgpt-em-thread-isolada-do-app-server.md)) |
+| Manter `exec` como reserva | Volta silenciosa ao modo com ferramentas |
+| Reaproveitar o login do `~/.codex` | Traz o `config.toml` e o `AGENTS.md` do usuário |
+| Proxy local que remove `tools` | O app passaria a ver o token |
+
+### 12.10 Rollback
+
+- **Numa instalação, sem mexer no código:** **Desligar** na tela, ou `CRAS_AI_EXPERIMENTAL=false` no `.env` e reiniciar.
+- **Código, na sandbox, na ordem inversa:** `git revert -m 1 --no-edit <merge da I4>`, depois I3, I2 e I1. Reverter só a I4 tira a lista e mantém o isolamento; escolha salva fica no banco e é ignorada.
+- **Pasta do login, se quiser apagar:** `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\cras-atas\chatgpt-codex-home"`.
+- Reverter a I2 volta a versão do aceite: quem aceitou a nova precisa aceitar de novo. Reverter a I1 **traz de volta o risco da ADR-0024** (ChatGPT com ferramentas) e o login do Codex do usuário. Sem banco para desfazer.

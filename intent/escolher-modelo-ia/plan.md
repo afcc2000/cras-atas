@@ -5,11 +5,13 @@
 - **Base lida:** `sandbox/visual-liquid-glass` @ `789de9e84fdbe25f73d367d3817cfd6dd32e96ea`. Números de linha e nomes abaixo são dessa base.
 - **Data:** 2026-12-31 · **Autor:** Arquiteto
 
-> Este plano foi escrito no mesmo PR da spec (PA-8). **Só vale se a spec for aceita como está.** A etapa 2 (ChatGPT) não tem plano: fica fechada até a correção do isolamento (PA-1 decidida em 01/01/2027, [ADR-0024](../../Docs/adr/0024-chatgpt-mantido-com-ferramentas-e-aborto.md)).
+> Este plano foi escrito no mesmo PR da spec (PA-8). **Só vale se a spec for aceita como está.** Este plano cobre a etapa 1. A etapa 2 (ChatGPT) está na [seção 12 do plano da ata](../ata-ia-assinatura/plan.md#12-emenda-g3-02012027-chatgpt-sem-ferramentas-e-escolha-de-modelo), fatia `I4`, e só começa depois do isolamento do ChatGPT ([ADR-0025](../../Docs/adr/0025-chatgpt-em-thread-isolada-do-app-server.md)).
 >
 > **Emenda 1 (2026-12-31):** entram na lista arquivos que comparam resposta, colunas, log ou relatório inteiros. **M1:** `test_ai_only_minutes.py` e `local.json` (passos 8 e 9), conferidos em `feat/escolher-modelo-m1` @ `fa13c52`. **M2:** `test_ai_minutes_flow.py` e `test_ai_minutes_e2e.py` (passo 11), achados com um protótipo descartável da M2. Também entra na tabela Textos o aviso de escolha salva (M3). Spec, contratos e critérios não mudam.
 
 ## Regras que valem em todas as fatias
+
+Valem para M1, M2 e M3. A etapa 2 segue o [plano da ata, seção 12](../ata-ia-assinatura/plan.md#12-emenda-g3-02012027-chatgpt-sem-ferramentas-e-escolha-de-modelo).
 
 1. **O caminho do ChatGPT não muda.** Não editar `codex_call_args`, `_call_codex`, `_CodexWatcher`, `classify_message`, `MESSAGE_TABLE`, o login nem o `app-server`. O cartão do ChatGPT não ganha nada.
 2. Nada decide a PA-1.
